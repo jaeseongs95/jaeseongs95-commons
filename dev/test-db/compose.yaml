@@ -54,8 +54,10 @@ services:
           - /bin/bash
           - -c
           - |
+            # The container can be switched to while the PDB is only mounted; reading its dictionary succeeds once it is open.
             until "$$ORACLE_HOME"/bin/sqlplus -s -L "/ as sysdba" <<<'WHENEVER SQLERROR EXIT FAILURE
             ALTER SESSION SET CONTAINER = FREEPDB1;
+            SELECT COUNT(*) FROM dba_users;
             EXIT' >/dev/null 2>&1; do sleep 2; done
             pw=$$(head -n 1 /run/secrets/test | tr -d '\r')
             "$$ORACLE_HOME"/bin/sqlplus -s "/ as sysdba" <<SQL && touch /tmp/commons-ready
@@ -63,6 +65,8 @@ services:
             ALTER SESSION SET CONTAINER = FREEPDB1;
             CREATE USER IF NOT EXISTS commons_test IDENTIFIED BY "$${pw}";
             GRANT CREATE SESSION, CREATE TABLE, CREATE SEQUENCE, CREATE VIEW, UNLIMITED TABLESPACE TO commons_test;
+            -- The tests read who waits for whom (V$$SESSION, commons-test SessionQueries).
+            GRANT SELECT ON v_\$$session TO commons_test;
             EXIT
             SQL
     healthcheck:
