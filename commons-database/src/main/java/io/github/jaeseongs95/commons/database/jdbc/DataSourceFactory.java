@@ -102,7 +102,8 @@ public class DataSourceFactory {
         } catch (DataAccessException failure) {
             throw SqlErrors.map(failure, false);
         }
-        return pool(settings.poolName(), direct, config.poolSize(), isolation, settings.borrowWait(), settings.firstConnectionWait().toMillis());
+        return pool(settings.poolName(), direct, config.poolSize(), isolation, settings.borrowWait(), settings.firstConnectionWait().toMillis(),
+                DatabaseProduct.ofJdbcUrl(config.jdbcUrl()) == DatabaseProduct.ORACLE);
     }
 
     /**
@@ -151,11 +152,11 @@ public class DataSourceFactory {
         return properties;
     }
 
-    static HikariDataSource pool(String name, DataSource source, int size, Isolation isolation, Duration borrowWait, long firstConnectionMillis) {
+    static HikariDataSource pool(String name, DataSource source, int size, Isolation isolation, Duration borrowWait, long firstConnectionMillis, boolean longTextAsClob) {
         HikariConfig hikari = new HikariConfig();
         hikari.setPoolName(name);
-        // Every statement of the pool writes an empty text as NULL: one meaning of "no value" on every product.
-        hikari.setDataSource(new EmptyTextAsNullDataSource(source));
+        // Every statement of the pool writes an empty text as NULL: one meaning of "no value" on every product. On Oracle a long text is bound whole (EmptyTextAsNullDataSource).
+        hikari.setDataSource(new EmptyTextAsNullDataSource(source, longTextAsClob));
         hikari.setMaximumPoolSize(size);
         // A fixed size: the pool keeps open every connection it lends, and no idle one is let go (HikariCP's idleTimeout applies only below the maximum). A borrower waits
         // connectionTimeout (the borrow wait) and that wait is for a connection another call gives back, never for one to be opened: opening (a backend process the

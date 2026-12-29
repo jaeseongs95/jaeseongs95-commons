@@ -11,6 +11,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import javax.inject.Inject;
+import org.gradle.work.DisableCachingByDefault;
 import org.gradle.api.DefaultTask;
 import org.gradle.api.GradleException;
 import org.gradle.api.file.DirectoryProperty;
@@ -35,6 +36,7 @@ import org.gradle.process.ExecOperations;
  * {@code .keypass}, {@code .storetype} and {@code .tsa}, or the variables {@code <PREFIX>_SIGN_KEYSTORE}, {@code _ALIAS}, {@code _STOREPASS}, {@code _KEYPASS}, {@code _STORETYPE}
  * and {@code _TSA}.
  */
+@DisableCachingByDefault(because = "The signature depends on a key and a timestamp authority that are not inputs, being secrets read only when the task runs")
 public abstract class SignJarTask extends DefaultTask {
     /** A setting: the task's own value, else the Gradle property, else the environment variable; empty when none is given. It is read when the task runs, so no secret is configuration. */
     static String setting(Property<String> own, ProviderFactory providers, String name, String variable) {

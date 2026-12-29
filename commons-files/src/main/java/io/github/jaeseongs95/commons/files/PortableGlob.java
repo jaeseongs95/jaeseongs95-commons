@@ -11,7 +11,7 @@ import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
 
 /**
- * A glob over portable paths ({@link PortablePath#text()}: names joined by {@code /}), matched as text, so the answer is the same on every operating system. The default
+ * A glob over portable paths ({@code PortablePath.text()}: names joined by {@code /}), matched as text, so the answer is the same on every operating system. The default
  * file system's {@link java.nio.file.PathMatcher} is not used for this: it reads a path in the syntax of the machine it runs on (a {@code \} is a separator on one, an escape on
  * another, and its case rule is that of the platform's path class), so one pattern would mean different things on different machines.
  *

@@ -213,7 +213,7 @@ public final class PortablePath implements Comparable<PortablePath> {
         return text.hashCode();
     }
 
-    /** The {@link #text()}. */
+    /** The {@code text()}. */
     @Override
     public String toString() {
         return text;

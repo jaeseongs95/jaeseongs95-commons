@@ -1,0 +1,260 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright (C) 2026 Jaeseong Song
+
+package io.github.jaeseongs95.commons.migration;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.nio.charset.StandardCharsets;
+import java.sql.Connection;
+import java.sql.SQLException;
+import java.sql.Statement;
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import java.time.ZoneOffset;
+import java.util.List;
+import java.util.Locale;
+import java.util.Set;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+
+import org.checkerframework.checker.tainting.qual.Untainted;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.dao.DataAccessException;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.jdbc.datasource.SingleConnectionDataSource;
+
+import io.github.jaeseongs95.commons.base.Digests;
+import io.github.jaeseongs95.commons.database.DatabaseProduct;
+import io.github.jaeseongs95.commons.test.database.DatabaseTest;
+import io.github.jaeseongs95.commons.test.database.LockWaits;
+import io.github.jaeseongs95.commons.test.database.TestDatabase;
+import io.github.jaeseongs95.commons.test.VeridgerCase;
+import io.github.jaeseongs95.commons.test.VeridgerKind;
+
+/** {@link HistoryMigrator} on the database of the run: translated scripts apply, the history says what happened, and a stopped or a second run does nothing twice. */
+@VeridgerKind("MIG")
+@DatabaseTest
+class HistoryMigratorDatabaseTest {
+    private static final String SCHEMA = "commons_test";
+    /** Only a failure reaches it. */
+    private static final Duration LIMIT = Duration.ofSeconds(120);
+    private static final List<@Untainted String> TABLES = List.of("mig_full", "mig_full_history", "mig_full_history_progress", "mig_number", "mig_number_history",
+            "mig_number_history_progress", "mig_resume", "mig_resume_late", "mig_resume_history", "mig_resume_history_progress", "mig_twice", "mig_twice_history",
+            "mig_twice_history_progress");
+
+    private final HistoryMigrator migrator = new HistoryMigrator(Clock.fixed(Instant.parse("2026-06-01T10:00:00Z"), ZoneOffset.UTC), "Example", Set.of("title"));
+    private Connection connection;
+    private JdbcClient jdbc;
+
+    @BeforeEach
+    void connect() throws SQLException {
+        connection = TestDatabase.connect();
+        dropTables();
+        jdbc = JdbcClient.create(new SingleConnectionDataSource(connection, true));
+    }
+
+    @AfterEach
+    void close() throws SQLException {
+        try (Connection _ = connection) {
+            dropTables();
+        }
+    }
+
+    private void dropTables() throws SQLException {
+        SchemaMetadata schema = new SchemaMetadata(connection, SCHEMA);
+        String purge = TestDatabase.product() == DatabaseProduct.ORACLE ? " PURGE" : "";
+        for (@Untainted String table : TABLES) {
+            if (schema.hasTable(table)) {
+                try (Statement statement = connection.createStatement()) {
+                    statement.execute("DROP TABLE " + SCHEMA + "." + table + purge);
+                }
+            }
+        }
+    }
+
+    private static MigrationTarget target(@Untainted String table) {
+        return new MigrationTarget(SCHEMA, table, "db/test");
+    }
+
+    private static MigrationScript script(long version, String sql) {
+        byte[] bytes = sql.getBytes(StandardCharsets.UTF_8);
+        return new MigrationScript(version, "V" + version + "__change.sql", bytes, Digests.sha256Hex(bytes), "");
+    }
+
+    /** One run on a connection of its own, as a start-up of an application is. */
+    private int run(MigrationTarget target, List<MigrationScript> scripts) throws SQLException {
+        try (Connection own = TestDatabase.connect()) {
+            return migrator.run(own, target, scripts);
+        }
+    }
+
+    private List<String> attempts(MigrationTarget target) {
+        return jdbc.sql("SELECT version, attempt, outcome FROM " + target.schema() + "." + target.table() + " ORDER BY version, attempt")
+                .query((row, _) -> row.getLong(1) + "/" + row.getInt(2) + " " + row.getString(3)).list();
+    }
+
+    private Set<String> nullableColumns(String table) throws SQLException {
+        var metadata = connection.getMetaData();
+        String name = new SchemaMetadata(connection, SCHEMA).stored(table);
+        String schema = new SchemaMetadata(connection, SCHEMA).stored(SCHEMA);
+        boolean schemas = metadata.supportsSchemasInTableDefinitions();
+        Set<String> columns = new java.util.HashSet<>();
+        try (var rows = metadata.getColumns(schemas ? connection.getCatalog() : schema, schemas ? SchemaMetadata.pattern(metadata, schema) : null,
+                SchemaMetadata.pattern(metadata, name), "%")) {
+            while (rows.next()) {
+                if (name.equals(rows.getString("TABLE_NAME"))) {
+                    String column = rows.getString("COLUMN_NAME").toLowerCase(Locale.ROOT);
+                    columns.add(column + (rows.getInt("NULLABLE") == java.sql.DatabaseMetaData.columnNoNulls ? " not null" : " null"));
+                }
+            }
+        }
+        return columns;
+    }
+
+    @Test
+    @VeridgerCase("CF-TC-MIG-0002")
+    void translatedScriptsChangeTheTableAndASecondRunAppliesNothing() throws SQLException {
+        MigrationTarget target = target("mig_full_history");
+        List<MigrationScript> scripts = List.of(
+                script(1, """
+                        CREATE TABLE commons_test.mig_full (
+                            id BIGINT NOT NULL PRIMARY KEY,
+                            title VARCHAR(20) NOT NULL,
+                            flag ${boolean} DEFAULT ${true} NOT NULL,
+                            created ${timestamp},
+                            note ${long_text});
+                        CREATE INDEX mig_full_ix ON commons_test.mig_full (title);
+                        INSERT INTO commons_test.mig_full (id, title) VALUES (1, 'first');
+                        """),
+                script(2, """
+                        ALTER TABLE commons_test.mig_full ADD COLUMN extra ${text(10)}, ADD COLUMN amount INTEGER DEFAULT 5 NOT NULL;
+                        UPDATE commons_test.mig_full SET extra = 'x';
+                        ALTER TABLE commons_test.mig_full ALTER COLUMN extra SET NOT NULL;
+                        ALTER TABLE commons_test.mig_full ADD COLUMN label ${text(10)} DEFAULT 'it''s';
+                        UPDATE commons_test.mig_full SET label = 'it''s';
+                        ALTER TABLE commons_test.mig_full ALTER COLUMN label SET NOT NULL;
+                        """),
+                script(3, """
+                        ALTER TABLE commons_test.mig_full DROP COLUMN amount;
+                        ${drop_index(commons_test, mig_full, mig_full_ix)};
+                        """));
+
+        assertEquals(3, run(target, scripts));
+
+        assertEquals(List.of("1/1 SUCCEEDED", "2/1 SUCCEEDED", "3/1 SUCCEEDED"), attempts(target));
+        assertEquals(Set.of("id not null", "title not null", "flag not null", "created null", "note null", "extra not null", "label not null"), nullableColumns("mig_full"));
+        assertTrue(new SchemaMetadata(connection, SCHEMA).plainIndexesOf(new SchemaMetadata(connection, SCHEMA).stored("mig_full")).isEmpty(), "the index is dropped");
+        String insert = "INSERT INTO commons_test.mig_full (id, title, extra) VALUES (?, ?, ?)";
+        jdbc.sql(insert).params(2, "가".repeat(20), "y").update();
+        assertThrows(DataAccessException.class, () -> jdbc.sql("INSERT INTO commons_test.mig_full (id, title, extra) VALUES (3, ?, 'y')").param("a".repeat(21)).update(),
+                "the length of a column stays what it was");
+        assertThrows(DataAccessException.class, () -> jdbc.sql("INSERT INTO commons_test.mig_full (id, title, extra) VALUES (4, 'a', ?)").param("a".repeat(11)).update());
+        assertThrows(DataAccessException.class, () -> jdbc.sql("INSERT INTO commons_test.mig_full (id, title, extra) VALUES (1, 'a', 'b')").update(), "the key stays");
+        // The text default with a quote in it is kept by every change of the table, which may copy the column's definition from the catalog.
+        assertEquals(List.of("first true x it's", "가".repeat(20) + " true y it's"), jdbc.sql("SELECT title, flag, extra, label FROM commons_test.mig_full ORDER BY id")
+                .query((row, _) -> row.getString(1) + " " + row.getBoolean(2) + " " + row.getString(3) + " " + row.getString(4)).list());
+
+        assertEquals(0, run(target, scripts));
+        assertEquals(List.of("1/1 SUCCEEDED", "2/1 SUCCEEDED", "3/1 SUCCEEDED"), attempts(target));
+    }
+
+    /** On Db2 the column is removed by making the table anew, whose identity column has to go on where the old one was. */
+    @Test
+    void theNumberOfARemovedRowIsNotGivenOutAgainAfterAColumnIsDropped() throws SQLException {
+        List<MigrationScript> scripts = List.of(
+                script(1, """
+                        CREATE TABLE commons_test.mig_number (id ${bigint} ${identity} NOT NULL PRIMARY KEY, name VARCHAR(20) NOT NULL, gone INTEGER);
+                        INSERT INTO commons_test.mig_number (name) VALUES ('a');
+                        INSERT INTO commons_test.mig_number (name) VALUES ('b');
+                        INSERT INTO commons_test.mig_number (name) VALUES ('c');
+                        DELETE FROM commons_test.mig_number WHERE name = 'c';
+                        """),
+                script(2, "ALTER TABLE commons_test.mig_number DROP COLUMN gone;"));
+
+        assertEquals(2, run(target("mig_number_history"), scripts));
+        jdbc.sql("INSERT INTO commons_test.mig_number (name) VALUES ('d')").update();
+
+        assertEquals(List.of("a", "b", "d"), jdbc.sql("SELECT name FROM commons_test.mig_number ORDER BY id").query(String.class).list());
+        long given = jdbc.sql("SELECT id FROM commons_test.mig_number WHERE name = 'd'").query(Long.class).single();
+        assertTrue(given > 3, "the number of the removed row is not given out again: " + given);
+    }
+
+    /** A statement that fails because of the database's state succeeds in the next run; the statements done before it are not done twice. */
+    @Test
+    void aRunThatStoppedGoesOnAfterTheLastFinishedStatement() throws SQLException {
+        MigrationTarget target = target("mig_resume_history");
+        List<MigrationScript> scripts = List.of(script(1, """
+                CREATE TABLE commons_test.mig_resume (amount INTEGER NOT NULL);
+                INSERT INTO commons_test.mig_resume (amount) VALUES (1);
+                INSERT INTO commons_test.mig_resume_late (amount) VALUES (9);
+                INSERT INTO commons_test.mig_resume (amount) VALUES (2);
+                """));
+
+        assertEquals(MigrationCode.FAILED, assertThrows(MigrationException.class, () -> run(target, scripts)).code());
+        assertEquals(List.of("1/1 FAILED"), attempts(target));
+
+        jdbc.sql("CREATE TABLE commons_test.mig_resume_late (amount INTEGER NOT NULL)").update();
+        assertEquals(1, run(target, scripts));
+
+        assertEquals(List.of("1/1 FAILED", "1/2 SUCCEEDED"), attempts(target));
+        assertEquals(List.of(1, 2), jdbc.sql("SELECT amount FROM commons_test.mig_resume ORDER BY amount").query(Integer.class).list());
+        assertEquals(List.of(9), jdbc.sql("SELECT amount FROM commons_test.mig_resume_late").query(Integer.class).list());
+    }
+
+    /**
+     * The first runner is held with its claim uncommitted until the database says the second one waits for it. Where DDL commits at once the second one may find the number not yet
+     * finished and stop; it never applies the script a second time.
+     */
+    @Test
+    void aSecondRunnerWaitsForTheFirstAndTheScriptIsAppliedOnce() throws Exception {
+        MigrationTarget target = target("mig_twice_history");
+        List<MigrationScript> scripts = List.of(script(1, """
+                CREATE TABLE commons_test.mig_twice (amount INTEGER NOT NULL);
+                INSERT INTO commons_test.mig_twice (amount) VALUES (1);
+                """));
+        CountDownLatch claimed = new CountDownLatch(1);
+        CountDownLatch mayGoOn = new CountDownLatch(1);
+        try (ExecutorService pool = Executors.newFixedThreadPool(2); Connection first = TestDatabase.connect()) {
+            long holder = LockWaits.backendOf(first);
+            Future<Integer> firstRun = pool.submit(() -> migrator.run(first, target, scripts, _ -> List.of(), (_, _, _) -> { }, (_, _, _, _) -> {
+                claimed.countDown();
+                try {
+                    assertTrue(mayGoOn.await(LIMIT.toSeconds(), TimeUnit.SECONDS), "the test did not let the first runner go on");
+                } catch (InterruptedException interrupted) {
+                    throw new IllegalStateException(interrupted);
+                }
+                return false;
+            }));
+            Future<Integer> secondRun;
+            try {
+                assertTrue(claimed.await(LIMIT.toSeconds(), TimeUnit.SECONDS), "the first runner did not claim the script");
+                secondRun = pool.submit(() -> run(target, scripts));
+                LockWaits.awaitWaiterBlockedBy(holder, LIMIT, "the second runner did not come to wait for the first");
+                assertFalse(secondRun.isDone());
+            } finally {
+                mayGoOn.countDown();
+            }
+
+            assertEquals(1, firstRun.get(LIMIT.toSeconds(), TimeUnit.SECONDS));
+            try {
+                assertEquals(0, secondRun.get(LIMIT.toSeconds(), TimeUnit.SECONDS));
+            } catch (ExecutionException stopped) {
+                assertTrue(TestDatabase.product().ddl().ddlCommitsImmediately(), () -> "the second runner failed: " + stopped.getCause());
+                assertEquals(MigrationCode.FAILED, ((MigrationException) stopped.getCause()).code());
+            }
+        }
+        assertEquals(List.of("1/1 SUCCEEDED"), attempts(target));
+        assertEquals(List.of(1), jdbc.sql("SELECT amount FROM commons_test.mig_twice").query(Integer.class).list());
+    }
+}

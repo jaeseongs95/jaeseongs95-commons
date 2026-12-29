@@ -6,6 +6,7 @@ package io.github.jaeseongs95.commons.gradle;
 import java.nio.file.Path;
 import java.util.Locale;
 import javax.inject.Inject;
+import org.gradle.work.DisableCachingByDefault;
 import org.gradle.api.DefaultTask;
 import org.gradle.api.GradleException;
 import org.gradle.api.file.RegularFileProperty;
@@ -22,6 +23,7 @@ import org.gradle.process.ExecOperations;
  * Checks an existing signed jar, without any secret: {@code jarsigner -verify}, every entry signed by one certificate, the content of the unsigned jar, and, when its fingerprint is
  * given, that the certificate is the one expected. It makes nothing anew, so a damaged file is found and not replaced.
  */
+@DisableCachingByDefault(because = "It only checks its inputs and writes no output that a cache could keep")
 public abstract class VerifySignedJarTask extends DefaultTask {
     @InputFile
     @PathSensitive(PathSensitivity.NAME_ONLY)

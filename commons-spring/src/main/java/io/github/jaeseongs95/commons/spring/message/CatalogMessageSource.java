@@ -85,7 +85,7 @@ public final class CatalogMessageSource extends AbstractMessageSource {
         return defaultMessage;
     }
 
-    /** The compiled pattern of the sentence alone, with its arguments in the order of {@link CatalogPattern#names()}; the wordings they pick are {@link #getMessageInternal}'s. */
+    /** The compiled pattern of the sentence alone, with its arguments in the order of {@code CatalogPattern.names()}; the wordings they pick are {@link #getMessageInternal}'s. */
     @Override
     protected @Nullable MessageFormat resolveCode(@NonNull String code, @Nullable Locale locale) {
         Sentence sentence = sentence(code, locale);

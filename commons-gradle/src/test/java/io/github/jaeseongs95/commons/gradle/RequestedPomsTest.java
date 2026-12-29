@@ -13,6 +13,7 @@ import java.util.List;
 import org.gradle.api.Project;
 import org.gradle.testfixtures.ProjectBuilder;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.CleanupMode;
 import org.junit.jupiter.api.io.TempDir;
 
 /**
@@ -29,6 +30,13 @@ class RequestedPomsTest {
     @TempDir
     Path folder;
 
+    /**
+     * The Gradle user home of the project. Resolving a configuration keeps a file of the results open there ({@code .tmp/gradle*.bin}) until the build session ends, which the session of a
+     * {@link ProjectBuilder} project never does: a folder that is not removed after the case, so that a system which keeps an open file from being deleted does not fail it.
+     */
+    @TempDir(cleanup = CleanupMode.NEVER)
+    Path gradleUserHome;
+
     private Project project(String declared, String constrained) throws IOException {
         for (String version : List.of("1.0", "2.0")) {
             Path module = Files.createDirectories(folder.resolve("repository/fixture/requested/lib/" + version));
@@ -43,7 +51,8 @@ class RequestedPomsTest {
                     """.replace("VERSION", version));
             Files.writeString(module.resolve("lib-" + version + ".jar"), "jar " + version);
         }
-        Project project = ProjectBuilder.builder().withProjectDir(Files.createDirectories(folder.resolve("project")).toFile()).build();
+        Project project = ProjectBuilder.builder().withProjectDir(Files.createDirectories(folder.resolve("project")).toFile())
+                .withGradleUserHomeDir(gradleUserHome.toFile()).build();
         project.getRepositories().maven(repository -> repository.setUrl(folder.resolve("repository").toUri()));
         project.getPluginManager().apply("java-library");
         project.getPluginManager().apply(RequestedPomsPlugin.class);

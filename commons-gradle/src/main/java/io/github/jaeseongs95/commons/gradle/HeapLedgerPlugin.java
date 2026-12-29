@@ -6,12 +6,14 @@ package io.github.jaeseongs95.commons.gradle;
 import java.io.File;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import javax.inject.Inject;
 import org.gradle.api.Action;
 import org.gradle.api.GradleException;
 import org.gradle.api.Plugin;
+import org.gradle.api.services.BuildServiceRegistration;
 import org.gradle.api.Project;
 import org.gradle.api.Task;
 import org.gradle.api.invocation.Gradle;
@@ -108,7 +110,9 @@ public abstract class HeapLedgerPlugin implements Plugin<Project> {
         String path = project.getPath();
         gradle.getTaskGraph().whenReady(graph -> {
             long largest = jvmTasks.stream().filter(graph::hasTask).mapToLong(task -> claimMiB(task, sizes)).max().orElse(0L);
-            ((HeapReservationService.Parameters) gradle.getSharedServices().getRegistrations().getByName(RESERVATION_SERVICE).getParameters()).getClaims().put(path, largest);
+            // Under Isolated Projects only findByName may read the registrations (https://docs.gradle.org/current/userguide/isolated_projects.html); the service was registered above.
+            BuildServiceRegistration<?, ?> registration = Objects.requireNonNull(gradle.getSharedServices().getRegistrations().findByName(RESERVATION_SERVICE), RESERVATION_SERVICE);
+            ((HeapReservationService.Parameters) registration.getParameters()).getClaims().put(path, largest);
         });
 
         // usesService only declares the service; Gradle creates it when something asks for it, so the first action of every task asks (the later asks return the same instance).

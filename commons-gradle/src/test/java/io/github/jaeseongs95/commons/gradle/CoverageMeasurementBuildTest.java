@@ -25,6 +25,8 @@ import org.junit.jupiter.api.io.TempDir;
  * the report of another module                :b:test :a:jacocoTestReport                  on
  * stated                                      :b:test -Pcommons.coverage=true              on
  * </pre>
+ *
+ * <p>The same holds in a build without isolated projects.
  */
 class CoverageMeasurementBuildTest {
     @TempDir
@@ -78,7 +80,11 @@ class CoverageMeasurementBuildTest {
     }
 
     private static boolean agentOfB(String... request) throws IOException {
-        build.succeeds(Stream.concat(Stream.of(request), Stream.of("--rerun-tasks", "-Dorg.gradle.isolated-projects=true", "-Pcommons.heap.ledger=true",
+        return agentOfB(true, request);
+    }
+
+    private static boolean agentOfB(boolean isolated, String... request) throws IOException {
+        build.succeeds(Stream.concat(Stream.of(request), Stream.of("--rerun-tasks", "-Dorg.gradle.isolated-projects=" + isolated, "-Pcommons.heap.ledger=true",
                 "-Pcommons.build.heapLimitMiB=4096", "-Pcommons.heap.ledgerDir=" + ledgerFolder)).toArray(String[]::new));
         String arguments = Files.readString(build.resolve("b/build/test-results/test/TEST-PlainTest.xml")).lines().filter(line -> line.contains("jvm arguments")).findFirst().orElseThrow();
         return arguments.contains("jacocoagent");
@@ -92,6 +98,13 @@ class CoverageMeasurementBuildTest {
     @Test
     void aReportOfAnyModuleTurnsTheAgentOn() throws IOException {
         assertTrue(agentOfB(":b:test", ":a:jacocoTestReport"));
+    }
+
+    @Test
+    void theChoiceIsTheSameWithoutIsolatedProjects() throws IOException {
+        assertFalse(agentOfB(false, ":b:test"));
+        assertTrue(agentOfB(false, ":b:test", ":a:jacocoTestReport"));
+        assertTrue(agentOfB(false, ":b:test", "-Pcommons.coverage=true"));
     }
 
     @Test

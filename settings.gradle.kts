@@ -36,3 +36,6 @@ include(
     "commons-base", "commons-files", "commons-crypto", "commons-process", "commons-json",
     "commons-database", "commons-migration", "commons-spring", "commons-server", "commons-test", "commons-gradle",
 )
+
+// Not published and no module: the builds that consume the published artifacts from a repository.
+include("commons-e2e")

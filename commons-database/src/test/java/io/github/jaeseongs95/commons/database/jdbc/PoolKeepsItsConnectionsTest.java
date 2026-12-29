@@ -7,8 +7,6 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.sql.Connection;
-import java.sql.PreparedStatement;
-import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Duration;
 import java.util.ArrayList;
@@ -29,6 +27,7 @@ import org.springframework.transaction.annotation.Isolation;
 import com.zaxxer.hikari.HikariDataSource;
 
 import io.github.jaeseongs95.commons.test.database.DatabaseTest;
+import io.github.jaeseongs95.commons.database.DatabaseProduct;
 import io.github.jaeseongs95.commons.test.database.TestDatabase;
 
 /**
@@ -68,7 +67,7 @@ class PoolKeepsItsConnectionsTest {
 
     @Test
     void aBurstAfterAQuietTimeIsLentConnectionsTheShortWaitOfABorrowerCannotOpen() throws Exception {
-        try (HikariDataSource pool = DataSourceFactory.pool("kept-open", slowToOpen(), SIZE, Isolation.READ_COMMITTED, BORROW_WAIT, FIRST_CONNECTION.toMillis())) {
+        try (HikariDataSource pool = DataSourceFactory.pool("kept-open", slowToOpen(), SIZE, Isolation.READ_COMMITTED, BORROW_WAIT, FIRST_CONNECTION.toMillis(), TestDatabase.product() == DatabaseProduct.ORACLE)) {
             // Nothing is waited for: the burst comes as soon as the pool is handed out.
             int kept = pool.getHikariPoolMXBean().getTotalConnections();
             List<String> answers = burst(pool);
@@ -78,7 +77,7 @@ class PoolKeepsItsConnectionsTest {
         }
     }
 
-    /** One connection held while five others are borrowed for one statement each, at once; the answers of the five, "ok" or the failure of the borrow. */
+    /** One connection held while five others are borrowed for one question to the server each, at once; the answers of the five, "ok" or the failure of the borrow. */
     private static List<String> burst(HikariDataSource pool) throws Exception {
         try (ExecutorService threads = Executors.newFixedThreadPool(SHORT_BORROWERS)) {
             try (Connection held = pool.getConnection()) {
@@ -88,9 +87,9 @@ class PoolKeepsItsConnectionsTest {
                 for (int index = 0; index < SHORT_BORROWERS; index++) {
                     borrows.add(threads.submit(() -> {
                         go.await();
-                        try (Connection connection = pool.getConnection(); PreparedStatement statement = connection.prepareStatement("SELECT 1"); ResultSet rows = statement.executeQuery()) {
-                            rows.next();
-                            return "ok";
+                        // isValid asks the server without SQL text: a SELECT without FROM is not written the same way on every product.
+                        try (Connection connection = pool.getConnection()) {
+                            return connection.isValid(5) ? "ok" : "the lent connection does not answer";
                         } catch (SQLException failure) {
                             return failure.getMessage();
                         }

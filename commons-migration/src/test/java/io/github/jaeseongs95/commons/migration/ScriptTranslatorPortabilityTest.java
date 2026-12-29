@@ -29,8 +29,15 @@ class ScriptTranslatorPortabilityTest {
             """;
 
     private static List<Pattern> refused(DatabaseProduct product) {
-        List<Pattern> patterns = new ArrayList<>(List.of(Pattern.compile("\\bADD\\s+COLUMN\\b"), Pattern.compile("\\$\\{"), Pattern.compile("\\bNOT NULL DEFAULT\\b")));
+        List<Pattern> patterns = new ArrayList<>(List.of(Pattern.compile("\\$\\{"), Pattern.compile("\\bNOT NULL DEFAULT\\b")));
+        if (product == DatabaseProduct.DB2) {
+            // Db2 takes ADD COLUMN, one clause after another with no comma between them (ALTER TABLE, "ADD COLUMN column-definition"):
+            // https://www.ibm.com/docs/en/db2/12.1.0?topic=statements-alter-table
+            patterns.add(Pattern.compile(",\\s*ADD\\s+COLUMN\\b"));
+        }
         if (product == DatabaseProduct.ORACLE) {
+            // Oracle adds columns with ADD (...) and has no ADD COLUMN.
+            patterns.add(Pattern.compile("\\bADD\\s+COLUMN\\b"));
             patterns.add(Pattern.compile("\\bOCTET_LENGTH\\b"));
             patterns.add(Pattern.compile("\\bSUBSTRING\\s*\\([^;]*\\sFROM\\s"));
             patterns.add(Pattern.compile("\\bPOSITION\\s*\\([^;]*\\sIN\\s"));

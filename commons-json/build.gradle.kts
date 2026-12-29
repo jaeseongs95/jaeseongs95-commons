@@ -8,4 +8,5 @@ dependencies {
     api(project(":commons-base"))
     api("tools.jackson.core:jackson-databind")
     testImplementation("ch.qos.logback:logback-classic")
+    testImplementation(project(":commons-test"))
 }
