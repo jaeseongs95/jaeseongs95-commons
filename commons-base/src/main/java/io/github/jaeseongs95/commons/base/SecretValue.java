@@ -27,6 +27,8 @@ import lombok.RequiredArgsConstructor;
  * contract for an object that holds a secret). The limit: the bytes are overwritten, not guarded, so a copy that a library made before the call, a value nobody destroyed, a swapped
  * page and a memory dump are not defended against, and the value is not cleared on a garbage collection.
  *
+ * <p>When {@link #destroy()} and a read run on different threads at once, the read gives the whole value or throws {@link IllegalStateException}; it never gives a partly overwritten one.
+ *
  * <p>The bytes are held as bytes, so that a key that is no text (a pepper, a data key) is a secret too, and two secrets are compared in constant time ({@link MessageDigest#isEqual}).
  */
 @RequiredArgsConstructor(access = AccessLevel.PRIVATE)
@@ -73,7 +75,7 @@ public final class SecretValue implements Destroyable {
 
     /** Overwrites the bytes of this value with zeros; after it {@link #reveal()} and {@link #revealBytes()} fail, and a second call does nothing. The one place that holds the value calls it when it is done with it. */
     @Override
-    public void destroy() {
+    public synchronized void destroy() {
         destroyed = true;
         Arrays.fill(bytes, (byte) 0);
     }
@@ -90,7 +92,7 @@ public final class SecretValue implements Destroyable {
     }
 
     /** A copy of the characters (the bytes read as UTF-8); the caller clears it when it is done. */
-    public char[] reveal() {
+    public synchronized char[] reveal() {
         requireLive();
         CharBuffer decoded = StandardCharsets.UTF_8.decode(ByteBuffer.wrap(bytes));
         char[] copy = new char[decoded.remaining()];
@@ -100,7 +102,7 @@ public final class SecretValue implements Destroyable {
     }
 
     /** A copy of the bytes; the caller clears it when it is done. */
-    public byte[] revealBytes() {
+    public synchronized byte[] revealBytes() {
         requireLive();
         return bytes.clone();
     }
@@ -132,7 +134,25 @@ public final class SecretValue implements Destroyable {
         if (this == other) {
             return true;
         }
-        return other instanceof SecretValue secret && !destroyed && !secret.destroyed && MessageDigest.isEqual(bytes, secret.bytes);
+        if (!(other instanceof SecretValue secret)) {
+            return false;
+        }
+        // one lock at a time: holding both would deadlock a.equals(b) against b.equals(a)
+        byte[] mine = liveCopyOrNull();
+        byte[] theirs = secret.liveCopyOrNull();
+        boolean equal = mine != null && theirs != null && MessageDigest.isEqual(mine, theirs);
+        if (mine != null) {
+            clear(mine);
+        }
+        if (theirs != null) {
+            clear(theirs);
+        }
+        return equal;
+    }
+
+    /** A copy of the bytes for a comparison, or null when the value was destroyed; the caller clears it. */
+    private synchronized byte @Nullable [] liveCopyOrNull() {
+        return destroyed ? null : bytes.clone();
     }
 
     /** The length only, so the hash code tells nothing about the bytes. */
