@@ -5,6 +5,7 @@ package io.github.jaeseongs95.commons.migration;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
+import org.checkerframework.checker.tainting.qual.Untainted;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 
@@ -16,7 +17,7 @@ class MigrationTargetTest {
         "app, expand_history, db/expand, app.expand_history, expand_history_progress",
         "other, contract_history, db/contract, other.contract_history, contract_history_progress"
     })
-    void aHistoryKeepsItsSchemaItsTablesAndTheFolderOfItsScripts(String schema, String table, String location, String qualified, String progress) {
+    void aHistoryKeepsItsSchemaItsTablesAndTheFolderOfItsScripts(@Untainted String schema, @Untainted String table, String location, String qualified, String progress) {
         MigrationTarget target = new MigrationTarget(schema, table, location);
         assertEquals(schema, target.schema());
         assertEquals(table, target.table());

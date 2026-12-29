@@ -7,13 +7,14 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.time.Duration;
 import java.util.Arrays;
+import java.util.Objects;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.locks.LockSupport;
 import java.util.function.UnaryOperator;
 
 import lombok.extern.slf4j.Slf4j;
-import org.jspecify.annotations.NonNull;
+import org.jspecify.annotations.Nullable;
 
 import io.github.jaeseongs95.commons.base.SafeFailure;
 
@@ -52,6 +53,11 @@ public final class ProcessOutput {
      * @param logTruncated whether the stream's log file did not take all of them
      */
     public record Kept(byte[] head, byte[] tail, long total, boolean logTruncated) {
+        public Kept {
+            Objects.requireNonNull(head, "head");
+            Objects.requireNonNull(tail, "tail");
+        }
+
         @Override public boolean equals(Object other) {
             return other instanceof Kept(var thatHead, var thatTail, var thatTotal, var thatLogTruncated) && Arrays.equals(head, thatHead) && Arrays.equals(tail, thatTail)
                     && total == thatTotal && logTruncated == thatLogTruncated;
@@ -62,8 +68,8 @@ public final class ProcessOutput {
             result = 31 * result + Long.hashCode(total);
             return 31 * result + Boolean.hashCode(logTruncated);
         }
-        @Override public @NonNull String toString() {
-            return "Kept[headLength=" + (head == null ? "null" : head.length) + ", tailLength=" + (tail == null ? "null" : tail.length)
+        @Override public String toString() {
+            return "Kept[headLength=" + head.length + ", tailLength=" + tail.length
                     + ", total=" + total + ", logTruncated=" + logTruncated + "]";
         }
 
@@ -151,13 +157,13 @@ public final class ProcessOutput {
         private final InputStream source;
         private final LogFile log;
         /** Completes when the reader has left the stream and closed it (at the request of {@link #finish(UnaryOperator)}, or on an error, or at the end of the stream). */
-        private final CompletableFuture<Void> ended = new CompletableFuture<>();
+        private final CompletableFuture<@Nullable Void> ended = new CompletableFuture<>();
         private final Thread reader;
         private volatile Phase phase = Phase.READING;
         private final byte[] head = new byte[StreamOutput.HEAD_BYTES];
         private int headLength;
         /** The last bytes after the head, a ring of {@value StreamOutput#TAIL_BYTES}; made when the first byte past the head is read. */
-        private byte[] ring;
+        private byte @Nullable [] ring;
         private int ringLength;
         /** Where the next byte goes in the ring. */
         private int ringPosition;
@@ -243,7 +249,7 @@ public final class ProcessOutput {
 
         synchronized Kept kept() {
             byte[] tail;
-            if (ringLength == 0) {
+            if (ring == null || ringLength == 0) {
                 tail = new byte[0];
             } else if (ringLength < ring.length) {
                 tail = Arrays.copyOf(ring, ringLength);

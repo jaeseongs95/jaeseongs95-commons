@@ -9,6 +9,7 @@ import java.util.function.Function;
 
 import lombok.AccessLevel;
 import lombok.NoArgsConstructor;
+import org.jspecify.annotations.Nullable;
 
 /**
  * How this system treats letter case in the name of an environment variable, and the one way to look a variable up by name.
@@ -35,7 +36,7 @@ public final class EnvironmentNames {
      * @param environment the environment as the JDK hands it over, keyed by the spelling it was written with
      * @param lookup the system's lookup of a variable by name ({@link System#getenv(String)})
      */
-    public static boolean ignoresCase(Map<String, String> environment, Function<String, String> lookup) {
+    public static boolean ignoresCase(Map<String, String> environment, Function<String, ? extends @Nullable String> lookup) {
         for (String name : environment.keySet().stream().sorted().toList()) {
             String swapped = swapCase(name);
             if (swapped.equals(name) || environment.containsKey(swapped)) {

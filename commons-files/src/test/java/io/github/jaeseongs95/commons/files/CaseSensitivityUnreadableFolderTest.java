@@ -17,11 +17,13 @@ import java.nio.file.Path;
 import java.nio.file.spi.FileSystemProvider;
 import java.util.Iterator;
 
+import org.jspecify.annotations.NullMarked;
 import org.junit.jupiter.api.Test;
 
 /** A folder that opens and then cannot be read on: the failure comes out of the iteration, not out of the opening, and the probe answers that it does not know. */
 class CaseSensitivityUnreadableFolderTest {
     /** The entries of a folder whose first read fails. */
+    @NullMarked
     private static final class FailingEntries implements DirectoryStream<Path>, Iterator<Path> {
         @Override
         public Iterator<Path> iterator() {

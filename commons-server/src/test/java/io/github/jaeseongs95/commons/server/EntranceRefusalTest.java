@@ -4,6 +4,7 @@
 package io.github.jaeseongs95.commons.server;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -68,7 +69,7 @@ class EntranceRefusalTest {
 
             filter.doFilter(request, response, chain);
 
-            assertEquals(null, chain.getRequest(), "the request goes no further, chunked: " + chunked);
+            assertNull(chain.getRequest(), "the request goes no further, chunked: " + chunked);
             assertEquals("close", response.getHeader("Connection"));
         }
         assertEquals(List.of(BodyGuardFilter.Reason.BODY_TOO_LARGE, BodyGuardFilter.Reason.BODY_TOO_LARGE), refused);

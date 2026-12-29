@@ -54,7 +54,7 @@ class ReleaseJarSignatureRefusalTest {
     @Test
     void entriesSignedByDifferentCertificatesAreRefused() throws Exception {
         Path first = release.signed("2.1.0");
-        Path second = other.signedAs(renamed(release.unsigned("2.1.0"), "b.txt"), "SECOND");
+        Path second = other.signedAs(renamed(release.unsigned("2.1.0")), "SECOND");
         Path merged = folder.resolve("merged.jar");
         try (JarFile one = new JarFile(first.toFile()); JarFile two = new JarFile(second.toFile())) {
             Manifest manifest = new Manifest(one.getManifest());
@@ -125,11 +125,11 @@ class ReleaseJarSignatureRefusalTest {
         assertTrue(refusal.getMessage().contains("2.1.0"), refusal.getMessage());
     }
 
-    /** An unsigned jar with the manifest of {@code source} and one entry of the given name. */
-    private static Path renamed(Path source, String name) throws IOException {
-        Path jar = folder.resolve("renamed-" + name + ".jar");
+    /** An unsigned jar with the manifest of {@code source} and one entry named {@code b.txt}. */
+    private static Path renamed(Path source) throws IOException {
+        Path jar = folder.resolve("renamed-b.txt.jar");
         try (JarFile file = new JarFile(source.toFile()); JarOutputStream out = new JarOutputStream(Files.newOutputStream(jar), file.getManifest())) {
-            out.putNextEntry(new JarEntry(name));
+            out.putNextEntry(new JarEntry("b.txt"));
             out.write("second".getBytes(StandardCharsets.UTF_8));
             out.closeEntry();
         }

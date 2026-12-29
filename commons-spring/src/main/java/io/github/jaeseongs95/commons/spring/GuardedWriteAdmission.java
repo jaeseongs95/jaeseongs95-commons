@@ -11,7 +11,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.aopalliance.aop.Advice;
 import org.aopalliance.intercept.MethodInterceptor;
 import org.aopalliance.intercept.MethodInvocation;
-import org.jspecify.annotations.NonNull;
+import org.jspecify.annotations.Nullable;
 import org.springframework.aop.Pointcut;
 import org.springframework.aop.support.AbstractPointcutAdvisor;
 import org.springframework.aop.support.annotation.AnnotationMatchingPointcut;
@@ -65,9 +65,9 @@ public final class GuardedWriteAdmission extends AbstractPointcutAdvisor impleme
     private final transient Pointcut pointcut = AnnotationMatchingPointcut.forMethodAnnotation(GuardedWrite.class);
     private final transient MethodInterceptor advice = this::admit;
     /** Whether the current thread has its turn: a guarded method it calls does not wait again. */
-    private final transient ThreadLocal<Boolean> admitted = new ThreadLocal<>();
-    private transient volatile Turns turns;
-    private transient BeanFactory beans;
+    private final transient ThreadLocal<@Nullable Boolean> admitted = new ThreadLocal<>();
+    private transient volatile @Nullable Turns turns;
+    private transient @Nullable BeanFactory beans;
 
     /**
      * The turns and how long one call waits for one, made at the first call from the settings of the context.
@@ -75,7 +75,7 @@ public final class GuardedWriteAdmission extends AbstractPointcutAdvisor impleme
      * @param resource what the business transaction manager binds to the thread while its transaction is open, or null when the context has no such manager (then any open
      *        transaction counts as the business one)
      */
-    private record Turns(Semaphore semaphore, long waitNanos, Object resource) {
+    private record Turns(Semaphore semaphore, long waitNanos, @Nullable Object resource) {
     }
 
     public GuardedWriteAdmission() {
@@ -83,21 +83,21 @@ public final class GuardedWriteAdmission extends AbstractPointcutAdvisor impleme
     }
 
     @Override
-    public void setBeanFactory(@NonNull BeanFactory beanFactory) {
+    public void setBeanFactory(BeanFactory beanFactory) {
         this.beans = beanFactory;
     }
 
     @Override
-    public @NonNull Pointcut getPointcut() {
+    public Pointcut getPointcut() {
         return pointcut;
     }
 
     @Override
-    public @NonNull Advice getAdvice() {
+    public Advice getAdvice() {
         return advice;
     }
 
-    private Object admit(MethodInvocation invocation) throws Throwable {
+    private @Nullable Object admit(MethodInvocation invocation) throws Throwable {
         if (Boolean.TRUE.equals(admitted.get())) {
             return invocation.proceed();
         }
@@ -120,7 +120,8 @@ public final class GuardedWriteAdmission extends AbstractPointcutAdvisor impleme
         if (!TransactionSynchronizationManager.isActualTransactionActive()) {
             return false;
         }
-        return current.resource() == null || TransactionSynchronizationManager.hasResource(current.resource());
+        Object resource = current.resource();
+        return resource == null || TransactionSynchronizationManager.hasResource(resource);
     }
 
     private static void waitForTurn(Turns current, MethodInvocation invocation) {
@@ -157,23 +158,26 @@ public final class GuardedWriteAdmission extends AbstractPointcutAdvisor impleme
     }
 
     private int permits() {
-        GuardedWriteProperties properties = beans == null ? null : beans.getBeanProvider(GuardedWriteProperties.class).getIfAvailable();
+        BeanFactory factory = beans;
+        GuardedWriteProperties properties = factory == null ? null : factory.getBeanProvider(GuardedWriteProperties.class).getIfAvailable();
         return properties == null ? 1 : properties.permits();
     }
 
-    private Object resource() {
-        if (beans == null || !beans.containsBean(TRANSACTION_MANAGER)) {
+    private @Nullable Object resource() {
+        BeanFactory factory = beans;
+        if (factory == null || !factory.containsBean(TRANSACTION_MANAGER)) {
             return null;
         }
-        return beans.getBean(TRANSACTION_MANAGER, PlatformTransactionManager.class) instanceof ResourceTransactionManager manager ? manager.getResourceFactory() : null;
+        return factory.getBean(TRANSACTION_MANAGER, PlatformTransactionManager.class) instanceof ResourceTransactionManager manager ? manager.getResourceFactory() : null;
     }
 
     /** The default time of the business transaction manager in nanoseconds, or -1 when it has none (the wait is then as unbounded as a transaction is). */
     private long waitNanos() {
-        if (beans == null || !beans.containsBean(TRANSACTION_MANAGER)) {
+        BeanFactory factory = beans;
+        if (factory == null || !factory.containsBean(TRANSACTION_MANAGER)) {
             return -1;
         }
-        PlatformTransactionManager manager = beans.getBean(TRANSACTION_MANAGER, PlatformTransactionManager.class);
+        PlatformTransactionManager manager = factory.getBean(TRANSACTION_MANAGER, PlatformTransactionManager.class);
         if (manager instanceof AbstractPlatformTransactionManager configured && configured.getDefaultTimeout() != TransactionDefinition.TIMEOUT_DEFAULT) {
             return TimeUnit.SECONDS.toNanos(configured.getDefaultTimeout());
         }

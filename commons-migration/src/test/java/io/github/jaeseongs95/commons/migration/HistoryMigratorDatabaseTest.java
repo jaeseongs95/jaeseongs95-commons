@@ -104,9 +104,9 @@ class HistoryMigratorDatabaseTest {
                 .query((row, _) -> row.getLong(1) + "/" + row.getInt(2) + " " + row.getString(3)).list();
     }
 
-    private Set<String> nullableColumns(String table) throws SQLException {
+    private Set<String> nullableColumns() throws SQLException {
         var metadata = connection.getMetaData();
-        String name = new SchemaMetadata(connection, SCHEMA).stored(table);
+        String name = new SchemaMetadata(connection, SCHEMA).stored("mig_full");
         String schema = new SchemaMetadata(connection, SCHEMA).stored(SCHEMA);
         boolean schemas = metadata.supportsSchemasInTableDefinitions();
         Set<String> columns = new java.util.HashSet<>();
@@ -153,7 +153,7 @@ class HistoryMigratorDatabaseTest {
         assertEquals(3, run(target, scripts));
 
         assertEquals(List.of("1/1 SUCCEEDED", "2/1 SUCCEEDED", "3/1 SUCCEEDED"), attempts(target));
-        assertEquals(Set.of("id not null", "title not null", "flag not null", "created null", "note null", "extra not null", "label not null"), nullableColumns("mig_full"));
+        assertEquals(Set.of("id not null", "title not null", "flag not null", "created null", "note null", "extra not null", "label not null"), nullableColumns());
         assertTrue(new SchemaMetadata(connection, SCHEMA).plainIndexesOf(new SchemaMetadata(connection, SCHEMA).stored("mig_full")).isEmpty(), "the index is dropped");
         String insert = "INSERT INTO commons_test.mig_full (id, title, extra) VALUES (?, ?, ?)";
         jdbc.sql(insert).params(2, "가".repeat(20), "y").update();

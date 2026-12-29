@@ -12,6 +12,7 @@ import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 import lombok.extern.slf4j.Slf4j;
+import org.jspecify.annotations.Nullable;
 
 import io.github.jaeseongs95.commons.base.SafeFailure;
 
@@ -22,7 +23,7 @@ import io.github.jaeseongs95.commons.base.SafeFailure;
 @Slf4j
 public final class BodyDeadline implements AutoCloseable {
     private final AtomicBoolean passed = new AtomicBoolean();
-    private final CompletableFuture<Void> read = new CompletableFuture<>();
+    private final CompletableFuture<@Nullable Void> read = new CompletableFuture<>();
 
     /**
      * Starts the time.

@@ -21,7 +21,6 @@ import java.nio.file.LinkOption;
 import java.nio.file.OpenOption;
 import java.nio.file.Path;
 import java.nio.file.PathMatcher;
-import java.nio.file.StandardOpenOption;
 import java.nio.file.WatchService;
 import java.nio.file.attribute.AclEntry;
 import java.nio.file.attribute.AclEntryType;
@@ -48,9 +47,8 @@ import org.jspecify.annotations.NonNull;
 /**
  * A file system with moments a test can use, over a real one: production code runs against the files of that one, and nothing changes but what a test asks for.
  *
- * <p>At the moment bytes are about to reach a file it records what that file looked like on disk (its size and whether only its owner may open it); it knows which files are open
- * through it; and a test can have something done right before a file is read or right after ({@link #beforeReading}, {@link #afterReading}). Each is taken at the instant itself and not
- * by polling, so a test has no timing of its own.
+ * <p>At the moment bytes are about to reach a file it records what that file looked like on disk (its size and whether only its owner may open it) and it knows which files are open
+ * through it. Each is taken at the instant itself and not by polling, so a test has no timing of its own.
  */
 public final class ObservedFileSystem {
     record Observation(String file, long sizeBefore, boolean ownerOnly, String access) {
@@ -62,17 +60,7 @@ public final class ObservedFileSystem {
     private final List<Observation> observations = new CopyOnWriteArrayList<>();
     private final List<String> open = new CopyOnWriteArrayList<>();
     private volatile boolean hardLinks = true;
-    private volatile Moment beforeReading = _ -> {
-    };
-    private volatile Moment afterReading = _ -> {
-    };
     private volatile UnaryOperator<BasicFileAttributes> seenAttributes = UnaryOperator.identity();
-
-    /** Something a test does to the files under this file system at one moment; {@code file} is the real path. */
-    @FunctionalInterface
-    public interface Moment {
-        void at(Path file) throws IOException;
-    }
 
     public ObservedFileSystem(FileSystem real) {
         this.real = real;
@@ -85,16 +73,6 @@ public final class ObservedFileSystem {
 
     List<Observation> observations() {
         return List.copyOf(observations);
-    }
-
-    /** From now on {@code moment} runs each time a file is opened to be read, before its first byte is. */
-    public void beforeReading(Moment moment) {
-        beforeReading = moment;
-    }
-
-    /** From now on {@code moment} runs each time a file that was read is closed. */
-    public void afterReading(Moment moment) {
-        afterReading = moment;
     }
 
     /** From now on every file's attributes are what {@code seen} makes of the real ones, as on a file system that keeps less of them. */
@@ -267,7 +245,6 @@ public final class ObservedFileSystem {
         private final class ObservedChannel implements SeekableByteChannel {
             private final Path file;
             private final SeekableByteChannel channel;
-            private final boolean reads;
 
             @Override
             public int read(ByteBuffer destination) throws IOException {
@@ -314,9 +291,6 @@ public final class ObservedFileSystem {
                 if (channel.isOpen()) {
                     channel.close();
                     open.remove(file.getFileName().toString());
-                    if (reads) {
-                        afterReading.at(file);
-                    }
                 }
             }
         }
@@ -324,11 +298,7 @@ public final class ObservedFileSystem {
         @Override
         public SeekableByteChannel newByteChannel(Path path, Set<? extends OpenOption> options, FileAttribute<?>... attributes) throws IOException {
             Path file = unwrap(path);
-            boolean reads = !options.contains(StandardOpenOption.WRITE) && !options.contains(StandardOpenOption.APPEND);
-            if (reads) {
-                beforeReading.at(file);
-            }
-            ObservedChannel channel = new ObservedChannel(file, delegate().newByteChannel(file, options, attributes), reads);
+            ObservedChannel channel = new ObservedChannel(file, delegate().newByteChannel(file, options, attributes));
             open.add(file.getFileName().toString());
             return channel;
         }

@@ -20,7 +20,6 @@ import javax.net.ssl.SSLParameters;
 
 import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
-import org.jspecify.annotations.NonNull;
 import org.springframework.boot.http.client.HttpClientSettings;
 import org.springframework.boot.http.client.HttpRedirects;
 import org.springframework.boot.http.client.JdkHttpClientBuilder;
@@ -61,7 +60,7 @@ public final class HeaderTimeoutHttpClient extends HttpClient {
     }
 
     @Override
-    public <T> @NonNull CompletableFuture<HttpResponse<T>> sendAsync(HttpRequest request, HttpResponse.BodyHandler<T> body) {
+    public <T> CompletableFuture<HttpResponse<T>> sendAsync(HttpRequest request, HttpResponse.BodyHandler<T> body) {
         return client.sendAsync(timed(request), body);
     }
 

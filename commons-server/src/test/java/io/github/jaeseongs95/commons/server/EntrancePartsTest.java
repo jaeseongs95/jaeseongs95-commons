@@ -9,6 +9,8 @@ import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.io.Serial;
+import java.lang.reflect.Proxy;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.security.SecureRandom;
@@ -30,6 +32,7 @@ import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.oauth2.jwt.Jwt;
 
 import io.github.jaeseongs95.commons.base.SecretValue;
+import jakarta.validation.ConstraintValidatorContext;
 
 /** The refusals of the entrance's small parts: what a text, a key of an attempt or a token must be. */
 class EntrancePartsTest {
@@ -128,6 +131,7 @@ class EntrancePartsTest {
     @Test
     void aCspNonceIsEighteenBytesOfTheGivenGeneratorInStandardBase64() {
         SecureRandom counting = new SecureRandom() {
+            @Serial
             private static final long serialVersionUID = 1L;
             private int draws;
 
@@ -171,14 +175,20 @@ class EntrancePartsTest {
     @Test
     void aSecretTextHasACharacterAndNoControlCharacter() {
         SecretTextValidator validator = new SecretTextValidator();
+        ConstraintValidatorContext context = (ConstraintValidatorContext) Proxy.newProxyInstance(
+                ConstraintValidatorContext.class.getClassLoader(),
+                new Class<?>[] {ConstraintValidatorContext.class},
+                (_, _, _) -> {
+                    throw new UnsupportedOperationException("validator must not call context");
+                });
 
-        assertTrue(validator.isValid(null, null), "an absent value is valid");
+        assertTrue(validator.isValid(null, context), "an absent value is valid");
         SecretValue plain = SecretValue.of("pass word 한é!");
-        assertTrue(validator.isValid(plain, null));
+        assertTrue(validator.isValid(plain, context));
         assertEquals("pass word 한é!", new String(plain.reveal()), "the check does not clear the value itself");
-        assertFalse(validator.isValid(SecretValue.fromJson(""), null));
+        assertFalse(validator.isValid(SecretValue.fromJson(""), context));
         for (String control : new String[] {"a\nb", "a\tb", "\u0000", "a\u007f", "a\u0085"}) {
-            assertFalse(validator.isValid(SecretValue.of(control), null), "U+" + Integer.toHexString(control.charAt(control.length() - 1)));
+            assertFalse(validator.isValid(SecretValue.of(control), context), "U+" + Integer.toHexString(control.charAt(control.length() - 1)));
         }
     }
 

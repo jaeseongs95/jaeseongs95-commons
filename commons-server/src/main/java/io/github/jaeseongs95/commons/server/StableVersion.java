@@ -9,8 +9,6 @@ import java.util.Optional;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-import org.jspecify.annotations.NonNull;
-
 /** A release version {@code major.minor.patch}, compared numerically. */
 public record StableVersion(BigInteger major, BigInteger minor, BigInteger patch) implements Comparable<StableVersion> {
     private static final Pattern STABLE = Pattern.compile("^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)$");
@@ -38,12 +36,12 @@ public record StableVersion(BigInteger major, BigInteger minor, BigInteger patch
     }
 
     @Override
-    public int compareTo(@NonNull StableVersion other) {
+    public int compareTo(StableVersion other) {
         return ORDER.compare(this, other);
     }
 
     @Override
-    public @NonNull String toString() {
+    public String toString() {
         return major + "." + minor + "." + patch;
     }
 }

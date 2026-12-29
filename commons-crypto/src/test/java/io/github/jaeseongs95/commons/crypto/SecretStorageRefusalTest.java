@@ -21,6 +21,7 @@ import java.util.Map;
 import com.google.common.jimfs.Configuration;
 import com.google.common.jimfs.Jimfs;
 
+import org.jspecify.annotations.NullMarked;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -69,37 +70,40 @@ class SecretStorageRefusalTest {
         Path keyFile = Files.write(work.resolve("data.key"), new byte[32]);
         IOException unreadable = new IOException("cannot read");
         LocalPrivateStorage real = new LocalPrivateStorage(".probe-");
-        PrivateStorage storage = new PrivateStorage() {
-            @Override
-            public void createFolder(Path folder) throws IOException {
-                real.createFolder(folder);
-            }
-
-            @Override
-            public void createFile(Path file) throws IOException {
-                real.createFile(file);
-            }
-
-            @Override
-            public Path createDraft(Path target) throws IOException {
-                return real.createDraft(target);
-            }
-
-            @Override
-            public void requireSafeFolder(Path folder) throws IOException {
-                real.requireSafeFolder(folder);
-            }
-
-            @Override
-            public SecretValue readSecret(Path file) throws IOException {
-                throw unreadable;
-            }
-        };
+        PrivateStorage storage = new UnreadableStorage(real, unreadable);
 
         SecretSealException failure = assertThrows(SecretSealException.class, () -> sealer(keyFile, storage).seal(NAME, PLAIN, Map.of()));
 
         assertEquals("SECRET_KEY_UNAVAILABLE", failure.code());
         assertEquals(unreadable, failure.getCause());
+    }
+
+    @NullMarked
+    private record UnreadableStorage(LocalPrivateStorage real, IOException unreadable) implements PrivateStorage {
+        @Override
+        public void createFolder(Path folder) throws IOException {
+            real.createFolder(folder);
+        }
+
+        @Override
+        public void createFile(Path file) throws IOException {
+            real.createFile(file);
+        }
+
+        @Override
+        public Path createDraft(Path target) throws IOException {
+            return real.createDraft(target);
+        }
+
+        @Override
+        public void requireSafeFolder(Path folder) throws IOException {
+            real.requireSafeFolder(folder);
+        }
+
+        @Override
+        public SecretValue readSecret(Path file) throws IOException {
+            throw unreadable;
+        }
     }
 
     @Test

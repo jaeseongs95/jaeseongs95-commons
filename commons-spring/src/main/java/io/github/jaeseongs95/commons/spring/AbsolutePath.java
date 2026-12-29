@@ -14,6 +14,7 @@ import jakarta.validation.Constraint;
 import jakarta.validation.ConstraintValidator;
 import jakarta.validation.ConstraintValidatorContext;
 import jakarta.validation.Payload;
+import org.jspecify.annotations.Nullable;
 
 /** A path that is absolute: a relative one means another place for every working folder. Null is for {@code @NotNull}. */
 @Documented
@@ -30,7 +31,7 @@ public @interface AbsolutePath {
     /** The check of {@link AbsolutePath}. */
     final class Check implements ConstraintValidator<AbsolutePath, Path> {
         @Override
-        public boolean isValid(Path value, ConstraintValidatorContext context) {
+        public boolean isValid(@Nullable Path value, ConstraintValidatorContext context) {
             return value == null || value.isAbsolute();
         }
     }

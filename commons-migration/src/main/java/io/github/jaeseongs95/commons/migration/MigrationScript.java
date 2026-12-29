@@ -18,7 +18,6 @@ import org.checkerframework.checker.tainting.qual.Untainted;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-import org.jspecify.annotations.NonNull;
 import org.springframework.core.io.Resource;
 import org.springframework.core.io.support.PathMatchingResourcePatternResolver;
 
@@ -30,6 +29,10 @@ import io.github.jaeseongs95.commons.crypto.TextDigests;
  * whether the jar was built from a checkout that wrote LF or CRLF line ends.
  */
 public record MigrationScript(long version, String file, byte[] bytes, String digest, String source) {
+    public MigrationScript {
+        Objects.requireNonNull(bytes, "bytes");
+    }
+
     @Override public boolean equals(Object other) {
         return other instanceof MigrationScript(long otherVersion, String otherFile, byte[] otherBytes, String otherDigest, String otherSource)
                 && version == otherVersion && Objects.equals(file, otherFile) && Arrays.equals(bytes, otherBytes) && Objects.equals(digest, otherDigest)
@@ -42,9 +45,8 @@ public record MigrationScript(long version, String file, byte[] bytes, String di
         hash = 31 * hash + Objects.hashCode(digest);
         return 31 * hash + Objects.hashCode(source);
     }
-    @Override public @NonNull String toString() {
-        return "MigrationScript[version=" + version + ", file=" + file + ", bytes=" + (bytes == null ? "null" : "<redacted>")
-                + ", digest=" + digest + ", source=" + source + "]";
+    @Override public String toString() {
+        return "MigrationScript[version=" + version + ", file=" + file + ", bytes=<redacted>, digest=" + digest + ", source=" + source + "]";
     }
 
     private static final Pattern NAME = Pattern.compile("^V(\\d+)__.+\\.sql$");

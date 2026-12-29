@@ -70,10 +70,10 @@ public final class FrozenValues {
     }
 
     private static @Nullable Object unwrap(Object value, UnaryOperator<@Nullable Object> transform) {
-        @Nullable Object current = value;
+        Object current = value;
         IdentityHashMap<Object, Boolean> seen = null;
         while (current != null) {
-            @Nullable Object next = transform.apply(current);
+            Object next = transform.apply(current);
             if (next == current) {
                 return current;
             }
@@ -99,31 +99,31 @@ public final class FrozenValues {
         }
     }
 
-    private static Map<Object, Object> freezeMapEntries(Map<?, ?> map, UnaryOperator<@Nullable Object> transform, IdentityHashMap<Object, Boolean> visiting) {
-        Map<Object, Object> copy = LinkedHashMap.newLinkedHashMap(map.size());
+    private static Map<@Nullable Object, @Nullable Object> freezeMapEntries(Map<?, ?> map, UnaryOperator<@Nullable Object> transform, IdentityHashMap<Object, Boolean> visiting) {
+        Map<@Nullable Object, @Nullable Object> copy = LinkedHashMap.newLinkedHashMap(map.size());
         map.forEach((key, item) -> copy.put(freeze(key, transform, visiting), freeze(item, transform, visiting)));
         return Collections.unmodifiableMap(copy);
     }
 
-    private static List<Object> freezeList(Collection<?> collection, UnaryOperator<@Nullable Object> transform, IdentityHashMap<Object, Boolean> visiting) {
-        List<Object> copy = new ArrayList<>(collection.size());
+    private static List<@Nullable Object> freezeList(Collection<?> collection, UnaryOperator<@Nullable Object> transform, IdentityHashMap<Object, Boolean> visiting) {
+        List<@Nullable Object> copy = new ArrayList<>(collection.size());
         for (Object item : collection) {
             copy.add(freeze(item, transform, visiting));
         }
         return Collections.unmodifiableList(copy);
     }
 
-    private static Set<Object> freezeSet(Set<?> set, UnaryOperator<@Nullable Object> transform, IdentityHashMap<Object, Boolean> visiting) {
-        Set<Object> copy = LinkedHashSet.newLinkedHashSet(set.size());
+    private static Set<@Nullable Object> freezeSet(Set<?> set, UnaryOperator<@Nullable Object> transform, IdentityHashMap<Object, Boolean> visiting) {
+        Set<@Nullable Object> copy = LinkedHashSet.newLinkedHashSet(set.size());
         for (Object item : set) {
             copy.add(freeze(item, transform, visiting));
         }
         return Collections.unmodifiableSet(copy);
     }
 
-    private static List<Object> freezeArray(Object array, UnaryOperator<@Nullable Object> transform, IdentityHashMap<Object, Boolean> visiting) {
+    private static List<@Nullable Object> freezeArray(Object array, UnaryOperator<@Nullable Object> transform, IdentityHashMap<Object, Boolean> visiting) {
         int length = Array.getLength(array);
-        List<Object> copy = new ArrayList<>(length);
+        List<@Nullable Object> copy = new ArrayList<>(length);
         for (int index = 0; index < length; index++) {
             copy.add(freeze(Array.get(array, index), transform, visiting));
         }

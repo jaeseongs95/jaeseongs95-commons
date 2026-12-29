@@ -10,6 +10,7 @@ import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 
 import lombok.extern.slf4j.Slf4j;
+import org.jspecify.annotations.Nullable;
 
 import io.github.jaeseongs95.commons.base.SafeFailure;
 
@@ -24,7 +25,7 @@ import io.github.jaeseongs95.commons.base.SafeFailure;
 @Slf4j
 public final class LogFile implements AutoCloseable {
     private final long limit;
-    private OutputStream out;
+    private @Nullable OutputStream out;
     private long written;
     private boolean truncated;
 

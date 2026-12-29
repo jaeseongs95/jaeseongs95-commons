@@ -17,6 +17,7 @@ import java.util.EnumSet;
 
 import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
+import org.jspecify.annotations.Nullable;
 
 import io.github.jaeseongs95.commons.files.OwnerOnly;
 
@@ -31,7 +32,7 @@ final class ProcessScratch {
     private final Path directory;
     private final FileAttribute<?> fileAccess;
     private final OwnerOnly.Kind kind;
-    private final UserPrincipal owner;
+    private final @Nullable UserPrincipal owner;
 
     static ProcessScratch open(Path trustedRoot, String prefix) throws IOException {
         Path root = trustedRoot.toRealPath();

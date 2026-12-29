@@ -12,7 +12,6 @@ import java.time.ZoneOffset;
 import java.util.List;
 import java.util.TimeZone;
 
-import org.jspecify.annotations.NonNull;
 import org.springframework.core.convert.converter.Converter;
 import org.springframework.data.convert.ReadingConverter;
 import org.springframework.data.convert.WritingConverter;
@@ -76,7 +75,7 @@ public class UtcTimestampColumns {
     @WritingConverter
     static final class ToColumn implements Converter<Instant, LocalDateTime> {
         @Override
-        public LocalDateTime convert(@NonNull Instant instant) {
+        public LocalDateTime convert(Instant instant) {
             return Timestamps.toTimestamp(instant);
         }
     }

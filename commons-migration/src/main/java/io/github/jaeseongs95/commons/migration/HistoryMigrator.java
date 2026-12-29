@@ -583,7 +583,7 @@ public final class HistoryMigrator {
             jdbc.sql(query).query((RowCallbackHandler) row -> found.put(row.getString(1), row.getString(2)));
             return found;
         });
-        for (DdlSyntax.Column column : table.columnsOf(name, product.columnTypes(), defaults)) {
+        for (DdlSyntax.Column column : table.columnsOf(name, product.columnTypes(), defaults.orElse(null))) {
             if (identities.contains(column.name())) {
                 long next = nextIdentityValue(jdbc, product.ddl(), schema, name, column.name());
                 column = new DdlSyntax.Column(column.name(), column.definition().replaceFirst(

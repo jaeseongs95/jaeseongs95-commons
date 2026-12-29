@@ -6,6 +6,7 @@ package io.github.jaeseongs95.commons.process;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -91,7 +92,9 @@ class ToolProcessErrorPathsTest {
                 .withEnvironment(loaderVariables());
         ToolProcess.Finished done = assertInstanceOf(ToolProcess.Finished.class, run(request, scratchHome));
         assertEquals(0, done.exitCode());
-        assertEquals("<unset>", new String(done.output(), StandardCharsets.UTF_8));
+        byte[] output = done.output();
+        assertNotNull(output);
+        assertEquals("<unset>", new String(output, StandardCharsets.UTF_8));
     }
 
     @Test
@@ -143,7 +146,7 @@ class ToolProcessErrorPathsTest {
         }
         Awaiting.answer(() -> {
             try {
-                ended.output().read();
+                assertEquals(-1, ended.output().read());
                 return Optional.empty();
             } catch (IOException closed) {
                 return Optional.of(closed);

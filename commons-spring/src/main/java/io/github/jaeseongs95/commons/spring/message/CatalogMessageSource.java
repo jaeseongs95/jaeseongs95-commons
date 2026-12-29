@@ -16,7 +16,6 @@ import java.util.TreeMap;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Predicate;
 
-import org.jspecify.annotations.NonNull;
 import org.jspecify.annotations.Nullable;
 import org.springframework.context.MessageSource;
 import org.springframework.core.io.Resource;
@@ -81,29 +80,29 @@ public final class CatalogMessageSource extends AbstractMessageSource {
 
     /** The default message of a caller is a finished text and no pattern. */
     @Override
-    protected String renderDefaultMessage(@NonNull String defaultMessage, Object @Nullable [] args, @Nullable Locale locale) {
+    protected String renderDefaultMessage(String defaultMessage, Object @Nullable [] args, @Nullable Locale locale) {
         return defaultMessage;
     }
 
     /** The compiled pattern of the sentence alone, with its arguments in the order of {@code CatalogPattern.names()}; the wordings they pick are {@link #getMessageInternal}'s. */
     @Override
-    protected @Nullable MessageFormat resolveCode(@NonNull String code, @Nullable Locale locale) {
+    protected @Nullable MessageFormat resolveCode(String code, @Nullable Locale locale) {
         Sentence sentence = sentence(code, locale);
         return sentence == null ? null : compiled(languageOf(locale), sentence.pattern());
     }
 
     /** One catalog key: its pattern and the wordings its arguments pick (argument name, then selector). */
-    private record Sentence(String key, CatalogPattern pattern, Map<String, Map<String, CatalogPattern>> wordings) {
+    private record Sentence(String key, CatalogPattern pattern, @Nullable Map<String, Map<String, CatalogPattern>> wordings) {
     }
 
-    private Sentence sentence(String code, Locale locale) {
+    private @Nullable Sentence sentence(String code, @Nullable Locale locale) {
         String language = languageOf(locale);
         Sentence sentence = catalog(language).get(code);
         return sentence != null || language.equals(SOURCE.getLanguage()) ? sentence : catalog(SOURCE.getLanguage()).get(code);
     }
 
     /** The language a locale is answered in: its own when it has a catalog, English when it has none (numbers and all). */
-    private String languageOf(Locale locale) {
+    private String languageOf(@Nullable Locale locale) {
         String language = locale == null || locale.getLanguage().isEmpty() ? SOURCE.getLanguage() : locale.getLanguage();
         return catalog(language).isEmpty() ? SOURCE.getLanguage() : language;
     }
@@ -196,25 +195,25 @@ public final class CatalogMessageSource extends AbstractMessageSource {
         return sentences;
     }
 
-    private static Map<String, Object> parameters(Object[] args) {
+    private static Map<String, @Nullable Object> parameters(Object @Nullable [] args) {
         if (args != null && args.length == 1 && args[0] instanceof Map<?, ?> named) {
-            Map<String, Object> parameters = new HashMap<>();
+            Map<String, @Nullable Object> parameters = new HashMap<>();
             named.forEach((name, value) -> parameters.put(String.valueOf(name), value));
             return parameters;
         }
-        Map<String, Object> positional = new HashMap<>();
+        Map<String, @Nullable Object> positional = new HashMap<>();
         for (int index = 0; args != null && index < args.length; index++) {
             positional.put(Integer.toString(index), args[index]);
         }
         return positional;
     }
 
-    private String format(String language, Sentence sentence, Map<String, Object> parameters) {
+    private String format(String language, Sentence sentence, Map<String, @Nullable Object> parameters) {
         return format(language, sentence.key(), sentence.pattern(), sentence.wordings(), parameters);
     }
 
-    private String format(String language, String key, CatalogPattern pattern, Map<String, Map<String, CatalogPattern>> wordings, Map<String, Object> parameters) {
-        Object[] arguments = new Object[pattern.names().size()];
+    private String format(String language, String key, CatalogPattern pattern, @Nullable Map<String, Map<String, CatalogPattern>> wordings, Map<String, @Nullable Object> parameters) {
+        @Nullable Object[] arguments = new @Nullable Object[pattern.names().size()];
         for (int index = 0; index < arguments.length; index++) {
             String name = pattern.names().get(index);
             Map<String, CatalogPattern> choices = wordings == null ? null : wordings.get(name);
@@ -246,7 +245,7 @@ public final class CatalogMessageSource extends AbstractMessageSource {
     }
 
     /** The text a value picks a wording by. */
-    private static String selector(Object value) {
+    private static String selector(@Nullable Object value) {
         return switch (value) {
             case null -> OTHER;
             case Enum<?> constant -> constant.name();

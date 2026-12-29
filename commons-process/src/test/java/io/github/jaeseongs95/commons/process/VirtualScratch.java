@@ -67,7 +67,7 @@ final class VirtualScratch {
     Set<PosixFilePermission> createdDirPermissions = PosixFilePermissions.fromString("rwx------");
     Set<PosixFilePermission> createdFilePermissions = PosixFilePermissions.fromString("rw-------");
     /** A Unix mode, written the way the system writes it: in octal digits. */
-    int ancestorUnixMode = Integer.parseInt("0755", 8);
+    final int ancestorUnixMode = Integer.parseInt("0755", 8);
     boolean unixModeUnsupported;
     boolean failAtomicCreateDir;
     boolean failAtomicCreateFile;

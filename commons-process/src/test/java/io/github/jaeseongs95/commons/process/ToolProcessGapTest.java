@@ -14,7 +14,6 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
 
@@ -110,7 +109,8 @@ public class ToolProcessGapTest {
                 .withInput("keep-open".getBytes(StandardCharsets.UTF_8));
         try {
             ToolProcess.Finished done = assertInstanceOf(ToolProcess.Finished.class, run(request, scratchHome));
-            assertEquals(0, done.exitCode(), () -> new String(done.output(), StandardCharsets.UTF_8));
+            byte[] output = done.output();
+            assertEquals(0, done.exitCode(), () -> output == null ? "<null>" : new String(output, StandardCharsets.UTF_8));
             boolean posix = java.nio.file.FileSystems.getDefault().supportedFileAttributeViews().contains("posix");
             if (!posix) {
                 // Windows does not delete a file another process holds open: the run left the scratch files the grandchild holds for later instead of failing.

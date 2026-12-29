@@ -7,6 +7,8 @@ import java.time.Duration;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 
+import org.jspecify.annotations.Nullable;
+
 /**
  * The one deadline of the stop of a program that runs processes. The stop is made of several waits in several components (one that ends the
  * programs and their output, one that records the ones that ended); each of them waiting for a time of its own would add up, and whoever asked for the stop gives
@@ -18,7 +20,7 @@ import java.util.concurrent.atomic.AtomicReference;
 public class StopDeadline {
     private final Duration total;
     /** The moment ({@link System#nanoTime()}) the stop must be over; null while no stop has begun. */
-    private final AtomicReference<Long> moment = new AtomicReference<>();
+    private final AtomicReference<@Nullable Long> moment = new AtomicReference<>();
 
     /** @param total how long a stop may take from the time it is armed */
     public StopDeadline(Duration total) {

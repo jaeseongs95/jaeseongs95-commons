@@ -39,6 +39,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 class ProcessOutputTest {
     private static final int MEMORY = StreamOutput.HEAD_BYTES + StreamOutput.TAIL_BYTES;
     private static final long BIG = 64L * 1024 * 1024;
+    private static final String LAST_LINE = "the command's last line";
     private static final AtomicInteger FILES = new AtomicInteger();
 
     @Test
@@ -163,8 +164,8 @@ class ProcessOutputTest {
         private final AtomicInteger parkedReads = new AtomicInteger();
         private volatile boolean closed;
 
-        SilentPipe(String given) {
-            this.given = new ByteArrayInputStream(given.getBytes(StandardCharsets.UTF_8));
+        SilentPipe() {
+            this.given = new ByteArrayInputStream(LAST_LINE.getBytes(StandardCharsets.UTF_8));
         }
 
         @Override
@@ -265,13 +266,13 @@ class ProcessOutputTest {
 
     @Test
     void aPipeThatAProcessHoldsOpenAndWritesNothingToIsReadAndClosedAndNoReaderWaitsOnIt() throws IOException {
-        SilentPipe silent = new SilentPipe("the command's last line");
+        SilentPipe silent = new SilentPipe();
         try {
             ProcessOutput output = output(silent, new ByteArrayInputStream(new byte[0]), Duration.ofSeconds(1));
 
             output.finish(UnaryOperator.identity());
 
-            assertEquals("the command's last line", new String(joined(output.stdout()), StandardCharsets.UTF_8), "what was in the pipe when the command ended is kept");
+            assertEquals(LAST_LINE, new String(joined(output.stdout()), StandardCharsets.UTF_8), "what was in the pipe when the command ended is kept");
             assertTrue(silent.closed(), "the reader closed the pipe it read, so the process that holds it gets a broken pipe");
             assertEquals(0, silent.parkedReads(), "no read was made that waits for a process that writes nothing: such a read does not end and holds the thread and the pipe");
         } finally {
@@ -463,7 +464,7 @@ class ProcessOutputTest {
 
             output.finish(UnaryOperator.identity());
 
-            assertEquals("the command's last line", new String(joined(output.stdout()), StandardCharsets.UTF_8));
+            assertEquals(LAST_LINE, new String(joined(output.stdout()), StandardCharsets.UTF_8));
             assertEquals(0, output.stdout().omitted());
             assertTrue(ProcessHandle.of(holder).map(ProcessHandle::isAlive).orElse(false), "the holder is not touched by the output: nothing here looked for it");
 

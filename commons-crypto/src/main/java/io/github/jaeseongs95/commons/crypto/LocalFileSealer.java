@@ -19,6 +19,7 @@ import java.util.TreeMap;
 import java.util.regex.Pattern;
 
 import lombok.extern.slf4j.Slf4j;
+import org.jspecify.annotations.Nullable;
 
 import javax.crypto.Cipher;
 import javax.crypto.spec.GCMParameterSpec;
@@ -194,7 +195,7 @@ public final class LocalFileSealer implements SecretSealer {
         }
     }
 
-    private byte[] readKey() {
+    private byte @Nullable [] readKey() {
         if (!Files.exists(keyFile, LinkOption.NOFOLLOW_LINKS)) {
             return null;
         }

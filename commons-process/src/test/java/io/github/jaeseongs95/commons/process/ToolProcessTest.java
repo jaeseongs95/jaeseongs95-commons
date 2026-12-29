@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
@@ -105,7 +106,9 @@ class ToolProcessTest {
     }
 
     private static String text(ToolProcess.Finished done) {
-        return new String(done.output(), StandardCharsets.UTF_8);
+        byte[] output = done.output();
+        assertNotNull(output);
+        return new String(output, StandardCharsets.UTF_8);
     }
 
     private static long pid(Path file) throws IOException {
@@ -195,7 +198,9 @@ class ToolProcessTest {
         long size = 8L * 1024 * 1024;
         ToolProcess.Finished done = finished(run(request(ToolProcess.Stderr.DISCARD, LONG, "flood", Long.toString(size))));
         assertEquals(0, done.exitCode());
-        assertEquals(size, done.output().length);
+        byte[] output = done.output();
+        assertNotNull(output);
+        assertEquals(size, output.length);
     }
 
     @Test
@@ -210,7 +215,9 @@ class ToolProcessTest {
     @ValueSource(longs = {0, 10})
     void anOutputOverTheLimitWhenTheToolEndsIsOverflowedAndOneAtTheLimitIsNot(long limit) throws Exception {
         assertEquals(new ToolProcess.Overflowed(), run(request(ToolProcess.Stderr.DISCARD, LONG, "flood", Long.toString(limit + 1)).limitedTo(limit)));
-        assertEquals(limit, finished(run(request(ToolProcess.Stderr.DISCARD, LONG, "flood", Long.toString(limit)).limitedTo(limit))).output().length);
+        byte[] output = finished(run(request(ToolProcess.Stderr.DISCARD, LONG, "flood", Long.toString(limit)).limitedTo(limit))).output();
+        assertNotNull(output);
+        assertEquals(limit, output.length);
     }
 
     @Test
@@ -245,7 +252,9 @@ class ToolProcessTest {
     void aToolWithoutInputSeesTheEndOfItAtOnce() throws Exception {
         ToolProcess.Finished done = finished(run(request(ToolProcess.Stderr.DISCARD, LONG, "echo-input")));
         assertEquals(0, done.exitCode());
-        assertEquals(0, done.output().length);
+        byte[] output = done.output();
+        assertNotNull(output);
+        assertEquals(0, output.length);
     }
 
     @Test

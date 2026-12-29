@@ -91,6 +91,7 @@ final class ScriptTranslator {
     private static final Pattern DROP_COLUMNS = Pattern.compile("(?s)ALTER\\s+TABLE\\s+([\\w.]+)\\s+(DROP\\s+COLUMN\\s.*)");
     private static final Pattern SET_NOT_NULL = Pattern.compile("(?s)ALTER\\s+TABLE\\s+([\\w.]+)\\s+ALTER\\s+COLUMN\\s+(\\w+)\\s+SET\\s+NOT\\s+NULL");
     private static final Pattern ONE_DROP = Pattern.compile("DROP\\s+COLUMN\\s+(\\w+)");
+    private static final Pattern PLAIN_VARCHAR = Pattern.compile("\\bVARCHAR\\((\\d+)\\)");
 
     private final ColumnTypes types;
     private final DdlSyntax ddl;
@@ -102,9 +103,12 @@ final class ScriptTranslator {
     ScriptTranslator(ColumnTypes types, DdlSyntax ddl, Set<String> personTextColumns) {
         this.types = types;
         this.ddl = ddl;
-        // (?!) matches nothing: with no column named, no VARCHAR takes the optional name before it.
-        String names = personTextColumns.isEmpty() ? "(?!)" : personTextColumns.stream().sorted().map(Pattern::quote).collect(Collectors.joining("|"));
-        this.varchar = Pattern.compile("(\\b(?:" + names + ")\\s+)?\\bVARCHAR\\((\\d+)\\)");
+        this.varchar = personTextColumns.isEmpty() ? PLAIN_VARCHAR : varcharWithPersonColumns(personTextColumns);
+    }
+
+    private static Pattern varcharWithPersonColumns(Set<String> personTextColumns) {
+        String names = personTextColumns.stream().sorted().map(Pattern::quote).collect(Collectors.joining("|"));
+        return Pattern.compile("(\\b(?:" + names + ")\\s+)?\\bVARCHAR\\((\\d+)\\)");
     }
 
     /** The script as the database takes it, except its {@code DROP COLUMN} statements. */
@@ -174,12 +178,13 @@ final class ScriptTranslator {
             spelled = CASCADE.matcher(spelled).replaceAll("");
         }
         return replace(varchar, spelled, found -> {
-            int characters = Integer.parseInt(found.group(2));
-            String type = found.group(1) == null ? types.textType(characters) : types.personTextType(characters);
+            String prefix = found.groupCount() == 1 ? null : found.group(1);
+            int characters = Integer.parseInt(found.group(found.groupCount() == 1 ? 1 : 2));
+            String type = prefix == null ? types.textType(characters) : types.personTextType(characters);
             if (type.equals("VARCHAR(" + characters + ")")) {
                 return found.group();
             }
-            return found.group(1) == null ? type : found.group(1) + type;
+            return prefix == null ? type : prefix + type;
         });
     }
 

@@ -20,6 +20,7 @@ import java.util.stream.Stream;
 
 import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
+import org.jspecify.annotations.NullMarked;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -34,6 +35,7 @@ class ProcessTreeTest {
     private static final Instant T0 = Instant.parse("2026-12-06T00:00:00Z");
 
     /** The processes of one case, with the lookups {@link ProcessTree} makes of them (as the JDK makes them of the operating system's). */
+    @NullMarked
     @RequiredArgsConstructor(access = AccessLevel.PRIVATE)
     private static final class World implements ProcessTree.Processes {
         private final List<Fake> processes = new ArrayList<>();

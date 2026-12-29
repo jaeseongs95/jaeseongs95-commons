@@ -22,6 +22,7 @@ import java.util.Set;
 import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.RequiredArgsConstructor;
+import org.jspecify.annotations.Nullable;
 
 import io.github.jaeseongs95.commons.base.SecretValue;
 import io.github.jaeseongs95.commons.files.AtomicFiles;
@@ -47,7 +48,7 @@ import io.github.jaeseongs95.commons.files.OwnerOnly.Kind;
  */
 public final class LocalPrivateStorage implements PrivateStorage {
     /** The owner that an access list names, once it is known: it is the same for the life of the process. */
-    private volatile UserPrincipal resolved;
+    private volatile @Nullable UserPrincipal resolved;
 
     private final String ownerProbePrefix;
 
@@ -154,7 +155,7 @@ public final class LocalPrivateStorage implements PrivateStorage {
         @Getter
         private final Path file;
         private final Kind kind;
-        private final UserPrincipal owner;
+        private final @Nullable UserPrincipal owner;
 
         /** Creates one new launch record using the verified lifecycle owner, never changing an existing file. */
         public Object createLaunchRecord(Path record) throws IOException {
@@ -214,7 +215,7 @@ public final class LocalPrivateStorage implements PrivateStorage {
         }
     }
 
-    private void createLifecycleObject(Path path, boolean directory, Kind kind, UserPrincipal owner, LifecycleCheck check, boolean allowExisting) throws IOException {
+    private void createLifecycleObject(Path path, boolean directory, Kind kind, @Nullable UserPrincipal owner, LifecycleCheck check, boolean allowExisting) throws IOException {
         FileAttribute<?> attribute = directory ? OwnerOnly.folderAccess(kind, owner) : OwnerOnly.fileAccess(kind, owner);
         check.check();
         try {
@@ -275,7 +276,7 @@ public final class LocalPrivateStorage implements PrivateStorage {
      * folder this call is about to create in ({@link OwnerOnly#ownerOfNewFiles}); resolved once. Permission bits name no account, so a file store that has them is never asked. When
      * no folder of the path exists the owner is not known: PRIVATE_STORAGE_USER_UNKNOWN, and nothing is created.
      */
-    private UserPrincipal ownerFor(Kind kind, Path path) throws IOException {
+    private @Nullable UserPrincipal ownerFor(Kind kind, Path path) throws IOException {
         if (kind != Kind.ACL) {
             return null;
         }

@@ -65,9 +65,10 @@ class AtomicFilesTest {
 
     @Test
     void aRelativeTargetGetsItsDraftInTheWorkingDirectory() throws IOException {
-        Path draft = AtomicFiles.createDraft(Path.of("settings.json"));
+        Path target = Path.of("settings.json");
+        Path draft = AtomicFiles.createDraft(target);
         try {
-            assertEquals(Path.of("settings.json").toAbsolutePath().getParent(), draft.toAbsolutePath().getParent());
+            assertEquals(target.toAbsolutePath().getParent(), draft.toAbsolutePath().getParent());
         } finally {
             Files.delete(draft);
         }

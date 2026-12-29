@@ -6,6 +6,8 @@ package io.github.jaeseongs95.commons.crypto;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -115,9 +117,9 @@ class SegmentFilesTest {
         for (SegmentException failure : Arrays.asList(assertThrows(SegmentException.class, () -> cipher.seal(wrongSize, STORAGE_KEY, 0, false, new byte[1])),
                 assertThrows(SegmentException.class, () -> cipher.open(wrongSize, STORAGE_KEY, 0, false, body)))) {
             assertEquals(SegmentFailure.CIPHER_FAILED, failure.failure());
-            assertEquals(null, failure.reason());
+            assertNull(failure.reason());
             assertEquals("CIPHER_FAILED", failure.getMessage());
-            assertTrue(failure.getCause() instanceof java.security.InvalidKeyException, String.valueOf(failure.getCause()));
+            assertInstanceOf(java.security.InvalidKeyException.class, failure.getCause());
         }
     }
 
