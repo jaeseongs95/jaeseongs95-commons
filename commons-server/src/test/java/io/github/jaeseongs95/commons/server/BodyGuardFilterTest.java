@@ -101,9 +101,14 @@ class BodyGuardFilterTest {
 
     @Test
     void aRequestWithoutABodyNeedsNoContentType() throws ServletException, IOException {
+        // The mock declares no length for it, so the filter reads it to see that there is no body.
         MockHttpServletRequest request = new MockHttpServletRequest("GET", "/api");
 
-        assertSame(request, passed(request, new MockHttpServletResponse()));
+        HttpServletRequest forwarded = passed(request, new MockHttpServletResponse());
+
+        assertEquals(0, forwarded.getContentLengthLong());
+        assertEquals(-1, forwarded.getInputStream().read());
+        assertTrue(reasons.isEmpty());
     }
 
     @Test

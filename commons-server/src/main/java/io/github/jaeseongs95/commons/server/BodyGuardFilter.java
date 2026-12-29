@@ -27,8 +27,9 @@ import jakarta.servlet.http.HttpServletRequestWrapper;
 import jakarta.servlet.http.HttpServletResponse;
 
 /**
- * The check of a request's body: a body is UTF-8 JSON and within one resource-protection limit; only an accepted request reads it. A refusal closes the connection, because a refused
- * request's body is not read, and is answered by the {@link Refusals} given.
+ * The check of a request's body: a body is UTF-8 JSON and within one resource-protection limit. A body of declared length is judged by its headers, unread. A body of undeclared length
+ * (chunked, or an HTTP/2 request without Content-Length, which has no Transfer-Encoding either) is judged by reading it, at most one byte past the limit. A refusal closes the
+ * connection, because a refused request's body is not read to its end, and is answered by the {@link Refusals} given.
  */
 @Slf4j
 public final class BodyGuardFilter extends OncePerRequestFilter {
@@ -43,16 +44,23 @@ public final class BodyGuardFilter extends OncePerRequestFilter {
         void refuse(HttpServletRequest request, HttpServletResponse response, HttpStatusCode status, Reason reason);
     }
 
+    /** The largest limit: one byte more is read, and that array must not exceed the JVM's largest, {@code Integer.MAX_VALUE - 8}. */
+    private static final int MAX_LIMIT = Integer.MAX_VALUE - 9;
+
     private final long maxBodyBytes;
     private final Set<String> unguardedPaths;
     private final Refusals refusals;
 
     /**
-     * @param maxBodyBytes   the largest body that is accepted
+     * @param maxBodyBytes   the largest body that is accepted, from 0 to {@code Integer.MAX_VALUE - 9}
      * @param unguardedPaths the exact request URIs that pass without this check, because each has a bounded body guard of its own
      * @param refusals       answers a refused request
+     * @throws IllegalArgumentException when {@code maxBodyBytes} is outside its range
      */
     public BodyGuardFilter(long maxBodyBytes, Set<String> unguardedPaths, Refusals refusals) {
+        if (maxBodyBytes < 0 || maxBodyBytes > MAX_LIMIT) {
+            throw new IllegalArgumentException("maxBodyBytes must be from 0 to " + MAX_LIMIT + ": " + maxBodyBytes);
+        }
         this.maxBodyBytes = maxBodyBytes;
         this.unguardedPaths = Set.copyOf(unguardedPaths);
         this.refusals = Objects.requireNonNull(refusals, "refusals");
@@ -66,26 +74,32 @@ public final class BodyGuardFilter extends OncePerRequestFilter {
             return;
         }
         HttpServletRequest forwarded = request;
-        if (hasBody(request)) {
+        long declared = request.getContentLengthLong();
+        if (declared > 0) {
             if (!isUtf8Json(request.getContentType())) {
                 reject(request, response, HttpStatus.UNSUPPORTED_MEDIA_TYPE, Reason.CONTENT_TYPE_NOT_JSON);
                 return;
             }
-            long declared = request.getContentLengthLong();
             if (declared > maxBodyBytes) {
                 reject(request, response, HttpStatus.CONTENT_TOO_LARGE, Reason.BODY_TOO_LARGE);
                 return;
             }
-            if (declared < 0) {
-                // A chunked body's size is known only by reading it. Reading it here is what lets the answer be 413: past this filter the
-                // transport maps any read failure to 400 or 500.
-                byte[] body = request.getInputStream().readNBytes(Math.toIntExact(maxBodyBytes + 1));
+        } else if (declared < 0) {
+            // Whether there is a body, and its size, are known only by reading it. Reading it here is what lets the answer be 413: past this
+            // filter the transport maps any read failure to 400 or 500.
+            byte[] body = request.getInputStream().readNBytes((int) maxBodyBytes + 1);
+            if (body.length > 0) {
+                if (!isUtf8Json(request.getContentType())) {
+                    reject(request, response, HttpStatus.UNSUPPORTED_MEDIA_TYPE, Reason.CONTENT_TYPE_NOT_JSON);
+                    return;
+                }
                 if (body.length > maxBodyBytes) {
                     reject(request, response, HttpStatus.CONTENT_TOO_LARGE, Reason.BODY_TOO_LARGE);
                     return;
                 }
-                forwarded = new BufferedBodyRequest(request, body);
             }
+            // The stream is spent, so even an empty body is given on buffered.
+            forwarded = new BufferedBodyRequest(request, body);
         }
         chain.doFilter(forwarded, response);
     }
@@ -93,10 +107,6 @@ public final class BodyGuardFilter extends OncePerRequestFilter {
     private void reject(HttpServletRequest request, HttpServletResponse response, HttpStatusCode status, Reason reason) {
         response.setHeader("Connection", "close");
         refusals.refuse(request, response, status, reason);
-    }
-
-    private static boolean hasBody(HttpServletRequest request) {
-        return request.getContentLengthLong() > 0 || request.getHeader("Transfer-Encoding") != null;
     }
 
     private static boolean isUtf8Json(String contentType) {
@@ -114,7 +124,7 @@ public final class BodyGuardFilter extends OncePerRequestFilter {
         }
     }
 
-    /** A chunked request's body, already read and within the limit. */
+    /** A body of undeclared length, already read and within the limit. */
     private static final class BufferedBodyRequest extends HttpServletRequestWrapper {
         private final byte[] body;
 
