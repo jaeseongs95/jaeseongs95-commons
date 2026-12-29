@@ -114,6 +114,14 @@ public interface DdlSyntax {
     }
 
     /**
+     * A query of the columns of a table, each a row of its name and its default as SQL text (NULL for none), for a product whose driver does not answer the default as JDBC says:
+     * {@link java.sql.DatabaseMetaData#getColumns} gives {@code COLUMN_DEF} as SQL text, a text value in single quotes. Empty: that catalog answer is read. The names are the stored ones.
+     */
+    default Optional<@Untainted String> columnDefaultsQuery(@Untainted String schema, @Untainted String table) {
+        return Optional.empty();
+    }
+
+    /**
      * The statement that lets a row be written with its own value of the identity column, or ends that; empty where the product needs none. It is a session setting: run it as a
      * plain statement ({@link java.sql.Statement#execute}) on the connection that writes the rows. SQL Server runs a prepared statement in a batch of its own (sp_executesql), and
      * a SET made there ends with it (https://learn.microsoft.com/en-us/sql/relational-databases/system-stored-procedures/sp-executesql-transact-sql).

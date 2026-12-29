@@ -137,6 +137,9 @@ class HistoryMigratorDatabaseTest {
                         ALTER TABLE commons_test.mig_full ADD COLUMN extra ${text(10)}, ADD COLUMN amount INTEGER DEFAULT 5 NOT NULL;
                         UPDATE commons_test.mig_full SET extra = 'x';
                         ALTER TABLE commons_test.mig_full ALTER COLUMN extra SET NOT NULL;
+                        ALTER TABLE commons_test.mig_full ADD COLUMN label ${text(10)} DEFAULT 'it''s';
+                        UPDATE commons_test.mig_full SET label = 'it''s';
+                        ALTER TABLE commons_test.mig_full ALTER COLUMN label SET NOT NULL;
                         """),
                 script(3, """
                         ALTER TABLE commons_test.mig_full DROP COLUMN amount;
@@ -146,7 +149,7 @@ class HistoryMigratorDatabaseTest {
         assertEquals(3, run(target, scripts));
 
         assertEquals(List.of("1/1 SUCCEEDED", "2/1 SUCCEEDED", "3/1 SUCCEEDED"), attempts(target));
-        assertEquals(Set.of("id not null", "title not null", "flag not null", "created null", "note null", "extra not null"), nullableColumns("mig_full"));
+        assertEquals(Set.of("id not null", "title not null", "flag not null", "created null", "note null", "extra not null", "label not null"), nullableColumns("mig_full"));
         assertTrue(new SchemaMetadata(connection, SCHEMA).plainIndexesOf(new SchemaMetadata(connection, SCHEMA).stored("mig_full")).isEmpty(), "the index is dropped");
         String insert = "INSERT INTO commons_test.mig_full (id, title, extra) VALUES (?, ?, ?)";
         jdbc.sql(insert).params(2, "가".repeat(20), "y").update();
@@ -154,8 +157,9 @@ class HistoryMigratorDatabaseTest {
                 "the length of a column stays what it was");
         assertThrows(DataAccessException.class, () -> jdbc.sql("INSERT INTO commons_test.mig_full (id, title, extra) VALUES (4, 'a', ?)").param("a".repeat(11)).update());
         assertThrows(DataAccessException.class, () -> jdbc.sql("INSERT INTO commons_test.mig_full (id, title, extra) VALUES (1, 'a', 'b')").update(), "the key stays");
-        assertEquals(List.of("first true x", "가".repeat(20) + " true y"), jdbc.sql("SELECT title, flag, extra FROM commons_test.mig_full ORDER BY id")
-                .query((row, _) -> row.getString(1) + " " + row.getBoolean(2) + " " + row.getString(3)).list());
+        // The text default with a quote in it is kept by every change of the table, which may copy the column's definition from the catalog.
+        assertEquals(List.of("first true x it's", "가".repeat(20) + " true y it's"), jdbc.sql("SELECT title, flag, extra, label FROM commons_test.mig_full ORDER BY id")
+                .query((row, _) -> row.getString(1) + " " + row.getBoolean(2) + " " + row.getString(3) + " " + row.getString(4)).list());
 
         assertEquals(0, run(target, scripts));
         assertEquals(List.of("1/1 SUCCEEDED", "2/1 SUCCEEDED", "3/1 SUCCEEDED"), attempts(target));

@@ -26,6 +26,22 @@ public final class MySqlDdl implements DdlSyntax {
     private MySqlDdl() {
     }
 
+    /**
+     * Connector/J gives {@code COLUMN_DEF} as {@code information_schema.COLUMNS.COLUMN_DEFAULT} holds it: a text value without its quotes, so that the text {@code uuid()} and the
+     * expression {@code (uuid())} read the same. The column's {@code EXTRA} tells them apart (<a href="https://dev.mysql.com/doc/refman/8.4/en/information-schema-columns-table.html">COLUMNS</a>):
+     * an expression ({@code DEFAULT_GENERATED}) is put in parentheses, which every type takes
+     * (<a href="https://dev.mysql.com/doc/refman/8.4/en/data-type-defaults.html">data type default values</a>); a BIT value is a literal already ({@code b'1'}); any other value is
+     * quoted as the session reads text: {@code QUOTE} escapes with backslashes, which {@code NO_BACKSLASH_ESCAPES} reads as letters, so then only the quotes are doubled.
+     */
+    @Override
+    public Optional<@Untainted String> columnDefaultsQuery(@Untainted String schema, @Untainted String table) {
+        return Optional.of("SELECT COLUMN_NAME, CASE WHEN COLUMN_DEFAULT IS NULL THEN NULL"
+                + " WHEN EXTRA LIKE '%DEFAULT_GENERATED%' THEN CONCAT('(', COLUMN_DEFAULT, ')')"
+                + " WHEN DATA_TYPE = 'bit' THEN COLUMN_DEFAULT"
+                + " WHEN @@SESSION.sql_mode LIKE '%NO_BACKSLASH_ESCAPES%' THEN CONCAT('''', REPLACE(COLUMN_DEFAULT, '''', ''''''), '''')"
+                + " ELSE QUOTE(COLUMN_DEFAULT) END FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = '" + schema + "' AND TABLE_NAME = '" + table + "'");
+    }
+
     /** An index name belongs to its table (<a href="https://dev.mysql.com/doc/refman/8.4/en/drop-index.html">DROP INDEX</a>). */
     @Override
     public List<String> setNotNull(@Untainted String table, @Untainted String column, List<Column> currentColumns, List<@Untainted String> currentIndexes) {

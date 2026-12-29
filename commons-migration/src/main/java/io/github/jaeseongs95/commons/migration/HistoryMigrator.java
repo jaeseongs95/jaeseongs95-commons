@@ -31,6 +31,7 @@ import org.springframework.dao.DataAccessException;
 import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.dao.DuplicateKeyException;
+import org.springframework.jdbc.core.RowCallbackHandler;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.jdbc.datasource.SingleConnectionDataSource;
 import org.springframework.jdbc.datasource.init.ResourceDatabasePopulator;
@@ -577,7 +578,12 @@ public final class HistoryMigrator {
         String name = change.table().substring(change.table().indexOf('.') + 1);
         Set<String> identities = Set.copyOf(table.identityColumnsOf(name));
         List<DdlSyntax.Column> current = new ArrayList<>();
-        for (DdlSyntax.Column column : table.columnsOf(name, product.columnTypes())) {
+        Optional<Map<String, String>> defaults = product.ddl().columnDefaultsQuery(table.stored(schema), table.stored(name)).map(query -> {
+            Map<String, String> found = new HashMap<>();
+            jdbc.sql(query).query((RowCallbackHandler) row -> found.put(row.getString(1), row.getString(2)));
+            return found;
+        });
+        for (DdlSyntax.Column column : table.columnsOf(name, product.columnTypes(), defaults)) {
             if (identities.contains(column.name())) {
                 long next = nextIdentityValue(jdbc, product.ddl(), schema, name, column.name());
                 column = new DdlSyntax.Column(column.name(), column.definition().replaceFirst(
