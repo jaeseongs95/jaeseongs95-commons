@@ -22,8 +22,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
 import java.util.function.Consumer;
-
-import org.jspecify.annotations.NonNull;
+import org.jspecify.annotations.Nullable;
 
 /**
  * The heap ledger: every build that uses it reserves the heaps it will hold, and the live reservations together stay within one limit. It is used only where a computer
@@ -72,7 +71,7 @@ public final class HeapLedger {
 
     /** One step done while this process holds the global lock. */
     @FunctionalInterface
-    private interface Step<T> {
+    private interface Step<T extends @Nullable Object> {
         T run() throws IOException;
     }
 
@@ -81,7 +80,7 @@ public final class HeapLedger {
      * and it is held for the whole of open, try-lock, step and close of the lock file, so no other thread of the JVM has a channel on that file meanwhile: closing this
      * one releases only this thread's lock. When another process holds the lock, the channel is closed and the try is repeated after a wait on the monitor, which gives it up meanwhile.
      */
-    private <T> T underGlobalLock(Step<T> step) throws IOException, InterruptedException {
+    private <T extends @Nullable Object> T underGlobalLock(Step<T> step) throws IOException, InterruptedException {
         Files.createDirectories(folder);
         Object monitor = monitor();
         while (true) {
@@ -118,7 +117,7 @@ public final class HeapLedger {
     }
 
     /** As {@link #underGlobalLock}, for a release that must happen whatever the caller's interrupt state is; the interrupt is kept for the caller. */
-    private void underGlobalLockUninterrupted(Step<Void> step, String what) {
+    private void underGlobalLockUninterrupted(Step<@Nullable Void> step, String what) {
         boolean interrupted = false;
         try {
             while (true) {
@@ -171,7 +170,7 @@ public final class HeapLedger {
     /** One live reservation found in the ledger. */
     private record Entry(String owner, long mib, String group, long maximum) {
         @Override
-        public @NonNull String toString() {
+        public String toString() {
             return owner + " " + mib + " MiB";
         }
     }
@@ -296,7 +295,7 @@ public final class HeapLedger {
         }
     }
 
-    private Reservation tryReserve(String owner, long mib, String group, long maximum, Held ticket, List<Entry> liveOut) throws InterruptedException {
+    private @Nullable Reservation tryReserve(String owner, long mib, String group, long maximum, @Nullable Held ticket, List<Entry> liveOut) throws InterruptedException {
         try {
             return underGlobalLock(() -> {
                 liveOut.addAll(liveReservations());

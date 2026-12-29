@@ -5,6 +5,7 @@ package io.github.jaeseongs95.commons.gradle;
 
 import java.io.File;
 import java.util.List;
+import java.util.Objects;
 import java.util.concurrent.Callable;
 import org.gradle.api.GradleException;
 import org.gradle.api.NamedDomainObjectProvider;
@@ -207,7 +208,9 @@ public abstract class JavaConventionsPlugin implements Plugin<Project> {
      */
     private static void coverageData(Project project, TestSuites suites) {
         Provider<List<File>> files = project.getProviders().provider(() -> suites.tasks().stream()
-                .map(test -> test.getExtensions().getByType(JacocoTaskExtension.class).getDestinationFile()).toList());
+                .map(test -> test.getExtensions().getByType(JacocoTaskExtension.class).getDestinationFile())
+                .filter(Objects::nonNull)
+                .toList());
         // Taking the data brings the marker of the module into the build (Coverage).
         ModuleOutputs.offer(project, "coverageData", ModuleOutputs.COVERAGE_DATA,
                 offered -> offered.getOutgoing().artifacts(files, artifact -> artifact.builtBy(project.getTasks().named(Coverage.MARKER))));

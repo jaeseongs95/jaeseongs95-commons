@@ -31,6 +31,7 @@ import org.gradle.api.provider.ListProperty;
 import org.gradle.api.provider.MapProperty;
 import org.gradle.api.tasks.Input;
 import org.gradle.api.tasks.TaskAction;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Fails when a module declares a version for a library that a BOM it applies already manages. A Spring Boot release is a curated set of dependency versions (Spring Boot reference, Dependency
@@ -86,7 +87,7 @@ public abstract class CheckManagedVersionsTask extends DefaultTask {
         return declared;
     }
 
-    private static void put(Map<String, String> declared, String group, String name, String version, String reason) {
+    private static void put(Map<String, String> declared, @Nullable String group, String name, @Nullable String version, @Nullable String reason) {
         if (version != null && !version.isEmpty()) {
             // A version that one configuration gives a reason for and another does not is without one: the empty text sorts first.
             declared.merge(group + ":" + name + ":" + version, reason == null ? "" : reason, (one, other) -> one.compareTo(other) < 0 ? one : other);

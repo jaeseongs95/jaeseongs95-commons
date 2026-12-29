@@ -182,7 +182,7 @@ class HeapLedgerTest {
     void aDeadHeadOfTheQueueIsSkipped() throws Exception {
         HeapLedger ledger = ledger(Duration.ofSeconds(60));
         HeapLedger.BuildReservation holder = request(ledger, "holder", 512);
-        External head = new External(2048, 1792, "head");
+        External head = new External(1792, "head");
         waitUntil(() -> head.saw("WAITING"), 60);
         CompletableFuture<HeapLedger.BuildReservation> small = async(() -> request(ledger, "small", 512));
         // 1536 are free and the small request needs 512: its refusal on the first try is the live head of the queue being older, observed.
@@ -312,7 +312,7 @@ class HeapLedgerTest {
 
     @Test
     void aReservationOfAnotherLiveProcessIsCountedUntilItEnds() throws Exception {
-        External holder = new External(2048, 512, "old-build");
+        External holder = new External(512, "old-build");
         waitUntil(() -> holder.saw("ADMITTED"), 60);
         IllegalStateException failure = assertThrows(IllegalStateException.class, () -> request(ledger(Duration.ofMillis(300)), "new", 1600).close());
         assertTrue(failure.getMessage().contains("old-build daemon 512 MiB") && failure.getMessage().contains("new daemon waited") && failure.getMessage().contains("1600 MiB"),
@@ -439,7 +439,7 @@ class HeapLedgerTest {
             try (AutoCloseable _ = registerBuild(newLedger(first, Duration.ofSeconds(30)), "held", 1536L)) {
                 registerBuild(newLedger(second, Duration.ofSeconds(30)), "scanner", 100L).close();
 
-                other = new External(2048, 1024, "other");
+                other = new External(1024, "other");
                 waitUntil(() -> other.saw("WAITING") || other.saw("ADMITTED"), 60);
                 assertFalse(other.saw("ADMITTED"), "another process was admitted while the reservation of the first class loader was still held: its lock was lost");
             }
@@ -463,11 +463,11 @@ class HeapLedgerTest {
 
     @Test
     void processesAreAdmittedInTheOrderTheyAskedAsTheOnesBeforeThemEnd() throws Exception {
-        External first = new External(2048, 1536, "first");
+        External first = new External(1536, "first");
         waitUntil(() -> first.saw("ADMITTED"), 60);
-        External second = new External(2048, 1536, "second");
+        External second = new External(1536, "second");
         waitUntil(() -> second.saw("WAITING"), 60);
-        External third = new External(2048, 1536, "third");
+        External third = new External(1536, "third");
         waitUntil(() -> third.saw("WAITING"), 60);
         assertFalse(second.saw("ADMITTED"), "the first holds 1536 of 2048");
 
@@ -508,9 +508,9 @@ class HeapLedgerTest {
         final Process process;
         final List<String> lines = new CopyOnWriteArrayList<>();
 
-        External(long limit, long mib, String name) throws IOException {
+        External(long mib, String name) throws IOException {
             process = new ProcessBuilder(javaProgram().toString(), "-Xmx16m", "-cp", classpath(), Requester.class.getName(),
-                    folder.toString(), Long.toString(limit), Long.toString(mib), name).redirectErrorStream(true).start();
+                    folder.toString(), Long.toString(LIMIT_MIB), Long.toString(mib), name).redirectErrorStream(true).start();
             children.add(process);
             Thread reader = new Thread(() -> {
                 try (BufferedReader in = new BufferedReader(new InputStreamReader(process.getInputStream(), StandardCharsets.UTF_8))) {

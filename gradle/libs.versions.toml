@@ -6,8 +6,6 @@ springBoot = "4.1.4"
 # Jackson 3.3.1: Boot 4.1.4 manages 3.1.9, which lacks fixes of 3.1.10 and 3.2.3. Its BOM keeps every Jackson module on one patch.
 jackson = "3.3.1"
 checkerQual = "4.5.0"
-# JGit is in no BOM, and the JDK has no Git client: the newest 7.x release older than two weeks (2026-09-01). Used by the Git fixtures of commons-test.
-jgit = "7.8.0.202609011348-r"
 # An in-memory file system for tests (Apache-2.0); 1.3.2 is its newest release.
 jimfs = "1.3.2"
 # JaCoCo (EPL-2.0), the coverage agent and reports of the build: 0.8.16 (2026-10-24) reads the class files of JDK 25 (official since 0.8.14) up to JDK 27.
@@ -33,7 +31,6 @@ jackson-bom = { module = "tools.jackson:jackson-bom", version.ref = "jackson" }
 checker-qual = { module = "org.checkerframework:checker-qual", version.ref = "checkerQual" }
 jimfs = { module = "com.google.jimfs:jimfs", version.ref = "jimfs" }
 guava = { module = "com.google.guava:guava", version.ref = "guava" }
-jgit = { module = "org.eclipse.jgit:org.eclipse.jgit", version.ref = "jgit" }
 pitest-plugin = { module = "info.solidsoft.gradle.pitest:gradle-pitest-plugin", version.ref = "pitestPlugin" }
 sonarqube-plugin = { module = "org.sonarsource.scanner.gradle:sonarqube-gradle-plugin", version.ref = "sonarqube" }
 sonar-plugin-api = { module = "org.sonarsource.api.plugin:sonar-plugin-api", version.ref = "sonarPluginApi" }

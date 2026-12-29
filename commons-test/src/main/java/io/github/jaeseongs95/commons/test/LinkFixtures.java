@@ -18,6 +18,7 @@ import java.util.concurrent.TimeUnit;
 
 import lombok.AccessLevel;
 import lombok.NoArgsConstructor;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Assumptions;
 
 /**
@@ -115,7 +116,7 @@ public final class LinkFixtures {
     }
 
     /** Returns the refusal when the symbolic link is not allowed here; a mistake of the test itself (the link exists, its folder is missing) is thrown. */
-    private static IOException trySymbolicLink(Path link, Path target) throws IOException {
+    private static @Nullable IOException trySymbolicLink(Path link, Path target) throws IOException {
         try {
             Files.createSymbolicLink(link, target);
             return null;
@@ -127,7 +128,7 @@ public final class LinkFixtures {
     }
 
     /** Makes a junction; returns why it could not be made, or {@code null} when it was. {@code leads}: the junction must lead to a folder (otherwise it only has to exist). */
-    private static String tryJunction(Path link, Path target, boolean leads) throws IOException {
+    private static @Nullable String tryJunction(Path link, Path target, boolean leads) throws IOException {
         Path output = Files.createTempFile("mklink-", ".out");
         try {
             Process process;

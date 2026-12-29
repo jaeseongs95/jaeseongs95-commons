@@ -11,7 +11,6 @@ import org.gradle.api.Plugin;
 import org.gradle.api.Project;
 import org.gradle.api.Task;
 import org.gradle.api.initialization.Settings;
-import org.jspecify.annotations.NonNull;
 
 /**
  * Applied by the settings of the build: with the heap ledger on, it refuses a build that runs a task that starts a JVM in a project without {@link HeapLedgerPlugin}, because its heap would
@@ -26,7 +25,7 @@ public abstract class HeapLedgerGuardPlugin implements Plugin<Settings> {
 
     private record Guard() implements IsolatedAction<Project> {
         @Override
-        public void execute(@NonNull Project project) {
+        public void execute(Project project) {
             if (!HeapLedgerPlugin.isOn(project)) {
                 return;
             }

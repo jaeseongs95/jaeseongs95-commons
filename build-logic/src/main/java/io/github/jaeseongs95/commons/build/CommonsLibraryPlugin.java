@@ -31,6 +31,7 @@ import org.gradle.api.plugins.JavaPluginExtension;
 import org.gradle.api.provider.Provider;
 import org.gradle.api.provider.ProviderFactory;
 import org.gradle.api.publish.PublishingExtension;
+import org.gradle.api.publish.VariantVersionMappingStrategy;
 import org.gradle.api.publish.maven.MavenPublication;
 import org.gradle.api.publish.maven.plugins.MavenPublishPlugin;
 import org.gradle.api.services.BuildService;
@@ -53,12 +54,12 @@ import org.gradle.testing.jacoco.tasks.JacocoReport;
  */
 public final class CommonsLibraryPlugin implements Plugin<Project> {
 
-    /** The Maven registry of GitHub Packages that holds the modules: https://docs.github.com/en/packages/working-with-a-github-packages-registry/working-with-the-apache-maven-registry */
+    /** The Maven registry of GitHub Packages that holds the modules: <a href="https://docs.github.com/en/packages/working-with-a-github-packages-registry/working-with-the-apache-maven-registry">https://docs.github.com/en/packages/working-with-a-github-packages-registry/working-with-the-apache-maven-registry</a> */
     static final String PUBLISH_URL = "https://maven.pkg.github.com/jaeseongs95/jaeseongs95-commons";
 
     /**
      * The name of the repository and of its credentials: Gradle reads them from the properties GitHubPackagesUsername and GitHubPackagesPassword (the release workflow sets them
-     * from its GITHUB_TOKEN; on a machine, a token with write:packages in the Gradle user home). https://docs.gradle.org/current/userguide/publishing_maven.html
+     * from its GITHUB_TOKEN; on a machine, a token with write:packages in the Gradle user home). <a href="https://docs.gradle.org/current/userguide/publishing_maven.html">https://docs.gradle.org/current/userguide/publishing_maven.html</a>
      */
     static final String PUBLISH_CREDENTIALS = "GitHubPackages";
 
@@ -273,7 +274,7 @@ public final class CommonsLibraryPlugin implements Plugin<Project> {
             // Write the resolved versions into the POM, so a consumer without the Spring Boot BOM still gets exact versions.
             publication.versionMapping(mapping -> {
                 mapping.usage("java-api", usage -> usage.fromResolutionOf("runtimeClasspath"));
-                mapping.usage("java-runtime", usage -> usage.fromResolutionResult());
+                mapping.usage("java-runtime", VariantVersionMappingStrategy::fromResolutionResult);
             });
             publication.pom(pom -> {
                 pom.getName().set(project.getName());

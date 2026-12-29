@@ -15,6 +15,8 @@ import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 
+import org.jspecify.annotations.Nullable;
+
 /**
  * One Windows PowerShell for the test JVM, which runs the fixture scripts of the Windows-only tests one after another: the states those tests need (a name Java cannot make, a
  * reparse point of a third-party tag, a file left delete-pending behind an open handle) are made by Win32 calls that the JDK does not offer. A PowerShell start is seconds when
@@ -59,7 +61,7 @@ public final class PowerShellSession {
             }
             """;
 
-    private static PowerShellSession shared;
+    private static @Nullable PowerShellSession shared;
 
     private final Process process;
     private final OutputStream requests;
@@ -84,7 +86,8 @@ public final class PowerShellSession {
 
     /** The session of this JVM, started at the first call (and again after one was ended). */
     public static synchronized PowerShellSession shared() throws IOException {
-        if (shared == null || shared.ended || !shared.process.isAlive()) {
+        PowerShellSession current = shared;
+        if (current == null || current.ended || !current.process.isAlive()) {
             ProcessBuilder builder = new ProcessBuilder("powershell", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-EncodedCommand",
                     Base64.getEncoder().encodeToString(LOOP.getBytes(StandardCharsets.UTF_16LE))).redirectErrorStream(true);
             // PowerShell keeps a cache of the modules it has looked into under the local application data folder, which Windows finds from the user's profile folder; a test
@@ -93,16 +96,17 @@ public final class PowerShellSession {
             Path temporary = Path.of(System.getProperty("java.io.tmpdir"));
             builder.directory(temporary.toFile());
             builder.environment().put("PSModuleAnalysisCachePath", temporary.resolve("powershell-module-analysis-cache").toString());
-            PowerShellSession started = new PowerShellSession(builder.start());
-            shared = started;
+            current = new PowerShellSession(builder.start());
+            shared = current;
         }
-        return shared;
+        return current;
     }
 
     /** Ends the session of this JVM, when one was started: {@link PowerShellSessionEnd} calls it once the tests are over. */
     static synchronized void endShared() {
-        if (shared != null) {
-            shared.end();
+        PowerShellSession current = shared;
+        if (current != null) {
+            current.end();
             shared = null;
         }
     }

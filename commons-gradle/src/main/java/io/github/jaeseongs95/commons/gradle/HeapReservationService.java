@@ -7,6 +7,7 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.Objects;
 import org.gradle.api.logging.Logger;
 import org.gradle.api.logging.Logging;
 import org.gradle.api.provider.MapProperty;
@@ -16,6 +17,7 @@ import org.gradle.api.services.BuildServiceParameters;
 import org.gradle.tooling.events.FinishEvent;
 import org.gradle.tooling.events.OperationCompletionListener;
 import org.gradle.tooling.events.task.TaskFinishEvent;
+import org.jspecify.annotations.Nullable;
 
 /** Holds the build daemon's claim and each running Test's allocation until its task finishes. */
 public abstract class HeapReservationService implements BuildService<HeapReservationService.Parameters>, OperationCompletionListener, AutoCloseable {
@@ -30,12 +32,16 @@ public abstract class HeapReservationService implements BuildService<HeapReserva
         Property<String> getOwner();
     }
 
-    private HeapLedger.BuildReservation build;
+    private HeapLedger.@Nullable BuildReservation build;
     private final Map<String, HeapLedger.Reservation> tests = new HashMap<>();
     private boolean closed;
 
     /** Registers the build daemon's claim once; the service owns it and releases it in {@link #close()}. */
     public synchronized void register() throws InterruptedException {
+        ensureBuild();
+    }
+
+    private void ensureBuild() throws InterruptedException {
         if (closed) {
             throw new IllegalStateException("Heap reservation service is closed");
         }
@@ -54,8 +60,8 @@ public abstract class HeapReservationService implements BuildService<HeapReserva
     public void reserveTest(String path, long mib) throws InterruptedException {
         HeapLedger.BuildReservation owner;
         synchronized (this) {
-            register();
-            owner = build;
+            ensureBuild();
+            owner = Objects.requireNonNull(build);
         }
         // Owned by this service from here: kept in tests until its task finishes (onFinish) or the service closes.
         HeapLedger.Reservation reservation = owner.reserveTest(mib);

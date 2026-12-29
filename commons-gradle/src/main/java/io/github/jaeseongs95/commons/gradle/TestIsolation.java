@@ -30,7 +30,6 @@ import org.gradle.api.Task;
 import org.gradle.api.file.FileSystemOperations;
 import org.gradle.api.provider.Provider;
 import org.gradle.process.JavaForkOptions;
-import org.jspecify.annotations.NonNull;
 
 /**
  * Isolation of a test run from the machine and the session that starts Gradle (Test.environment, Test.systemProperty:
@@ -140,7 +139,7 @@ final class TestIsolation {
      */
     private record PrepareFolders(FileSystemOperations fileSystem, List<File> folders, File temporary, Provider<Boolean> ownerOnlyTemporary) implements Action<Task> {
         @Override
-        public void execute(@NonNull Task task) {
+        public void execute(Task task) {
             fileSystem.delete(delete -> delete.delete(folders));
             try {
                 for (File folder : folders) {

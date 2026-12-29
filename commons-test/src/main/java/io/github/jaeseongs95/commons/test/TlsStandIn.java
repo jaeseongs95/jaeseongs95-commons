@@ -27,6 +27,7 @@ import javax.net.ssl.SSLContext;
 
 import com.sun.net.httpserver.HttpsConfigurator;
 import com.sun.net.httpserver.HttpsServer;
+import org.jspecify.annotations.Nullable;
 
 /**
  * A server on another computer as far as its clients can tell: HTTPS on the loopback address with a certificate of an authority of its own (made with the JDK's {@code keytool}), which
@@ -35,7 +36,7 @@ import com.sun.net.httpserver.HttpsServer;
 public final class TlsStandIn implements AutoCloseable {
     private static final String PASSWORD = "changeit";
 
-    public record Received(String path, String authorization, String protocolVersion, String body) {
+    public record Received(String path, @Nullable String authorization, @Nullable String protocolVersion, String body) {
     }
 
     public record Reply(int status, String body) {

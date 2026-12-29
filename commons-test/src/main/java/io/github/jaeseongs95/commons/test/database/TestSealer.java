@@ -14,6 +14,8 @@ import javax.crypto.Cipher;
 import javax.crypto.spec.GCMParameterSpec;
 import javax.crypto.spec.SecretKeySpec;
 
+import org.jspecify.annotations.Nullable;
+
 import io.github.jaeseongs95.commons.crypto.SealedValue;
 import io.github.jaeseongs95.commons.crypto.SecretName;
 import io.github.jaeseongs95.commons.crypto.SecretSealException;
@@ -29,7 +31,7 @@ public final class TestSealer implements SecretSealer {
     private enum Refusal {
         SECRET_KEY_UNAVAILABLE, SECRET_UNREADABLE;
 
-        SecretSealException failure(Throwable cause) {
+        SecretSealException failure(@Nullable Throwable cause) {
             return new SecretSealException(name(), cause);
         }
     }

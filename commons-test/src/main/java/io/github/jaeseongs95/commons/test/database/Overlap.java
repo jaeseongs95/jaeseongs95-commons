@@ -33,7 +33,7 @@ import org.springframework.transaction.support.TransactionTemplate;
  *
  * <p>A service that opens its own transaction and refuses one that is open cannot be held that way. Its two calls are made to queue for a row both of them write ({@link #queuedFor}).
  */
-public record Overlap<A, B>(A first, B second, @Nullable Throwable failure) {
+public record Overlap<A, B>(A first, @Nullable B second, @Nullable Throwable failure) {
     private static final Duration LIMIT = Duration.ofSeconds(120);
 
     public static <A, B> Overlap<A, B> of(PlatformTransactionManager manager, DataSource dataSource, Callable<A> first, Callable<B> second) throws Exception {
@@ -103,7 +103,7 @@ public record Overlap<A, B>(A first, B second, @Nullable Throwable failure) {
     }
 
     /** What the second call answered, which must not have failed. */
-    public B answered() {
+    public @Nullable B answered() {
         assertNull(failure, () -> "the second call failed: " + failure);
         return second;
     }

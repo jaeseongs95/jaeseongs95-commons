@@ -26,7 +26,6 @@ import org.gradle.api.tasks.JavaExec;
 import org.gradle.api.tasks.TaskContainer;
 import org.gradle.api.tasks.testing.Test;
 import org.gradle.build.event.BuildEventsListenerRegistry;
-import org.jspecify.annotations.NonNull;
 
 /**
  * The heap ledger ({@link HeapLedger}) of one project. Every project whose tasks start a JVM applies it (a module by {@link JavaConventionsPlugin}, the root project by applying it itself);
@@ -65,7 +64,7 @@ public abstract class HeapLedgerPlugin implements Plugin<Project> {
     public abstract BuildEventsListenerRegistry getEventsListenerRegistry();
 
     @Override
-    public void apply(@NonNull Project project) {
+    public void apply(Project project) {
         if (isOn(project)) {
             wire(project, HeapSizes.of(project.getProviders()));
         }
@@ -187,7 +186,7 @@ public abstract class HeapLedgerPlugin implements Plugin<Project> {
 
     private record CreateReservationService(Provider<HeapReservationService> reservation) implements Action<Task> {
         @Override
-        public void execute(@NonNull Task task) {
+        public void execute(Task task) {
             try {
                 reservation.get().register();
             } catch (InterruptedException e) {
@@ -199,7 +198,7 @@ public abstract class HeapLedgerPlugin implements Plugin<Project> {
 
     private record ReserveTestHeap(Provider<HeapReservationService> reservation, Provider<String> testHeap, Provider<String> childHeap, long childrenFloorMiB) implements Action<Task> {
         @Override
-        public void execute(@NonNull Task task) {
+        public void execute(Task task) {
             Test test = (Test) task;
             reserve(reservation, test.getPath(), testClaimMiB(test, testHeap.get(), childHeap.get(), childrenFloorMiB));
         }
@@ -207,7 +206,7 @@ public abstract class HeapLedgerPlugin implements Plugin<Project> {
 
     private record ReserveJavaExecHeap(Provider<HeapReservationService> reservation, Provider<String> execHeap) implements Action<Task> {
         @Override
-        public void execute(@NonNull Task task) {
+        public void execute(Task task) {
             JavaExec exec = (JavaExec) task;
             reserve(reservation, exec.getPath(), HeapBudget.parseMiB(exec.getMaxHeapSize() != null ? exec.getMaxHeapSize() : execHeap.get()));
         }
@@ -215,7 +214,7 @@ public abstract class HeapLedgerPlugin implements Plugin<Project> {
 
     private record ReserveExecHeap(Provider<HeapReservationService> reservation, Provider<String> execHeap) implements Action<Task> {
         @Override
-        public void execute(@NonNull Task task) {
+        public void execute(Task task) {
             Exec exec = (Exec) task;
             String heap = execHeap.get();
             reserve(reservation, exec.getPath(), HeapBudget.parseMiB(heap));

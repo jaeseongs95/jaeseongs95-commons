@@ -24,7 +24,6 @@ import org.gradle.api.tasks.Sync;
 import org.gradle.api.tasks.TaskProvider;
 import org.gradle.api.tasks.testing.Test;
 import org.gradle.api.tasks.testing.junitplatform.JUnitPlatformOptions;
-import org.jspecify.annotations.NonNull;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -306,7 +305,7 @@ public abstract class BusinessDbTests {
 
     private record RequireConnection(String property, List<String> missing) implements Action<Task> {
         @Override
-        public void execute(@NonNull Task task) {
+        public void execute(Task task) {
             if (!missing.isEmpty()) {
                 throw new GradleException(task.getName() + " needs a database and none is given: missing " + String.join(", ", missing)
                         + ". Give -P" + property + "url=<jdbc url> -P" + property + "user=<account> -P" + property + "passwordFile=<file>");

@@ -99,9 +99,9 @@ public final class ChildJvm {
         private final @Nullable String heapProperty;
         private final List<String> arguments = new ArrayList<>();
         private final Map<String, String> environment = new LinkedHashMap<>();
-        private String heap;
+        private @Nullable String heap;
         private String classpath;
-        private Path workingDirectory;
+        private @Nullable Path workingDirectory;
         private Duration timeout = DEFAULT_TIMEOUT;
 
         private Builder(String mainClassName, @Nullable String heapProperty, @Nullable String heap, String classpath) {
@@ -118,7 +118,7 @@ public final class ChildJvm {
         }
 
         /** The {@code -Xmx} value ({@code 64m}); {@code null} gives the child no limit of its own. */
-        public Builder heap(String value) {
+        public Builder heap(@Nullable String value) {
             this.heap = value;
             return this;
         }
