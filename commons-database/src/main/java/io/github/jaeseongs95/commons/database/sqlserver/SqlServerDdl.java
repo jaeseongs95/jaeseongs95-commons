@@ -61,10 +61,17 @@ public final class SqlServerDdl implements DdlSyntax {
         return statements;
     }
 
+    /**
+     * {@code ALTER COLUMN} takes the type and the nullability and nothing else: a default is a constraint of its own, which stays with the column
+     * (<a href="https://learn.microsoft.com/en-us/sql/t-sql/statements/alter-table-transact-sql">ALTER TABLE</a>). So the column's type has to be known apart from its definition.
+     */
     @Override
     public List<String> setNotNull(@Untainted String table, @Untainted String column, List<Column> currentColumns, List<@Untainted String> currentIndexes) {
         Column current = DdlSyntax.columnNamed(table, column, currentColumns);
-        return List.of("ALTER TABLE " + table + " ALTER COLUMN " + column + " " + current.definition() + " NOT NULL");
+        if (current.type() == null) {
+            throw new IllegalArgumentException("The column " + column + " of " + table + " is given without its type, which SQL Server's ALTER COLUMN needs alone");
+        }
+        return List.of("ALTER TABLE " + table + " ALTER COLUMN " + column + " " + current.type() + " NOT NULL");
     }
 
     @Override

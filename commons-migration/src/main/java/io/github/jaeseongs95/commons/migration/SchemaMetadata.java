@@ -112,7 +112,8 @@ public final class SchemaMetadata {
                 }
                 // The columns of the answer are read in their order: a driver may give the default as a stream that is gone once a later column was read.
                 String name = rows.getString("COLUMN_NAME");
-                StringBuilder definition = new StringBuilder(typeOf(rows, types));
+                String type = typeOf(rows, types);
+                StringBuilder definition = new StringBuilder(type);
                 boolean noNulls = rows.getInt("NULLABLE") == DatabaseMetaData.columnNoNulls;
                 String catalogDefault = rows.getString("COLUMN_DEF");
                 String defaultValue = defaults.isPresent() ? defaults.get().get(name) : catalogDefault;
@@ -124,7 +125,7 @@ public final class SchemaMetadata {
                 if (noNulls) {
                     definition.append(" NOT NULL");
                 }
-                columns.add(new DdlSyntax.Column(name, definition.toString()));
+                columns.add(new DdlSyntax.Column(name, definition.toString(), type));
             }
         }
         return columns;

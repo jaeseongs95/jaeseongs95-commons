@@ -92,8 +92,26 @@ class DdlSyntaxTest {
             "MARIADB    | ALTER TABLE s.t MODIFY COLUMN body LONGTEXT NOT NULL",
             "SQLSERVER  | ALTER TABLE s.t ALTER COLUMN body NVARCHAR(MAX) NOT NULL"})
     void setsAColumnNotNull(DatabaseProduct product, String statement) {
-        List<DdlSyntax.Column> columns = List.of(new DdlSyntax.Column("body", product.columnTypes().longTextType()));
+        String type = product.columnTypes().longTextType();
+        List<DdlSyntax.Column> columns = List.of(new DdlSyntax.Column("body", type, type));
         assertEquals(List.of(statement), product.ddl().setNotNull("s.t", "body", columns, List.of()));
+    }
+
+    /** SQL Server's ALTER COLUMN takes the type alone: the default is a constraint of its own and stays. A product that restates the column keeps the default in it. */
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', value = {
+            "SQLSERVER | ALTER TABLE s.t ALTER COLUMN label VARCHAR(10) NOT NULL",
+            "MYSQL     | ALTER TABLE s.t MODIFY COLUMN label VARCHAR(10) DEFAULT 'it''s' NOT NULL",
+            "MARIADB   | ALTER TABLE s.t MODIFY COLUMN label VARCHAR(10) DEFAULT 'it''s' NOT NULL"})
+    void aColumnWithADefaultIsSetNotNull(DatabaseProduct product, String statement) {
+        List<DdlSyntax.Column> columns = List.of(new DdlSyntax.Column("label", "VARCHAR(10) DEFAULT 'it''s'", "VARCHAR(10)"));
+        assertEquals(List.of(statement), product.ddl().setNotNull("s.t", "label", columns, List.of()));
+    }
+
+    @Test
+    void sqlServerRefusesAColumnWhoseTypeIsNotKnownApartFromItsDefinition() {
+        List<DdlSyntax.Column> columns = List.of(new DdlSyntax.Column("label", "VARCHAR(10) DEFAULT 'x'"));
+        assertThrows(IllegalArgumentException.class, () -> DatabaseProduct.SQLSERVER.ddl().setNotNull("s.t", "label", columns, List.of()));
     }
 
     @Test

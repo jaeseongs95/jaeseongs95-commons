@@ -7,14 +7,22 @@ import java.util.List;
 import java.util.Optional;
 
 import org.checkerframework.checker.tainting.qual.Untainted;
+import org.jspecify.annotations.Nullable;
 
 /**
  * The DDL and catalog queries of one database product, for the migration runner and the database dump. The defaults are ANSI SQL; a product's class overrides only what its product does not
  * take. Nothing here makes or calls a trigger, a stored function or a procedure. All names are fixed SQL that the caller wrote or quoted.
  */
 public interface DdlSyntax {
-    /** One column of {@link #addColumns}: its name and the rest of its definition (type, default, nullability), both fixed SQL. */
-    record Column(@Untainted String name, @Untainted String definition) {
+    /**
+     * One column: its name, the rest of its definition (type, default, nullability) and, when it is known apart from the definition, its data type alone, all fixed SQL. The type
+     * is known for a column read from the catalog of a table; a product whose statement that changes a column takes the type and nothing else needs it ({@link #setNotNull}).
+     */
+    record Column(@Untainted String name, @Untainted String definition, @Nullable @Untainted String type) {
+        /** A column written as a definition, whose type is not known apart from it. */
+        public Column(@Untainted String name, @Untainted String definition) {
+            this(name, definition, null);
+        }
     }
 
     /** The statements that add columns to a table. ANSI: one {@code ALTER TABLE t ADD COLUMN a ..., ADD COLUMN b ...}. */

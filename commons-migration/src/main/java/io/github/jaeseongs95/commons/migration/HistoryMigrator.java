@@ -587,7 +587,7 @@ public final class HistoryMigrator {
             if (identities.contains(column.name())) {
                 long next = nextIdentityValue(jdbc, product.ddl(), schema, name, column.name());
                 column = new DdlSyntax.Column(column.name(), column.definition().replaceFirst(
-                        Pattern.quote(product.columnTypes().identityClause()), "$0 (START WITH " + next + ")"));
+                        Pattern.quote(product.columnTypes().identityClause()), "$0 (START WITH " + next + ")"), column.type());
             }
             current.add(column);
         }
