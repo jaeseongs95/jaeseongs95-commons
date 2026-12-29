@@ -33,7 +33,7 @@ public final class KernelPaths {
 
     /**
      * The real path of the deepest existing ancestor with the unresolved tail appended, so a new file has a stable key too. Two spellings of one place ({@code ..}, a link,
-     * another case on a case-insensitive file system) come out as the same path when the place exists.
+     * another case on a case-insensitive file system) come out as the same path when the place exists. A relative path is read against the current folder, as the kernel reads it.
      *
      * <p>Whether {@code a/b/../c} is {@code a/c} when {@code a/b} does not exist is the file system's own rule (the JDK resolves it on one, and not on another), and a key made
      * by erasing it would call two places one that the file system calls two ({@link Files#isSameFile}). A {@code ..} that lies in the tail, below the deepest ancestor that
@@ -44,7 +44,7 @@ public final class KernelPaths {
      * whose real path cannot be read, or a name on the way that is there and that the file system will not look at (denied, a loop of links) gives a place this rule cannot name: the key then holds a {@code ..} ({@link #climbs}), which every check reads as no known place.
      */
     public static Path physical(Path given) {
-        return physical(given, 0);
+        return physical(given.toAbsolutePath(), 0);
     }
 
     /** Whether the key holds a {@code ..}: a step {@link #physical} could not resolve, so the location of the place is not known. */

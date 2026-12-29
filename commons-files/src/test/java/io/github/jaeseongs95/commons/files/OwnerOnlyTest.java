@@ -4,18 +4,25 @@
 package io.github.jaeseongs95.commons.files;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import java.io.IOException;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.attribute.UserPrincipal;
 import java.util.List;
+import java.util.UUID;
 import java.util.stream.Stream;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+import io.github.jaeseongs95.commons.test.VeridgerCase;
+import io.github.jaeseongs95.commons.test.VeridgerKind;
+
 /** What a folder or a file is created with ({@link OwnerOnly}) passes the check that reads it back, and the probe file of the owner leaves nothing behind. */
+@VeridgerKind("UNIT")
 class OwnerOnlyTest {
     private static final String PREFIX = ".owner-probe-test-";
 
@@ -35,5 +42,17 @@ class OwnerOnlyTest {
         try (Stream<Path> left = Files.list(folder)) {
             assertEquals(List.of(file), left.toList(), "no probe file stays");
         }
+    }
+
+    @Test
+    @VeridgerCase("CF-TC-UNIT-0009")
+    void aRelativePathOfOneMissingNameIsAskedOfTheCurrentFolder() throws IOException {
+        Path missing = Path.of("owner-only-missing-" + UUID.randomUUID());
+        assumeTrue(Files.notExists(missing, LinkOption.NOFOLLOW_LINKS), "the name must not be there");
+        Path current = Path.of("").toAbsolutePath();
+
+        assertEquals(OwnerOnly.kindOf(current), OwnerOnly.kindOf(missing));
+        // ownerOfNewFiles makes a short-lived probe file in the current folder (the module's folder in a Gradle run) and deletes it.
+        assertEquals(OwnerOnly.ownerOfNewFiles(current.resolve(missing), PREFIX), OwnerOnly.ownerOfNewFiles(missing, PREFIX));
     }
 }

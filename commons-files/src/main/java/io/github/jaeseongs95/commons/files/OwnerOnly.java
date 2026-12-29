@@ -121,7 +121,8 @@ public final class OwnerOnly {
      * @return empty when the file store has neither, so a folder or file private to its owner cannot be made there
      */
     public static Optional<Kind> kindOf(Path path) throws IOException {
-        Path existing = path;
+        // Absolute: the parent of a relative path of one name is null, which would end the walk before the current folder.
+        Path existing = path.toAbsolutePath();
         while (existing.getParent() != null && !Files.exists(existing, LinkOption.NOFOLLOW_LINKS)) {
             existing = existing.getParent();
         }
@@ -137,14 +138,15 @@ public final class OwnerOnly {
 
     /**
      * The principal the file system gives as the owner of a file this process creates in the nearest folder of {@code path} that exists (which is the folder the caller is about to
-     * create in): an empty probe file is made there, its owner read and the probe deleted. Only an access list needs it; permission bits name no account.
+     * create in): an empty probe file is made there, its owner read and the probe deleted. Only an access list needs it; permission bits name no account. For a relative path the folders
+     * above it include the current folder and those above that, so the probe may be made, and deleted again, in the current folder.
      *
      * @param probeFilePrefix the start of the probe file's name
      * @throws OwnerUnknownException when no folder of the path exists
      */
     public static UserPrincipal ownerOfNewFiles(Path path, String probeFilePrefix) throws IOException {
         Objects.requireNonNull(probeFilePrefix, "probeFilePrefix");
-        Path folder = path.getParent();
+        Path folder = path.toAbsolutePath().getParent();
         while (folder != null && !Files.isDirectory(folder)) {
             folder = folder.getParent();
         }

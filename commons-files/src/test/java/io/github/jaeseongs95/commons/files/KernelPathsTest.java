@@ -6,21 +6,26 @@ package io.github.jaeseongs95.commons.files;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
+import java.util.UUID;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import io.github.jaeseongs95.commons.test.LinkFixtures;
+import io.github.jaeseongs95.commons.test.VeridgerCase;
+import io.github.jaeseongs95.commons.test.VeridgerKind;
 
 /**
  * A link whose target does not exist is still a link: a write operation through it creates the target. The place of a path through such a link is where the link leads; a link whose
  * target cannot be read is a place no rule names, which the key says with a {@code ..} that every check reads as no known place.
  */
+@VeridgerKind("UNIT")
 class KernelPathsTest {
     @TempDir
     Path temp;
@@ -63,6 +68,18 @@ class KernelPathsTest {
         Path key = KernelPaths.physical(ws.resolve("j").resolve("f"));
         assertTrue(KernelPaths.climbs(key), key.toString());
         assertFalse(KernelPaths.climbs(KernelPaths.physical(ws.resolve("new").resolve("f"))), "a missing file in a plain folder is a known place");
+    }
+
+    @Test
+    @VeridgerCase("CF-TC-UNIT-0013")
+    void aRelativePathWithNoExistingNameIsPlacedUnderTheCurrentFolder() throws IOException {
+        Path relative = Path.of("kernel-paths-missing-" + UUID.randomUUID(), "child");
+        assumeTrue(Files.notExists(relative.getName(0), LinkOption.NOFOLLOW_LINKS), "the first name is not in the current folder");
+        Path current = Path.of("").toAbsolutePath();
+        Path key = KernelPaths.physical(relative);
+        assertEquals(KernelPaths.physical(current.resolve(relative)), key);
+        assertTrue(key.isAbsolute(), key.toString());
+        assertEquals(current.toRealPath().resolve(relative), key);
     }
 
     @Test
