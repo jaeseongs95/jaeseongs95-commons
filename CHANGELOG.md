@@ -6,6 +6,23 @@ All notable changes to this repository are documented here. The format follows [
 
 ## [Unreleased]
 
+### Changed
+
+- `commons-database`: Aligned JSpecify `@Nullable` annotations on public contracts under `@NullMarked`:
+  - `ContentColumnCodec.encode(@Nullable String)` and `decode(@Nullable String)` now annotate both parameter and return type as `@Nullable String` to match the documented null-preserving contract; `ContentText` converters guard non-null results explicitly.
+  - `EncryptedRecords.open(@Nullable T, Class<T>)` now returns `@Nullable T`, and `EncryptedRecords.columns(Object)` now returns `Map<String, @Nullable Object>`. Callers under `@NullMarked` should check for `null` on `open(...)` results or `columns(...)` values where applicable.
+  - `StoredValues.bind(@Nullable Object...)` now accepts and returns `@Nullable Object[]`. When passing to Spring's `JdbcClient.StatementSpec.params(...)` under `@NullMarked`, wrap with `Arrays.asList(...)` if static nullability checks reject `@Nullable Object[]` on the varargs overload.
+  - `TransactionMemo.get(Object, Class<@NonNull T>, Supplier<T>)` now declares `<T extends @Nullable Object>` so nullable suppliers are supported without making non-null callers nullable.
+  - `DatabaseException.reasonOf(@Nullable Throwable)` and `Utf8Size.Validator.isValid(@Nullable String, ConstraintValidatorContext)` now annotate their parameters as `@Nullable`.
+- `commons-process`: `EnvironmentNames.ignoresCase(Map<String, String>, Function<String, ? extends @Nullable String>)` now accepts nullable lookup functions such as `System::getenv`. `ProcessOutput.Kept` validates non-null `head` and `tail` in its compact constructor.
+- `commons-migration`: `MigrationScript` validates non-null `bytes` in its compact constructor.
+- `commons-spring`: `AbsolutePath.Check.isValid(@Nullable Path, ConstraintValidatorContext)` now annotates `value` as `@Nullable`.
+- `commons-test`: `Overlap<A, B>` annotates `second` and `answered()` as `@Nullable B`; `TlsStandIn.Received` annotates `authorization` and `protocolVersion` as `@Nullable String`; `ChildJvm.Builder.heap(@Nullable String)` annotates `value` as `@Nullable`; `ReversedContent` matches the updated `ContentColumnCodec` signature.
+
+### Fixed
+
+- Removed redundant `@NonNull` annotations inside `@NullMarked` packages, tightened internal `@Nullable` annotations on lazily initialized fields and private helpers across modules, removed the unused `jgit` version catalog entry, simplified `ScriptTranslator` pattern assembly for empty column sets, and normalized `sqlserver` and `mysql` healthcheck commands in `dev/test-db/compose.yaml`.
+
 ## [0.1.2] - 2026-12-29
 
 ### Security

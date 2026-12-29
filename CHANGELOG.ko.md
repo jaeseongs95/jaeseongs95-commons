@@ -6,6 +6,23 @@
 
 ## [Unreleased]
 
+### 바뀜
+
+- `commons-database`: `@NullMarked` 아래 공개 API의 JSpecify `@Nullable` 계약을 문서화된 동작과 일치시켰습니다.
+  - `ContentColumnCodec.encode(@Nullable String)`과 `decode(@Nullable String)`의 매개변수와 반환 타입을 `@Nullable String`으로 표시해 `null` 보존 계약을 명시했고, `ContentText` 변환기에서 비-null 결과를 명시적으로 검증합니다.
+  - `EncryptedRecords.open(@Nullable T, Class<T>)`의 반환 타입을 `@Nullable T`로, `EncryptedRecords.columns(Object)`의 반환 타입을 `Map<String, @Nullable Object>`로 변경했습니다. `@NullMarked` 호출부에서는 `open(...)` 반환값이나 `columns(...)` 값에 필요한 `null` 확인을 추가해야 합니다.
+  - `StoredValues.bind(@Nullable Object...)`의 매개변수와 반환 타입을 `@Nullable Object[]`로 변경했습니다. `@NullMarked` 환경에서 Spring `JdbcClient.StatementSpec.params(...)` 가변 인자 오버로드에 정적 경고가 생기면 `Arrays.asList(...)`로 전달하세요.
+  - `TransactionMemo.get(Object, Class<@NonNull T>, Supplier<T>)`에 `<T extends @Nullable Object>`를 적용해, 비-null 호출부를 `@Nullable`로 넓히지 않으면서도 `null` 반환 공급자를 허용합니다.
+  - `DatabaseException.reasonOf(@Nullable Throwable)`과 `Utf8Size.Validator.isValid(@Nullable String, ConstraintValidatorContext)` 매개변수에 `@Nullable`을 표시했습니다.
+- `commons-process`: `EnvironmentNames.ignoresCase(Map<String, String>, Function<String, ? extends @Nullable String>)`가 `System::getenv` 같은 `null` 반환 조회 함수를 허용하도록 고쳤습니다. `ProcessOutput.Kept` 컴팩트 생성자에서 `head`와 `tail`의 비-null을 검증합니다.
+- `commons-migration`: `MigrationScript` 컴팩트 생성자에서 `bytes`의 비-null을 검증합니다.
+- `commons-spring`: `AbsolutePath.Check.isValid(@Nullable Path, ConstraintValidatorContext)`의 `value` 매개변수에 `@Nullable`을 표시했습니다.
+- `commons-test`: `Overlap<A, B>`의 `second` 컴포넌트와 `answered()` 반환 타입을 `@Nullable B`로, `TlsStandIn.Received`의 `authorization`·`protocolVersion`을 `@Nullable String`으로, `ChildJvm.Builder.heap(@Nullable String)` 매개변수를 `@Nullable`로 표시하고, `ReversedContent`를 변경된 `ContentColumnCodec` 시그니처에 맞췄습니다.
+
+### 고침
+
+- `@NullMarked` 패키지 안의 중복 `@NonNull` 어노테이션을 제거하고, 전 모듈의 지연 초기화 필드·내부 도우미에 `@Nullable`을 정합화했으며, 미사용 `jgit` 버전 카탈로그 항목을 삭제하고, 빈 열 집합에 대한 `ScriptTranslator` 정규식 조립을 단순화하고, `dev/test-db/compose.yaml`의 `sqlserver`·`mysql` 헬스체크 형식을 정리했습니다.
+
 ## [0.1.2] - 2026-12-29
 
 ### 보안 강화
