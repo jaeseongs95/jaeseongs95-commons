@@ -76,10 +76,11 @@ public final class LockWaits {
     /** Waits as {@link #awaitWaiterBlockedBy} does until at least {@code waiters} statements wait for what the holder has. */
     public static void awaitWaitersBlockedBy(long holder, int waiters, Duration limit, String failure) throws SQLException, InterruptedException {
         String sql = SessionQueries.blockedBy(TestDatabase.product(), holder); // the product is asked once, not at every look
+        Duration between = SessionQueries.betweenLooks(TestDatabase.product());
         long start = System.nanoTime();
         while (backends(sql).size() < waiters) {
             assertTrue(System.nanoTime() - start < limit.toNanos(), failure);
-            pause();
+            Thread.sleep(between);
         }
     }
 
@@ -90,6 +91,7 @@ public final class LockWaits {
      */
     public static long awaitWaiterBackendBlockedBy(long holder, Duration limit, String failure) throws SQLException, InterruptedException {
         String sql = SessionQueries.blockedBy(TestDatabase.product(), holder);
+        Duration between = SessionQueries.betweenLooks(TestDatabase.product());
         long start = System.nanoTime();
         while (true) {
             List<Long> waiters = backends(sql);
@@ -98,7 +100,7 @@ public final class LockWaits {
             }
             assertTrue(waiters.isEmpty(), "one waiter was expected behind the holder " + holder + ", the database lists " + waiters);
             assertTrue(System.nanoTime() - start < limit.toNanos(), failure);
-            pause();
+            Thread.sleep(between);
         }
     }
 

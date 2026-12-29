@@ -323,7 +323,8 @@ class BuildLogicCoverageCheckTest {
     private List<String> excludedNames(Map<String, String> properties, String start) {
         List<String> problems = sonar(properties);
         assertTrue(problems.stream().allMatch(line -> line.startsWith(start)), problems.toString());
-        return problems.stream().map(line -> line.substring(line.lastIndexOf(File.separatorChar) + 1, line.indexOf(" via"))).toList();
+        // The pattern after " via" may hold the separator too (on a system whose separator is /), so the name is cut from the path before it.
+        return problems.stream().map(line -> line.substring(0, line.indexOf(" via"))).map(path -> path.substring(path.lastIndexOf(File.separatorChar) + 1)).toList();
     }
 
     /** JaCoCo writes the counters of a package beside its sources, and names the default package with an empty text. */

@@ -27,7 +27,10 @@ public interface SqlDialect extends JdbcDialect {
         return "OFFSET " + parameter + " ROWS";
     }
 
-    /** The clause that skips {@code offset} rows and reads at most {@code limit}; both are a JDBC placeholder or a whole number's digits. ANSI: the offset, then the limit. */
+    /**
+     * The clause that skips {@code offset} rows and reads at most {@code limit}; each is a named placeholder or a whole number's digits, not a positional {@code ?}: the products
+     * write the two in different orders (ANSI the offset, then the limit; MySQL and MariaDB the limit first), so the order of positional parameters would differ with the product.
+     */
     default @Untainted String rowLimitOffset(@Untainted String limit, @Untainted String offset) {
         return rowOffset(offset) + " " + rowLimit(limit);
     }

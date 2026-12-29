@@ -33,6 +33,7 @@ import org.junit.jupiter.params.provider.CsvSource;
  * product variables          the isolation properties of the product                  the test JVM sees the folder of the task and the stated value
  * processors not stated      no product.test.cpus                                     the test JVM has no ActiveProcessorCount
  * processors stated          -Pproduct.test.cpus=2                                    the test JVM has ActiveProcessorCount=2
+ * a part of the suite        -Pproduct.test.parts=true                                the part runs its classes and the suite's task runs none
  * connection not in full     the URL alone, for the suite and for a part of it        the task fails, names what is missing, and no test ran
  * </pre>
  */
@@ -78,6 +79,9 @@ class ConventionPluginsBuildTest {
                 }
                 testSuites {
                     part("businessDbTestPart1") { }
+                    part("testPart1") {
+                        include.add("PlainTest")
+                    }
                 }
                 """);
         build.write("database/src/test/java/PlainTest.java", test("PlainTest", ""));
@@ -150,6 +154,16 @@ class ConventionPluginsBuildTest {
 
         build.succeeds(":database:test", "-Pproduct.test.cpus=2");
         assertTrue(jvmArguments().contains("-XX:ActiveProcessorCount=2"), jvmArguments());
+    }
+
+    @Test
+    void aSuiteWithPartsRunsItsTestsInThemAndNotInItsOwnTask() throws IOException {
+        BuildResult result = build.succeeds(":database:clean", ":database:test", "-Pproduct.test.parts=true");
+
+        assertEquals(TaskOutcome.SUCCESS, GradleFixture.outcome(result, ":database:testPart1"));
+        assertEquals(TaskOutcome.SKIPPED, GradleFixture.outcome(result, ":database:test"));
+        assertEquals(List.of("TEST-PlainTest.xml"), results("testPart1"));
+        assertEquals(List.of(), results("test"));
     }
 
     /** A run that names another product gives the database tasks that product's test server, not PostgreSQL's. */

@@ -6,6 +6,7 @@ package io.github.jaeseongs95.commons.gradle;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import org.gradle.work.DisableCachingByDefault;
 import org.gradle.api.DefaultTask;
 import org.gradle.api.GradleException;
 import org.gradle.api.file.DirectoryProperty;
@@ -22,6 +23,7 @@ import org.gradle.api.tasks.TaskAction;
  * {@code sonar.coverage.jacoco.xmlReportPaths} must name it, no skip/exclusion/inclusion property may drop it, and the JaCoCo report must hold every main source. The root script gives it the
  * properties the sonar task computes, not a copy. The task declares no output, so it runs every time. See {@link BuildLogicCoverageCheck}.
  */
+@DisableCachingByDefault(because = "It only checks its inputs and writes no output that a cache could keep")
 public abstract class CheckBuildLogicCoverageTask extends DefaultTask {
     /**
      * The properties of the root project exactly as the sonar task computes them (every sonar block, then -Dsonar.* of the command line). They are read when the task runs and are not an input: the map

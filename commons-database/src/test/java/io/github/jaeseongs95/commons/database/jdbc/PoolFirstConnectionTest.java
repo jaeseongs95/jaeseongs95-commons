@@ -23,16 +23,20 @@ import org.springframework.transaction.annotation.Isolation;
 import com.zaxxer.hikari.HikariDataSource;
 
 import io.github.jaeseongs95.commons.test.database.DatabaseTest;
+import io.github.jaeseongs95.commons.database.DatabaseProduct;
 import io.github.jaeseongs95.commons.test.database.TestDatabase;
 
 import io.github.jaeseongs95.commons.database.DatabaseException;
 import io.github.jaeseongs95.commons.database.DatabaseFailure;
 import io.github.jaeseongs95.commons.test.TestPrivateStorage;
+import io.github.jaeseongs95.commons.test.VeridgerCase;
+import io.github.jaeseongs95.commons.test.VeridgerKind;
 
 /**
  * A new pool's first connection is opened when the pool is made, with a time of its own, and not inside its first borrower's wait (connectionTimeout, 1 s). Opening a connection
  * is made to take longer than that wait here, the way a busy machine makes it take: the first borrow must still get a connection at once.
  */
+@VeridgerKind("INT")
 @DatabaseTest
 class PoolFirstConnectionTest {
     private static final Duration BORROW_WAIT = Duration.ofSeconds(1);
@@ -80,7 +84,7 @@ class PoolFirstConnectionTest {
     @Test
     void theFirstBorrowOfANewPoolGetsAConnectionHoweverLongOpeningOneTakes() throws Exception {
         AtomicInteger opened = new AtomicInteger();
-        try (HikariDataSource pool = DataSourceFactory.pool("first-connection", slowToOpen(opened), 1, Isolation.READ_COMMITTED, BORROW_WAIT, FIRST_CONNECTION.toMillis())) {
+        try (HikariDataSource pool = DataSourceFactory.pool("first-connection", slowToOpen(opened), 1, Isolation.READ_COMMITTED, BORROW_WAIT, FIRST_CONNECTION.toMillis(), TestDatabase.product() == DatabaseProduct.ORACLE)) {
             int held = pool.getHikariPoolMXBean().getTotalConnections();
             try (Connection first = pool.getConnection()) {
                 assertTrue(first.isValid(5));
@@ -108,7 +112,7 @@ class PoolFirstConnectionTest {
     @Test
     void aFirstConnectionThatIsLostWhileItIsSetUpIsOpenedAgain() throws Exception {
         AtomicInteger opened = new AtomicInteger();
-        try (HikariDataSource pool = DataSourceFactory.pool("lost-once", losingTheFirst(1, opened), 1, Isolation.READ_COMMITTED, BORROW_WAIT, FIRST_CONNECTION.toMillis());
+        try (HikariDataSource pool = DataSourceFactory.pool("lost-once", losingTheFirst(1, opened), 1, Isolation.READ_COMMITTED, BORROW_WAIT, FIRST_CONNECTION.toMillis(), TestDatabase.product() == DatabaseProduct.ORACLE);
                 Connection borrowed = pool.getConnection()) {
             assertTrue(borrowed.isValid(5));
             assertEquals(2, opened.get(), "the lost connection and the one that took its place");
@@ -116,10 +120,11 @@ class PoolFirstConnectionTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-INT-0004")
     void aPoolWhoseConnectionsAreAlwaysLostIsUnreachableAfterAFewAttempts() {
         AtomicInteger opened = new AtomicInteger();
         DatabaseException failure = assertThrows(DatabaseException.class,
-                () -> DataSourceFactory.pool("always-lost", losingTheFirst(Integer.MAX_VALUE, opened), 1, Isolation.READ_COMMITTED, BORROW_WAIT, FIRST_CONNECTION.toMillis()).close());
+                () -> DataSourceFactory.pool("always-lost", losingTheFirst(Integer.MAX_VALUE, opened), 1, Isolation.READ_COMMITTED, BORROW_WAIT, FIRST_CONNECTION.toMillis(), TestDatabase.product() == DatabaseProduct.ORACLE).close());
         assertEquals(DatabaseFailure.STORE_UNREACHABLE, failure.code(), failure.toString());
         assertEquals(3, opened.get(), "the attempts are bounded");
     }
@@ -134,7 +139,7 @@ class PoolFirstConnectionTest {
             }
         };
         DatabaseException failure = assertThrows(DatabaseException.class,
-                () -> DataSourceFactory.pool("unreachable", refusing, 2, Isolation.READ_COMMITTED, BORROW_WAIT, 1_500).close());
+                () -> DataSourceFactory.pool("unreachable", refusing, 2, Isolation.READ_COMMITTED, BORROW_WAIT, 1_500, TestDatabase.product() == DatabaseProduct.ORACLE).close());
         assertEquals(DatabaseFailure.STORE_UNREACHABLE, failure.code(), failure.toString());
     }
 }

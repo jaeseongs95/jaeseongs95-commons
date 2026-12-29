@@ -17,15 +17,17 @@ The public API is every `public` type of a module and its `public` and `protecte
 1. `main` is clean and `./gradlew build` passes (all tests included).
 2. If a module that touches a database changed, its tests passed on the test database of every supported DBMS.
 3. Known vulnerabilities (CVEs) and licenses of the dependencies were checked.
-4. If the public API changed, `CHANGELOG.md` states what breaks and how to migrate.
+4. If the public API changed, `CHANGELOG.md` and `CHANGELOG.ko.md` state what breaks and how to migrate.
 
 ## Releasing
 
-1. In `gradle.properties`, drop `-SNAPSHOT` from `version`.
-2. Turn the `Unreleased` section of `CHANGELOG.md` into a section for that version with its date ([Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/)).
-3. Commit `chore(release): v<version>`, tag it `v<version>`, and push `main` and the tag.
-4. Publish a GitHub Release from that tag with the changelog entry. The workflow `.github/workflows/publish.yml` then checks the tag and version, runs `./gradlew build` (tests included) and `./gradlew publish` to **GitHub Packages**. Each module appears under the repository's Packages.
-5. Commit the next `-SNAPSHOT` version and push it.
+The branching model is GitFlow (`AGENTS.md`, "가지 전략").
+
+1. Branch `release/<version>` off `develop`.
+2. On it, drop `-SNAPSHOT` from `version` in `gradle.properties` and turn the `Unreleased` section of `CHANGELOG.md` and `CHANGELOG.ko.md` into a section for that version with its date ([Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/)). Commit `chore(release): v<version>`.
+3. Merge `release/<version>` into `main` through a pull request (merge commit).
+4. Tag that merge commit on `main` `v<version>` and publish a GitHub Release from the tag with the changelog entry. The workflow `.github/workflows/publish.yml` then checks the tag and version, runs `./gradlew build` (tests included) and `./gradlew publish` to **GitHub Packages**. Each module appears under the repository's Packages.
+5. Merge `release/<version>` into `develop` as well and raise `develop`'s `version` to the next `-SNAPSHOT`.
 
 A published version cannot be published again. If the workflow fails, fix the cause and release the next PATCH version. To try a build locally, `./gradlew publishToMavenLocal` publishes to `~/.m2` only.
 

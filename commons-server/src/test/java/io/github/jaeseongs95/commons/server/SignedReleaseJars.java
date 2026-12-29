@@ -71,6 +71,17 @@ public final class SignedReleaseJars {
         return jar;
     }
 
+    /** {@code source} signed once more by this signer, whose signature files carry {@code name}. */
+    public Path signedAs(Path source, String name) throws IOException, GeneralSecurityException {
+        Path jar = folder.resolve("signed-" + name + "-" + UUID.randomUUID() + ".jar");
+        JarSigner signer = new JarSigner.Builder(key.getPrivateKey(), CertificateFactory.getInstance("X.509").generateCertPath(List.of(key.getCertificateChain())))
+                .signerName(name).build();
+        try (ZipFile zip = new ZipFile(source.toFile()); OutputStream out = Files.newOutputStream(jar)) {
+            signer.sign(zip, out);
+        }
+        return jar;
+    }
+
     public static void entry(JarOutputStream out, String name, String content) throws IOException {
         out.putNextEntry(new JarEntry(name));
         out.write(content.getBytes(StandardCharsets.UTF_8));

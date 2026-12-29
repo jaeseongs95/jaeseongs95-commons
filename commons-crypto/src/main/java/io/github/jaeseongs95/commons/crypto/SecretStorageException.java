@@ -12,7 +12,7 @@ import org.jspecify.annotations.Nullable;
 
 /**
  * A folder or a file that holds a secret is not what the storage of secrets ({@link PrivateStorage}) needs: it is refused and nothing is repaired or skipped. The message is the
- * name of the {@link SecretStorageFailure} only; {@link #path()} names the folder or the file, never its content.
+ * name of the {@link SecretStorageFailure} only; {@code path()} names the folder or the file, never its content.
  */
 public final class SecretStorageException extends RuntimeException {
     @Serial

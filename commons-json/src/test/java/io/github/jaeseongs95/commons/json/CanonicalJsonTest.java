@@ -13,7 +13,11 @@ import org.junit.jupiter.params.provider.CsvSource;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.node.DoubleNode;
 
+import io.github.jaeseongs95.commons.test.VeridgerCase;
+import io.github.jaeseongs95.commons.test.VeridgerKind;
+
 /** The text the signatures and digests cover: one value has one text, the same bytes on every system and in every locale, whatever order its members came in. */
+@VeridgerKind("UNIT")
 class CanonicalJsonTest {
     @Test
     void aControlCharacterAndALoneSurrogateAreWrittenAsFourLowerCaseHexDigits() {
@@ -29,6 +33,7 @@ class CanonicalJsonTest {
 
     /** The members are in the order of their UTF-16 code units, at every depth, and the items of a list stay as they are. */
     @Test
+    @VeridgerCase("CF-TC-UNIT-0004")
     void theOrderOfTheMembersDoesNotChangeTheText() {
         assertEquals("{\"B\":[{\"x\":null,\"y\":true},2,1],\"a\":\"\",\"é\":{},\"한\":[]}", CanonicalJson.of(Json.MAPPER.readTree("""
                 {"한": [], "a": "", "é": {}, "B": [{"y": true, "x": null}, 2, 1]}""")));

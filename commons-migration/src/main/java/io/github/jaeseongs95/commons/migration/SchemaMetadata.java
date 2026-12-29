@@ -13,6 +13,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Optional;
 import java.util.TreeMap;
 
 import io.github.jaeseongs95.commons.database.syntax.ColumnTypes;
@@ -97,8 +98,11 @@ public final class SchemaMetadata {
         return columns;
     }
 
-    /** The columns of a table in their order, each with its definition as the product's column types spell it: type, default or identity, nullability. */
-    List<DdlSyntax.Column> columnsOf(String table, ColumnTypes types) throws SQLException {
+    /**
+     * The columns of a table in their order, each with its definition as the product's column types spell it: type, default or identity, nullability. {@code defaults}, when the
+     * product's driver does not answer them as JDBC says ({@link DdlSyntax#columnDefaultsQuery}), holds the default of each column that has one, by its stored name.
+     */
+    List<DdlSyntax.Column> columnsOf(String table, ColumnTypes types, Optional<Map<String, String>> defaults) throws SQLException {
         String stored = stored(table);
         List<DdlSyntax.Column> columns = new ArrayList<>();
         try (ResultSet rows = metadata.getColumns(catalog, schemaPattern(), pattern(stored), "%")) {
@@ -108,21 +112,31 @@ public final class SchemaMetadata {
                 }
                 // The columns of the answer are read in their order: a driver may give the default as a stream that is gone once a later column was read.
                 String name = rows.getString("COLUMN_NAME");
-                StringBuilder definition = new StringBuilder(typeOf(rows, types));
+                String type = typeOf(rows, types);
+                StringBuilder definition = new StringBuilder(type);
                 boolean noNulls = rows.getInt("NULLABLE") == DatabaseMetaData.columnNoNulls;
-                String defaultValue = rows.getString("COLUMN_DEF");
+                String catalogDefault = rows.getString("COLUMN_DEF");
+                String defaultValue = defaults.isPresent() ? defaults.get().get(name) : catalogDefault;
                 if (generates(rows)) {
                     definition.append(' ').append(types.identityClause());
-                } else if (defaultValue != null) {
+                } else if (hasDefault(defaultValue)) {
                     definition.append(" DEFAULT ").append(defaultValue.strip());
                 }
                 if (noNulls) {
                     definition.append(" NOT NULL");
                 }
-                columns.add(new DdlSyntax.Column(name, definition.toString()));
+                columns.add(new DdlSyntax.Column(name, definition.toString(), type));
             }
         }
         return columns;
+    }
+
+    /**
+     * Whether a default given as SQL text is one: a text value is in single quotes, so the bare word NULL is no default (MariaDB answers it for a column that has none, as
+     * {@code information_schema.COLUMNS} holds it since 10.2.7), and a NULL default is no default either.
+     */
+    private static boolean hasDefault(String sql) {
+        return sql != null && !sql.isBlank() && !"NULL".equalsIgnoreCase(sql.strip());
     }
 
     /** The answers of {@link DatabaseMetaData#getColumns} to whether a column is one the database counts up; an empty text says it does not know. */

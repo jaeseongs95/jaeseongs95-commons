@@ -3,6 +3,7 @@
 
 package io.github.jaeseongs95.commons.gradle;
 
+import org.gradle.work.DisableCachingByDefault;
 import org.gradle.api.DefaultTask;
 import org.gradle.api.file.ConfigurableFileCollection;
 import org.gradle.api.tasks.InputFiles;
@@ -14,6 +15,7 @@ import org.gradle.api.tasks.TaskAction;
  * Holds the POMs of the versions that the dependency graphs of the project pushed aside (see {@link RequestedPoms}). They are had, and verified, when the value of its input is computed:
  * while the build is configured with the configuration cache, or before the task runs without it. The task declares no output, so it is part of every build that asks for it.
  */
+@DisableCachingByDefault(because = "It only checks its inputs and writes no output that a cache could keep")
 public abstract class VerifyRequestedPomsTask extends DefaultTask {
     /** The POM files. */
     @InputFiles

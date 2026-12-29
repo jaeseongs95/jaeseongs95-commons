@@ -9,11 +9,23 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.Test;
 
+import io.github.jaeseongs95.commons.test.VeridgerCase;
+import io.github.jaeseongs95.commons.test.VeridgerKind;
+
 /**
  * The connection of the tests of the business schema has no default: a setting that is not given is an error that names it, so that a run without a database neither guesses one nor
  * skips a test. This class needs no database.
  */
+@VeridgerKind("UNIT")
 class TestDatabaseSettingsTest {
+    @Test
+    @VeridgerCase("CF-TC-UNIT-0006")
+    void thePropertyComesBeforeTheVariableAndAMissingSettingIsNamed() {
+        assertEquals("of the property", TestDatabase.setting("a.property", "A_VARIABLE", _ -> "of the property", _ -> "of the environment"));
+        IllegalStateException failure = assertThrows(IllegalStateException.class, () -> TestDatabase.setting("a.property", "A_VARIABLE", _ -> null, _ -> null));
+        assertTrue(failure.getMessage().contains("a.property") && failure.getMessage().contains("A_VARIABLE"), failure.getMessage());
+    }
+
     @Test
     void aSettingIsThePropertyAndElseTheEnvironmentVariable() {
         assertEquals("of the property", TestDatabase.setting("a.property", "A_VARIABLE", _ -> "of the property", _ -> "of the environment"));

@@ -18,11 +18,14 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.jdbc.datasource.SingleConnectionDataSource;
 
 import io.github.jaeseongs95.commons.database.syntax.ColumnTypes;
+import io.github.jaeseongs95.commons.test.VeridgerCase;
+import io.github.jaeseongs95.commons.test.VeridgerKind;
 import io.github.jaeseongs95.commons.test.database.DatabaseTest;
 import io.github.jaeseongs95.commons.test.database.TestDatabase;
 
 /** The statements that stand for {@code ON CONFLICT} and {@code MERGE}, on a table with a key of three columns, made for each test on the database of the run and dropped after it. */
 @DatabaseTest
+@VeridgerKind("INT")
 class SqlMergeTest {
     private static final String TABLE = "sql_merge_receipt";
     private static final LocalDateTime FIRST = LocalDateTime.of(2026, 3, 4, 5, 6, 7);
@@ -72,6 +75,7 @@ class SqlMergeTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-INT-0001")
     void anUpsertInsertsTheMissingRowAndThenUpdatesOnlyThatRowAndNotWhatIsForTheInsertAlone() {
         assertEquals(1, merge(row("a", "first", FIRST)).upsert(jdbc, UnaryOperator.identity()));
         assertEquals(List.of(row("a", "first", FIRST), OTHER), rows());

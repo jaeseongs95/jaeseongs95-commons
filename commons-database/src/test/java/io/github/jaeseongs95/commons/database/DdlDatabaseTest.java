@@ -1,0 +1,200 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright (C) 2026 Jaeseong Song
+
+package io.github.jaeseongs95.commons.database;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.sql.Connection;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.sql.Statement;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+import java.util.Objects;
+
+import org.checkerframework.checker.tainting.qual.Untainted;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.dao.DataAccessException;
+import org.springframework.jdbc.core.simple.JdbcClient;
+
+import io.github.jaeseongs95.commons.database.syntax.ColumnTypes;
+import io.github.jaeseongs95.commons.database.syntax.DdlSyntax;
+import io.github.jaeseongs95.commons.test.database.DatabaseTest;
+import io.github.jaeseongs95.commons.test.database.TestDatabase;
+
+/** The statements of {@link DdlSyntax} run on the database of the run, and what the table is afterwards as the driver tells it. */
+@DatabaseTest
+class DdlDatabaseTest {
+    private static final String TABLE = "ddl_change";
+    private static final String QUALIFIED = TestTables.SCHEMA + "." + TABLE;
+    private static final String INDEX = "ddl_change_ix";
+
+    private final ColumnTypes types = TestDatabase.product().columnTypes();
+    private final DdlSyntax ddl = TestDatabase.product().ddl();
+    private Connection connection;
+    private JdbcClient jdbc;
+
+    @BeforeEach
+    void connect() throws SQLException {
+        connection = TestDatabase.connect();
+        TestTables.ensureSchema(connection);
+        TestTables.drop(connection, TABLE);
+        jdbc = TestTables.jdbc(connection);
+    }
+
+    @AfterEach
+    void dropTable() throws SQLException {
+        try (Connection closed = connection) {
+            TestTables.drop(closed, TABLE);
+        }
+    }
+
+    private void run(List<String> statements) {
+        // The statements are the dialect's own, made from the fixed names of this test.
+        for (String statement : statements) {
+            jdbc.sql(Objects.requireNonNull(statement)).update();
+        }
+    }
+
+    private DdlSyntax.Column column(@Untainted String name, @Untainted String definition) {
+        return new DdlSyntax.Column(name, definition);
+    }
+
+    /** A column as the catalog of a table gives it: with its type apart from its definition. */
+    private DdlSyntax.Column current(@Untainted String name, @Untainted String type, @Untainted String rest) {
+        return new DdlSyntax.Column(name, type + rest, type);
+    }
+
+    @Test
+    void addedColumnsAreThereAndTheRowThatWasThereTakesTheDefault() throws SQLException {
+        jdbc.sql("CREATE TABLE " + QUALIFIED + " (id " + types.bigintType() + " NOT NULL PRIMARY KEY)").update();
+        jdbc.sql("INSERT INTO " + QUALIFIED + " (id) VALUES (1)").update();
+
+        run(ddl.addColumns(QUALIFIED, List.of(column("note", types.textType(32)),
+                column("flag", types.booleanType() + " DEFAULT " + types.booleanLiteral(true) + " NOT NULL"))));
+
+        assertEquals(List.of("id", "note", "flag"), List.copyOf(TestTables.columns(connection, TABLE).keySet()));
+        assertTrue(TestTables.columns(connection, TABLE).get("note"));
+        assertFalse(TestTables.columns(connection, TABLE).get("flag"));
+        assertEquals(List.of(true), jdbc.sql("SELECT flag FROM " + QUALIFIED + " WHERE note IS NULL").query((row, _) -> row.getBoolean(1)).list());
+    }
+
+    /** On Db2 the table is made anew: the rows, the primary key, the index and the next number of the identity column have to come along. */
+    @Test
+    void aDroppedColumnLeavesTheRowsTheKeysAndTheIdentityNumbersThatWereGivenOut() throws SQLException {
+        jdbc.sql("CREATE TABLE " + QUALIFIED + " (id " + types.bigintType() + " " + types.identityClause() + " NOT NULL PRIMARY KEY, name " + types.textType(32)
+                + " NOT NULL, gone " + types.booleanType() + " DEFAULT " + types.booleanLiteral(false) + " NOT NULL)").update();
+        jdbc.sql("CREATE INDEX " + INDEX + " ON " + QUALIFIED + " (name)").update();
+        for (String name : List.of("a", "b", "c")) {
+            jdbc.sql("INSERT INTO " + QUALIFIED + " (name) VALUES (?)").param(name).update();
+        }
+        jdbc.sql("DELETE FROM " + QUALIFIED + " WHERE name = 'c'").update();
+        long past = jdbc.sql("SELECT MAX(id) + 1 FROM " + QUALIFIED).query(Long.class).single();
+        long next = ddl.identityNextValueQuery(TestTables.SCHEMA, TABLE, "id")
+                .flatMap(query -> jdbc.sql(Objects.requireNonNull(query)).query(Long.class).list().stream().filter(Objects::nonNull).findFirst())
+                .map(catalog -> Math.max(catalog, past))
+                .orElse(past);
+
+        run(ddl.dropColumns(QUALIFIED, List.of("gone"), List.of(
+                        column("id", types.bigintType() + " " + types.identityClause() + " (START WITH " + Long.toString(next) + ") NOT NULL"),
+                        column("name", types.textType(32) + " NOT NULL"),
+                        column("gone", types.booleanType() + " DEFAULT " + types.booleanLiteral(false) + " NOT NULL")),
+                List.of("ALTER TABLE " + QUALIFIED + " ADD PRIMARY KEY (id)", "CREATE INDEX " + INDEX + " ON " + QUALIFIED + " (name)")));
+        jdbc.sql("INSERT INTO " + QUALIFIED + " (name) VALUES ('d')").update();
+
+        assertEquals(List.of("id", "name"), List.copyOf(TestTables.columns(connection, TABLE).keySet()));
+        assertEquals(List.of("a", "b", "d"), jdbc.sql("SELECT name FROM " + QUALIFIED + " ORDER BY id").query(String.class).list());
+        long given = jdbc.sql("SELECT id FROM " + QUALIFIED + " WHERE name = 'd'").query(Long.class).single();
+        assertTrue(given > 3, "the number of the removed row is not given out again: " + given);
+        assertEquals(List.of(INDEX), TestTables.plainIndexes(connection, TABLE));
+        assertEquals(List.of("id"), primaryKey());
+    }
+
+    private List<String> primaryKey() throws SQLException {
+        var metadata = connection.getMetaData();
+        boolean schemas = metadata.supportsSchemasInTableDefinitions();
+        String schema = TestTables.stored(metadata, TestTables.SCHEMA);
+        List<String> key = new ArrayList<>();
+        try (ResultSet rows = metadata.getPrimaryKeys(schemas ? connection.getCatalog() : schema, schemas ? schema : null, TestTables.stored(metadata, TABLE))) {
+            while (rows.next()) {
+                key.add(rows.getString("COLUMN_NAME").toLowerCase(Locale.ROOT));
+            }
+        }
+        return key;
+    }
+
+    @Test
+    void aColumnSetNotNullRefusesNullAndKeepsTheRowsAndTheIndex() throws SQLException {
+        jdbc.sql("CREATE TABLE " + QUALIFIED + " (id " + types.bigintType() + " NOT NULL PRIMARY KEY, name " + types.textType(32) + " NOT NULL, note "
+                + types.textType(32) + ")").update();
+        jdbc.sql("CREATE INDEX " + INDEX + " ON " + QUALIFIED + " (name)").update();
+        jdbc.sql("INSERT INTO " + QUALIFIED + " (id, name, note) VALUES (1, 'a', 'kept')").update();
+
+        run(ddl.setNotNull(QUALIFIED, "note", List.of(current("id", types.bigintType(), " NOT NULL"), current("name", types.textType(32), " NOT NULL"),
+                        current("note", types.textType(32), "")),
+                List.of("ALTER TABLE " + QUALIFIED + " ADD PRIMARY KEY (id)", "CREATE INDEX " + INDEX + " ON " + QUALIFIED + " (name)")));
+
+        assertFalse(TestTables.columns(connection, TABLE).get("note"));
+        assertFalse(TestTables.columns(connection, TABLE).get("name"));
+        TestTables.assertRefused(DatabaseFailure.INVALID_INPUT, () -> jdbc.sql("INSERT INTO " + QUALIFIED + " (id, name) VALUES (2, 'b')").update());
+        assertEquals(List.of("kept"), jdbc.sql("SELECT note FROM " + QUALIFIED).query(String.class).list());
+        assertEquals(List.of(INDEX), TestTables.plainIndexes(connection, TABLE));
+    }
+
+    @Test
+    void aDroppedIndexIsGone() throws SQLException {
+        jdbc.sql("CREATE TABLE " + QUALIFIED + " (id " + types.bigintType() + " NOT NULL PRIMARY KEY, name " + types.textType(32) + ")").update();
+        jdbc.sql("CREATE INDEX " + INDEX + " ON " + QUALIFIED + " (name)").update();
+        assertEquals(List.of(INDEX), TestTables.plainIndexes(connection, TABLE));
+
+        jdbc.sql(ddl.dropIndex(TestTables.SCHEMA, TABLE, INDEX)).update();
+
+        assertTrue(TestTables.plainIndexes(connection, TABLE).isEmpty());
+    }
+
+    @Test
+    void theCheckOfATableIsListedWithItsTable() throws SQLException {
+        jdbc.sql("CREATE TABLE " + QUALIFIED + " (amount INTEGER NOT NULL, CONSTRAINT ddl_change_ck CHECK (amount > 0))").update();
+        List<String> found = new ArrayList<>();
+        try (Statement statement = connection.createStatement(); ResultSet rows = statement.executeQuery(ddl.checksQuery(TestTables.SCHEMA))) {
+            while (rows.next()) {
+                String table = rows.getString(1);
+                String constraint = rows.getString(2);
+                if (constraint.equalsIgnoreCase("ddl_change_ck")) {
+                    found.add(table.toLowerCase(Locale.ROOT));
+                }
+            }
+        }
+
+        assertEquals(List.of(TABLE), found);
+        assertThrows(DataAccessException.class, () -> jdbc.sql("INSERT INTO " + QUALIFIED + " (amount) VALUES (0)").update());
+    }
+
+    /** {@link DdlSyntax#ddlCommitsImmediately} says what a rollback after a DDL statement leaves behind. */
+    @Test
+    void aRollbackAfterADdlStatementUndoesWhatTheDialectSaysItDoes() throws SQLException {
+        String second = TABLE + "_second";
+        jdbc.sql("CREATE TABLE " + QUALIFIED + " (id INTEGER NOT NULL)").update();
+        TestTables.drop(connection, second);
+        try {
+            connection.setAutoCommit(false);
+            jdbc.sql("INSERT INTO " + QUALIFIED + " (id) VALUES (1)").update();
+            jdbc.sql("CREATE TABLE " + TestTables.SCHEMA + "." + second + " (id INTEGER)").update();
+            connection.rollback();
+            connection.setAutoCommit(true);
+
+            long expected = ddl.ddlCommitsImmediately() ? 1 : 0;
+            assertEquals(expected, jdbc.sql("SELECT COUNT(*) FROM " + QUALIFIED).query(Long.class).single());
+            assertEquals(ddl.ddlCommitsImmediately(), new io.github.jaeseongs95.commons.migration.SchemaMetadata(connection, TestTables.SCHEMA).hasTable(second));
+        } finally {
+            TestTables.drop(connection, TABLE + "_second");
+        }
+    }
+}

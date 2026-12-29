@@ -90,7 +90,7 @@ public final class Db2Ddl implements DdlSyntax {
     @Override
     public List<String> setNotNull(@Untainted String table, @Untainted String column, List<Column> currentColumns, List<@Untainted String> currentIndexes) {
         Column changed = DdlSyntax.columnNamed(table, column, currentColumns);
-        List<Column> columns = currentColumns.stream().map(each -> each.equals(changed) ? new Column(each.name(), each.definition() + " NOT NULL") : each).toList();
+        List<Column> columns = currentColumns.stream().map(each -> each.equals(changed) ? new Column(each.name(), each.definition() + " NOT NULL", each.type()) : each).toList();
         return dropColumns(table, List.of(), columns, currentIndexes);
     }
 

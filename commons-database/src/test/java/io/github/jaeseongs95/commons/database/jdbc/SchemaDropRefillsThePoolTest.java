@@ -21,6 +21,7 @@ import org.springframework.transaction.annotation.Isolation;
 import com.zaxxer.hikari.HikariDataSource;
 
 import io.github.jaeseongs95.commons.test.database.DatabaseTest;
+import io.github.jaeseongs95.commons.database.DatabaseProduct;
 import io.github.jaeseongs95.commons.test.database.TestDatabase;
 
 /**
@@ -58,7 +59,7 @@ class SchemaDropRefillsThePoolTest {
     @Test
     void theFirstBorrowAfterTheConnectionsAreReplacedIsLentAtOnce() throws Exception {
         AtomicInteger opened = new AtomicInteger();
-        try (HikariDataSource pool = DataSourceFactory.pool("renewed", slowToOpen(opened), 1, Isolation.READ_COMMITTED, BORROW_WAIT, FIRST_CONNECTION.toMillis())) {
+        try (HikariDataSource pool = DataSourceFactory.pool("renewed", slowToOpen(opened), 1, Isolation.READ_COMMITTED, BORROW_WAIT, FIRST_CONNECTION.toMillis(), TestDatabase.product() == DatabaseProduct.ORACLE)) {
             TestDatabase.renewConnections(pool);
             try (Connection first = pool.getConnection()) {
                 assertTrue(first.isValid(5));

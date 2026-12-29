@@ -13,6 +13,7 @@ import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.regex.Pattern;
+import org.gradle.work.DisableCachingByDefault;
 import org.gradle.api.DefaultTask;
 import org.gradle.api.GradleException;
 import org.gradle.api.Project;
@@ -39,6 +40,7 @@ import org.gradle.api.tasks.TaskAction;
  * <p>The one exception is a version chosen to leave a published vulnerability, when no release of the BOM is without it yet: the declaration says so with {@code because("CVE-...")}, so the reason
  * stays where the version is and the line can go when the BOM catches up.
  */
+@DisableCachingByDefault(because = "It only checks its inputs and writes no output that a cache could keep")
 public abstract class CheckManagedVersionsTask extends DefaultTask {
     private static final Pattern CVE_REASON = Pattern.compile("CVE-[0-9]{4}-[0-9]{4,}\\b");
 

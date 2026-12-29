@@ -34,7 +34,10 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
 import io.github.jaeseongs95.commons.test.LinkFixtures;
+import io.github.jaeseongs95.commons.test.VeridgerCase;
+import io.github.jaeseongs95.commons.test.VeridgerKind;
 
+@VeridgerKind("SEC")
 class LocalFileSealerTest {
     private static final String PREFIX = "test.seal";
     private static final String PROBE = ".test-owner-";
@@ -81,6 +84,7 @@ class LocalFileSealerTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-SEC-0001")
     void aTamperedOrForeignValueDoesNotOpen() throws Exception {
         LocalFileSealer sealer = sealerAt(keyFile());
         String sealed = sealer.seal(NAME, "value".getBytes(StandardCharsets.UTF_8), AAD).text();

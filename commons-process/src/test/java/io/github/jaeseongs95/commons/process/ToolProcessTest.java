@@ -24,6 +24,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ExecutionException;
+import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 
@@ -34,7 +35,10 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.opentest4j.AssertionFailedError;
 
+import io.github.jaeseongs95.commons.test.Awaiting;
 import io.github.jaeseongs95.commons.test.ChildJvm;
+import io.github.jaeseongs95.commons.test.VeridgerCase;
+import io.github.jaeseongs95.commons.test.VeridgerKind;
 
 /**
  * {@link ToolProcess} with real child JVMs ({@link ToolProcessProbe}); nothing here needs a shell or an OS tool.
@@ -56,6 +60,7 @@ import io.github.jaeseongs95.commons.test.ChildJvm;
  * stderr MERGE / DISCARD / INHERIT  say 0                              both / stdout only / stdout only
  * </pre>
  */
+@VeridgerKind("UNIT")
 class ToolProcessTest {
     private static final Duration LONG = Duration.ofMinutes(2);
 
@@ -162,6 +167,27 @@ class ToolProcessTest {
         ToolProcess.Outcome outcome = run(request(ToolProcess.Stderr.DISCARD, Duration.ofMillis(200), "sleep", temporary.resolve("sleeper.pid").toString()));
         assertEquals(new ToolProcess.TimedOut(), outcome);
         assertEquals(List.of(), ProcessHandle.current().children().filter(child -> !before.contains(child) && child.isAlive()).toList(), "the tool is gone");
+    }
+
+    /** The tool has started another process, as a launcher starts a server: the deadline ends both, and the run is told as timed out. */
+    @Test
+    @VeridgerCase("CF-TC-UNIT-0003")
+    void aToolPastItsDeadlineIsTimedOutAndKilledWithWhatItStarted() throws Exception {
+        Path toolPid = temporary.resolve("tool.pid");
+        Path startedPid = temporary.resolve("started.pid");
+        // Long enough for both JVMs to start and write their ids, and far below the two minutes they sleep.
+        ToolProcess.Request tree = request(ToolProcess.Stderr.DISCARD, Duration.ofSeconds(20), "tree", toolPid.toString(), startedPid.toString());
+        FutureTask<ToolProcess.Outcome> run = new FutureTask<>(() -> run(tree));
+        Thread.ofVirtual().start(run);
+        List<ProcessHandle> processes = new ArrayList<>();
+        for (Path file : List.of(toolPid, startedPid)) {
+            processes.add(ProcessHandle.of(Long.parseLong(Awaiting.textOf(file, LONG))).orElseThrow());
+        }
+
+        assertEquals(new ToolProcess.TimedOut(), run.get(LONG.toSeconds(), TimeUnit.SECONDS));
+        for (ProcessHandle process : processes) {
+            assertDead(process.pid());
+        }
     }
 
     @Test
