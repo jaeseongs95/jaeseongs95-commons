@@ -17,7 +17,7 @@ import lombok.RequiredArgsConstructor;
 /**
  * One catalog pattern: {@link java.text.MessageFormat} syntax whose arguments are named, {@code {rootId}} or {@code {limit,number}}, as a sentence in a catalog is
  * read by a person, not by an index. {@code java.text.MessageFormat} numbers its arguments, so the names are replaced by their order of first appearance here and
- * the pattern then goes to {@code MessageFormat} unchanged: quoting (a doubled apostrophe, {@code '{'}) and the {@code number} format are the JDK's.
+ * the pattern then goes to {@code MessageFormat} unchanged: quoting (a doubled apostrophe, <code>'{'</code>) and the {@code number} format are the JDK's.
  *
  * <p>A choice between wordings (what ICU wrote as {@code select} or {@code plural}) is not in the pattern: it is the catalog's keys {@code key#name=selector}, see
  * {@link CatalogMessageSource}.
