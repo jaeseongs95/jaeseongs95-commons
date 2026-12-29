@@ -46,6 +46,7 @@ dependencies {
     implementation(libs.sonar.plugin.api) { isTransitive = false }
     // The builds that the tests of the plugins run.
     testImplementation(gradleTestKit())
+    testImplementation(project(":commons-test"))
 }
 
 tasks.test {

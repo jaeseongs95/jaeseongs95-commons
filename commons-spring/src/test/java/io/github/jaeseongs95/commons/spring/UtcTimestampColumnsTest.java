@@ -15,11 +15,15 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
+import io.github.jaeseongs95.commons.test.VeridgerCase;
+import io.github.jaeseongs95.commons.test.VeridgerKind;
+
 /**
  * The one conversion between an {@code Instant} and a {@code TIMESTAMP} column ({@link UtcTimestampColumns}): writing gives the UTC fields of the moment to the millisecond; reading
  * the driver's value of a column (a Timestamp of the stored fields, built in the JVM's zone) gives the instant those fields are in UTC, in any zone; and with UTC as the JVM's zone
  * no stored time falls in the hour another zone skips.
  */
+@VeridgerKind("UNIT")
 class UtcTimestampColumnsTest {
     private final UtcTimestampColumns.ToColumn writing = new UtcTimestampColumns.ToColumn();
     private final UtcTimestampColumns.FromColumn reading = new UtcTimestampColumns.FromColumn();
@@ -37,6 +41,27 @@ class UtcTimestampColumnsTest {
         try {
             TimeZone.setDefault(TimeZone.getTimeZone(zone));
             assertEquals(Instant.parse("2026-01-02T03:04:05.006Z"), reading.convert(Timestamp.valueOf(LocalDateTime.parse("2026-01-02T03:04:05.006"))));
+        } finally {
+            TimeZone.setDefault(before);
+        }
+    }
+
+    /** The zone of the JVM that stored a time is not the zone of the JVM that reads it: the moment is the same. */
+    @Test
+    @VeridgerCase("CF-TC-UNIT-0005")
+    void aTimeStoredInOneZoneIsReadAsTheSameMomentInAnother() {
+        // A moment that is a local time of neither zone's gap, so the driver's Timestamp of the stored fields is not moved.
+        Instant moment = Instant.parse("2026-01-02T03:04:05.006Z");
+        TimeZone before = TimeZone.getDefault();
+        try {
+            for (String writerZone : new String[] {"Asia/Seoul", "America/New_York", "UTC"}) {
+                TimeZone.setDefault(TimeZone.getTimeZone(writerZone));
+                LocalDateTime stored = writing.convert(moment);
+                for (String readerZone : new String[] {"Asia/Seoul", "America/New_York", "UTC"}) {
+                    TimeZone.setDefault(TimeZone.getTimeZone(readerZone));
+                    assertEquals(moment, reading.convert(Timestamp.valueOf(stored)), writerZone + " to " + readerZone);
+                }
+            }
         } finally {
             TimeZone.setDefault(before);
         }

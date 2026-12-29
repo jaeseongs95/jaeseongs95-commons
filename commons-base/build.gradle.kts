@@ -7,4 +7,5 @@ description = "Secret values, digests, timestamps, frozen values and safe failur
 dependencies {
     api("com.fasterxml.jackson.core:jackson-annotations")
     testImplementation("ch.qos.logback:logback-classic")
+    testImplementation(project(":commons-test"))
 }

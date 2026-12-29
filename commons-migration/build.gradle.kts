@@ -10,4 +10,5 @@ dependencies {
     implementation(project(":commons-crypto"))
     implementation("org.slf4j:slf4j-api")
     testImplementation("com.h2database:h2")
+    testImplementation(project(":commons-test"))
 }

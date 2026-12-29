@@ -19,4 +19,5 @@ dependencies {
     compileOnly("jakarta.servlet:jakarta.servlet-api")
     testImplementation("jakarta.servlet:jakarta.servlet-api")
     testImplementation("org.springframework:spring-test")
+    testImplementation(project(":commons-test"))
 }
