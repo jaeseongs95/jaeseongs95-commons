@@ -12,6 +12,7 @@ import java.nio.file.Path;
 import java.nio.file.attribute.BasicFileAttributes;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 
 import lombok.AccessLevel;
 import lombok.NoArgsConstructor;
@@ -61,11 +62,12 @@ public final class KernelPaths {
         // A . names the place it is in on every file system, before a link and after it: dropping it changes nothing the file system resolves.
         Path path = withoutDots(given);
         int up = firstStepUp(path);
-        if (up < 0 || up == 0 && path.getRoot() == null) {
+        if (up < 0) {
             return resolved(path, links);
         }
         // The names before the first parent segment lead somewhere; the parent segment climbs from there, whatever file system reads the path.
-        Path head = up == 0 ? path.getRoot() : path.getRoot() == null ? path.subpath(0, up) : path.getRoot().resolve(path.subpath(0, up));
+        Path root = Objects.requireNonNull(path.getRoot(), "root");
+        Path head = up == 0 ? root : root.resolve(path.subpath(0, up));
         Path rest = path.getNameCount() == up + 1 ? null : path.subpath(up + 1, path.getNameCount());
         Path led = resolved(head, links);
         if (Files.exists(head) && !climbs(led)) {
@@ -165,7 +167,7 @@ public final class KernelPaths {
             return unknown(link, tail);
         }
         Path target = Files.readSymbolicLink(link);
-        Path next = link.getParent() == null ? target : link.getParent().resolve(target);
+        Path next = Objects.requireNonNull(link.getParent(), "link parent").resolve(target);
         for (Path name : tail) {
             next = next.resolve(name);
         }
@@ -189,12 +191,12 @@ public final class KernelPaths {
         if (!dotted) {
             return path;
         }
-        Path result = path.getRoot();
+        Path result = Objects.requireNonNull(path.getRoot(), "root");
         for (Path name : path) {
             if (!".".equals(name.toString())) {
-                result = result == null ? name : result.resolve(name);
+                result = result.resolve(name);
             }
         }
-        return result == null ? path.getFileSystem().getPath("") : result;
+        return result;
     }
 }
