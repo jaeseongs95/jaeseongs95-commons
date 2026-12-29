@@ -1,5 +1,7 @@
 # Releasing
 
+[한국어](RELEASING.ko.md)
+
 All modules of this repository are released **together under one version**. Versions follow [Semantic Versioning 2.0.0](https://semver.org/).
 
 ## Choosing the version
@@ -26,7 +28,7 @@ The branching model is GitFlow (`AGENTS.md`, "가지 전략").
 1. Branch `release/<version>` off `develop`.
 2. On it, drop `-SNAPSHOT` from `version` in `gradle.properties` and turn the `Unreleased` section of `CHANGELOG.md` and `CHANGELOG.ko.md` into a section for that version with its date ([Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/)). Commit `chore(release): v<version>`.
 3. Merge `release/<version>` into `main` through a pull request (merge commit).
-4. Tag that merge commit on `main` `v<version>` and publish a GitHub Release from the tag with the changelog entry. The workflow `.github/workflows/publish.yml` then checks the tag and version, runs `./gradlew build` (tests included) and `./gradlew publish` to **GitHub Packages**. Each module appears under the repository's Packages.
+4. Tag that merge commit on `main` `v<version>` and publish a GitHub Release from the tag with the changelog entry. The workflow `.github/workflows/publish.yml` checks the tag and version, runs `./gradlew build` (tests included), stages the verified publications, and uploads them to **GitHub Packages** in a separate publish job. Each module appears under the repository's Packages.
 5. Merge `release/<version>` into `develop` as well and raise `develop`'s `version` to the next `-SNAPSHOT`.
 
 A published version cannot be published again. If the workflow fails, fix the cause and release the next PATCH version. To try a build locally, `./gradlew publishToMavenLocal` publishes to `~/.m2` only.

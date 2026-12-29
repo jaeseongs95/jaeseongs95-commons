@@ -1,5 +1,7 @@
 # 발행 절차
 
+[English](RELEASING.md)
+
 이 저장소의 모든 모듈은 **한 버전으로 함께** 발행한다. 버전은 [SemVer(Semantic Versioning 2.0.0)](https://semver.org/)를 따른다.
 
 ## 버전 정하기
@@ -26,7 +28,7 @@
 1. `develop`에서 `release/<버전>` 가지를 딴다.
 2. 그 가지에서 `gradle.properties`의 `version`에서 `-SNAPSHOT`을 떼고, `CHANGELOG.md`와 `CHANGELOG.ko.md`의 `Unreleased` 절을 그 버전의 절로 바꾸고 날짜를 적는다([Keep a Changelog 1.1.0](https://keepachangelog.com/ko/1.1.0/)). 커밋은 `chore(release): v<버전>`.
 3. `release/<버전>`을 `main`에 PR로 합친다(merge 커밋).
-4. `main`의 그 merge 커밋에 태그 `v<버전>`을 달고, 그 태그로 GitHub Release를 발행해 변경 기록을 옮긴다. 발행하면 워크플로 `.github/workflows/publish.yml`이 태그·버전을 확인하고 `./gradlew build`(시험 포함) 뒤 `./gradlew publish`로 **GitHub Packages**에 올린다. 결과는 저장소의 Packages 칸에 모듈마다 하나씩 보인다.
+4. `main`의 그 merge 커밋에 태그 `v<버전>`을 달고, 그 태그로 GitHub Release를 발행해 변경 기록을 옮긴다. 발행하면 워크플로 `.github/workflows/publish.yml`이 태그·버전을 확인하고 `./gradlew build`(시험 포함) 뒤 산출물을 스테이징·검증하고 분리된 발행 잡에서 **GitHub Packages**에 올린다. 결과는 저장소의 Packages 칸에 모듈마다 하나씩 보인다.
 5. `release/<버전>`을 `develop`에도 합치고, `develop`의 `version`을 다음 버전의 `-SNAPSHOT`으로 올린다.
 
 한 번 올린 버전은 다시 올릴 수 없다. 워크플로가 실패하면 원인을 고친 뒤 다음 PATCH 버전으로 낸다. 자기 컴퓨터에서 시험 삼아 받아 보려면 `./gradlew publishToMavenLocal`로 `~/.m2`에만 올린다.

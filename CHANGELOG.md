@@ -6,30 +6,72 @@ All notable changes to this repository are documented here. The format follows [
 
 ## [Unreleased]
 
+### Security
+
+- `commons-database`: Tightened JDBC URL validation and transport policy enforcement across all supported database products.
+- `commons-files`: Hardened directory traversal so non-plain directory entries (including symbolic links and reparse points) are not descended into.
+- `commons-crypto`: Hardened secret sealing additional-data boundary validation, AES-256 key and IV length enforcement, key-read handling, and non-following file permission updates.
+- `commons-process`: Hardened private scratch permission verification, process start-time comparison, and case-insensitive environment variable handling on platforms that ignore environment key case.
+- `commons-spring`: Hardened message catalog locale handling with strict language validation and bounded caching.
+- `commons-server`: Hardened signed JAR archive entry validation and HTTP request framing and content-type enforcement before body buffering.
+- `commons-gradle`: Hardened isolated test folder path resolution, signed JAR verification, and compiler warning and managed version checks; separated build and package publishing privileges in the release workflow.
+- `commons-test`: Hardened Windows junction fixture creation and PostgreSQL test table cleanup identifier handling.
+
+### Removed
+
+- `commons-gradle`: Removed Sonar wiring (`io.github.jaeseongs95.commons.sonar-wiring`, `SonarWiringPlugin`, `BuildLogicCoverageCheck`, `CheckBuildLogicCoverageTask`, `ModuleOutputs.TEST_CLASSES`, `ModuleOutputs.classes(...)`) and its LGPL-3.0 Sonar dependencies.
+- `commons-test`: Removed `PowerShellSession` and its JUnit launcher session listener.
+- `commons-crypto`: Removed product-specific installation lifecycle APIs (`LifecycleCheck`, `LifecycleObjects`, `lifecycleObjects(...)`, launch record helpers) from `LocalPrivateStorage`.
+- `commons-server`: Removed product-specific principal and scope types (`ViewScope`, `AuthenticatedPrincipal`, `ActivePrincipals`).
+
 ### Changed
 
-- `commons-database`: Aligned JSpecify `@Nullable` annotations on public contracts under `@NullMarked`:
-  - `ContentColumnCodec.encode(@Nullable String)` and `decode(@Nullable String)` now annotate both parameter and return type as `@Nullable String` to match the documented null-preserving contract; `ContentText` converters guard non-null results explicitly.
-  - `EncryptedRecords.open(@Nullable T, Class<T>)` now returns `@Nullable T`, and `EncryptedRecords.columns(Object)` now returns `Map<String, @Nullable Object>`. Callers under `@NullMarked` should check for `null` on `open(...)` results or `columns(...)` values where applicable.
-  - `StoredValues.bind(@Nullable Object...)` now accepts and returns `@Nullable Object[]`. When passing to Spring's `JdbcClient.StatementSpec.params(...)` under `@NullMarked`, wrap with `Arrays.asList(...)` if static nullability checks reject `@Nullable Object[]` on the varargs overload.
-  - `TransactionMemo.get(Object, Class<@NonNull T>, Supplier<T>)` now declares `<T extends @Nullable Object>` so nullable suppliers are supported without making non-null callers nullable.
-  - `DatabaseException.reasonOf(@Nullable Throwable)` and `Utf8Size.Validator.isValid(@Nullable String, ConstraintValidatorContext)` now annotate their parameters as `@Nullable`.
-- `commons-process`: `EnvironmentNames.ignoresCase(Map<String, String>, Function<String, ? extends @Nullable String>)` now accepts nullable lookup functions such as `System::getenv`. `ProcessOutput.Kept` validates non-null `head` and `tail` in its compact constructor.
-- `commons-migration`: `MigrationScript` validates non-null `bytes` in its compact constructor.
-- `commons-spring`: `AbsolutePath.Check.isValid(@Nullable Path, ConstraintValidatorContext)` now annotates `value` as `@Nullable`.
-- `commons-test`: `Overlap<A, B>` annotates `second` and `answered()` as `@Nullable B`; `TlsStandIn.Received` annotates `authorization` and `protocolVersion` as `@Nullable String`; `ChildJvm.Builder.heap(@Nullable String)` annotates `value` as `@Nullable`; `ReversedContent` matches the updated `ContentColumnCodec` signature.
+- `commons-database`:
+  - Aligned JSpecify `@Nullable` annotations under `@NullMarked` on `ContentColumnCodec`, `EncryptedRecords.open`/`columns`, `StoredValues.bind`, `TransactionMemo.get`, `DatabaseException.reasonOf`, `Utf8Size.Validator`, and `SqlMerge` (`set`, `insertOnly`, `upsert`, `insertIfAbsent`, `updateParams`, `insertParams`), and added `@Untainted` annotations across `ColumnTypes`, `DdlSyntax`, and `ConnectedDialect`.
+  - `SqlMerge` and `SqlStatement.orGroup` now reject blank identifiers, empty key/value sets, and negative counts; `SqlDialect.rowLimitOffset` rejects positional `?` placeholders; `StoredValues.bind` binds `Enum` values by `Enum.name()`.
+- `commons-json`:
+  - Replaced `CanonicalJson.integrityToken(JsonNode, ...)` with generalized `CanonicalJson.hmacSha256(ObjectNode, ..., String... excludedFields)` (migration: pass an `ObjectNode` and list excluded field names explicitly).
+  - `StrictJson` additionally refuses coerced `DateTime` inputs.
+- `commons-files`:
+  - `BoundedText.fitting`/`ending` reject negative `max` and return `""` when `max == 0`; `ResolvedWritePaths` deeply copies inner candidate key sets; `PhysicalPathResolver.resolveCanonicalKey` annotates its parameter as `@Nullable Path`.
+  - Dropped the `slf4j-api` runtime dependency (`FileLocks` uses `System.Logger`).
+- `commons-crypto`:
+  - Replaced `SecretSealException.code()` (`String`) with typed `SecretSealException.failure()` returning `SecretSealFailure` (`SECRET_KEY_UNAVAILABLE`, `SECRET_UNREADABLE`).
+  - `SecretName`, `LocalFileSealer` `aadPrefix`, and additional-data entries reject `null` and NUL characters; `SegmentCipher` enforces 32-byte AES-256 keys and rejects `plainLength` values smaller than the framing overhead.
+- `commons-process`:
+  - Parameterized policy limits for consumer injection: removed `ProcessTree.KILL_GRACE`, `StreamOutput.HEAD_BYTES`/`TAIL_BYTES`, and fixed timeouts in `ToolProcess`; `ProcessTree.kill(Duration, ...)`, `ToolProcess.run(..., Duration killGrace)`, `ToolProcess.startStdio(..., Duration killGrace)`, and `ProcessOutput.of(..., int headBytes, int tailBytes, ...)` now require explicit arguments.
+  - `ProcessWatch` implements `AutoCloseable` and replaces raw string reason constants with `ProcessWatch.EndReason` and `ProcessWatch.BindFailed.Reason`.
+  - `ToolProcess.Finished.output` is non-null and defensively copied; `ProcessOutput.Kept` validates non-null arrays and consistent totals; `EnvironmentNames.ignoresCase` accepts nullable lookup functions.
+  - Changed `commons-base` dependency from `api` to `implementation` and unified logging on `System.Logger` (dropped `slf4j-api`).
+- `commons-spring`:
+  - `UtcTimestampColumns.instant` returns `@Nullable Instant`; `NoUrlPassword.Check.isValid` and `AbsolutePath.Check.isValid` annotate their parameters as `@Nullable`.
+  - Annotated `UtcTimestampConversions` with `@AutoConfiguration(before = DataJdbcRepositoriesAutoConfiguration.class)`.
+- `commons-server`:
+  - `AttemptLimiter` constructor requires an explicit `maxKeys` limit and validates strictly positive `allowed` and `window` values.
+  - `AccessTokens.decoder` requires a `SignatureAlgorithm` (with optional separate `issuer` and `audience`); `AccessTokens.authentication` uses generic resolver/factory callbacks.
+  - `HeaderTimeoutHttpClient` delegates JDK 25 `HttpClient` lifecycle methods (`close`, `shutdown`, `shutdownNow`, `awaitTermination`, `isTerminated`, `newWebSocketBuilder`) and validates positive timeouts.
+- `commons-migration`: `MigrationScript` validates positive version and non-null components with defensive byte copying; `MigrationTarget` validates SQL identifier syntax.
+- `commons-gradle`: `ModuleOutputs` returns stable `Configuration` types; eliminated `@Incubating` Gradle API usage across plugins and build scripts; `JavaConventionsPlugin` supports `<prefix>.coverage.modules` and `<prefix>.coverage.excludedModules` for heterogeneous multi-module builds.
+- `commons-test`: Aligned `@Nullable` annotations on `Overlap`, `TlsStandIn.Received`, `ChildJvm.Builder`, and `ReversedContent`, and aligned `TestSealer` with `SecretSealFailure`.
 
 ### Fixed
 
-- Removed redundant `@NonNull` annotations inside `@NullMarked` packages, tightened internal `@Nullable` annotations on lazily initialized fields and private helpers across modules, removed the unused `jgit` version catalog entry, simplified `ScriptTranslator` pattern assembly for empty column sets, and normalized `sqlserver` and `mysql` healthcheck commands in `dev/test-db/compose.yaml`.
+- `commons-database`: Fixed temporary `Clob` cleanup and `NClob`/3-arg `setObject` handling in `EmptyTextAsNullDataSource`; fixed `JdbcUrlPassword` authority boundary and Oracle pattern detection; fixed non-public unencrypted record access in `EncryptedRecords`; fixed idempotent `setNotNull`, empty column lists, and quoted identifiers across dialects; fixed `DatabaseClock` transaction rollback and `DatabaseException` deserialization.
+- `commons-migration`: Fixed `ScriptTranslator` SQL lexer boundaries for literals, comments, and ANSI `TIMESTAMP` literals; fixed `SchemaMetadata` `NVARCHAR`/`NVARCHAR(MAX)`/`VARBINARY(n)` type mapping and lazy single-pass metadata lookup in `HistoryMigrator`; fixed rollback and suppressed-exception handling.
+- `commons-files`: Fixed `OwnerOnly.kindOf` on dangling links, `PathText.overlaps` on root paths, `PortableGlob` range-end validation and escaping, `AtomicFiles` atomic replacement and root-path guards, and `CaseSensitivity.sameVolume` fail-closed behavior.
+- `commons-process`: Fixed `ProcessTree.kill` busy-spin when the current process is present and `ProcessTree.end` when sparing the root; fixed `ToolProcess` temp-file cleanup without `deleteOnExit` and idempotent `Stdio.close()`; fixed `LogFile` negative limits, `StopDeadline` snapshot race, and `ProcessOutput` reader release.
+- `commons-spring` and `commons-server`: Fixed `CatalogMessageSource` non-finite numbers, `BigDecimal` normalization, and null numeric arguments; fixed `BodyDeadline` timeout coordination without blocking `ForkJoinPool.commonPool()`.
+- `commons-gradle` and `commons-test`: Fixed `HeapLedgerPlugin` owner naming and Pitest minion heap accounting; fixed `HeapLedger`, `HeapReservationService`, and `HeapBudget` cleanup, overflow, and validation; fixed `BusinessDbTests` partitioned task lane resolution; fixed MySQL lock-wait table-lock filtering in `SessionQueries`; fixed cleanup and exception handling in `Overlap`, `AccessDenials`, `TestDatabase`, `ScarcePool`, and `TlsStandIn`; fixed Windows temporary directory cleanup in Gradle tests.
+- Build and docs hygiene: Removed redundant `@NonNull` annotations and unused `jgit` catalog entry, normalized `dev/test-db/compose.yaml` healthcheck syntax, added `SECURITY.md`/`SECURITY.ko.md` and `docs/README.md`/`docs/README.ko.md`, fixed `LICENSE` LF endings and Javadoc doclint warnings, and added SPDX headers to build scripts.
 
 ## [0.1.2] - 2026-12-29
 
 ### Security
 
-- `commons-process`: `ToolProcess.Request.toString()` now redacts environment variable values (`<hidden>` / `<unset>`) and omits variable values from rejected environment errors. Command arguments remain visible in process lists and `toString()`, as documented on `Request`.
-- `commons-server`: `ReleaseJarSignature.verify(...)` now opens the JAR once in verification mode and reads `Implementation-Version` from the verified manifest reference.
-- `commons-server`: `BodyGuardFilter` now inspects request bodies whose length is undeclared (including requests with neither `Content-Length` nor `Transfer-Encoding`) up to the configured limit plus one byte before forwarding a buffered request wrapper.
+- `commons-process`: Hardened process request diagnostics and validation errors so configured environment variable values are redacted instead of being exposed in logs or error messages.
+- `commons-server`: Hardened signed JAR verification so release metadata is read from a single verified archive inspection.
+- `commons-server`: Hardened HTTP request body size enforcement so incoming request bodies are consistently checked against the configured limit regardless of framing headers.
+- Users on `0.1.0` or `0.1.1` are recommended to upgrade to `0.1.2` or later.
 
 ### Fixed
 

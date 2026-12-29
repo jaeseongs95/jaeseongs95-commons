@@ -49,9 +49,17 @@ dependencies {
 
 버전은 정확히 고정합니다. `-SNAPSHOT`이나 범위 버전은 쓰지 않습니다. 이 저장소는 `./gradlew build`로 빌드합니다(JDK 25가 없으면 Gradle이 내려받습니다).
 
+## 문서
+
+시험 방법([docs/TESTING.ko.md](docs/TESTING.ko.md))과 발행 절차([docs/RELEASING.ko.md](docs/RELEASING.ko.md))는 [docs/README.ko.md](docs/README.ko.md)를 보세요.
+
 ## 버전
 
 모든 모듈이 한 버전을 쓰며 [SemVer(Semantic Versioning)](https://semver.org/)를 따릅니다. [docs/RELEASING.ko.md](docs/RELEASING.ko.md)를 보세요.
+
+## 보안
+
+보안 취약점 비공개 제보 절차는 [SECURITY.ko.md](SECURITY.ko.md)를 보세요.
 
 ## 기여
 
