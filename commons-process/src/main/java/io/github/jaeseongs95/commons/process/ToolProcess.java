@@ -21,6 +21,7 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Supplier;
+import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
 import lombok.AccessLevel;
@@ -57,7 +58,10 @@ public final class ToolProcess {
         INHERIT
     }
 
-    /** What to run. {@code directory} and {@code input} may be null; a null value in {@code environment} removes that variable from the child's. */
+    /**
+     * What to run. {@code directory} and {@code input} may be null; a null value in {@code environment} removes that variable from the child's. An environment value may be a secret
+     * (a token, a password), so the text of a request names the variables and shows no value.
+     */
     public record Request(List<String> command, @Nullable Path directory, @With Map<String, String> environment, @With byte @Nullable [] input, Stderr stderr, Duration timeout, long maxOutputBytes,
             boolean inheritEnvironment) {
         /** No output limit. */
@@ -117,7 +121,11 @@ public final class ToolProcess {
 
         @Override
         public @NonNull String toString() {
-            return "Request[command=" + command + ", directory=" + directory + ", environment=" + environment
+            // the names only: a value may be a secret
+            String variables = environment.entrySet().stream()
+                    .map(variable -> variable.getKey() + "=" + (variable.getValue() == null ? "<unset>" : "<hidden>"))
+                    .collect(Collectors.joining(", ", "{", "}"));
+            return "Request[command=" + command + ", directory=" + directory + ", environment=" + variables
                     + ", input=" + (input == null ? "null" : "<" + input.length + " bytes>") + ", stderr=" + stderr
                     + ", timeout=" + timeout + ", maxOutputBytes=" + maxOutputBytes + ", inheritEnvironment=" + inheritEnvironment + "]";
         }
@@ -285,7 +293,12 @@ public final class ToolProcess {
             if (value == null) {
                 builder.environment().remove(name);
             } else {
-                builder.environment().put(name, value);
+                try {
+                    builder.environment().put(name, value);
+                } catch (IllegalArgumentException refused) {
+                    // the JDK's message quotes a refused value, so it is neither repeated nor kept as the cause
+                    throw new IllegalArgumentException("The system refuses the environment variable " + name + "=<hidden>");
+                }
             }
         });
         switch (stderr) {
