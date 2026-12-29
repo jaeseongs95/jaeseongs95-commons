@@ -14,6 +14,8 @@ import java.io.PipedInputStream;
 import java.io.PipedOutputStream;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
+import java.net.ServerSocket;
+import java.net.Socket;
 import java.time.Duration;
 
 import com.sun.net.httpserver.HttpServer;
@@ -45,13 +47,20 @@ class BodyDeadlineTest {
         }
     }
 
-    /** A body that stops arriving is given up at the reader's time. */
+    /**
+     * A body that stops arriving is given up at the reader's time. The body is a socket's, as an answer's is: closing a socket ends a read that waits on it, which closing a
+     * {@link PipedInputStream} does not (its read waits while the writing thread lives).
+     */
     @Test
     @Timeout(60)
     void aBodyThatStopsArrivingIsClosedAtItsTime() throws IOException {
-        try (PipedOutputStream sender = new PipedOutputStream(); InputStream body = new PipedInputStream(sender);
+        try (ServerSocket listener = new ServerSocket(0, 1, InetAddress.getLoopbackAddress());
+                Socket client = new Socket(listener.getInetAddress(), listener.getLocalPort());
+                Socket sender = listener.accept();
+                InputStream body = client.getInputStream();
                 BodyDeadline deadline = new BodyDeadline(body, Duration.ofMillis(200))) {
-            sender.write('[');
+            sender.getOutputStream().write('[');
+            sender.getOutputStream().flush();
 
             assertThrows(IOException.class, body::readAllBytes);
             assertTrue(deadline.passed());

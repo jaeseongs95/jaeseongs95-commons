@@ -38,12 +38,15 @@ import org.springframework.jdbc.datasource.embedded.EmbeddedDatabaseBuilder;
 import org.springframework.jdbc.datasource.embedded.EmbeddedDatabaseType;
 
 import io.github.jaeseongs95.commons.base.Digests;
+import io.github.jaeseongs95.commons.test.VeridgerCase;
+import io.github.jaeseongs95.commons.test.VeridgerKind;
 
 /**
  * What the runner does when something else happens between two of its statements, on a real H2 database: another connection acts just before the statement named, so the failure the
  * runner meets is the database's own. H2 commits at each DDL statement, like MariaDB. Two runners that wait for one another on a server database and the lost answer of a commit
  * need such a database and are not covered here.
  */
+@VeridgerKind("MIG")
 class HistoryMigratorTest {
     private static final MigrationTarget TARGET = new MigrationTarget("app", "history", "db/main");
     private static final MigrationScript SCRIPT = script("CREATE TABLE app.t (id INTEGER)");
@@ -203,11 +206,14 @@ class HistoryMigratorTest {
         }
     }
 
-    /** Refuses the first statement that starts with {@code start}, as a database that stops there does. */
+    /**
+     * Refuses the first statement that starts with {@code start}, as a database that stops there does. Case is ignored: the runner spells a column it changes as the catalog stores
+     * it (SchemaMetadata.stored: upper case on H2), not as the script wrote it.
+     */
     private static Before failingOnceAt(String start) {
         AtomicBoolean failed = new AtomicBoolean();
         return sql -> {
-            if (sql.startsWith(start) && failed.compareAndSet(false, true)) {
+            if (sql.regionMatches(true, 0, start, 0, start.length()) && failed.compareAndSet(false, true)) {
                 throw new SQLException("stopped here", "42000");
             }
         };
@@ -217,6 +223,7 @@ class HistoryMigratorTest {
 
     /** H2 commits at each CREATE TABLE: the finished statements are counted, and the next start goes on after them, so the row is inserted once and no table is made twice. */
     @Test
+    @VeridgerCase("CF-TC-MIG-0001")
     void anAttemptThatStoppedIsGoneOnWithAfterItsLastFinishedStatement() throws SQLException {
         Before stop = failingOnceAt("CREATE TABLE app.b");
         assertEquals(MigrationCode.FAILED, assertThrows(MigrationException.class, () -> run(List.of(STEPS), stop)).code());
