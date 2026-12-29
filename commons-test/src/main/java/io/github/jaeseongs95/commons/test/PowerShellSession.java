@@ -64,6 +64,8 @@ public final class PowerShellSession {
     private final Process process;
     private final OutputStream requests;
     private final BlockingQueue<String> lines = new LinkedBlockingQueue<>();
+    /** Set when the session was ended: a process that was destroyed may still be alive for a while (Process.destroyForcibly), and must not be handed out again. */
+    private volatile boolean ended;
 
     private PowerShellSession(Process process) {
         this.process = process;
@@ -82,7 +84,7 @@ public final class PowerShellSession {
 
     /** The session of this JVM, started at the first call (and again after one was ended). */
     public static synchronized PowerShellSession shared() throws IOException {
-        if (shared == null || !shared.process.isAlive()) {
+        if (shared == null || shared.ended || !shared.process.isAlive()) {
             ProcessBuilder builder = new ProcessBuilder("powershell", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-EncodedCommand",
                     Base64.getEncoder().encodeToString(LOOP.getBytes(StandardCharsets.UTF_16LE))).redirectErrorStream(true);
             // PowerShell keeps a cache of the modules it has looked into under the local application data folder, which Windows finds from the user's profile folder; a test
@@ -140,6 +142,7 @@ public final class PowerShellSession {
 
     /** Ends the session and the processes it started. */
     private void end() {
+        ended = true;
         try {
             requests.close();
         } catch (IOException gone) {
