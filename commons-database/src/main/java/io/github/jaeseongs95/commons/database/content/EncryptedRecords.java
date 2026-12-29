@@ -3,6 +3,7 @@
 
 package io.github.jaeseongs95.commons.database.content;
 
+import java.lang.reflect.AccessibleObject;
 import java.lang.reflect.Constructor;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
@@ -226,7 +227,22 @@ public final class EncryptedRecords {
             } catch (NoSuchMethodException cause) {
                 throw new IllegalStateException("The record " + type.getName() + " has no canonical constructor.", cause);
             }
+            if (encrypted) {
+                // A record that is not public (as a repository's entity often is) is read and built through reflection; that is allowed here, once, or refused here with
+                // its reason, not at the first row.
+                for (Part part : parts) {
+                    reachable(type, part.accessor());
+                }
+                reachable(type, constructor);
+            }
             return new Shape(type, List.copyOf(parts), constructor, encrypted);
+        }
+
+        private static void reachable(Class<?> type, AccessibleObject member) {
+            if (!member.trySetAccessible()) {
+                throw new IllegalStateException("The record " + type.getName() + " cannot be read and built from here: make it public, or open its package to "
+                        + EncryptedRecords.class.getModule() + ".");
+            }
         }
 
         private static int boundIndex(Class<?> type, RecordComponent component, RecordComponent[] components, Map<String, Integer> indexes, String bound) {
