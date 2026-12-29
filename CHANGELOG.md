@@ -6,6 +6,12 @@ All notable changes to this repository are documented here. The format follows [
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-12-29
+
+### Fixed
+
+- The Gradle wrapper script is committed as executable, so the release workflow can build on Linux. The release of 0.1.0 stopped before anything was uploaded; 0.1.1 is the first version in GitHub Packages and has the same code as 0.1.0.
+
 ## [0.1.0] - 2026-12-29
 
 ### Added
@@ -18,4 +24,5 @@ All notable changes to this repository are documented here. The format follows [
 - `dev/test-db`: a Docker Compose file with pinned images of the six test database servers, bound to the loopback address.
 - Repository rules: GitFlow branching, signed commits, Apache-2.0 license and the release procedure in `docs/RELEASING.md`.
 
+[0.1.1]: https://github.com/jaeseongs95/jaeseongs95-commons/releases/tag/v0.1.1
 [0.1.0]: https://github.com/jaeseongs95/jaeseongs95-commons/releases/tag/v0.1.0
