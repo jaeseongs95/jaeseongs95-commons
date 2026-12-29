@@ -4,10 +4,13 @@
 package io.github.jaeseongs95.commons.migration;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import org.checkerframework.checker.tainting.qual.Untainted;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 class MigrationTargetTest {
     /** Databases in use have these tables: another name would find an empty history and apply every script again. */
@@ -24,5 +27,21 @@ class MigrationTargetTest {
         assertEquals(qualified, target.qualified());
         assertEquals(progress, target.progressName());
         assertEquals(location, target.location());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"", " ", "1abc", "a.b", "a-b", "a;DROP TABLE x"})
+    void rejectsInvalidSchemaOrTableIdentifiers(@Untainted String bad) {
+        assertThrows(IllegalArgumentException.class, () -> new MigrationTarget(bad, "history", "db/main"));
+        assertThrows(IllegalArgumentException.class, () -> new MigrationTarget("app", bad, "db/main"));
+    }
+
+    @Test
+    void rejectsNullArgumentsAndBlankLocation() {
+        assertThrows(IllegalArgumentException.class, () -> new MigrationTarget(null, "history", "db/main"));
+        assertThrows(IllegalArgumentException.class, () -> new MigrationTarget("app", null, "db/main"));
+        assertThrows(IllegalArgumentException.class, () -> new MigrationTarget("app", "history", null));
+        assertThrows(IllegalArgumentException.class, () -> new MigrationTarget("app", "history", ""));
+        assertThrows(IllegalArgumentException.class, () -> new MigrationTarget("app", "history", "   "));
     }
 }

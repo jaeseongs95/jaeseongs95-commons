@@ -14,6 +14,7 @@ import java.util.List;
  *     repositories themselves)
  */
 public record AdvisedPackages(List<String> repositoryPackages, List<String> servicePackages) {
+    /** Defensively copies the configured package prefix lists. */
     public AdvisedPackages {
         repositoryPackages = List.copyOf(repositoryPackages);
         servicePackages = List.copyOf(servicePackages);

@@ -4,9 +4,11 @@
 package io.github.jaeseongs95.commons.database;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.EnumSource;
 
 import io.github.jaeseongs95.commons.database.syntax.ColumnTypes;
 
@@ -34,5 +36,15 @@ class ColumnTypesTest {
         assertEquals(textType, types.textType(255));
         assertEquals(personTextType, types.personTextType(255));
         assertEquals(identityClause, types.identityClause());
+    }
+
+    @ParameterizedTest
+    @EnumSource
+    void rejectsNonPositiveTextLengths(DatabaseProduct product) {
+        ColumnTypes types = product.columnTypes();
+        assertThrows(IllegalArgumentException.class, () -> types.textType(0));
+        assertThrows(IllegalArgumentException.class, () -> types.textType(-5));
+        assertThrows(IllegalArgumentException.class, () -> types.personTextType(0));
+        assertThrows(IllegalArgumentException.class, () -> types.personTextType(-5));
     }
 }

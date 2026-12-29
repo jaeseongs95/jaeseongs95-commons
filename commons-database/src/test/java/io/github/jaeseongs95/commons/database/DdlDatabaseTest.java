@@ -5,7 +5,6 @@ package io.github.jaeseongs95.commons.database;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.sql.Connection;
@@ -21,7 +20,6 @@ import org.checkerframework.checker.tainting.qual.Untainted;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.springframework.dao.DataAccessException;
 import org.springframework.jdbc.core.simple.JdbcClient;
 
 import io.github.jaeseongs95.commons.database.syntax.ColumnTypes;
@@ -51,6 +49,9 @@ class DdlDatabaseTest {
 
     @AfterEach
     void dropTable() throws SQLException {
+        if (connection == null) {
+            return;
+        }
         try (Connection closed = connection) {
             TestTables.drop(closed, TABLE);
         }
@@ -174,7 +175,7 @@ class DdlDatabaseTest {
         }
 
         assertEquals(List.of(TABLE), found);
-        assertThrows(DataAccessException.class, () -> jdbc.sql("INSERT INTO " + QUALIFIED + " (amount) VALUES (0)").update());
+        TestTables.assertRefused(DatabaseFailure.INVALID_INPUT, () -> jdbc.sql("INSERT INTO " + QUALIFIED + " (amount) VALUES (0)").update());
     }
 
     /** {@link DdlSyntax#ddlCommitsImmediately} says what a rollback after a DDL statement leaves behind. */
@@ -183,6 +184,8 @@ class DdlDatabaseTest {
         String second = TABLE + "_second";
         jdbc.sql("CREATE TABLE " + QUALIFIED + " (id INTEGER NOT NULL)").update();
         TestTables.drop(connection, second);
+        Throwable failure = null;
+        SQLException cleanupFailure = null;
         try {
             connection.setAutoCommit(false);
             jdbc.sql("INSERT INTO " + QUALIFIED + " (id) VALUES (1)").update();
@@ -193,8 +196,36 @@ class DdlDatabaseTest {
             long expected = ddl.ddlCommitsImmediately() ? 1 : 0;
             assertEquals(expected, jdbc.sql("SELECT COUNT(*) FROM " + QUALIFIED).query(Long.class).single());
             assertEquals(ddl.ddlCommitsImmediately(), new io.github.jaeseongs95.commons.migration.SchemaMetadata(connection, TestTables.SCHEMA).hasTable(second));
+        } catch (Throwable thrown) {
+            failure = thrown;
+            throw thrown;
         } finally {
-            TestTables.drop(connection, TABLE + "_second");
+            try {
+                if (!connection.getAutoCommit()) {
+                    connection.rollback();
+                    connection.setAutoCommit(true);
+                }
+            } catch (SQLException cleanup) {
+                if (failure != null) {
+                    failure.addSuppressed(cleanup);
+                } else {
+                    cleanupFailure = cleanup;
+                }
+            }
+            try {
+                TestTables.drop(connection, second);
+            } catch (SQLException dropFailed) {
+                if (failure != null) {
+                    failure.addSuppressed(dropFailed);
+                } else if (cleanupFailure != null) {
+                    cleanupFailure.addSuppressed(dropFailed);
+                } else {
+                    cleanupFailure = dropFailed;
+                }
+            }
+        }
+        if (cleanupFailure != null) {
+            throw cleanupFailure;
         }
     }
 }

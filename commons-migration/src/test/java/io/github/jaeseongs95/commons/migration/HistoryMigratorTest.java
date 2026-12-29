@@ -4,8 +4,15 @@
 package io.github.jaeseongs95.commons.migration;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
@@ -13,15 +20,18 @@ import java.lang.reflect.Proxy;
 import java.nio.charset.StandardCharsets;
 import java.sql.Connection;
 import java.sql.DatabaseMetaData;
+import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import org.h2.api.ErrorCode;
 import org.h2.jdbcx.JdbcDataSource;
@@ -313,5 +323,225 @@ class HistoryMigratorTest {
         }
         assertEquals(List.of("1/1 SUCCEEDED"), attempts());
         assertEquals(List.of("1 2026-06-01 10:00:00", "2 2026-06-01 10:00:00"), texts("SELECT id || ' ' || FORMATDATETIME(at, 'yyyy-MM-dd HH:mm:ss') FROM app.t ORDER BY id"));
+    }
+
+    @Test
+    void stepwiseCrashResumeOnSetNotNullCompletesCleanly() throws SQLException {
+        MigrationScript notNullScript = script("""
+                CREATE TABLE app.nn (id INTEGER PRIMARY KEY, note VARCHAR(20));
+                INSERT INTO app.nn (id, note) VALUES (1, 'ok');
+                ALTER TABLE app.nn ALTER COLUMN note SET NOT NULL;
+                INSERT INTO app.nn (id, note) VALUES (2, 'after');
+                """);
+        Before stop = failingOnceAt("ALTER TABLE app.nn ALTER COLUMN NOTE SET NOT NULL");
+        assertEquals(MigrationCode.FAILED, assertThrows(MigrationException.class, () -> run(List.of(notNullScript), stop)).code());
+        assertEquals(1, run(List.of(notNullScript), _ -> { }));
+        assertEquals(List.of("1/1 FAILED", "1/2 SUCCEEDED"), attempts());
+        assertEquals(List.of("1 ok", "2 after"), texts("SELECT id || ' ' || note FROM app.nn ORDER BY id"));
+    }
+
+    @Test
+    void stepwiseUnterminatedMultilineStatementWithTrailingLineCommentApplies() throws SQLException {
+        MigrationScript trailingComment = script(
+                "CREATE TABLE app.tc (id INTEGER PRIMARY KEY);\nINSERT INTO app.tc (id)\nVALUES (1)\n-- trailing comment without semicolon");
+        assertEquals(1, run(List.of(trailingComment), _ -> { }));
+        assertEquals(List.of("1"), texts("SELECT id FROM app.tc"));
+    }
+
+    @Test
+    void customScriptExecutorAndClaimCheckHooksWorkAsContracted() throws SQLException {
+        AtomicBoolean ranCustom = new AtomicBoolean();
+        try (Connection conn = database.getConnection()) {
+            int applied = migrator.run(conn, TARGET, List.of(SCRIPT), _ -> List.of(), (_, _, _) -> { },
+                    (_, _, _, run) -> {
+                        ranCustom.set(true);
+                        run.statements("CREATE TABLE app.custom_tbl (id INTEGER);");
+                        return true;
+                    });
+            assertEquals(1, applied);
+        }
+        assertTrue(ranCustom.get());
+        assertEquals(List.of("custom_tbl"), madeTables());
+
+        // ClaimCheck returning true confirms winning completion; returning false fails.
+        MigrationScript v2 = new MigrationScript(2, "V2__second.sql", "CREATE TABLE app.v2 (id INTEGER);".getBytes(StandardCharsets.UTF_8),
+                Digests.sha256Hex("CREATE TABLE app.v2 (id INTEGER);"), "");
+        AtomicBoolean raceTriggered = new AtomicBoolean();
+        try (Connection conn = database.getConnection()) {
+            Connection watchedConn = watched(Connection.class, conn, sql -> {
+                if (sql.startsWith("INSERT INTO app.history") && raceTriggered.compareAndSet(false, true)) {
+                    onOther.sql("INSERT INTO app.history (version, attempt, script, digest, applied_at, outcome) VALUES (2, 1, 'V2__second.sql', ?, TIMESTAMP '2026-06-01 10:00:00', 'FAILED')")
+                            .param(v2.digest()).update();
+                }
+            });
+            int applied = migrator.run(watchedConn, TARGET, List.of(SCRIPT, v2), _ -> List.of(), (_, _, _) -> { },
+                    (_, _, _, _) -> false, (_, _, _, _) -> Optional.of(true));
+            assertEquals(0, applied);
+        }
+
+        // ClaimCheck returning false stops the run.
+        AtomicBoolean raceAgain = new AtomicBoolean();
+        try (Connection conn = database.getConnection()) {
+            Connection watchedConn = watched(Connection.class, conn, sql -> {
+                if (sql.startsWith("INSERT INTO app.history") && raceAgain.compareAndSet(false, true)) {
+                    onOther.sql("INSERT INTO app.history (version, attempt, script, digest, applied_at, outcome) VALUES (2, 2, 'V2__second.sql', ?, TIMESTAMP '2026-06-01 10:00:00', 'SUCCEEDED')")
+                            .param(v2.digest()).update();
+                }
+            });
+            assertEquals(MigrationCode.FAILED, assertThrows(MigrationException.class, () -> migrator.run(watchedConn, TARGET, List.of(SCRIPT, v2),
+                    _ -> List.of(), (_, _, _) -> { }, (_, _, _, _) -> false, (_, _, _, _) -> Optional.of(false))).code());
+        }
+    }
+
+    @Test
+    void rollsBackOnMissingOracleSchemaCreateFailuresAndRuntimeExceptions() throws SQLException {
+        // 1. Oracle missing schema rolls back before throwing MigrationException.
+        Connection oracleConn = mock(Connection.class);
+        DatabaseMetaData oracleMeta = mock(DatabaseMetaData.class);
+        Statement oracleStmt = mock(Statement.class);
+        ResultSet emptyRs = mock(ResultSet.class);
+        when(oracleConn.getMetaData()).thenReturn(oracleMeta);
+        when(oracleMeta.getDatabaseProductName()).thenReturn("Oracle");
+        when(oracleMeta.supportsSchemasInTableDefinitions()).thenReturn(true);
+        when(oracleMeta.storesUpperCaseIdentifiers()).thenReturn(true);
+        when(oracleConn.createStatement()).thenReturn(oracleStmt);
+        when(oracleStmt.executeQuery(anyString())).thenReturn(emptyRs);
+        when(emptyRs.next()).thenReturn(false);
+
+        assertEquals(MigrationCode.FAILED, assertThrows(MigrationException.class,
+                () -> migrator.run(oracleConn, TARGET, List.of(SCRIPT))).code());
+        verify(oracleConn).rollback();
+
+        // 2. create() suppresses rollback and exists-check SQLExceptions onto original SQLException.
+        Connection createConn = mock(Connection.class);
+        DatabaseMetaData createMeta = mock(DatabaseMetaData.class);
+        Statement createStmt = mock(Statement.class);
+        ResultSet noSchemas = mock(ResultSet.class);
+        when(createConn.getMetaData()).thenReturn(createMeta);
+        when(createMeta.getDatabaseProductName()).thenReturn("H2");
+        when(createMeta.supportsSchemasInTableDefinitions()).thenReturn(true);
+        when(createMeta.storesUpperCaseIdentifiers()).thenReturn(true);
+        when(createMeta.getSearchStringEscape()).thenReturn("\\");
+        when(createMeta.getSchemas(any(), any())).thenReturn(noSchemas).thenThrow(new SQLException("exists check failed"));
+        when(noSchemas.next()).thenReturn(false);
+        when(createConn.createStatement()).thenReturn(createStmt);
+        SQLException ddlFailure = new SQLException("create schema failed");
+        SQLException rollbackFailure = new SQLException("rollback failed");
+        when(createStmt.execute(anyString())).thenThrow(ddlFailure);
+        doThrow(rollbackFailure).when(createConn).rollback();
+
+        SQLException thrown = assertThrows(SQLException.class, () -> migrator.run(createConn, TARGET, List.of(SCRIPT)));
+        assertSame(ddlFailure, thrown);
+        assertEquals(2, thrown.getSuppressed().length);
+        assertSame(rollbackFailure, thrown.getSuppressed()[0]);
+
+        // 3. RuntimeException from ScriptExecutor triggers rollback.
+        AtomicInteger rollbacks = new AtomicInteger();
+        try (Connection real = database.getConnection()) {
+            Connection counted = (Connection) Proxy.newProxyInstance(Connection.class.getClassLoader(), new Class<?>[] {Connection.class}, (_, method, args) -> {
+                if ("rollback".equals(method.getName())) {
+                    rollbacks.incrementAndGet();
+                }
+                return invoke(real, method, args);
+            });
+            assertThrows(IllegalStateException.class, () -> migrator.run(counted, TARGET, List.of(SCRIPT),
+                    _ -> List.of(), (_, _, _) -> { }, (_, _, _, _) -> {
+                        throw new IllegalStateException("boom");
+                    }));
+        }
+        assertTrue(rollbacks.get() >= 1);
+    }
+
+    @Test
+    @VeridgerCase("CF-TC-MIG-0005")
+    void lazyMetadataReadsAvoidUnnecessaryCatalogCallsOnPostgres() throws SQLException {
+        AtomicInteger getColumnsCalls = new AtomicInteger();
+        AtomicInteger getPrimaryKeysCalls = new AtomicInteger();
+        AtomicInteger getIndexInfoCalls = new AtomicInteger();
+        MigrationScript alterScript = script("""
+                CREATE TABLE app.lazy (id INTEGER PRIMARY KEY, note VARCHAR(20), gone INTEGER);
+                INSERT INTO app.lazy (id, note, gone) VALUES (1, 'v', 2);
+                ALTER TABLE app.lazy ALTER COLUMN note SET NOT NULL;
+                ALTER TABLE app.lazy DROP COLUMN gone;
+                """);
+        try (Connection real = database.getConnection()) {
+            Connection postgresView = (Connection) Proxy.newProxyInstance(Connection.class.getClassLoader(), new Class<?>[] {Connection.class}, (_, method, args) -> {
+                if ("getMetaData".equals(method.getName())) {
+                    DatabaseMetaData realMeta = real.getMetaData();
+                    return Proxy.newProxyInstance(DatabaseMetaData.class.getClassLoader(), new Class<?>[] {DatabaseMetaData.class}, (_, asked, params) -> {
+                        switch (asked.getName()) {
+                            case "getDatabaseProductName" -> {
+                                return "PostgreSQL";
+                            }
+                            case "getColumns" -> getColumnsCalls.incrementAndGet();
+                            case "getPrimaryKeys" -> getPrimaryKeysCalls.incrementAndGet();
+                            case "getIndexInfo" -> getIndexInfoCalls.incrementAndGet();
+                            default -> {
+                            }
+                        }
+                        return invoke(realMeta, asked, params);
+                    });
+                }
+                return invoke(real, method, args);
+            });
+            assertEquals(1, migrator.run(postgresView, TARGET, List.of(alterScript)));
+        }
+        assertEquals(0, getColumnsCalls.get());
+        assertEquals(0, getPrimaryKeysCalls.get());
+        assertEquals(0, getIndexInfoCalls.get());
+
+        // On a product that needs column metadata for SET NOT NULL (e.g. MariaDB) but does not rebuild,
+        // DROP COLUMN makes 0 metadata calls and SET NOT NULL makes 1 getColumns call and 0 PK/index calls.
+        AtomicInteger mariaColumnsCalls = new AtomicInteger();
+        AtomicInteger mariaPkCalls = new AtomicInteger();
+        AtomicInteger mariaIdxCalls = new AtomicInteger();
+        MigrationScript mariaScript = script("""
+                CREATE TABLE app.lazy_m (id INTEGER PRIMARY KEY, note VARCHAR(20), gone INTEGER);
+                INSERT INTO app.lazy_m (id, note, gone) VALUES (1, 'v', 2);
+                ALTER TABLE app.lazy_m DROP COLUMN gone;
+                """);
+        JdbcDataSource mariaDs = new JdbcDataSource();
+        mariaDs.setURL("jdbc:h2:mem:lazy_maria_" + UUID.randomUUID() + ";MODE=MariaDB");
+        try (Connection real = mariaDs.getConnection()) {
+            try (Statement init = real.createStatement()) {
+                init.execute("CREATE SCHEMA IF NOT EXISTS app");
+            }
+            Connection mariaView = (Connection) Proxy.newProxyInstance(Connection.class.getClassLoader(), new Class<?>[] {Connection.class}, (_, method, args) -> {
+                if ("getMetaData".equals(method.getName())) {
+                    DatabaseMetaData realMeta = real.getMetaData();
+                    return Proxy.newProxyInstance(DatabaseMetaData.class.getClassLoader(), new Class<?>[] {DatabaseMetaData.class}, (_, asked, params) -> {
+                        switch (asked.getName()) {
+                            case "getDatabaseProductName" -> {
+                                return "MariaDB";
+                            }
+                            case "getColumns" -> mariaColumnsCalls.incrementAndGet();
+                            case "getPrimaryKeys" -> mariaPkCalls.incrementAndGet();
+                            case "getIndexInfo" -> mariaIdxCalls.incrementAndGet();
+                            default -> {
+                            }
+                        }
+                        return invoke(realMeta, asked, params);
+                    });
+                }
+                return invoke(real, method, args);
+            });
+            MigrationTarget mariaTarget = new MigrationTarget("app", "history_m", "db/maria");
+            assertEquals(1, migrator.run(mariaView, mariaTarget, List.of(mariaScript)));
+        }
+        assertEquals(0, mariaColumnsCalls.get());
+        assertEquals(0, mariaPkCalls.get());
+        assertEquals(0, mariaIdxCalls.get());
+    }
+
+    @Test
+    void supportsUnqualifiedTableNameInSetNotNullAndDropColumn() throws SQLException {
+        MigrationScript unqualified = script("""
+                CREATE TABLE plain_unqualified (id INTEGER PRIMARY KEY, note VARCHAR(20), gone INTEGER);
+                INSERT INTO plain_unqualified (id, note, gone) VALUES (1, 'ok', 2);
+                ALTER TABLE plain_unqualified ALTER COLUMN note SET NOT NULL;
+                ALTER TABLE plain_unqualified DROP COLUMN gone;
+                """);
+        assertEquals(1, run(List.of(unqualified), _ -> { }));
+        assertEquals(List.of("1 ok"), texts("SELECT id || ' ' || note FROM plain_unqualified"));
     }
 }

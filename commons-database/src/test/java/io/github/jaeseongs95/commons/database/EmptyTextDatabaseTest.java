@@ -45,6 +45,9 @@ class EmptyTextDatabaseTest {
 
     @AfterEach
     void dropTable() throws SQLException {
+        if (connection == null) {
+            return;
+        }
         try (Connection closed = connection) {
             TestTables.drop(closed, TABLE);
         }

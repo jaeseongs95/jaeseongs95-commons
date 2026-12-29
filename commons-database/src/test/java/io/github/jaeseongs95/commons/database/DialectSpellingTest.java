@@ -4,6 +4,7 @@
 package io.github.jaeseongs95.commons.database;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import java.util.Arrays;
 import java.util.Optional;
@@ -178,5 +179,15 @@ class DialectSpellingTest {
     @EnumSource(mode = EnumSource.Mode.EXCLUDE, names = {"MARIADB", "MYSQL"})
     void asksNoSchemaCharacterSetElsewhere(DatabaseProduct product) {
         assertEquals(Optional.empty(), product.dialect().schemaCharsetProbe());
+    }
+
+    @ParameterizedTest
+    @EnumSource
+    void rowLimitOffsetRejectsPositionalPlaceholdersOnEveryProduct(DatabaseProduct product) {
+        SqlDialect dialect = product.dialect();
+        assertThrows(IllegalArgumentException.class, () -> dialect.rowLimitOffset("?", ":offset"));
+        assertThrows(IllegalArgumentException.class, () -> dialect.rowLimitOffset(":limit", "?"));
+        assertThrows(IllegalArgumentException.class, () -> dialect.rowLimitOffset("?", "?"));
+        assertThrows(IllegalArgumentException.class, () -> dialect.rowLimitOffset(" ? ", "0"));
     }
 }

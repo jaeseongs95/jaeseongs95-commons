@@ -30,7 +30,9 @@ class EncodingJudgmentTest {
     void theCountIsNotJudgedWhereTheProductDoesNotCountCodePointsButTheTextIs() {
         assertDoesNotThrow(() -> DataSourceFactory.judgeEncoding(new DataSourceFactory.EncodingProbe(3, "한글😀"), true));
         assertDoesNotThrow(() -> DataSourceFactory.judgeEncoding(new DataSourceFactory.EncodingProbe(4, "한글😀"), false));
-        assertThrows(DatabaseException.class, () -> DataSourceFactory.judgeEncoding(new DataSourceFactory.EncodingProbe(4, "한글??"), false));
+        DatabaseException mismatch = assertThrows(DatabaseException.class,
+                () -> DataSourceFactory.judgeEncoding(new DataSourceFactory.EncodingProbe(4, "한글??"), false));
+        assertEquals(DatabaseFailure.DB_ENCODING_MISMATCH, mismatch.code());
     }
 
     @Test

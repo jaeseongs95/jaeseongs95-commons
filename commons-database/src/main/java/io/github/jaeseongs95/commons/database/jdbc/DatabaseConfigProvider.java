@@ -8,7 +8,11 @@ package io.github.jaeseongs95.commons.database.jdbc;
  * (migrations, the pool) is the caller's and is the same for every provider. {@link RemoteConfigProvider} takes the settings the user gives.
  */
 public interface DatabaseConfigProvider {
-    /** Returns how to reach the database. Failures are DatabaseException with a fixed code. */
+    /**
+     * Returns how to reach the database. Failures are {@link io.github.jaeseongs95.commons.database.DatabaseException} with a fixed code.
+     *
+     * @return the verified database connection configuration
+     */
     DatabaseConnectionConfig provide();
 
     /** Ends what {@link #provide()} started, if this provider started anything. */

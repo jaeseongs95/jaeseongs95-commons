@@ -20,6 +20,7 @@ import io.github.jaeseongs95.commons.database.syntax.SqlDialect;
  * driver gives each session the time zone of the client's JVM (it sends {@code TimeZone} with the start-up message), so a query would only answer the server's own zone.
  */
 public class PostgresDialect extends JdbcPostgresDialect implements SqlDialect {
+    /** Singleton instance for the PostgreSQL query dialect. */
     public static final PostgresDialect INSTANCE = new PostgresDialect();
 
     private PostgresDialect() {

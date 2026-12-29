@@ -46,4 +46,14 @@ class RepositoryFailureTest {
         DataAccessException unknown = new DataAccessResourceFailureException("wrapped", new SQLException("no"));
         assertSame(unknown, SqlErrors.ofRepository(unknown, (_, _, _) -> null), "a translator that knows nothing leaves the failure");
     }
+
+    @Test
+    void aCyclicCauseChainTerminatesWithoutOverflow() {
+        RuntimeException first = new RuntimeException("a");
+        RuntimeException second = new RuntimeException("b", first);
+        first.initCause(second);
+        DataAccessException failure = new DataAccessResourceFailureException("cyclic", first);
+
+        assertSame(failure, SqlErrors.ofRepository(failure, translator));
+    }
 }

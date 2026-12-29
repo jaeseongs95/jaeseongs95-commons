@@ -9,9 +9,6 @@ import java.util.regex.Pattern;
 
 import org.jspecify.annotations.Nullable;
 
-import lombok.AccessLevel;
-import lombok.NoArgsConstructor;
-
 /**
  * The one judgment of whether a JDBC URL carries a password. A password belongs in a file the settings point at and not in the URL, so every place that takes
  * a user's URL asks this class and they cannot disagree.
@@ -26,12 +23,19 @@ import lombok.NoArgsConstructor;
  * </ul>
  * A name that only ends in one of those words ({@code trustStorePassword}) is another property and is not judged here.
  */
-@NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class JdbcUrlPassword {
     private static final Pattern PROPERTY = Pattern.compile("(?i)(?<![\\p{L}\\p{N}_])(?:password|passwd|pwd|passfile)\\s*=");
-    private static final Pattern ORACLE_USER_SLASH_PASSWORD = Pattern.compile("(?i)^jdbc:oracle:[a-z0-9]+:[^/@\\s:]+/[^@\\s]+@");
+    private static final Pattern ORACLE_USER_SLASH_PASSWORD = Pattern.compile("(?i)^jdbc:oracle:[a-z0-9]+:(?:\"[^\"]+\"|[^/@\\s:]+)/[^@]+@");
 
-    /** True when the URL holds a password in any of the forms above, including percent-encoded forms. */
+    private JdbcUrlPassword() {
+    }
+
+    /**
+     * True when the URL holds a password in any of the forms above, including percent-encoded forms.
+     *
+     * @param jdbcUrl the JDBC URL to inspect, or {@code null}
+     * @return {@code true} if the URL contains a password
+     */
     public static boolean carriedBy(@Nullable String jdbcUrl) {
         if (jdbcUrl == null) {
             return false;
@@ -63,8 +67,14 @@ public final class JdbcUrlPassword {
                     continue;
                 }
             }
-            byte[] encoded = String.valueOf(c).getBytes(StandardCharsets.UTF_8);
-            out.write(encoded, 0, encoded.length);
+            if (Character.isHighSurrogate(c) && i + 1 < raw.length() && Character.isLowSurrogate(raw.charAt(i + 1))) {
+                int codePoint = Character.toCodePoint(c, raw.charAt(++i));
+                byte[] encoded = Character.toString(codePoint).getBytes(StandardCharsets.UTF_8);
+                out.write(encoded, 0, encoded.length);
+            } else {
+                byte[] encoded = String.valueOf(c).getBytes(StandardCharsets.UTF_8);
+                out.write(encoded, 0, encoded.length);
+            }
         }
         return out.toString(StandardCharsets.UTF_8);
     }
@@ -86,8 +96,9 @@ public final class JdbcUrlPassword {
                         return true;
                     }
                     inAuthority = false;
-                } else if (c == ' ' || (c >= '\t' && c <= '\r')) {
+                } else if (c == '?' || c == ';' || c == '#' || c == ' ' || (c >= '\t' && c <= '\r')) {
                     inAuthority = false;
+                    hasColon = false;
                 } else if (c == ':' && inAuthority) {
                     hasColon = true;
                 }

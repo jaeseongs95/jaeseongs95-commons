@@ -21,9 +21,15 @@ import io.github.jaeseongs95.commons.database.syntax.DdlSyntax;
  * <a href="https://dev.mysql.com/doc/refman/8.4/en/alter-table.html">ALTER TABLE</a>.
  */
 public final class MySqlDdl implements DdlSyntax {
+    /** Singleton instance for MySQL DDL syntax. */
     public static final MySqlDdl INSTANCE = new MySqlDdl();
 
     private MySqlDdl() {
+    }
+
+    @Override
+    public boolean needsColumnMetadataForSetNotNull() {
+        return true;
     }
 
     /**
@@ -42,13 +48,19 @@ public final class MySqlDdl implements DdlSyntax {
                 + " ELSE QUOTE(COLUMN_DEFAULT) END FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = '" + schema + "' AND TABLE_NAME = '" + table + "'");
     }
 
-    /** An index name belongs to its table (<a href="https://dev.mysql.com/doc/refman/8.4/en/drop-index.html">DROP INDEX</a>). */
+    /**
+     * Restates the column definition with {@code NOT NULL} using {@code MODIFY COLUMN}; returns an empty list when the column is already {@code NOT NULL}.
+     */
     @Override
-    public List<String> setNotNull(@Untainted String table, @Untainted String column, List<Column> currentColumns, List<@Untainted String> currentIndexes) {
+    public List<@Untainted String> setNotNull(@Untainted String table, @Untainted String column, List<Column> currentColumns, List<@Untainted String> currentIndexes) {
         Column current = DdlSyntax.columnNamed(table, column, currentColumns);
+        if (DdlSyntax.hasNotNull(current.definition())) {
+            return List.of();
+        }
         return List.of("ALTER TABLE " + table + " MODIFY COLUMN " + column + " " + current.definition() + " NOT NULL");
     }
 
+    /** An index name belongs to its table (<a href="https://dev.mysql.com/doc/refman/8.4/en/drop-index.html">DROP INDEX</a>). */
     @Override
     public @Untainted String dropIndex(@Untainted String schema, @Untainted String table, @Untainted String index) {
         return "DROP INDEX " + index + " ON " + schema + "." + table;
@@ -72,7 +84,7 @@ public final class MySqlDdl implements DdlSyntax {
     }
 
     @Override
-    public Optional<String> identityRestart(String table, String column, long next) {
+    public Optional<@Untainted String> identityRestart(@Untainted String table, @Untainted String column, long next) {
         return Optional.empty();
     }
 

@@ -5,12 +5,13 @@ package io.github.jaeseongs95.commons.database.transaction;
 
 import java.sql.SQLException;
 import java.sql.SQLTransientConnectionException;
+import java.util.Collections;
+import java.util.IdentityHashMap;
 import java.util.Optional;
+import java.util.Set;
 
 import javax.sql.DataSource;
 
-import lombok.AccessLevel;
-import lombok.NoArgsConstructor;
 import lombok.RequiredArgsConstructor;
 import org.checkerframework.checker.tainting.qual.Untainted;
 import org.jspecify.annotations.Nullable;
@@ -40,7 +41,6 @@ import io.github.jaeseongs95.commons.database.DatabaseException.Effect;
  * only turns that kind into the reason the callers of the store know. The server's own message is not copied into the exception message: it can
  * carry values from the statement.
  */
-@NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class SqlErrors {
     /** Spring's translator for what has no DataSource yet (a start-up connection): the JDBC exception subclass, then the standard SQL state. */
     private static final SQLExceptionTranslator STANDARD = new SQLExceptionSubclassTranslator();
@@ -49,9 +49,15 @@ public final class SqlErrors {
     /** The operation Spring's translator is told a repository's failed statement was. */
     private static final String REPOSITORY_TASK = "store repository";
 
+    private SqlErrors() {
+    }
+
     /**
      * The SQL exception translator of the store: statements, and commit and rollback. The translator
      * Spring would use for the pool is made on the first failure, not before, so a pool that is still being prepared is not asked for its product name.
+     *
+     * @param dataSource the pool's data source
+     * @return an exception translator producing {@link DatabaseException}
      */
     public static SQLExceptionTranslator translator(DataSource dataSource) {
         return new SQLExceptionTranslator() {
@@ -65,7 +71,7 @@ public final class SqlErrors {
                     spring = known;
                 }
                 SQLExceptionTranslator translator = known;
-                DataAccessException translated = valueTooLarge(task, failure).orElseGet(() -> translator.translate(task, sql, failure));
+                DataAccessException translated = dataIntegrityViolation(task, failure).orElseGet(() -> translator.translate(task, sql, failure));
                 // A failure Spring cannot class is a failed statement, not a database that is out of reach.
                 return map(translated == null ? new UncategorizedSQLException(task, sql, failure) : translated, false);
             }
@@ -77,12 +83,18 @@ public final class SqlErrors {
      * translator, which reads the database's answer differently from the store's; the {@link SQLException} behind the failure (also under Spring Data's own wrapper of an aggregate
      * write) is therefore translated again by {@code translator}, the store's. A failure with no SQL statement behind it passes as it is, as it does from the JdbcClient: a
      * {@link DatabaseException}, a connection Spring could not get ({@link CannotGetJdbcConnectionException}), a missing parent, a result of the wrong size.
+     *
+     * @param failure the repository failure
+     * @param translator the store's exception translator
+     * @return the translated exception, or {@code failure} unchanged if no {@link SQLException} cause is found
      */
     public static DataAccessException ofRepository(DataAccessException failure, SQLExceptionTranslator translator) {
         if (failure instanceof DatabaseException || failure instanceof CannotGetJdbcConnectionException) {
             return failure;
         }
-        for (Throwable cause = failure.getCause(); cause != null; cause = cause.getCause()) {
+        Set<Throwable> seen = Collections.newSetFromMap(new IdentityHashMap<>());
+        seen.add(failure);
+        for (Throwable cause = failure.getCause(); cause != null && seen.add(cause); cause = cause.getCause()) {
             if (cause instanceof SQLException sql) {
                 DataAccessException translated = translator.translate(REPOSITORY_TASK, null, sql);
                 return translated == null ? failure : translated;
@@ -145,7 +157,12 @@ public final class SqlErrors {
         }
     }
 
-    /** What a failure of COMMIT itself is: a connection lost there leaves the result unknown, every other reason stays. */
+    /**
+     * What a failure of COMMIT itself is: a connection lost there leaves the result unknown, every other reason stays.
+     *
+     * @param failure the exception thrown during commit
+     * @return a {@link DatabaseFailure#STORE_RESULT_UNKNOWN} exception when the connection was lost, otherwise {@code failure}
+     */
     public static DatabaseException ofCommit(DatabaseException failure) {
         if (failure.code() != DatabaseFailure.STORE_UNREACHABLE) {
             return failure;
@@ -153,7 +170,13 @@ public final class SqlErrors {
         return new DatabaseException(DatabaseFailure.STORE_RESULT_UNKNOWN, failure.sqlState(), Effect.UNKNOWN, Reason.STORE_RESULT_UNKNOWN.message, failure.getCause());
     }
 
-    /** @param commitStarted true when the failure came while COMMIT was in flight, so a lost connection leaves the result unknown */
+    /**
+     * Maps a Spring {@link DataAccessException} to a {@link DatabaseException}.
+     *
+     * @param failure the Spring data access failure
+     * @param commitStarted true when the failure came while COMMIT was in flight, so a lost connection leaves the result unknown
+     * @return the mapped {@link DatabaseException}
+     */
     public static DatabaseException map(DataAccessException failure, boolean commitStarted) {
         if (failure instanceof DatabaseException already) { // a DatabaseException is a DataAccessException too: it already has its reason
             return already;
@@ -165,18 +188,25 @@ public final class SqlErrors {
         return new DatabaseException(reason.code(), state, effect, reason.message, failure);
     }
 
-    /** A SQL failure from a connection that is not the pool's (the start-up connection, the migration connection). */
+    /**
+     * A SQL failure from a connection that is not the pool's (the start-up connection, the migration connection).
+     *
+     * @param failure the SQL exception
+     * @param commitStarted true when the failure came while COMMIT was in flight
+     * @return the mapped {@link DatabaseException}
+     */
     public static DatabaseException map(SQLException failure, boolean commitStarted) {
-        DataAccessException translated = valueTooLarge(CONNECTION_TASK, failure).orElseGet(() -> STANDARD.translate(CONNECTION_TASK, null, failure));
+        DataAccessException translated = dataIntegrityViolation(CONNECTION_TASK, failure).orElseGet(() -> STANDARD.translate(CONNECTION_TASK, null, failure));
         return map(translated == null ? new UncategorizedSQLException(CONNECTION_TASK, null, failure) : translated, commitStarted);
     }
 
     /**
-     * Oracle's refusal of a value longer than its column (ORA-12899, SQL state 72000), which neither Spring's error codes for Oracle nor the SQL state classes name: the value
-     * cannot be stored, as a too long value is on the other products (SQL state 22001).
+     * Product-specific integrity violations that neither Spring's default error-code table nor the standard SQL state classes recognize as data integrity violations:
+     * Oracle's ORA-12899 (value too large for column, SQL state 72000) and MySQL 8.0.16+'s ER_CHECK_CONSTRAINT_VIOLATED (error 3819, SQL state HY000).
      */
-    private static Optional<DataAccessException> valueTooLarge(String task, SQLException failure) {
-        if ("72000".equals(failure.getSQLState()) && failure.getErrorCode() == ORACLE_VALUE_TOO_LARGE) {
+    private static Optional<DataAccessException> dataIntegrityViolation(String task, SQLException failure) {
+        if ("72000".equals(failure.getSQLState()) && failure.getErrorCode() == ORACLE_VALUE_TOO_LARGE
+                || "HY000".equals(failure.getSQLState()) && failure.getErrorCode() == MYSQL_CHECK_VIOLATION) {
             return Optional.of(new DataIntegrityViolationException(task + ": " + failure.getMessage(), failure));
         }
         return Optional.empty();
@@ -184,8 +214,16 @@ public final class SqlErrors {
 
     /** ORA-12899: value too large for column (<a href="https://docs.oracle.com/en/error-help/db/ora-12899/">ORA-12899</a>). */
     private static final int ORACLE_VALUE_TOO_LARGE = 12899;
+    /** MySQL ER_CHECK_CONSTRAINT_VIOLATED (error 3819, SQL state HY000). */
+    private static final int MYSQL_CHECK_VIOLATION = 3819;
 
-    /** A pool that cannot lend a connection: exhausted when no connection failure stands behind it, unreachable when one does. */
+    /**
+     * A pool that cannot lend a connection: exhausted when no connection failure stands behind it, unreachable when one does.
+     *
+     * @param failure the transient connection exception from the pool
+     * @param waiting the number of threads waiting for a connection, or {@code -1} if unknown
+     * @return the mapped {@link DatabaseException}
+     */
     public static DatabaseException map(SQLTransientConnectionException failure, int waiting) {
         if (failure.getCause() != null || failure.getNextException() != null) {
             return new DatabaseException(DatabaseFailure.STORE_UNREACHABLE, null, Effect.NONE, Reason.STORE_UNREACHABLE.message, failure);

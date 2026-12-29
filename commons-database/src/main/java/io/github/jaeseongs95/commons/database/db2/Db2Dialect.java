@@ -25,6 +25,7 @@ import io.github.jaeseongs95.commons.database.syntax.SqlDialect;
  * table space cannot be dropped.
  */
 public class Db2Dialect extends JdbcDb2Dialect implements SqlDialect {
+    /** Singleton instance for the Db2 query dialect. */
     public static final Db2Dialect INSTANCE = new Db2Dialect();
 
     private Db2Dialect() {

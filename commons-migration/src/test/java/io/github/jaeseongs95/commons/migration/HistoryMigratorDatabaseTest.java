@@ -51,7 +51,8 @@ class HistoryMigratorDatabaseTest {
     private static final Duration LIMIT = Duration.ofSeconds(120);
     private static final List<@Untainted String> TABLES = List.of("mig_full", "mig_full_history", "mig_full_history_progress", "mig_number", "mig_number_history",
             "mig_number_history_progress", "mig_resume", "mig_resume_late", "mig_resume_history", "mig_resume_history_progress", "mig_twice", "mig_twice_history",
-            "mig_twice_history_progress");
+            "mig_twice_history_progress", "mig_types_nn", "mig_types_nn_history", "mig_types_nn_history_progress", "mig_ident_nn", "mig_ident_nn_history",
+            "mig_ident_nn_history_progress");
 
     private final HistoryMigrator migrator = new HistoryMigrator(Clock.fixed(Instant.parse("2026-06-01T10:00:00Z"), ZoneOffset.UTC), "Example", Set.of("title"));
     private Connection connection;
@@ -66,6 +67,9 @@ class HistoryMigratorDatabaseTest {
 
     @AfterEach
     void close() throws SQLException {
+        if (connection == null) {
+            return;
+        }
         try (Connection _ = connection) {
             dropTables();
         }
@@ -232,6 +236,7 @@ class HistoryMigratorDatabaseTest {
                 try {
                     assertTrue(mayGoOn.await(LIMIT.toSeconds(), TimeUnit.SECONDS), "the test did not let the first runner go on");
                 } catch (InterruptedException interrupted) {
+                    Thread.currentThread().interrupt();
                     throw new IllegalStateException(interrupted);
                 }
                 return false;
@@ -256,5 +261,66 @@ class HistoryMigratorDatabaseTest {
         }
         assertEquals(List.of("1/1 SUCCEEDED"), attempts(target));
         assertEquals(List.of(1), jdbc.sql("SELECT amount FROM commons_test.mig_twice").query(Integer.class).list());
+    }
+
+    @Test
+    @VeridgerCase("CF-TC-MIG-0004")
+    void setNotNullPreservesPersonTextLongTextAndBinaryColumnTypes() throws SQLException {
+        MigrationTarget target = target("mig_types_nn_history");
+        String binaryType = switch (TestDatabase.product()) {
+            case POSTGRESQL -> "BYTEA";
+            case ORACLE -> "RAW(16)";
+            case DB2 -> "VARCHAR(16) FOR BIT DATA";
+            case H2, SQLSERVER, MARIADB, MYSQL -> "VARBINARY(16)";
+        };
+        List<MigrationScript> scripts = List.of(
+                script(1, """
+                        CREATE TABLE commons_test.mig_types_nn (
+                            id ${bigint} NOT NULL PRIMARY KEY,
+                            person_col ${person_text(20)},
+                            long_col ${long_text},
+                            bin_col %s);
+                        """.formatted(binaryType)),
+                script(2, """
+                        ALTER TABLE commons_test.mig_types_nn ALTER COLUMN person_col SET NOT NULL;
+                        ALTER TABLE commons_test.mig_types_nn ALTER COLUMN long_col SET NOT NULL;
+                        ALTER TABLE commons_test.mig_types_nn ALTER COLUMN bin_col SET NOT NULL;
+                        """));
+
+        assertEquals(1, run(target, List.of(scripts.getFirst())));
+        byte[] payload = new byte[] {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16};
+        jdbc.sql("INSERT INTO commons_test.mig_types_nn (id, person_col, long_col, bin_col) VALUES (1, ?, ?, ?)")
+                .params("가".repeat(20), "L".repeat(5000), payload).update();
+
+        assertEquals(1, run(target, scripts));
+
+        assertThrows(DataAccessException.class, () -> jdbc.sql("INSERT INTO commons_test.mig_types_nn (id, person_col, long_col, bin_col) VALUES (2, NULL, 'x', ?)")
+                .param(payload).update());
+        assertThrows(DataAccessException.class, () -> jdbc.sql("INSERT INTO commons_test.mig_types_nn (id, person_col, long_col, bin_col) VALUES (3, 'x', NULL, ?)")
+                .param(payload).update());
+        assertThrows(DataAccessException.class, () -> jdbc.sql("INSERT INTO commons_test.mig_types_nn (id, person_col, long_col, bin_col) VALUES (4, 'x', 'y', NULL)").update());
+        assertEquals("가".repeat(20), jdbc.sql("SELECT person_col FROM commons_test.mig_types_nn WHERE id = 1").query(String.class).single());
+    }
+
+    @Test
+    void identityTableSetNotNullPreservesSequenceAndResumesIdempotently() throws SQLException {
+        MigrationTarget target = target("mig_ident_nn_history");
+        List<MigrationScript> scripts = List.of(
+                script(1, """
+                        CREATE TABLE commons_test.mig_ident_nn (id ${bigint} ${identity} NOT NULL PRIMARY KEY, note ${text(20)});
+                        INSERT INTO commons_test.mig_ident_nn (note) VALUES ('a');
+                        INSERT INTO commons_test.mig_ident_nn (note) VALUES ('b');
+                        DELETE FROM commons_test.mig_ident_nn WHERE note = 'b';
+                        """),
+                script(2, """
+                        ALTER TABLE commons_test.mig_ident_nn ALTER COLUMN note SET NOT NULL;
+                        ALTER TABLE commons_test.mig_ident_nn ALTER COLUMN note SET NOT NULL;
+                        """));
+
+        assertEquals(2, run(target, scripts));
+        jdbc.sql("INSERT INTO commons_test.mig_ident_nn (note) VALUES ('c')").update();
+        long nextId = jdbc.sql("SELECT id FROM commons_test.mig_ident_nn WHERE note = 'c'").query(Long.class).single();
+        assertTrue(nextId > 2, "removed identity number must not be reused: " + nextId);
+        assertThrows(DataAccessException.class, () -> jdbc.sql("INSERT INTO commons_test.mig_ident_nn (note) VALUES (NULL)").update());
     }
 }

@@ -4,6 +4,7 @@
 package io.github.jaeseongs95.commons.database;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import java.util.Locale;
 
@@ -61,5 +62,14 @@ class SqlStatementTest {
         assertEquals("SELECT id FROM item ORDER BY id FETCH FIRST :count ROWS ONLY", database.applyLimit("SELECT id FROM item ORDER BY id", ":count"));
         assertEquals("DELETE FROM item WHERE id IN (SELECT id FROM item FETCH FIRST ? ROWS ONLY)",
                 database.limitedSubquery("DELETE FROM item WHERE id IN (", "SELECT id FROM item", ")"));
+    }
+
+    @Test
+    void rejectsNegativeOrGroupCountAndNullClauses() {
+        assertThrows(IllegalArgumentException.class, () -> database.query("SELECT ").orGroup("event = ?", -1));
+        assertThrows(IllegalArgumentException.class, () -> database.query("SELECT ").orGroup(null, 1));
+        assertThrows(IllegalArgumentException.class, () -> database.query("SELECT * FROM t WHERE 1 = 1").and(null));
+        assertThrows(IllegalArgumentException.class, () -> database.query("SELECT * FROM t").orderBy(null));
+        assertThrows(IllegalArgumentException.class, () -> database.query("SELECT * FROM t").limit(null));
     }
 }

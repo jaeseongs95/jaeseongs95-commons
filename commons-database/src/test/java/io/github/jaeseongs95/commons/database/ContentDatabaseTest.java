@@ -46,7 +46,14 @@ public class ContentDatabaseTest {
     public record Credential(String id, String fingerprint, @Encrypted(scope = "test.credential", name = "id", bind = "fingerprint") String token, LocalDateTime createdAt) {
     }
 
-    private enum State { OPEN, CLOSED }
+    private enum State {
+        OPEN, CLOSED;
+
+        @Override
+        public String toString() {
+            return "label:" + name().toLowerCase(java.util.Locale.ROOT);
+        }
+    }
 
     private final ColumnTypes types = TestDatabase.product().columnTypes();
     private Connection connection;
@@ -62,6 +69,9 @@ public class ContentDatabaseTest {
 
     @AfterEach
     void dropTable() throws SQLException {
+        if (connection == null) {
+            return;
+        }
         try (Connection closed = connection) {
             TestTables.drop(closed, TABLE);
         }
@@ -90,20 +100,20 @@ public class ContentDatabaseTest {
 
     @Test
     void encodedContentAndARewrittenJsonDocumentKeepTheirText() {
-        jdbc.sql("CREATE TABLE " + QUALIFIED + " (content " + types.longTextType() + ", document " + types.longTextType() + ")").update();
+        jdbc.sql("CREATE TABLE " + QUALIFIED + " (id INTEGER NOT NULL PRIMARY KEY, content " + types.longTextType() + ", document " + types.longTextType() + ")").update();
         ContentColumnCodec codec = new ReversedContent();
         String content = "내용 😀 " + "x".repeat(40_000);
         String document = "{\"title\":\"제목 😀\",\"price\":1.50,\"state\":\"OPEN\"}";
         JsonRecords documents = new JsonRecords(JsonMapper.builder().build());
         String encoded = codec.encode(content);
         assertNotNull(encoded);
-        jdbc.sql("INSERT INTO " + QUALIFIED + " (content, document) VALUES (?, ?)").params(encoded, document).update();
+        jdbc.sql("INSERT INTO " + QUALIFIED + " (id, content, document) VALUES (1, ?, ?)").params(encoded, document).update();
 
-        String read = jdbc.sql("SELECT document FROM " + QUALIFIED).query(String.class).single();
-        jdbc.sql("UPDATE " + QUALIFIED + " SET document = ?").param(documents.withState(read, State.CLOSED)).update();
+        String read = jdbc.sql("SELECT document FROM " + QUALIFIED + " WHERE id = 1").query(String.class).single();
+        jdbc.sql("UPDATE " + QUALIFIED + " SET document = ? WHERE id = 1").param(documents.withState(read, State.CLOSED)).update();
 
-        assertEquals(content, codec.decode(jdbc.sql("SELECT content FROM " + QUALIFIED).query(String.class).single()));
-        assertEquals("{\"title\":\"제목 😀\",\"price\":1.50,\"state\":\"CLOSED\"}", jdbc.sql("SELECT document FROM " + QUALIFIED).query(String.class).single());
+        assertEquals(content, codec.decode(jdbc.sql("SELECT content FROM " + QUALIFIED + " WHERE id = 1").query(String.class).single()));
+        assertEquals("{\"title\":\"제목 😀\",\"price\":1.50,\"state\":\"CLOSED\"}", jdbc.sql("SELECT document FROM " + QUALIFIED + " WHERE id = 1").query(String.class).single());
     }
 
     @Test

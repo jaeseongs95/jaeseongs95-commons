@@ -12,8 +12,6 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.util.Arrays;
 
-import lombok.AccessLevel;
-import lombok.NoArgsConstructor;
 import org.jspecify.annotations.Nullable;
 
 import io.github.jaeseongs95.commons.crypto.SecretStorageFailure;
@@ -29,11 +27,21 @@ import io.github.jaeseongs95.commons.database.DatabaseException;
  * what is not a regular file and an empty file; what is done about the access of the file is the implementation's own. The value is a {@link SecretValue}, so it is never logged
  * or put in a URL.
  */
-@NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class Credentials {
     /** The character a UTF-8 file starts with when its writer marks it (EF BB BF): a mark of the file, never a character of the password. */
     private static final char BYTE_ORDER_MARK = '\uFEFF';
 
+    private Credentials() {
+    }
+
+    /**
+     * Reads the trimmed first line of a UTF-8 credential file through {@code storages}.
+     *
+     * @param file the path to the password file
+     * @param storages the secret storage port
+     * @return the password wrapped in a {@link SecretValue}
+     * @throws DatabaseException {@link DatabaseFailure#DB_CREDENTIAL_UNREADABLE} if the file cannot be read, is empty, or is not valid UTF-8
+     */
     public static SecretValue read(Path file, PrivateStorage storages) {
         char[] text;
         try {

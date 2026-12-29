@@ -3,6 +3,8 @@
 
 package io.github.jaeseongs95.commons.database.mariadb;
 
+import org.checkerframework.checker.tainting.qual.Untainted;
+
 import io.github.jaeseongs95.commons.database.syntax.ColumnTypes;
 
 /**
@@ -16,38 +18,42 @@ import io.github.jaeseongs95.commons.database.syntax.ColumnTypes;
  * </ul>
  */
 public final class MariaDbColumnTypes implements ColumnTypes {
+    /** Singleton instance for MariaDB column types. */
     public static final MariaDbColumnTypes INSTANCE = new MariaDbColumnTypes();
 
     private MariaDbColumnTypes() {
     }
 
     @Override
-    public String booleanType() {
+    public @Untainted String booleanType() {
         return "BOOLEAN";
     }
 
     @Override
-    public String booleanLiteral(boolean value) {
+    public @Untainted String booleanLiteral(boolean value) {
         return value ? "TRUE" : "FALSE";
     }
 
     @Override
-    public String timestampType() {
+    public @Untainted String timestampType() {
         return "DATETIME(3)";
     }
 
     @Override
-    public String longTextType() {
+    public @Untainted String longTextType() {
         return "LONGTEXT";
     }
 
     @Override
-    public String textType(int characters) {
-        return "VARCHAR(" + characters + ")";
+    public @Untainted String textType(int characters) {
+        if (characters < 1) {
+            throw new IllegalArgumentException("characters must be at least 1: " + characters);
+        }
+        return new StringBuilder("VARCHAR(").append(characters).append(')').toString();
     }
 
     @Override
-    public String identityClause() {
+    public @Untainted String identityClause() {
         return "AUTO_INCREMENT";
     }
 }

@@ -4,8 +4,14 @@
 package io.github.jaeseongs95.commons.database;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.ObjectInputStream;
+import java.io.ObjectOutputStream;
 import java.sql.SQLTimeoutException;
+import java.util.Map;
 import java.util.Optional;
 
 import org.junit.jupiter.api.Test;
@@ -30,5 +36,24 @@ class DatabaseExceptionTest {
         first.initCause(second);
 
         assertEquals(Optional.empty(), DatabaseException.reasonOf(second));
+    }
+
+    @Test
+    void deserializationRestoresNonNullEmptyDetailsMap() throws Exception {
+        DatabaseException original = new DatabaseException(DatabaseFailure.STORE_PREPARING, "08006",
+                DatabaseException.Effect.UNKNOWN, "preparing", null, Map.of("phase", "migrate"));
+        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+        try (ObjectOutputStream out = new ObjectOutputStream(bytes)) {
+            out.writeObject(original);
+        }
+        DatabaseException restored;
+        try (ObjectInputStream in = new ObjectInputStream(new ByteArrayInputStream(bytes.toByteArray()))) {
+            restored = (DatabaseException) in.readObject();
+        }
+        assertEquals(DatabaseFailure.STORE_PREPARING, restored.code());
+        assertEquals("08006", restored.sqlState());
+        assertEquals(DatabaseException.Effect.UNKNOWN, restored.effect());
+        assertNotNull(restored.details());
+        assertEquals(Map.of(), restored.details());
     }
 }

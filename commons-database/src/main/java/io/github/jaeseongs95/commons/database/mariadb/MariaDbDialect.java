@@ -30,7 +30,11 @@ public class MariaDbDialect extends JdbcMariaDbDialect implements SqlDialect {
     /** With the quoting Spring Data's dialect of the product has when none is read from a connection: backticks, lower case. */
     public static final MariaDbDialect INSTANCE = new MariaDbDialect(IdentifierProcessing.create(new IdentifierProcessing.Quoting("`"), IdentifierProcessing.LetterCasing.LOWER_CASE));
 
-    /** With the quoting of identifiers of a connected database. */
+    /**
+     * Creates a MariaDB dialect with the quoting of identifiers of a connected database.
+     *
+     * @param identifierProcessing the identifier quoting and letter casing of the connected server
+     */
     public MariaDbDialect(IdentifierProcessing identifierProcessing) {
         super(identifierProcessing);
     }
@@ -54,6 +58,7 @@ public class MariaDbDialect extends JdbcMariaDbDialect implements SqlDialect {
 
     @Override
     public @Untainted String rowLimitOffset(@Untainted String limit, @Untainted String offset) {
+        SqlDialect.rejectPositional(limit, offset);
         return rowLimit(limit) + " OFFSET " + offset;
     }
 

@@ -8,13 +8,13 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
 import java.util.Set;
-import java.util.function.Function;
-import java.util.regex.MatchResult;
+import java.util.function.Predicate;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
 import org.checkerframework.checker.tainting.qual.Untainted;
+import org.jspecify.annotations.Nullable;
 
 import io.github.jaeseongs95.commons.database.syntax.ColumnTypes;
 import io.github.jaeseongs95.commons.database.syntax.DdlSyntax;
@@ -51,6 +51,71 @@ final class ScriptTranslator {
     record Sentence(int start, int end, boolean terminated, @Untainted String code) {
     }
 
+    /** Single-pass SQL lexer classifying every character offset as code, string literal, quoted identifier, or comment. */
+    private record SqlSpans(byte[] kind) {
+        private static final byte CODE = 0;
+        private static final byte STRING = 1;
+        private static final byte IDENTIFIER = 2;
+        private static final byte COMMENT = 3;
+
+        private static SqlSpans of(String sql) {
+            int length = sql.length();
+            byte[] kind = new byte[length];
+            int i = 0;
+            while (i < length) {
+                char c = sql.charAt(i);
+                if (c == '-' && i + 1 < length && sql.charAt(i + 1) == '-') {
+                    int end = sql.indexOf('\n', i + 2);
+                    int stop = end < 0 ? length : end;
+                    for (int j = i; j < stop; j++) {
+                        kind[j] = COMMENT;
+                    }
+                    i = stop;
+                } else if (c == '/' && i + 1 < length && sql.charAt(i + 1) == '*') {
+                    int end = sql.indexOf("*/", i + 2);
+                    int stop = end < 0 ? length : end + 2;
+                    for (int j = i; j < stop; j++) {
+                        kind[j] = COMMENT;
+                    }
+                    i = stop;
+                } else if (c == '\'' || c == '"') {
+                    byte spanKind = c == '\'' ? STRING : IDENTIFIER;
+                    kind[i++] = spanKind;
+                    while (i < length) {
+                        char ch = sql.charAt(i);
+                        kind[i++] = spanKind;
+                        if (ch == c) {
+                            if (i < length && sql.charAt(i) == c) {
+                                kind[i++] = spanKind;
+                            } else {
+                                break;
+                            }
+                        }
+                    }
+                } else {
+                    i++;
+                }
+            }
+            return new SqlSpans(kind);
+        }
+
+        boolean isOutsideCode(int index) {
+            return index < 0 || index >= kind.length || kind[index] != CODE;
+        }
+
+        boolean isFollowedByStringLiteral(String sql, int from) {
+            int i = from;
+            while (i < kind.length) {
+                if (kind[i] == COMMENT || (kind[i] == CODE && Character.isWhitespace(sql.charAt(i)))) {
+                    i++;
+                } else {
+                    return kind[i] == STRING;
+                }
+            }
+            return false;
+        }
+    }
+
     /** The answers of a product that takes every ANSI form, to tell whether a product's answer differs from what the script says. */
     static final DdlSyntax ANSI = new DdlSyntax() {
         @Override
@@ -59,12 +124,12 @@ final class ScriptTranslator {
         }
 
         @Override
-        public String checksQuery(String schema) {
+        public @Untainted String checksQuery(@Untainted String schema) {
             throw new UnsupportedOperationException();
         }
 
         @Override
-        public Optional<String> identityRestart(String table, String column, long next) {
+        public Optional<@Untainted String> identityRestart(@Untainted String table, @Untainted String column, long next) {
             return Optional.empty();
         }
     };
@@ -83,7 +148,7 @@ final class ScriptTranslator {
     private static final Pattern BOOLEAN_TYPE = Pattern.compile("\\bBOOLEAN\\b");
     private static final Pattern DEFAULT_BOOLEAN = Pattern.compile("\\bDEFAULT\\s+(TRUE|FALSE)\\b");
     private static final Pattern OCTET_LENGTH = Pattern.compile("\\bOCTET_LENGTH\\(");
-    private static final Pattern POSITION = Pattern.compile("\\bPOSITION\\(('[^']*')\\s+IN\\s+(\\w+)\\)");
+    private static final Pattern POSITION = Pattern.compile("\\bPOSITION\\(('(?:[^']|'')*')\\s+IN\\s+(\\w+)\\)");
     private static final Pattern SUBSTRING = Pattern.compile("\\bSUBSTRING\\((\\w+)\\s+FROM\\s+(\\d+)\\s+FOR\\s+");
     private static final Pattern PLACEHOLDER = Pattern.compile("\\$\\{(boolean|timestamp|long_text|identity|bigint|true|false|text\\((\\d+)\\)|person_text\\((\\d+)\\)|empty_text\\(([\\w.]+)\\)|drop_index\\((\\w+),\\s*(\\w+),\\s*(\\w+)\\))}");
     private static final Pattern ADD_COLUMNS = Pattern.compile("(?s)ALTER\\s+TABLE\\s+([\\w.]+)\\s+(ADD\\s+COLUMN\\s.*)");
@@ -91,7 +156,7 @@ final class ScriptTranslator {
     private static final Pattern DROP_COLUMNS = Pattern.compile("(?s)ALTER\\s+TABLE\\s+([\\w.]+)\\s+(DROP\\s+COLUMN\\s.*)");
     private static final Pattern SET_NOT_NULL = Pattern.compile("(?s)ALTER\\s+TABLE\\s+([\\w.]+)\\s+ALTER\\s+COLUMN\\s+(\\w+)\\s+SET\\s+NOT\\s+NULL");
     private static final Pattern ONE_DROP = Pattern.compile("DROP\\s+COLUMN\\s+(\\w+)");
-    private static final Pattern PLAIN_VARCHAR = Pattern.compile("\\bVARCHAR\\((\\d+)\\)");
+    private static final Pattern PLAIN_VARCHAR = Pattern.compile("\\bVARCHAR\\((\\d+)\\)(?!\\s+FOR\\s+BIT\\s+DATA\\b)");
 
     private final ColumnTypes types;
     private final DdlSyntax ddl;
@@ -107,8 +172,8 @@ final class ScriptTranslator {
     }
 
     private static Pattern varcharWithPersonColumns(Set<String> personTextColumns) {
-        String names = personTextColumns.stream().sorted().map(Pattern::quote).collect(Collectors.joining("|"));
-        return Pattern.compile("(\\b(?:" + names + ")\\s+)?\\bVARCHAR\\((\\d+)\\)");
+        String prefixes = personTextColumns.stream().sorted().map(name -> "\\b" + Pattern.quote(name) + "\\s+").collect(Collectors.joining("|"));
+        return Pattern.compile("(" + prefixes + ")?\\bVARCHAR\\((\\d+)\\)(?!\\s+FOR\\s+BIT\\s+DATA\\b)");
     }
 
     /** The script as the database takes it, except its {@code DROP COLUMN} statements. */
@@ -159,33 +224,64 @@ final class ScriptTranslator {
     }
 
     /** The script with each place of the ANSI spelling written as the product spells it; unchanged when the product takes the ANSI one. */
-    private static String respelled(String script, Pattern places, String ansi, String own) {
-        return ansi.equals(own) ? script : places.matcher(script).replaceAll(Matcher.quoteReplacement(own));
+    private static @Untainted String respelled(@Untainted String script, Pattern places, String ansi, @Untainted String own) {
+        return ansi.equals(own) ? script : replaceInCode(places, script, _ -> true, (_, _) -> own);
     }
 
     /** The ANSI names and clauses that the scripts which have already run are written with. */
     private @Untainted String standardNames(@Untainted String script) {
-        String spelled = NOT_NULL_DEFAULT.matcher(script).replaceAll("DEFAULT $1 NOT NULL");
+        @Untainted String spelled = replaceInCode(NOT_NULL_DEFAULT, script, _ -> true,
+                (text, found) -> "DEFAULT " + text.substring(found.start(1), found.end(1)) + " NOT NULL");
         spelled = respelled(spelled, BIGINT_TYPE, "BIGINT", types.bigintType());
         spelled = respelled(spelled, IDENTITY, ANSI_IDENTITY, types.identityClause());
-        spelled = respelled(spelled, TIMESTAMP_TYPE, "TIMESTAMP", types.timestampType());
-        spelled = respelled(spelled, BOOLEAN_TYPE, "BOOLEAN", types.booleanType());
-        spelled = replace(DEFAULT_BOOLEAN, spelled, found -> {
-            String literal = types.booleanLiteral(Boolean.parseBoolean(found.group(1)));
-            return literal.equals(found.group(1)) ? found.group() : "DEFAULT " + literal;
-        });
-        if (!ddl.keepsCascade()) {
-            spelled = CASCADE.matcher(spelled).replaceAll("");
+        if (!"TIMESTAMP".equals(types.timestampType())) {
+            spelled = timestamps(spelled);
         }
-        return replace(varchar, spelled, found -> {
-            String prefix = found.groupCount() == 1 ? null : found.group(1);
-            int characters = Integer.parseInt(found.group(found.groupCount() == 1 ? 1 : 2));
-            String type = prefix == null ? types.textType(characters) : types.personTextType(characters);
-            if (type.equals("VARCHAR(" + characters + ")")) {
-                return found.group();
-            }
-            return prefix == null ? type : prefix + type;
+        spelled = respelled(spelled, BOOLEAN_TYPE, "BOOLEAN", types.booleanType());
+        spelled = defaultBooleans(spelled);
+        if (!ddl.keepsCascade()) {
+            spelled = replaceInCode(CASCADE, spelled, _ -> true, (_, _) -> "");
+        }
+        return varchars(spelled);
+    }
+
+    private @Untainted String timestamps(@Untainted String script) {
+        SqlSpans spans = SqlSpans.of(script);
+        return replaceInCode(TIMESTAMP_TYPE, script, spans, found -> !spans.isFollowedByStringLiteral(script, found.end()),
+                (_, _) -> types.timestampType());
+    }
+
+    private @Untainted String defaultBooleans(@Untainted String script) {
+        return replaceInCode(DEFAULT_BOOLEAN, script, _ -> true, (text, found) -> {
+            String original = text.substring(found.start(1), found.end(1));
+            @Untainted String literal = types.booleanLiteral(Boolean.parseBoolean(original));
+            return literal.equals(original) ? null : "DEFAULT " + literal;
         });
+    }
+
+    private @Untainted String varchars(@Untainted String script) {
+        SqlSpans spans = SqlSpans.of(script);
+        StringBuilder spelled = new StringBuilder(script.length());
+        Matcher found = varchar.matcher(script);
+        int done = 0;
+        int searchFrom = 0;
+        while (searchFrom <= script.length() && found.find(searchFrom)) {
+            if (spans.isOutsideCode(found.start())) {
+                searchFrom = found.start() + 1;
+                continue;
+            }
+            boolean person = found.groupCount() > 1 && found.start(1) >= 0;
+            int typeStart = person ? found.end(1) : found.start();
+            int digitsGroup = found.groupCount() == 1 ? 1 : 2;
+            int characters = Integer.parseInt(script.substring(found.start(digitsGroup), found.end(digitsGroup)));
+            @Untainted String type = person ? types.personTextType(characters) : types.textType(characters);
+            if (!type.equals("VARCHAR(" + characters + ")")) {
+                spelled.append(script, done, typeStart).append(type);
+                done = found.end();
+            }
+            searchFrom = Math.max(found.end(), found.start() + 1);
+        }
+        return done == 0 ? script : spelled.append(script, done, script.length()).toString();
     }
 
     /** OCTET_LENGTH first and POSITION before SUBSTRING, whose length may hold a POSITION. */
@@ -194,67 +290,110 @@ final class ScriptTranslator {
     }
 
     /**
-     * Each {@code POSITION('literal' IN column)}: what the pattern lets through is a quoted literal without a quote and a name, cut from the script as it is written (a part of the
-     * script is as trusted as the script).
+     * Each {@code POSITION('literal' IN column)}: what the pattern lets through is a single-quoted literal (with optional {@code ''} escapes) and a name, cut from the script as it is written.
      */
     private @Untainted String positions(@Untainted String script) {
+        SqlSpans spans = SqlSpans.of(script);
         StringBuilder spelled = new StringBuilder();
         Matcher found = POSITION.matcher(script);
         int done = 0;
-        while (found.find()) {
+        int searchFrom = 0;
+        while (searchFrom <= script.length() && found.find(searchFrom)) {
+            if (spans.isOutsideCode(found.start())) {
+                searchFrom = found.start() + 1;
+                continue;
+            }
             @Untainted String sought = script.substring(found.start(1), found.end(1));
             @Untainted String within = script.substring(found.start(2), found.end(2));
-            String answer = ddl.position(sought, within);
+            @Untainted String answer = ddl.position(sought, within);
             spelled.append(script, done, found.start()).append(answer.equals(ANSI.position(sought, within)) ? script.substring(found.start(), found.end()) : answer);
             done = found.end();
+            searchFrom = done;
         }
-        return spelled.append(script.substring(done)).toString();
+        return done == 0 ? script : spelled.append(script, done, script.length()).toString();
+    }
+
+    @FunctionalInterface
+    private interface CodeReplacement {
+        @Nullable @Untainted String replace(@Untainted String text, Matcher found);
+    }
+
+    @FunctionalInterface
+    private interface ParenthesizedReplacement {
+        @Nullable @Untainted String replace(@Untainted String first, @Untainted String second, @Untainted String inner);
+    }
+
+    private static @Untainted String replaceParenthesized(Pattern pattern, @Untainted String script, ParenthesizedReplacement replacement) {
+        SqlSpans spans = SqlSpans.of(script);
+        StringBuilder spelled = new StringBuilder();
+        Matcher found = pattern.matcher(script);
+        int done = 0;
+        int searchFrom = 0;
+        while (searchFrom <= script.length() && found.find(searchFrom)) {
+            if (spans.isOutsideCode(found.start())) {
+                searchFrom = found.start() + 1;
+                continue;
+            }
+            int close = -1;
+            int depth = 0;
+            for (int i = found.end(); i < script.length(); i++) {
+                if (spans.isOutsideCode(i)) {
+                    continue;
+                }
+                char c = script.charAt(i);
+                if (c == '(') {
+                    depth++;
+                } else if (c == ')') {
+                    if (depth == 0) {
+                        close = i;
+                        break;
+                    }
+                    depth--;
+                }
+            }
+            if (close < 0) {
+                break;
+            }
+            @Untainted String first = found.groupCount() >= 1 ? script.substring(found.start(1), found.end(1)) : "";
+            @Untainted String second = found.groupCount() >= 2 ? script.substring(found.start(2), found.end(2)) : "";
+            @Untainted String inner = script.substring(found.end(), close);
+            @Untainted String answer = replacement.replace(first, second, inner);
+            if (answer != null) {
+                spelled.append(script, done, found.start()).append(answer);
+                done = close + 1;
+            }
+            searchFrom = close + 1;
+        }
+        return done == 0 ? script : spelled.append(script, done, script.length()).toString();
     }
 
     private @Untainted String octetLengths(@Untainted String script) {
-        StringBuilder spelled = new StringBuilder();
-        Matcher found = OCTET_LENGTH.matcher(script);
-        int done = 0;
-        while (found.find(done)) {
-            int close = closing(script, found.end());
-            if (close < 0) {
-                break;
-            }
-            String inner = script.substring(found.end(), close);
-            String answer = ddl.octetLength(inner);
-            spelled.append(script, done, found.start()).append(answer.equals(ANSI.octetLength(inner)) ? script.substring(found.start(), close + 1) : answer);
-            done = close + 1;
-        }
-        return spelled.append(script.substring(done)).toString();
+        return replaceParenthesized(OCTET_LENGTH, script, (_, _, inner) -> {
+            @Untainted String answer = ddl.octetLength(inner);
+            return answer.equals(ANSI.octetLength(inner)) ? null : answer;
+        });
     }
 
     private @Untainted String substrings(@Untainted String script) {
-        StringBuilder spelled = new StringBuilder();
-        Matcher found = SUBSTRING.matcher(script);
-        int done = 0;
-        while (found.find(done)) {
-            int close = closing(script, found.end());
-            if (close < 0) {
-                break;
-            }
-            @Untainted String length = script.substring(found.end(), close);
-            @Untainted String expression = script.substring(found.start(1), found.end(1));
-            @Untainted String from = script.substring(found.start(2), found.end(2));
-            String answer = ddl.substring(expression, from, length);
-            boolean same = answer.equals(ANSI.substring(expression, from, length));
-            spelled.append(script, done, found.start()).append(same ? script.substring(found.start(), close + 1) : answer);
-            done = close + 1;
-        }
-        return spelled.append(script.substring(done)).toString();
+        return replaceParenthesized(SUBSTRING, script, (expression, from, length) -> {
+            @Untainted String answer = ddl.substring(expression, from, length);
+            return answer.equals(ANSI.substring(expression, from, length)) ? null : answer;
+        });
     }
 
     /** Each placeholder as the product spells it; the column an empty text is compared in and the names of a dropped index are names cut from the script as it is written. */
     private @Untainted String placeholders(@Untainted String script) {
+        SqlSpans spans = SqlSpans.of(script);
         StringBuilder spelled = new StringBuilder();
         Matcher found = PLACEHOLDER.matcher(script);
         int done = 0;
-        while (found.find()) {
-            String answer;
+        int searchFrom = 0;
+        while (searchFrom <= script.length() && found.find(searchFrom)) {
+            if (spans.isOutsideCode(found.start())) {
+                searchFrom = found.start() + 1;
+                continue;
+            }
+            @Untainted String answer;
             if (found.group(4) != null) {
                 answer = ddl.emptyText(script.substring(found.start(4), found.end(4)));
             } else if (found.group(5) != null) {
@@ -264,12 +403,13 @@ final class ScriptTranslator {
             }
             spelled.append(script, done, found.start()).append(answer);
             done = found.end();
+            searchFrom = done;
         }
-        return spelled.append(script.substring(done)).toString();
+        return done == 0 ? script : spelled.append(script, done, script.length()).toString();
     }
 
     /** A placeholder that names a type or a literal. */
-    private String placeholder(MatchResult found) {
+    private @Untainted String placeholder(Matcher found) {
         if (found.group(2) != null) {
             return types.textType(Integer.parseInt(found.group(2)));
         }
@@ -292,71 +432,76 @@ final class ScriptTranslator {
         StringBuilder spelled = new StringBuilder();
         int done = 0;
         for (Sentence sentence : sentences(script)) {
-            Matcher statement = ADD_COLUMNS.matcher(sentence.code());
+            @Untainted String code = sentence.code();
+            Matcher statement = ADD_COLUMNS.matcher(code);
             if (!statement.matches()) {
                 continue;
             }
             List<DdlSyntax.Column> columns = new ArrayList<>();
-            for (String part : topLevelParts(statement.group(2))) {
+            for (@Untainted String part : topLevelParts(code.substring(statement.start(2), statement.end(2)))) {
                 Matcher one = ONE_ADD.matcher(part);
                 if (!one.matches()) {
                     columns.clear();
                     break;
                 }
-                columns.add(new DdlSyntax.Column(one.group(1), one.group(2)));
+                columns.add(new DdlSyntax.Column(part.substring(one.start(1), one.end(1)), part.substring(one.start(2), one.end(2))));
             }
             if (columns.isEmpty()) {
                 continue;
             }
-            String table = statement.group(1);
-            List<String> answer = ddl.addColumns(table, columns);
+            @Untainted String table = code.substring(statement.start(1), statement.end(1));
+            List<@Untainted String> answer = ddl.addColumns(table, columns);
             if (!answer.equals(ANSI.addColumns(table, columns))) {
-                spelled.append(script, done, sentence.start()).append(String.join(";\n", answer));
+                spelled.append(script, done, sentence.start());
+                for (int i = 0; i < answer.size(); i++) {
+                    if (i > 0) {
+                        spelled.append(";\n");
+                    }
+                    spelled.append(answer.get(i));
+                }
                 done = sentence.end();
             }
         }
-        return spelled.append(script.substring(done)).toString();
+        return done == 0 ? script : spelled.append(script, done, script.length()).toString();
     }
 
-    private static String replace(Pattern pattern, String text, Function<MatchResult, String> spelling) {
-        return pattern.matcher(text).replaceAll(found -> Matcher.quoteReplacement(spelling.apply(found)));
+    private static @Untainted String replaceInCode(Pattern pattern, @Untainted String text, Predicate<Matcher> accept, CodeReplacement spelling) {
+        return replaceInCode(pattern, text, SqlSpans.of(text), accept, spelling);
     }
 
-    /** The index of the parenthesis that closes the one opened just before {@code from}, or -1. */
-    private static int closing(String text, int from) {
-        int depth = 0;
-        char quote = 0;
-        for (int at = from; at < text.length(); at++) {
-            char c = text.charAt(at);
-            if (quote != 0) {
-                quote = c == quote ? 0 : quote;
-            } else if (c == '\'' || c == '"') {
-                quote = c;
-            } else if (c == '(') {
-                depth++;
-            } else if (c == ')') {
-                if (depth == 0) {
-                    return at;
-                }
-                depth--;
+    private static @Untainted String replaceInCode(Pattern pattern, @Untainted String text, SqlSpans spans, Predicate<Matcher> accept,
+            CodeReplacement spelling) {
+        StringBuilder spelled = new StringBuilder(text.length());
+        Matcher found = pattern.matcher(text);
+        int done = 0;
+        int searchFrom = 0;
+        while (searchFrom <= text.length() && found.find(searchFrom)) {
+            if (spans.isOutsideCode(found.start()) || !accept.test(found)) {
+                searchFrom = found.start() + 1;
+                continue;
             }
+            @Untainted String replacement = spelling.replace(text, found);
+            if (replacement != null) {
+                spelled.append(text, done, found.start()).append(replacement);
+                done = found.end();
+            }
+            searchFrom = Math.max(found.end(), found.start() + 1);
         }
-        return -1;
+        return done == 0 ? text : spelled.append(text, done, text.length()).toString();
     }
 
     /** The parts of a clause list, split at the commas that stand in no parentheses and no quotes. */
     private static List<@Untainted String> topLevelParts(@Untainted String clauses) {
         List<@Untainted String> parts = new ArrayList<>();
+        SqlSpans spans = SqlSpans.of(clauses);
         int depth = 0;
-        char quote = 0;
         int start = 0;
         for (int at = 0; at < clauses.length(); at++) {
+            if (spans.isOutsideCode(at)) {
+                continue;
+            }
             char c = clauses.charAt(at);
-            if (quote != 0) {
-                quote = c == quote ? 0 : quote;
-            } else if (c == '\'' || c == '"') {
-                quote = c;
-            } else if (c == '(') {
+            if (c == '(') {
                 depth++;
             } else if (c == ')') {
                 depth--;
@@ -396,8 +541,18 @@ final class ScriptTranslator {
                     start = at;
                 }
                 if (c == '\'' || c == '"') {
-                    int end = script.indexOf(c, at + 1);
-                    end = end < 0 ? length - 1 : end;
+                    int end = at + 1;
+                    while (end < length) {
+                        if (script.charAt(end) == c) {
+                            if (end + 1 < length && script.charAt(end + 1) == c) {
+                                end += 2;
+                                continue;
+                            }
+                            break;
+                        }
+                        end++;
+                    }
+                    end = Math.min(end, length - 1);
                     code.append(script, at, end + 1);
                     at = end;
                 } else {

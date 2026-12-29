@@ -19,11 +19,15 @@ import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.NullAndEmptySource;
 import org.junit.jupiter.params.provider.ValueSource;
 
+import io.github.jaeseongs95.commons.test.VeridgerCase;
+import io.github.jaeseongs95.commons.test.VeridgerKind;
+
 /**
  * The one judgment of a password in a JDBC URL, against the form each product the {@link DatabaseProduct} list names documents for it. The documents are PostgreSQL
  * pgjdbc "Connection Parameters", MySQL Connector/J and MariaDB Connector/J "Connection URL", Microsoft JDBC "Building the connection URL", Oracle JDBC "Database URLs and
  * Database Specifiers", Db2 "IBM Data Server Driver for JDBC URL syntax" and H2 "Database URL Overview". Every product has a URL that carries one and a URL that does not.
  */
+@VeridgerKind("UNIT")
 class JdbcUrlPasswordTest {
     private static final Map<DatabaseProduct,List<String>> CARRYING = new EnumMap<>(DatabaseProduct.class);
     private static final Map<DatabaseProduct,List<String>> CLEAN = new EnumMap<>(DatabaseProduct.class);
@@ -125,5 +129,25 @@ class JdbcUrlPasswordTest {
     @ValueSource(strings = {"%ZZ=1", "%0G=1", "%G0=1", "%", "%7"})
     void anUnfinishedPercentEncodingIsNoPassword(String unfinished) {
         assertFalse(JdbcUrlPassword.carriedBy("jdbc:postgresql://127.0.0.1:5432/db?" + unfinished));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "jdbc:sqlserver://host:1433;databaseName=db;user=a@b.com",
+            "jdbc:postgresql://host:5432?applicationName=a@b.com",
+            "jdbc:postgresql://host:5432#user:a@b",
+            "jdbc:postgresql://127.0.0.1:5432/db?note=\uD83D\uDE00%20ok"})
+    void authorityBoundariesAndSurrogatePairsWithoutPasswordAreClean(String url) {
+        assertFalse(JdbcUrlPassword.carriedBy(url));
+    }
+
+    @ParameterizedTest
+    @VeridgerCase("CF-TC-UNIT-0014")
+    @ValueSource(strings = {
+            "jdbc:oracle:thin:scott/my pass@//host:1521/svc",
+            "jdbc:oracle:thin:\"user:name\"/secret@//host:1521/svc",
+            "jdbc:postgresql://127.0.0.1:5432/db?note=\uD83D\uDE00%20&%70assword=secret"})
+    void oracleSpacePasswordQuotedUsernameAndSurrogatePairsWithPasswordAreDetected(String url) {
+        assertTrue(JdbcUrlPassword.carriedBy(url));
     }
 }

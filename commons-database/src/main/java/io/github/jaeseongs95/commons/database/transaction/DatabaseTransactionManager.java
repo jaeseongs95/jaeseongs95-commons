@@ -33,6 +33,11 @@ public final class DatabaseTransactionManager extends JdbcTransactionManager {
     @Serial
     private static final long serialVersionUID = 1L;
 
+    /**
+     * Creates a transaction manager for {@code dataSource} configured with {@link SqlErrors#translator(DataSource)}.
+     *
+     * @param dataSource the store's data source
+     */
     public DatabaseTransactionManager(DataSource dataSource) {
         super(dataSource);
         setExceptionTranslator(SqlErrors.translator(dataSource));

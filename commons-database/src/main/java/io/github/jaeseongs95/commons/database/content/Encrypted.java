@@ -34,15 +34,31 @@ import java.lang.annotation.Target;
 @Retention(RetentionPolicy.RUNTIME)
 @Target(ElementType.RECORD_COMPONENT)
 public @interface Encrypted {
-    /** What is sealed, as a constant (the sealer's additional data {@code scope}). */
+    /**
+     * What is sealed, as a constant (the sealer's additional data {@code scope}).
+     *
+     * @return the sealing scope constant
+     */
     String scope();
 
-    /** The component of the same record whose value names the sealed value. */
+    /**
+     * The component of the same record whose value names the sealed value.
+     *
+     * @return the name of the identifying record component
+     */
     String name();
 
-    /** The other components of the same record that the sealed value is bound to. */
+    /**
+     * The other components of the same record that the sealed value is bound to.
+     *
+     * @return names of additional bound record components
+     */
     String[] bind() default {};
 
-    /** The column the value is written to; the component's name in snake case when empty. */
+    /**
+     * The column the value is written to; the component's name in snake case when empty.
+     *
+     * @return the target column name, or empty to derive from the component name
+     */
     String column() default "";
 }

@@ -23,6 +23,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.support.StaticListableBeanFactory;
 
 import io.github.jaeseongs95.commons.crypto.SecretSealException;
+import io.github.jaeseongs95.commons.crypto.SecretSealFailure;
 import io.github.jaeseongs95.commons.crypto.SecretSealer;
 import io.github.jaeseongs95.commons.test.database.TestSealer;
 
@@ -106,9 +107,9 @@ class EncryptedRecordsTest {
     void e3AValueMovedToAnotherRowOrBoundValueDoesNotOpen() {
         EncryptedRecords records = withSealer();
         String sealed = (String) records.columns(new Credential("a", "fp1", "sk-plain-secret", AT)).get("token");
-        assertEquals("SECRET_UNREADABLE", assertThrows(SecretSealException.class, () -> records.open(new Credential("b", "fp1", sealed, AT), Credential.class)).code(), "another name");
-        assertEquals("SECRET_UNREADABLE", assertThrows(SecretSealException.class, () -> records.open(new Credential("a", "fp2", sealed, AT), Credential.class)).code(), "another bound value");
-        assertEquals("SECRET_UNREADABLE", assertThrows(SecretSealException.class, () -> records.open(new Credential("a", "fp1", "not-a-sealed-value", AT), Credential.class)).code(), "malformed stored value");
+        assertEquals(SecretSealFailure.SECRET_UNREADABLE, assertThrows(SecretSealException.class, () -> records.open(new Credential("b", "fp1", sealed, AT), Credential.class)).failure(), "another name");
+        assertEquals(SecretSealFailure.SECRET_UNREADABLE, assertThrows(SecretSealException.class, () -> records.open(new Credential("a", "fp2", sealed, AT), Credential.class)).failure(), "another bound value");
+        assertEquals(SecretSealFailure.SECRET_UNREADABLE, assertThrows(SecretSealException.class, () -> records.open(new Credential("a", "fp1", "not-a-sealed-value", AT), Credential.class)).failure(), "malformed stored value");
         Credential opened = records.open(new Credential("a", "fp1", sealed, AT), Credential.class);
         assertNotNull(opened);
         assertEquals("sk-plain-secret", opened.token());

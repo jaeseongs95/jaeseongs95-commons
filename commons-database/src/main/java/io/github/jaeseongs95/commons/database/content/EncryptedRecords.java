@@ -61,6 +61,8 @@ public final class EncryptedRecords {
     private final ContentColumnCodec content;
 
     /**
+     * Creates a row-record sealing and content-codec helper.
+     *
      * @param sealers the application's {@link SecretSealer}; looked up at the first value, so a context that never stores an encrypted value needs none
      * @param content the application's form of the content columns
      */
@@ -69,12 +71,20 @@ public final class EncryptedRecords {
         this.content = content;
     }
 
-    /** The form of the content columns: a store encodes right before it writes one and decodes right after it reads one. */
+    /**
+     * The form of the content columns: a store encodes right before it writes one and decodes right after it reads one.
+     *
+     * @return the application's {@link ContentColumnCodec}
+     */
     public ContentColumnCodec content() {
         return content;
     }
 
-    /** Works out and keeps the declarations of this class, and refuses a wrong one with an {@link IllegalStateException}. A class that is no record or has no encrypted component is accepted. */
+    /**
+     * Works out and keeps the declarations of this class, and refuses a wrong one with an {@link IllegalStateException}. A class that is no record or has no encrypted component is accepted.
+     *
+     * @param type the row record class to validate and cache
+     */
     public void check(Class<?> type) {
         SHAPES.get(type);
     }
@@ -84,7 +94,14 @@ public final class EncryptedRecords {
         return SHAPES.get(type);
     }
 
-    /** The row as read from the database: its encrypted components opened. A row with none (or no row) is returned as it is. */
+    /**
+     * The row as read from the database: its encrypted components opened. A row with none (or no row) is returned as it is.
+     *
+     * @param <T> the row type
+     * @param row the row read from the database, or {@code null}
+     * @param type the expected class of the row
+     * @return the row with encrypted components opened, or {@code null} when {@code row} is {@code null}
+     */
     public <T> @Nullable T open(@Nullable T row, Class<T> type) {
         if (row == null) {
             return null;
@@ -98,15 +115,30 @@ public final class EncryptedRecords {
         return type.cast(shape.create(values));
     }
 
-    /** The row with its encrypted components sealed, a {@code null} left {@code null}. */
+    /**
+     * The row with its encrypted components sealed, a {@code null} left {@code null}. A row with no encrypted component is returned as it is.
+     *
+     * @param <T> the row type
+     * @param row the row to seal
+     * @param type the expected class of the row
+     * @return the sealed row, or {@code row} unchanged when it has no encrypted components
+     */
     public <T> T seal(T row, Class<T> type) {
         Shape shape = shape(row.getClass());
+        if (!shape.encrypted()) {
+            return row;
+        }
         @Nullable Object[] values = shape.read(row);
         transform(shape, values, true);
         return type.cast(shape.create(values));
     }
 
-    /** The row's columns by name, in the record's order, as they are written: the encrypted components sealed, a {@code null} left {@code null}. */
+    /**
+     * The row's columns by name, in the record's order, as they are written: the encrypted components sealed, a {@code null} left {@code null}.
+     *
+     * @param row the record instance to convert into column values
+     * @return ordered map of column names to stored values
+     */
     public Map<String, @Nullable Object> columns(Object row) {
         Shape shape = shape(row.getClass());
         if (!row.getClass().isRecord()) {
@@ -230,14 +262,12 @@ public final class EncryptedRecords {
             } catch (NoSuchMethodException cause) {
                 throw new IllegalStateException("The record " + type.getName() + " has no canonical constructor.", cause);
             }
-            if (encrypted) {
-                // A record that is not public (as a repository's entity often is) is read and built through reflection; that is allowed here, once, or refused here with
-                // its reason, not at the first row.
-                for (Part part : parts) {
-                    reachable(type, part.accessor());
-                }
-                reachable(type, constructor);
+            // A record that is not public (as a repository's entity often is) is read and built through reflection; that is allowed here, once, or refused here with
+            // its reason, not at the first row.
+            for (Part part : parts) {
+                reachable(type, part.accessor());
             }
+            reachable(type, constructor);
             return new Shape(type, List.copyOf(parts), constructor, encrypted);
         }
 

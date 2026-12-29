@@ -80,8 +80,11 @@ final class DatabaseErrorAdvisor extends AbstractPointcutAdvisor {
 
             @Override
             public boolean matches(Method method, Class<?> targetClass) {
+                if (method.getDeclaringClass() == Object.class) {
+                    return false;
+                }
                 if (startsWithAny(targetClass, servicePackages)) {
-                    return !Modifier.isPrivate(method.getModifiers()) && method.getDeclaringClass() != Object.class;
+                    return !Modifier.isPrivate(method.getModifiers());
                 }
                 return Modifier.isPublic(method.getModifiers());
             }

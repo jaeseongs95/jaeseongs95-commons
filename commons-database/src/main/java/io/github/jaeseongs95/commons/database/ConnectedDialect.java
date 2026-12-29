@@ -40,11 +40,20 @@ public class ConnectedDialect implements RowLocks {
 
     private final AtomicReference<@Nullable Resolved> resolved = new AtomicReference<>();
 
+    /**
+     * Creates a lazily resolved dialect backed by {@code dataSource}.
+     *
+     * @param dataSource the data source whose product and dialect will be inspected on first use
+     */
     public ConnectedDialect(DataSource dataSource) {
         this.dataSource = dataSource;
     }
 
-    /** The one dialect of the database; every call answers the same object. */
+    /**
+     * The one dialect of the database; every call answers the same object.
+     *
+     * @return the resolved {@link SqlDialect}
+     */
     public SqlDialect dialect() {
         return resolved().dialect();
     }
@@ -93,22 +102,44 @@ public class ConnectedDialect implements RowLocks {
         return spring.getIdentifierProcessing();
     }
 
-    /** The product of the database. */
+    /**
+     * The product of the database.
+     *
+     * @return the connected {@link DatabaseProduct}
+     */
     public DatabaseProduct product() {
         return resolved().product();
     }
 
-    /** The parameter is a JDBC placeholder, not the value. */
+    /**
+     * The parameter is a JDBC placeholder, not the value.
+     *
+     * @param parameter a JDBC placeholder or integer literal for the row limit
+     * @return the dialect's row-limit clause
+     */
     public @Untainted String rowLimit(@Untainted String parameter) {
         return dialect().rowLimit(parameter);
     }
 
-    /** Appends the dialect's row limit to an otherwise complete query. */
+    /**
+     * Appends the dialect's row limit to an otherwise complete query.
+     *
+     * @param statement the fixed SQL query without a row limit
+     * @param parameter a JDBC placeholder or integer literal for the row limit
+     * @return the query with the dialect's row-limit clause appended
+     */
     public @Untainted String applyLimit(@Untainted String statement, @Untainted String parameter) {
         return statement + " " + rowLimit(parameter);
     }
 
-    /** Inserts a limited SELECT into fixed SQL surrounding a subquery; all arguments are fixed SQL, and the limit is a bound parameter. */
+    /**
+     * Inserts a limited SELECT into fixed SQL surrounding a subquery; all arguments are fixed SQL, and the limit is a bound parameter.
+     *
+     * @param prefix fixed SQL preceding the limited subquery
+     * @param select fixed SQL {@code SELECT} statement to limit
+     * @param suffix fixed SQL following the limited subquery
+     * @return the assembled SQL statement
+     */
     public @Untainted String limitedSubquery(@Untainted String prefix, @Untainted String select, @Untainted String suffix) {
         return prefix + applyLimit(select, "?") + suffix;
     }
@@ -118,23 +149,47 @@ public class ConnectedDialect implements RowLocks {
         return dialect().lockedSelect(columns, table, rest);
     }
 
-    /** The expression of one part of a {@code TIMESTAMP} column, a whole number; the column is fixed SQL. */
+    /**
+     * The expression of one part of a {@code TIMESTAMP} column, a whole number; the column is fixed SQL.
+     *
+     * @param field the timestamp field to extract
+     * @param column the fixed SQL timestamp column expression
+     * @return the dialect's time-field extraction expression
+     */
     public @Untainted String timeField(SqlDialect.TimeField field, @Untainted String column) {
         return dialect().timeField(field, column);
     }
 
-    /** Starts a short-lived statement from fixed SQL. */
+    /**
+     * Starts a short-lived statement from fixed SQL.
+     *
+     * @param sql the initial fixed SQL fragment
+     * @return a new {@link SqlStatement} builder
+     */
     public SqlStatement query(@Untainted String sql) {
         return new SqlStatement(this, sql);
     }
 
-    /** See {@link DdlSyntax#identityRestart}; all arguments are names the caller quoted. */
-    public Optional<String> identityRestart(String table, String column, long next) {
+    /**
+     * See {@link DdlSyntax#identityRestart}; all arguments are names the caller quoted.
+     *
+     * @param table the fixed SQL table name
+     * @param column the fixed SQL identity column name
+     * @param next the next value the identity column should produce
+     * @return the restart statement, or empty when the product advances automatically
+     */
+    public Optional<@Untainted String> identityRestart(@Untainted String table, @Untainted String column, long next) {
         return product().ddl().identityRestart(table, column, next);
     }
 
-    /** See {@link DdlSyntax#identityInsert}. */
-    public Optional<String> identityInsert(String table, boolean on) {
+    /**
+     * See {@link DdlSyntax#identityInsert}.
+     *
+     * @param table the fixed SQL table name
+     * @param on {@code true} to allow explicit identity inserts, {@code false} to disable
+     * @return the toggle statement, or empty when the product needs none
+     */
+    public Optional<@Untainted String> identityInsert(@Untainted String table, boolean on) {
         return product().ddl().identityInsert(table, on);
     }
 }

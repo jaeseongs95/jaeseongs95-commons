@@ -10,8 +10,10 @@ import java.lang.reflect.Proxy;
 import java.sql.CallableStatement;
 import java.sql.Clob;
 import java.sql.Connection;
+import java.sql.NClob;
 import java.sql.PreparedStatement;
 import java.sql.SQLException;
+import java.sql.SQLType;
 import java.sql.Types;
 import java.util.ArrayList;
 import java.util.List;
@@ -44,11 +46,19 @@ public final class EmptyTextAsNullDataSource extends DelegatingDataSource {
 
     private final boolean longTextAsClob;
 
+    /**
+     * Wraps {@code target} so empty strings are bound as SQL NULL.
+     *
+     * @param target the underlying data source
+     */
     public EmptyTextAsNullDataSource(DataSource target) {
         this(target, false);
     }
 
     /**
+     * Wraps {@code target} so empty strings are bound as SQL NULL and optionally binds long strings as temporary Clobs.
+     *
+     * @param target the underlying data source
      * @param longTextAsClob whether a text longer than {@value #ORACLE_DIRECT_BIND_CHARACTERS} characters is bound as a temporary Clob: for Oracle, whose stream binding parts
      *     surrogate pairs
      */
@@ -84,23 +94,39 @@ public final class EmptyTextAsNullDataSource extends DelegatingDataSource {
             if (method.getDeclaringClass() == Object.class) {
                 return forward(target, self, method, arguments);
             }
-            if (longTextAsClob && arguments != null && arguments.length == 2 && arguments[0] instanceof Integer position && arguments[1] instanceof String text
-                    && text.length() > ORACLE_DIRECT_BIND_CHARACTERS && NULL_TYPE_OF_TEXT_SETTER.containsKey(method.getName())) {
-                Clob whole = method.getName().equals("setNString") ? connection.createNClob() : connection.createClob();
-                made.add(whole);
-                whole.setString(1, text);
-                target.setClob(position, whole);
+            if (longTextAsClob && arguments != null && arguments.length >= 2 && arguments[0] instanceof Integer position
+                    && arguments[1] instanceof String text && text.length() > ORACLE_DIRECT_BIND_CHARACTERS
+                    && bindLongText(method.getName(), arguments, position, text, target, connection, made)) {
                 return null;
             }
             if (method.getName().equals("close") && method.getParameterCount() == 0) {
+                Throwable failure = null;
+                Object result = null;
                 try {
-                    return forward(target, self, method, arguments);
+                    result = forward(target, self, method, arguments);
+                } catch (Throwable closeFailed) {
+                    failure = closeFailed;
                 } finally {
-                    for (Clob clob : made) {
-                        clob.free();
+                    try {
+                        for (Clob clob : made) {
+                            try {
+                                clob.free();
+                            } catch (Throwable freeFailed) {
+                                if (failure == null) {
+                                    failure = freeFailed;
+                                } else {
+                                    failure.addSuppressed(freeFailed);
+                                }
+                            }
+                        }
+                    } finally {
+                        made.clear();
                     }
-                    made.clear();
                 }
+                if (failure != null) {
+                    throw failure;
+                }
+                return result;
             }
             // The setters that take a parameter's position first and a value second; the callable form that takes a name keeps the driver's behavior (no caller).
             if (arguments != null && arguments.length >= 2 && arguments[0] instanceof Integer position
@@ -113,6 +139,60 @@ public final class EmptyTextAsNullDataSource extends DelegatingDataSource {
             }
             return forward(target, self, method, arguments);
         });
+    }
+
+    private static boolean bindLongText(String methodName, @Nullable Object[] arguments, int position, String text, PreparedStatement target,
+            Connection connection, List<Clob> made) throws SQLException {
+        if ("setNString".equals(methodName) && arguments.length == 2) {
+            bindAsNClob(position, text, target, connection, made);
+            return true;
+        }
+        if (("setString".equals(methodName) || "setObject".equals(methodName)) && arguments.length == 2) {
+            bindAsClob(position, text, target, connection, made);
+            return true;
+        }
+        if ("setObject".equals(methodName) && arguments.length == 3) {
+            Integer sqlType = sqlTypeOf(arguments[2]);
+            if (sqlType == null) {
+                return false;
+            }
+            return switch (sqlType) {
+                case Types.VARCHAR, Types.LONGVARCHAR, Types.CLOB -> {
+                    bindAsClob(position, text, target, connection, made);
+                    yield true;
+                }
+                case Types.NVARCHAR, Types.LONGNVARCHAR, Types.NCLOB -> {
+                    bindAsNClob(position, text, target, connection, made);
+                    yield true;
+                }
+                default -> false;
+            };
+        }
+        return false;
+    }
+
+    private static @Nullable Integer sqlTypeOf(@Nullable Object typeArg) {
+        if (typeArg instanceof Integer sqlType) {
+            return sqlType;
+        }
+        if (typeArg instanceof SQLType sqlType) {
+            return sqlType.getVendorTypeNumber();
+        }
+        return null;
+    }
+
+    private static void bindAsClob(int position, String text, PreparedStatement target, Connection connection, List<Clob> made) throws SQLException {
+        Clob whole = connection.createClob();
+        made.add(whole);
+        whole.setString(1, text);
+        target.setClob(position, whole);
+    }
+
+    private static void bindAsNClob(int position, String text, PreparedStatement target, Connection connection, List<Clob> made) throws SQLException {
+        NClob whole = connection.createNClob();
+        made.add(whole);
+        whole.setString(1, text);
+        target.setNClob(position, whole);
     }
 
     private static <T> T proxy(Class<T> type, InvocationHandler handler) {

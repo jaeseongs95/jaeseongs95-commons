@@ -11,13 +11,27 @@ import org.jspecify.annotations.Nullable;
  * statement compares, searches or orders by it. {@code null} stays {@code null} in both directions.
  */
 public interface ContentColumnCodec {
-    /** The form in which {@code value} is stored. */
+    /**
+     * The form in which {@code value} is stored.
+     *
+     * @param value the plain content text, or {@code null}
+     * @return the stored representation, or {@code null} when {@code value} is {@code null}
+     */
     @Nullable String encode(@Nullable String value);
 
-    /** The value that was stored as {@code stored}. */
+    /**
+     * The value that was stored as {@code stored}.
+     *
+     * @param stored the stored representation, or {@code null}
+     * @return the decoded content text, or {@code null} when {@code stored} is {@code null}
+     */
     @Nullable String decode(@Nullable String stored);
 
-    /** Content is stored as it is written: the database is on the person's own computer or under the person's own account. */
+    /**
+     * Content is stored as it is written: the database is on the person's own computer or under the person's own account.
+     *
+     * @return a pass-through codec leaving values unchanged
+     */
     static ContentColumnCodec asWritten() {
         return new ContentColumnCodec() {
             @Override

@@ -17,6 +17,12 @@ public class RowLimitClause implements LimitClause {
     private final SqlDialect dialect;
     private final Position position;
 
+    /**
+     * Creates a Spring Data {@link LimitClause} backed by {@code dialect}.
+     *
+     * @param dialect the SQL dialect providing row limit and offset syntax
+     * @param position where the limit clause is placed in the query
+     */
     public RowLimitClause(SqlDialect dialect, LimitClause.Position position) {
         this.dialect = dialect;
         this.position = position;

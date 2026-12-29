@@ -21,6 +21,7 @@ import io.github.jaeseongs95.commons.database.syntax.SqlDialect;
  * query has {@code FROM DUAL}, as before 23ai. There is no database time probe: the JDBC driver gives each session the time zone of the client's JVM.
  */
 public class OracleDialect extends JdbcOracleDialect implements SqlDialect {
+    /** Singleton instance for the Oracle query dialect. */
     public static final OracleDialect INSTANCE = new OracleDialect();
 
     private OracleDialect() {
