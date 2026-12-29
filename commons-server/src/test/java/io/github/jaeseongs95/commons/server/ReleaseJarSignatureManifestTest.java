@@ -1,0 +1,57 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright (C) 2026 Jaeseong Song
+
+package io.github.jaeseongs95.commons.server;
+
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+
+import java.io.InputStream;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.jar.Attributes;
+import java.util.jar.JarEntry;
+import java.util.jar.JarFile;
+import java.util.jar.JarOutputStream;
+import java.util.jar.Manifest;
+
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+import io.github.jaeseongs95.commons.test.VeridgerCase;
+import io.github.jaeseongs95.commons.test.VeridgerKind;
+
+/** The version a release names is taken only from a manifest the signature covers. */
+@VeridgerKind("SEC")
+class ReleaseJarSignatureManifestTest {
+    @TempDir
+    Path folder;
+
+    @Test
+    @VeridgerCase("CF-TC-SEC-0004")
+    void aVersionChangedInTheManifestAfterSigningIsRefused() throws Exception {
+        SignedReleaseJars release = SignedReleaseJars.in(folder);
+        Path jar = release.signed("2.1.0");
+        assertDoesNotThrow(() -> ReleaseJarSignature.verify(jar, release.certificate(), "2.1.0"));
+
+        Path renamed = folder.resolve("renamed-version.jar");
+        try (JarFile source = new JarFile(jar.toFile())) {
+            Manifest manifest = new Manifest(source.getManifest());
+            manifest.getMainAttributes().put(Attributes.Name.IMPLEMENTATION_VERSION, "2.2.0");
+            try (JarOutputStream out = new JarOutputStream(Files.newOutputStream(renamed), manifest)) {
+                for (JarEntry entry : source.stream().filter(entry -> !entry.getName().equals(JarFile.MANIFEST_NAME)).toList()) {
+                    out.putNextEntry(new JarEntry(entry.getName()));
+                    try (InputStream in = source.getInputStream(entry)) {
+                        in.transferTo(out);
+                    }
+                    out.closeEntry();
+                }
+            }
+        }
+
+        JarSignatureException refusal = assertThrows(JarSignatureException.class, () -> ReleaseJarSignature.verify(renamed, release.certificate(), "2.2.0"));
+
+        assertEquals(JarSignatureException.Refusal.NOT_SIGNED, refusal.refusal());
+    }
+}

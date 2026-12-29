@@ -39,57 +39,66 @@ public final class ReleaseJarSignature {
      */
     public static Optional<byte[]> signer(Path jar) throws IOException {
         try (JarFile file = new JarFile(jar.toFile(), true)) {
-            Enumeration<JarEntry> entries = file.entries();
-            byte[] certificate = null;
-            int unsigned = 0;
-            while (entries.hasMoreElements()) {
-                JarEntry entry = entries.nextElement();
-                if (entry.isDirectory() || SIGNATURE_FILE.matcher(entry.getName().toUpperCase(Locale.ROOT)).matches()) {
-                    continue;
-                }
-                try (InputStream in = file.getInputStream(entry)) {
-                    in.transferTo(OutputStream.nullOutputStream());
-                }
-                CodeSigner[] signers = entry.getCodeSigners();
-                if (signers == null) {
-                    unsigned++;
-                } else if (signers.length != 1) {
-                    throw notSigned("The entry " + entry.getName() + " has more than one signer.", null);
-                } else {
-                    byte[] found = encoded(signers[0]);
-                    if (certificate != null && !Arrays.equals(certificate, found)) {
-                        throw notSigned("The entry " + entry.getName() + " is signed by another certificate than the entries before it.", null);
-                    }
-                    certificate = found;
-                }
-            }
-            if (certificate != null && unsigned > 0) {
-                throw notSigned(unsigned + " entries of the jar are not signed.", null);
-            }
-            return Optional.ofNullable(certificate);
+            return signerOf(file);
         } catch (SecurityException altered) {
-            // The JDK reports an entry that does not match its signature only by this exception.
-            throw notSigned("The jar does not match its signature: " + altered.getMessage(), altered);
+            throw altered(altered);
         }
     }
 
     /**
+     * The jar is opened once, so that the version is read from the same bytes whose signature was checked.
+     *
      * @param certificate the DER form of the certificate of the running release
      * @throws JarSignatureException NOT_SIGNED for a jar that is not wholly signed by one certificate, OTHER_SIGNER when that certificate is another one
      * @throws IOException when the jar is not the release of {@code version}, so that an older signed release served under a newer name is refused
      */
     public static void verify(Path jar, byte[] certificate, String version) throws IOException {
-        byte[] found = signer(jar).orElseThrow(() -> notSigned("The jar is not signed.", null));
-        if (!Arrays.equals(certificate, found)) {
-            throw new JarSignatureException(JarSignatureException.Refusal.OTHER_SIGNER, "The jar is signed by another certificate than the running release.");
-        }
-        try (JarFile file = new JarFile(jar.toFile())) {
+        try (JarFile file = new JarFile(jar.toFile(), true)) {
+            // Held for the whole check: the JarFile keeps its manifest only softly and would read it from the file again.
             Manifest manifest = file.getManifest();
+            byte[] found = signerOf(file).orElseThrow(() -> notSigned("The jar is not signed.", null));
+            if (!Arrays.equals(certificate, found)) {
+                throw new JarSignatureException(JarSignatureException.Refusal.OTHER_SIGNER, "The jar is signed by another certificate than the running release.");
+            }
             String named = manifest == null ? null : manifest.getMainAttributes().getValue(Attributes.Name.IMPLEMENTATION_VERSION);
             if (!version.equals(named)) {
                 throw new IOException("The jar is not the signed release " + version + " (its version: " + named + ").");
             }
+        } catch (SecurityException altered) {
+            throw altered(altered);
         }
+    }
+
+    /** {@link #signer} of a jar already opened with verification. */
+    private static Optional<byte[]> signerOf(JarFile file) throws IOException {
+        Enumeration<JarEntry> entries = file.entries();
+        byte[] certificate = null;
+        int unsigned = 0;
+        while (entries.hasMoreElements()) {
+            JarEntry entry = entries.nextElement();
+            if (entry.isDirectory() || SIGNATURE_FILE.matcher(entry.getName().toUpperCase(Locale.ROOT)).matches()) {
+                continue;
+            }
+            try (InputStream in = file.getInputStream(entry)) {
+                in.transferTo(OutputStream.nullOutputStream());
+            }
+            CodeSigner[] signers = entry.getCodeSigners();
+            if (signers == null) {
+                unsigned++;
+            } else if (signers.length != 1) {
+                throw notSigned("The entry " + entry.getName() + " has more than one signer.", null);
+            } else {
+                byte[] found = encoded(signers[0]);
+                if (certificate != null && !Arrays.equals(certificate, found)) {
+                    throw notSigned("The entry " + entry.getName() + " is signed by another certificate than the entries before it.", null);
+                }
+                certificate = found;
+            }
+        }
+        if (certificate != null && unsigned > 0) {
+            throw notSigned(unsigned + " entries of the jar are not signed.", null);
+        }
+        return Optional.ofNullable(certificate);
     }
 
     private static byte[] encoded(CodeSigner signer) throws IOException {
@@ -98,6 +107,11 @@ public final class ReleaseJarSignature {
         } catch (CertificateEncodingException unreadable) {
             throw notSigned("A signer certificate of the jar cannot be read.", unreadable);
         }
+    }
+
+    /** The JDK reports content that does not match its signature only by a SecurityException. */
+    private static JarSignatureException altered(SecurityException altered) {
+        return notSigned("The jar does not match its signature: " + altered.getMessage(), altered);
     }
 
     private static JarSignatureException notSigned(String message, @Nullable Throwable cause) {
