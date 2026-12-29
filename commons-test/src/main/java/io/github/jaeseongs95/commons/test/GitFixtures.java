@@ -1,0 +1,73 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright (C) 2026 Jaeseong Song
+
+package io.github.jaeseongs95.commons.test;
+
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Objects;
+import java.util.concurrent.TimeUnit;
+
+import org.junit.jupiter.api.Assumptions;
+
+/**
+ * The one place a test runs the {@code git} program to lay out a repository, so that what it makes does not depend on the machine's own git settings and a stuck git does not hold
+ * the test forever.
+ *
+ * <p>The user's and the system's configuration are kept out: {@code GIT_CONFIG_GLOBAL} is {@code /dev/null}, the value git documents for reading no
+ * such file (git itself reads the name, on Windows too), {@code GIT_CONFIG_NOSYSTEM} leaves the system file unread; the author, signing, the first branch's name and
+ * line endings are given on the command, the author's name by the one who makes this object. Messages are in English ({@code LC_ALL=C}); the output is read as UTF-8, git's own encoding of paths and messages. A machine without
+ * git ends the test with an assumption that says so.
+ */
+public final class GitFixtures {
+    private static final long GIT_SECONDS = 60;
+
+    private final String authorName;
+
+    /** @param authorName the author and committer name of the commits and tags these calls make */
+    public GitFixtures(String authorName) {
+        this.authorName = Objects.requireNonNull(authorName, "authorName");
+    }
+
+    /** Runs {@code git -C folder arguments...}; fails the test, with git's output, when git ends with an error or runs past the deadline. */
+    public void git(Path folder, String... arguments) throws IOException, InterruptedException {
+        Path printed = Files.createTempFile("git-", ".out");
+        try {
+            List<String> command = new ArrayList<>(List.of("git", "-c", "user.name=" + authorName, "-c", "user.email=test@example.invalid", "-c", "commit.gpgsign=false",
+                    "-c", "tag.gpgsign=false", "-c", "init.defaultBranch=main", "-c", "core.autocrlf=false", "-C", folder.toString()));
+            command.addAll(List.of(arguments));
+            ProcessBuilder builder = new ProcessBuilder(command).redirectErrorStream(true).redirectOutput(printed.toFile());
+            builder.environment().put("GIT_CONFIG_GLOBAL", "/dev/null");
+            builder.environment().put("GIT_CONFIG_NOSYSTEM", "1");
+            builder.environment().put("LC_ALL", "C");
+            Process process;
+            try {
+                process = builder.start();
+            } catch (IOException noGit) {
+                Assumptions.abort("this machine has no git program to lay out a repository: " + noGit.getMessage());
+                throw noGit;
+            }
+            process.getOutputStream().close();
+            if (!process.waitFor(GIT_SECONDS, TimeUnit.SECONDS)) {
+                process.descendants().forEach(ProcessHandle::destroyForcibly);
+                process.destroyForcibly();
+                process.waitFor(10, TimeUnit.SECONDS);
+                throw new AssertionError("git did not end in " + GIT_SECONDS + " seconds: " + command);
+            }
+            if (process.exitValue() != 0) {
+                throw new AssertionError("git exited " + process.exitValue() + ": " + command + "\n" + new String(Files.readAllBytes(printed), StandardCharsets.UTF_8));
+            }
+        } finally {
+            Files.deleteIfExists(printed);
+        }
+    }
+
+    /** Makes {@code folder} a repository. */
+    public void init(Path folder) throws IOException, InterruptedException {
+        git(folder, "init", "-q");
+    }
+}
