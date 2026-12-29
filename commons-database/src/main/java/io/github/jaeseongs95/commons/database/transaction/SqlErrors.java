@@ -5,6 +5,7 @@ package io.github.jaeseongs95.commons.database.transaction;
 
 import java.sql.SQLException;
 import java.sql.SQLTransientConnectionException;
+import java.util.Optional;
 
 import javax.sql.DataSource;
 
@@ -21,6 +22,8 @@ import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.dao.QueryTimeoutException;
+import org.springframework.dao.RecoverableDataAccessException;
+import org.springframework.dao.TransientDataAccessResourceException;
 import org.springframework.jdbc.CannotGetJdbcConnectionException;
 import org.springframework.jdbc.UncategorizedSQLException;
 import org.springframework.jdbc.support.SQLErrorCodeSQLExceptionTranslator;
@@ -57,13 +60,15 @@ public final class SqlErrors {
 
             @Override
             public DataAccessException translate(@NonNull String task, @Nullable @Untainted String sql, @NonNull SQLException failure) {
-                SQLExceptionTranslator translator = spring;
-                if (translator == null) {
-                    translator = new SQLErrorCodeSQLExceptionTranslator(dataSource);
-                    spring = translator;
+                SQLExceptionTranslator known = spring;
+                if (known == null) {
+                    known = new SQLErrorCodeSQLExceptionTranslator(dataSource);
+                    spring = known;
                 }
-                DataAccessException translated = translator.translate(task, sql, failure);
-                return map(translated == null ? new DataAccessResourceFailureException("", failure) : translated, false);
+                SQLExceptionTranslator translator = known;
+                DataAccessException translated = valueTooLarge(task, sql, failure).orElseGet(() -> translator.translate(task, sql, failure));
+                // A failure Spring cannot class is a failed statement, not a database that is out of reach.
+                return map(translated == null ? new UncategorizedSQLException(task, sql, failure) : translated, false);
             }
         };
     }
@@ -115,6 +120,10 @@ public final class SqlErrors {
                 case DuplicateKeyException _ -> STORE_UNIQUE_VIOLATION;
                 case DataIntegrityViolationException _ -> INVALID_INPUT;
                 case CannotAcquireLockException _ -> STORE_BUSY;
+                // The connection is no longer good and must be replaced (java.sql.SQLRecoverableException, Oracle's lost connection), or failed for now
+                // (java.sql.SQLTransientConnectionException): the database is out of reach either way.
+                case RecoverableDataAccessException _ -> STORE_UNREACHABLE;
+                case TransientDataAccessResourceException _ -> STORE_UNREACHABLE;
                 case ConcurrencyFailureException _ -> STORE_CONFLICT; // a deadlock victim, a serialization failure: Spring's classes for them are deprecated, this is their parent
                 case QueryTimeoutException _ -> STORE_TIMEOUT;
                 case DataAccessResourceFailureException resource -> resource(resource);
@@ -159,9 +168,23 @@ public final class SqlErrors {
 
     /** A SQL failure from a connection that is not the pool's (the start-up connection, the migration connection). */
     public static DatabaseException map(SQLException failure, boolean commitStarted) {
-        DataAccessException translated = STANDARD.translate(CONNECTION_TASK, null, failure);
+        DataAccessException translated = valueTooLarge(CONNECTION_TASK, null, failure).orElseGet(() -> STANDARD.translate(CONNECTION_TASK, null, failure));
         return map(translated == null ? new UncategorizedSQLException(CONNECTION_TASK, null, failure) : translated, commitStarted);
     }
+
+    /**
+     * Oracle's refusal of a value longer than its column (ORA-12899, SQL state 72000), which neither Spring's error codes for Oracle nor the SQL state classes name: the value
+     * cannot be stored, as a too long value is on the other products (SQL state 22001).
+     */
+    private static Optional<DataAccessException> valueTooLarge(String task, @Nullable String sql, SQLException failure) {
+        if ("72000".equals(failure.getSQLState()) && failure.getErrorCode() == ORACLE_VALUE_TOO_LARGE) {
+            return Optional.of(new DataIntegrityViolationException(task + ": " + failure.getMessage(), failure));
+        }
+        return Optional.empty();
+    }
+
+    /** ORA-12899: value too large for column (https://docs.oracle.com/en/error-help/db/ora-12899/). */
+    private static final int ORACLE_VALUE_TOO_LARGE = 12899;
 
     /** A pool that cannot lend a connection: exhausted when no connection failure stands behind it, unreachable when one does. */
     public static DatabaseException map(SQLTransientConnectionException failure, int waiting) {
