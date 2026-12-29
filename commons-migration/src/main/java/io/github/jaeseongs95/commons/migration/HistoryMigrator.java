@@ -507,7 +507,8 @@ public final class HistoryMigrator {
             for (ScriptTranslator.Sentence sentence : ScriptTranslator.sentences(sql)) {
                 switch (changes.get(sentence.start())) {
                     case null -> {
-                        @Untainted String statement = sql.substring(sentence.start(), sentence.end());
+                        // With its semicolon: a text without one is split at each line break by Spring's script runner (ScriptUtils' fallback separator).
+                        @Untainted String statement = sql.substring(sentence.start(), sentence.end()) + ";";
                         unit(() -> populate(connection, file, statement));
                     }
                     // One column at a time: each removal commits by itself, and a column that is gone cannot be named again.
