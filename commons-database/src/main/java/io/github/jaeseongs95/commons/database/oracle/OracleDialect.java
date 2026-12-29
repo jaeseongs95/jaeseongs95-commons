@@ -5,7 +5,6 @@ package io.github.jaeseongs95.commons.database.oracle;
 
 import java.util.Optional;
 
-import org.jspecify.annotations.NonNull;
 import org.springframework.data.jdbc.core.dialect.JdbcOracleDialect;
 import org.springframework.data.relational.core.dialect.LimitClause;
 
@@ -29,7 +28,7 @@ public class OracleDialect extends JdbcOracleDialect implements SqlDialect {
 
 
     @Override
-    public @NonNull LimitClause limit() {
+    public LimitClause limit() {
         return new RowLimitClause(this, super.limit().getClausePosition());
     }
 

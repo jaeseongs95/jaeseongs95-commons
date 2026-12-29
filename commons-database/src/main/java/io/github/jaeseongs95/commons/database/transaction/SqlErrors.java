@@ -13,7 +13,6 @@ import lombok.AccessLevel;
 import lombok.NoArgsConstructor;
 import lombok.RequiredArgsConstructor;
 import org.checkerframework.checker.tainting.qual.Untainted;
-import org.jspecify.annotations.NonNull;
 import org.jspecify.annotations.Nullable;
 import org.springframework.dao.CannotAcquireLockException;
 import org.springframework.dao.ConcurrencyFailureException;
@@ -56,17 +55,17 @@ public final class SqlErrors {
      */
     public static SQLExceptionTranslator translator(DataSource dataSource) {
         return new SQLExceptionTranslator() {
-            private volatile SQLExceptionTranslator spring;
+            private volatile @Nullable SQLExceptionTranslator spring;
 
             @Override
-            public DataAccessException translate(@NonNull String task, @Nullable @Untainted String sql, @NonNull SQLException failure) {
+            public DataAccessException translate(String task, @Nullable @Untainted String sql, SQLException failure) {
                 SQLExceptionTranslator known = spring;
                 if (known == null) {
                     known = new SQLErrorCodeSQLExceptionTranslator(dataSource);
                     spring = known;
                 }
                 SQLExceptionTranslator translator = known;
-                DataAccessException translated = valueTooLarge(task, sql, failure).orElseGet(() -> translator.translate(task, sql, failure));
+                DataAccessException translated = valueTooLarge(task, failure).orElseGet(() -> translator.translate(task, sql, failure));
                 // A failure Spring cannot class is a failed statement, not a database that is out of reach.
                 return map(translated == null ? new UncategorizedSQLException(task, sql, failure) : translated, false);
             }
@@ -168,7 +167,7 @@ public final class SqlErrors {
 
     /** A SQL failure from a connection that is not the pool's (the start-up connection, the migration connection). */
     public static DatabaseException map(SQLException failure, boolean commitStarted) {
-        DataAccessException translated = valueTooLarge(CONNECTION_TASK, null, failure).orElseGet(() -> STANDARD.translate(CONNECTION_TASK, null, failure));
+        DataAccessException translated = valueTooLarge(CONNECTION_TASK, failure).orElseGet(() -> STANDARD.translate(CONNECTION_TASK, null, failure));
         return map(translated == null ? new UncategorizedSQLException(CONNECTION_TASK, null, failure) : translated, commitStarted);
     }
 
@@ -176,14 +175,14 @@ public final class SqlErrors {
      * Oracle's refusal of a value longer than its column (ORA-12899, SQL state 72000), which neither Spring's error codes for Oracle nor the SQL state classes name: the value
      * cannot be stored, as a too long value is on the other products (SQL state 22001).
      */
-    private static Optional<DataAccessException> valueTooLarge(String task, @Nullable String sql, SQLException failure) {
+    private static Optional<DataAccessException> valueTooLarge(String task, SQLException failure) {
         if ("72000".equals(failure.getSQLState()) && failure.getErrorCode() == ORACLE_VALUE_TOO_LARGE) {
             return Optional.of(new DataIntegrityViolationException(task + ": " + failure.getMessage(), failure));
         }
         return Optional.empty();
     }
 
-    /** ORA-12899: value too large for column (https://docs.oracle.com/en/error-help/db/ora-12899/). */
+    /** ORA-12899: value too large for column (<a href="https://docs.oracle.com/en/error-help/db/ora-12899/">ORA-12899</a>). */
     private static final int ORACLE_VALUE_TOO_LARGE = 12899;
 
     /** A pool that cannot lend a connection: exhausted when no connection failure stands behind it, unreachable when one does. */

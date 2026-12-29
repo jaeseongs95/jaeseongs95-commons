@@ -13,7 +13,8 @@ import javax.sql.DataSource;
 
 import org.aopalliance.aop.Advice;
 import org.aopalliance.intercept.MethodInterceptor;
-import org.jspecify.annotations.NonNull;
+import org.aopalliance.intercept.MethodInvocation;
+import org.jspecify.annotations.Nullable;
 import org.springframework.aop.Pointcut;
 import org.springframework.aop.support.AbstractPointcutAdvisor;
 import org.springframework.aop.support.StaticMethodMatcherPointcut;
@@ -46,10 +47,10 @@ final class DatabaseErrorAdvisor extends AbstractPointcutAdvisor {
         setOrder(Ordered.LOWEST_PRECEDENCE - 1000);
         this.pointcut = pointcut(packages.repositoryPackages(), packages.servicePackages());
         this.advice = new MethodInterceptor() {
-            private volatile SQLExceptionTranslator translator;
+            private volatile @Nullable SQLExceptionTranslator translator;
 
             @Override
-            public Object invoke(org.aopalliance.intercept.@NonNull MethodInvocation invocation) throws Throwable {
+            public @Nullable Object invoke(MethodInvocation invocation) throws Throwable {
                 try {
                     return invocation.proceed();
                 } catch (DataAccessException failure) {
@@ -78,7 +79,7 @@ final class DatabaseErrorAdvisor extends AbstractPointcutAdvisor {
             }
 
             @Override
-            public boolean matches(@NonNull Method method, @NonNull Class<?> targetClass) {
+            public boolean matches(Method method, Class<?> targetClass) {
                 if (startsWithAny(targetClass, servicePackages)) {
                     return !Modifier.isPrivate(method.getModifiers()) && method.getDeclaringClass() != Object.class;
                 }
@@ -92,12 +93,12 @@ final class DatabaseErrorAdvisor extends AbstractPointcutAdvisor {
     }
 
     @Override
-    public @NonNull Pointcut getPointcut() {
+    public Pointcut getPointcut() {
         return pointcut;
     }
 
     @Override
-    public @NonNull Advice getAdvice() {
+    public Advice getAdvice() {
         return advice;
     }
 }

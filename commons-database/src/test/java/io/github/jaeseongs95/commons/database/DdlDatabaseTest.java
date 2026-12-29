@@ -103,7 +103,7 @@ class DdlDatabaseTest {
                 .orElse(past);
 
         run(ddl.dropColumns(QUALIFIED, List.of("gone"), List.of(
-                        column("id", types.bigintType() + " " + types.identityClause() + " (START WITH " + Long.toString(next) + ") NOT NULL"),
+                        column("id", types.bigintType() + " " + types.identityClause() + " (START WITH " + next + ") NOT NULL"),
                         column("name", types.textType(32) + " NOT NULL"),
                         column("gone", types.booleanType() + " DEFAULT " + types.booleanLiteral(false) + " NOT NULL")),
                 List.of("ALTER TABLE " + QUALIFIED + " ADD PRIMARY KEY (id)", "CREATE INDEX " + INDEX + " ON " + QUALIFIED + " (name)")));

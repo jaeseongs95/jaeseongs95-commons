@@ -10,7 +10,6 @@ import java.sql.SQLTransientConnectionException;
 import javax.sql.DataSource;
 
 import lombok.extern.slf4j.Slf4j;
-import org.jspecify.annotations.NonNull;
 import org.springframework.jdbc.support.JdbcTransactionManager;
 import org.springframework.transaction.CannotCreateTransactionException;
 import org.springframework.transaction.TransactionDefinition;
@@ -40,7 +39,7 @@ public final class DatabaseTransactionManager extends JdbcTransactionManager {
     }
 
     @Override
-    protected void doBegin(@NonNull Object transaction, @NonNull TransactionDefinition definition) {
+    protected void doBegin(Object transaction, TransactionDefinition definition) {
         try {
             super.doBegin(transaction, definition);
         } catch (CannotCreateTransactionException failure) {
@@ -59,7 +58,7 @@ public final class DatabaseTransactionManager extends JdbcTransactionManager {
     }
 
     @Override
-    protected void doCommit(@NonNull DefaultTransactionStatus status) {
+    protected void doCommit(DefaultTransactionStatus status) {
         try {
             super.doCommit(status);
         } catch (DatabaseException failure) {

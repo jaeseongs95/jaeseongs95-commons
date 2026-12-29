@@ -6,7 +6,6 @@ package io.github.jaeseongs95.commons.database.mariadb;
 import java.util.Optional;
 
 import org.checkerframework.checker.tainting.qual.Untainted;
-import org.jspecify.annotations.NonNull;
 import org.springframework.data.jdbc.core.dialect.JdbcMariaDbDialect;
 import org.springframework.data.relational.core.dialect.LimitClause;
 import org.springframework.data.relational.core.sql.IdentifierProcessing;
@@ -38,7 +37,7 @@ public class MariaDbDialect extends JdbcMariaDbDialect implements SqlDialect {
 
 
     @Override
-    public @NonNull LimitClause limit() {
+    public LimitClause limit() {
         return new RowLimitClause(this, super.limit().getClausePosition());
     }
 

@@ -5,7 +5,6 @@ package io.github.jaeseongs95.commons.database.postgres;
 
 import java.util.Optional;
 
-import org.jspecify.annotations.NonNull;
 import org.springframework.data.jdbc.core.dialect.JdbcPostgresDialect;
 import org.springframework.data.relational.core.dialect.LimitClause;
 
@@ -28,7 +27,7 @@ public class PostgresDialect extends JdbcPostgresDialect implements SqlDialect {
 
 
     @Override
-    public @NonNull LimitClause limit() {
+    public LimitClause limit() {
         return new RowLimitClause(this, super.limit().getClausePosition());
     }
 

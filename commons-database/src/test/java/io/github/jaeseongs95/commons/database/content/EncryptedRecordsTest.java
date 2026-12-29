@@ -6,6 +6,7 @@ package io.github.jaeseongs95.commons.database.content;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -108,14 +109,18 @@ class EncryptedRecordsTest {
         assertEquals("SECRET_UNREADABLE", assertThrows(SecretSealException.class, () -> records.open(new Credential("b", "fp1", sealed, AT), Credential.class)).code(), "another name");
         assertEquals("SECRET_UNREADABLE", assertThrows(SecretSealException.class, () -> records.open(new Credential("a", "fp2", sealed, AT), Credential.class)).code(), "another bound value");
         assertEquals("SECRET_UNREADABLE", assertThrows(SecretSealException.class, () -> records.open(new Credential("a", "fp1", "not-a-sealed-value", AT), Credential.class)).code(), "malformed stored value");
-        assertEquals("sk-plain-secret", records.open(new Credential("a", "fp1", sealed, AT), Credential.class).token());
+        Credential opened = records.open(new Credential("a", "fp1", sealed, AT), Credential.class);
+        assertNotNull(opened);
+        assertEquals("sk-plain-secret", opened.token());
     }
 
     @Test
     void e5ANullStaysNullAndARecordWithNothingEncryptedIsReturnedAsItIs() {
         EncryptedRecords records = withSealer();
         assertNull(records.columns(new Credential("a", "fp1", null, AT)).get("token"));
-        assertNull(records.open(new Credential("a", "fp1", null, AT), Credential.class).token());
+        Credential opened = records.open(new Credential("a", "fp1", null, AT), Credential.class);
+        assertNotNull(opened);
+        assertNull(opened.token());
         assertNull(records.open(null, Credential.class));
         Plain plain = new Plain("p", 1);
         assertSame(plain, records.open(plain, Plain.class));
@@ -145,7 +150,9 @@ class EncryptedRecordsTest {
         IllegalStateException written = assertThrows(IllegalStateException.class, () -> records.columns(new Credential("a", "fp1", "sk-plain-secret", AT)));
         assertFalse(written.getMessage().contains("sk-plain-secret"));
         assertThrows(IllegalStateException.class, () -> records.open(new Credential("a", "fp1", "t1.x.y", AT), Credential.class));
-        assertEquals("q", records.open(new Plain("q", 2), Plain.class).name(), "a row with nothing encrypted needs no sealer");
+        Plain opened = records.open(new Plain("q", 2), Plain.class);
+        assertNotNull(opened);
+        assertEquals("q", opened.name(), "a row with nothing encrypted needs no sealer");
         assertNull(records.columns(new Credential("a", "fp1", null, AT)).get("token"), "a null needs no sealer either");
     }
 

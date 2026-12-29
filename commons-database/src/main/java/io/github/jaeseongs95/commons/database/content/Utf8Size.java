@@ -15,6 +15,8 @@ import jakarta.validation.ConstraintValidator;
 import jakarta.validation.ConstraintValidatorContext;
 import jakarta.validation.Payload;
 
+import org.jspecify.annotations.Nullable;
+
 /** The most bytes a text may take as UTF-8 ({@code @Size} counts characters); null is not this constraint's to refuse. */
 @Documented
 @Constraint(validatedBy = Utf8Size.Validator.class)
@@ -38,7 +40,7 @@ public @interface Utf8Size {
         }
 
         @Override
-        public boolean isValid(String text, ConstraintValidatorContext context) {
+        public boolean isValid(@Nullable String text, ConstraintValidatorContext context) {
             return text == null || text.getBytes(StandardCharsets.UTF_8).length <= max;
         }
     }

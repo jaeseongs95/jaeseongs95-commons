@@ -6,7 +6,6 @@ package io.github.jaeseongs95.commons.database.mysql;
 import java.util.Optional;
 
 import org.checkerframework.checker.tainting.qual.Untainted;
-import org.jspecify.annotations.NonNull;
 import org.springframework.data.jdbc.core.dialect.JdbcMySqlDialect;
 import org.springframework.data.relational.core.dialect.LimitClause;
 import org.springframework.data.relational.core.sql.IdentifierProcessing;
@@ -44,7 +43,7 @@ public class MySqlDialect extends JdbcMySqlDialect implements SqlDialect {
 
 
     @Override
-    public @NonNull LimitClause limit() {
+    public LimitClause limit() {
         return new RowLimitClause(this, super.limit().getClausePosition());
     }
 

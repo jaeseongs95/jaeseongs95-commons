@@ -50,7 +50,7 @@ public class ConnectedDialect implements RowLocks {
     }
 
     private Resolved resolved() {
-        @Nullable Resolved known = resolved.get();
+        Resolved known = resolved.get();
         if (known != null) {
             return known;
         }

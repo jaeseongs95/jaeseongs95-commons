@@ -6,7 +6,6 @@ package io.github.jaeseongs95.commons.database.content;
 import java.util.List;
 import java.util.Objects;
 
-import org.jspecify.annotations.NonNull;
 import org.jspecify.annotations.Nullable;
 import org.springframework.core.convert.converter.Converter;
 import org.springframework.data.convert.ReadingConverter;
@@ -56,8 +55,8 @@ public record ContentText(@JsonValue String text) {
         }
 
         @Override
-        public String convert(@NonNull ContentText content) {
-            return codec.encode(content.text());
+        public String convert(ContentText content) {
+            return Objects.requireNonNull(codec.encode(content.text()), "encoded content");
         }
     }
 
@@ -71,8 +70,8 @@ public record ContentText(@JsonValue String text) {
         }
 
         @Override
-        public ContentText convert(@NonNull String stored) {
-            return new ContentText(codec.decode(stored));
+        public ContentText convert(String stored) {
+            return new ContentText(Objects.requireNonNull(codec.decode(stored), "decoded content"));
         }
     }
 }

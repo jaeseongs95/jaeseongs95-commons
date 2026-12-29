@@ -6,7 +6,6 @@ package io.github.jaeseongs95.commons.database.sqlserver;
 import java.util.Optional;
 
 import org.checkerframework.checker.tainting.qual.Untainted;
-import org.jspecify.annotations.NonNull;
 import org.springframework.data.jdbc.core.dialect.JdbcSqlServerDialect;
 import org.springframework.data.relational.core.dialect.LimitClause;
 
@@ -32,7 +31,7 @@ public class SqlServerDialect extends JdbcSqlServerDialect implements SqlDialect
 
 
     @Override
-    public @NonNull LimitClause limit() {
+    public LimitClause limit() {
         return new RowLimitClause(this, super.limit().getClausePosition());
     }
 

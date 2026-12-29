@@ -3,6 +3,8 @@
 
 package io.github.jaeseongs95.commons.database.content;
 
+import org.jspecify.annotations.Nullable;
+
 /**
  * The one way the value of a content column (what a person or an agent wrote: a prompt, a path, a note, a summary) goes into the database and comes out of it. The application decides
  * the form it is stored in. Because that form may differ from the value, a content column is a long text, its rules (length, shape) are checked on the value as written, and no
@@ -10,21 +12,21 @@ package io.github.jaeseongs95.commons.database.content;
  */
 public interface ContentColumnCodec {
     /** The form in which {@code value} is stored. */
-    String encode(String value);
+    @Nullable String encode(@Nullable String value);
 
     /** The value that was stored as {@code stored}. */
-    String decode(String stored);
+    @Nullable String decode(@Nullable String stored);
 
     /** Content is stored as it is written: the database is on the person's own computer or under the person's own account. */
     static ContentColumnCodec asWritten() {
         return new ContentColumnCodec() {
             @Override
-            public String encode(String value) {
+            public @Nullable String encode(@Nullable String value) {
                 return value;
             }
 
             @Override
-            public String decode(String stored) {
+            public @Nullable String decode(@Nullable String stored) {
                 return stored;
             }
         };

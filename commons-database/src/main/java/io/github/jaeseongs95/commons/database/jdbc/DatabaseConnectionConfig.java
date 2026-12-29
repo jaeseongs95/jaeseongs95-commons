@@ -19,8 +19,8 @@ import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
 import lombok.RequiredArgsConstructor;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import lombok.extern.slf4j.Slf4j;
+import org.jspecify.annotations.Nullable;
 
 import io.github.jaeseongs95.commons.database.JdbcUrlPassword;
 import io.github.jaeseongs95.commons.database.DatabaseProduct;
@@ -45,6 +45,7 @@ import io.github.jaeseongs95.commons.database.DatabaseException;
  * @param driverPath the user's JDBC driver: a jar, or a folder of jars
  * @param refused the products the application does not take as this database; empty to refuse none
  */
+@Slf4j
 public record DatabaseConnectionConfig(String jdbcUrl, String ownerUser, Path ownerPasswordRef, Path driverPath, TlsPolicy tlsPolicy, int poolSize, Set<DatabaseProduct> refused) {
 
     public enum TlsPolicy { LOOPBACK_PLAINTEXT, VERIFY_FULL }
@@ -136,14 +137,14 @@ public record DatabaseConnectionConfig(String jdbcUrl, String ownerUser, Path ow
             }
         }
 
-        private static void requireOneDatabase(URI uri, String path) {
+        private static void requireOneDatabase(URI uri, @Nullable String path) {
             if (uri.getHost() == null || path == null || path.length() < 2 || path.substring(1).contains("/")) {
                 throw shape();
             }
         }
 
         /** The query's {@code key=value} pairs, percent-decoded. The JDK's {@code URI} gives the query as one text ({@code getRawQuery}) and has no parser for its pairs. */
-        private static Map<String, String> queryOptions(String query) {
+        private static Map<String, String> queryOptions(@Nullable String query) {
             Map<String, String> options = new LinkedHashMap<>();
             if (query == null || query.isEmpty()) {
                 return options;
@@ -192,13 +193,13 @@ public record DatabaseConnectionConfig(String jdbcUrl, String ownerUser, Path ow
             return written.equals(value);
         }
 
-        boolean inAnyCase(String value) {
+        boolean inAnyCase(@Nullable String value) {
             return written.equalsIgnoreCase(value);
         }
     }
 
     /** What the rules judge of a URL. The names of the options of a form that does not mind case are in lower case. */
-    private record DatabaseUrl(String host, String userInfo, String transport, Map<String, String> options) {
+    private record DatabaseUrl(String host, @Nullable String userInfo, @Nullable String transport, Map<String, String> options) {
         String value(String name) {
             return options.getOrDefault(name, "");
         }
@@ -339,7 +340,6 @@ public record DatabaseConnectionConfig(String jdbcUrl, String ownerUser, Path ow
         }
     }
 
-    private static final Logger LOG = LoggerFactory.getLogger(DatabaseConnectionConfig.class);
     private static final String JDBC_PREFIX = "jdbc:";
     private static final List<String> PASSWORD_OPTIONS = List.of("password", "passwd", "pwd", "passfile");
 
@@ -364,7 +364,7 @@ public record DatabaseConnectionConfig(String jdbcUrl, String ownerUser, Path ow
      * True when the URL asks for TLS ({@code sslmode} and its like among its options, or Oracle's {@code tcps}): the settings then are held to the full verification rule, on a
      * loopback address too.
      */
-    static boolean asksForTls(String jdbcUrl) {
+    static boolean asksForTls(@Nullable String jdbcUrl) {
         if (jdbcUrl == null || !jdbcUrl.startsWith(JDBC_PREFIX)) {
             return false;
         }

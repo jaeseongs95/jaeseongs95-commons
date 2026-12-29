@@ -14,6 +14,7 @@ import java.util.Arrays;
 
 import lombok.AccessLevel;
 import lombok.NoArgsConstructor;
+import org.jspecify.annotations.Nullable;
 
 import io.github.jaeseongs95.commons.crypto.SecretStorageFailure;
 import io.github.jaeseongs95.commons.crypto.SecretStorageException;
@@ -97,7 +98,7 @@ public final class Credentials {
         }
     }
 
-    private static DatabaseException notUtf8(CharacterCodingException cause) {
+    private static DatabaseException notUtf8(@Nullable CharacterCodingException cause) {
         return new DatabaseException(DatabaseFailure.DB_CREDENTIAL_UNREADABLE, "A database credential file is not UTF-8 text (a file saved as UTF-16 by a Windows tool?): save the password as UTF-8.", cause);
     }
 }

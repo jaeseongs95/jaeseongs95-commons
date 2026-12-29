@@ -7,6 +7,8 @@ import java.util.HashMap;
 import java.util.Map;
 import java.util.function.Supplier;
 
+import org.jspecify.annotations.NonNull;
+import org.jspecify.annotations.Nullable;
 import org.springframework.transaction.support.ResourceHolderSupport;
 import org.springframework.transaction.support.ResourceHolderSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
@@ -20,7 +22,7 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
  */
 public final class TransactionMemo {
     /** The answer of {@code read}, which runs on the first call for {@code key} in this transaction. An answer of null is not kept. */
-    public <T> T get(Object key, Class<T> type, Supplier<T> read) {
+    public <T extends @Nullable Object> T get(Object key, Class<@NonNull T> type, Supplier<T> read) {
         Values values = values();
         if (values == null) {
             return read.get();
@@ -51,7 +53,7 @@ public final class TransactionMemo {
         }
     }
 
-    private Values values() {
+    private @Nullable Values values() {
         if (TransactionSynchronizationManager.getResource(this) instanceof Values bound) {
             return bound;
         }

@@ -5,7 +5,6 @@ package io.github.jaeseongs95.commons.database.h2;
 
 import java.util.Optional;
 
-import org.jspecify.annotations.NonNull;
 import org.springframework.data.jdbc.core.dialect.JdbcH2Dialect;
 import org.springframework.data.relational.core.dialect.LimitClause;
 
@@ -29,7 +28,7 @@ public class H2Dialect extends JdbcH2Dialect implements SqlDialect {
 
 
     @Override
-    public @NonNull LimitClause limit() {
+    public LimitClause limit() {
         return new RowLimitClause(this, super.limit().getClausePosition());
     }
 

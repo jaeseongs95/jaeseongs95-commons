@@ -29,8 +29,8 @@ public final class StoredValues {
      * mapped to their names"). JdbcClient itself binds a bare enum to nothing the PostgreSQL driver can type.
      * Reading needs no help: Spring's conversion service turns the name back into the constant.
      */
-    public static Object[] bind(Object... params) {
-        Object[] bound = new Object[params.length];
+    public static @Nullable Object[] bind(@Nullable Object... params) {
+        @Nullable Object[] bound = new @Nullable Object[params.length];
         for (int i = 0; i < params.length; i++) {
             bound[i] = switch (params[i]) {
                 case Enum<?> name -> new SqlParameterValue(Types.VARCHAR, name);

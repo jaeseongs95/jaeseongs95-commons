@@ -5,12 +5,14 @@ package io.github.jaeseongs95.commons.database;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 
 import java.sql.Connection;
 import java.sql.SQLException;
 import java.time.Instant;
 import java.time.LocalDateTime;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -93,7 +95,9 @@ public class ContentDatabaseTest {
         String content = "내용 😀 " + "x".repeat(40_000);
         String document = "{\"title\":\"제목 😀\",\"price\":1.50,\"state\":\"OPEN\"}";
         JsonRecords documents = new JsonRecords(JsonMapper.builder().build());
-        jdbc.sql("INSERT INTO " + QUALIFIED + " (content, document) VALUES (?, ?)").params(codec.encode(content), document).update();
+        String encoded = codec.encode(content);
+        assertNotNull(encoded);
+        jdbc.sql("INSERT INTO " + QUALIFIED + " (content, document) VALUES (?, ?)").params(encoded, document).update();
 
         String read = jdbc.sql("SELECT document FROM " + QUALIFIED).query(String.class).single();
         jdbc.sql("UPDATE " + QUALIFIED + " SET document = ?").param(documents.withState(read, State.CLOSED)).update();
@@ -110,7 +114,7 @@ public class ContentDatabaseTest {
         Instant happened = Instant.parse("2026-03-04T05:06:07.089Z");
 
         jdbc.sql("INSERT INTO " + QUALIFIED + " (state, reference, happened_at, missing) VALUES (?, ?, ?, ?)")
-                .params(StoredValues.bind(State.CLOSED, reference, happened, null)).update();
+                .params(Arrays.asList(StoredValues.bind(State.CLOSED, reference, happened, null))).update();
 
         assertEquals(List.of("CLOSED", reference.toString(), "2026-03-04T05:06:07.089Z"), jdbc.sql("SELECT state, reference, happened_at FROM " + QUALIFIED + " WHERE missing IS NULL")
                 .query((row, _) -> List.of(row.getString(1), row.getString(2), StoredValues.isoOrNull(row.getObject(3, LocalDateTime.class)))).single());

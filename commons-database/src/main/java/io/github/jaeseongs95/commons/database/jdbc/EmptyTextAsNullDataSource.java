@@ -19,7 +19,7 @@ import java.util.Map;
 
 import javax.sql.DataSource;
 
-import org.jspecify.annotations.NonNull;
+import org.jspecify.annotations.Nullable;
 import org.springframework.jdbc.datasource.DelegatingDataSource;
 
 /**
@@ -58,12 +58,12 @@ public final class EmptyTextAsNullDataSource extends DelegatingDataSource {
     }
 
     @Override
-    public @NonNull Connection getConnection() throws SQLException {
+    public Connection getConnection() throws SQLException {
         return wrap(super.getConnection(), longTextAsClob);
     }
 
     @Override
-    public @NonNull Connection getConnection(@NonNull String username, @NonNull String password) throws SQLException {
+    public Connection getConnection(String username, String password) throws SQLException {
         return wrap(super.getConnection(username, password), longTextAsClob);
     }
 
@@ -81,6 +81,9 @@ public final class EmptyTextAsNullDataSource extends DelegatingDataSource {
     private static <T extends PreparedStatement> T statement(Class<T> type, T target, Connection connection, boolean longTextAsClob) {
         List<Clob> made = new ArrayList<>();
         return proxy(type, (self, method, arguments) -> {
+            if (method.getDeclaringClass() == Object.class) {
+                return forward(target, self, method, arguments);
+            }
             if (longTextAsClob && arguments != null && arguments.length == 2 && arguments[0] instanceof Integer position && arguments[1] instanceof String text
                     && text.length() > ORACLE_DIRECT_BIND_CHARACTERS && NULL_TYPE_OF_TEXT_SETTER.containsKey(method.getName())) {
                 Clob whole = method.getName().equals("setNString") ? connection.createNClob() : connection.createClob();
@@ -117,9 +120,9 @@ public final class EmptyTextAsNullDataSource extends DelegatingDataSource {
     }
 
     /** The call on the driver's object, with the driver's own exception; equality is the proxy's own identity. */
-    private static Object forward(Object target, Object self, Method method, Object[] arguments) throws Throwable {
+    private static @Nullable Object forward(Object target, Object self, Method method, @Nullable Object @Nullable [] arguments) throws Throwable {
         // Of the methods of Object a proxy hands on (hashCode, equals, toString), equals alone takes an argument.
-        if (method.getDeclaringClass() == Object.class && method.getParameterCount() == 1) {
+        if (method.getDeclaringClass() == Object.class && method.getParameterCount() == 1 && arguments != null) {
             return self == arguments[0];
         }
         try {

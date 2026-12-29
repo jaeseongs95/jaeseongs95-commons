@@ -76,10 +76,10 @@ public final class DatabaseException extends DataAccessException {
      * {@code DatabaseException}, and {@link DatabaseFailure#STORE_TIMEOUT} for a statement or a transaction that ran past its time: Spring's {@code TransactionTimedOutException}
      * (raised before a statement starts, and no {@code DataAccessException}, so a translator never sees it), Spring's {@code QueryTimeoutException} and JDBC's
      * {@code SQLTimeoutException} (what a running statement becomes when Spring applies the remaining transaction time as the JDBC query timeout and the driver sends a
-     * cancel request on expiry). A lost connection and a failure of the statement are no timeout. Empty for any other failure; a product that wraps a timeout in an exception
+     * cancel request on expiry). A lost connection and a failure of the statement are no timeout. Empty for {@code null} or any other failure; a product that wraps a timeout in an exception
      * of its own looks for that one itself.
      */
-    public static Optional<DatabaseFailure> reasonOf(Throwable failure) {
+    public static Optional<DatabaseFailure> reasonOf(@Nullable Throwable failure) {
         Set<Throwable> seen = Collections.newSetFromMap(new IdentityHashMap<>());
         // The whole chain is looked at; a chain that leads back into itself ends where it repeats.
         for (Throwable at = failure; at != null && seen.add(at); at = at.getCause()) {
