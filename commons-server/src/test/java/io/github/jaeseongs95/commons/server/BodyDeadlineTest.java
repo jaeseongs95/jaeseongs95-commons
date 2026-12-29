@@ -17,6 +17,10 @@ import java.net.InetSocketAddress;
 import java.net.ServerSocket;
 import java.net.Socket;
 import java.time.Duration;
+import java.util.List;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 
 import com.sun.net.httpserver.HttpServer;
 import org.junit.jupiter.api.Test;
@@ -78,6 +82,55 @@ class BodyDeadlineTest {
 
             assertEquals(1, body.readAllBytes().length);
             assertFalse(deadline.passed());
+        }
+    }
+
+    /** A body that cannot be closed when its time passes is still told apart from a body read in time. */
+    @Test
+    @Timeout(60)
+    void aBodyThatCannotBeClosedHasStillPassedItsTime() throws InterruptedException {
+        CountDownLatch closing = new CountDownLatch(1);
+        InputStream body = new InputStream() {
+            @Override
+            public int read() {
+                return -1;
+            }
+
+            @Override
+            public void close() throws IOException {
+                closing.countDown();
+                throw new IOException("cannot close");
+            }
+        };
+
+        try (BodyDeadline deadline = new BodyDeadline(body, Duration.ZERO)) {
+            assertTrue(closing.await(30, TimeUnit.SECONDS), "the body is closed when the time passes");
+            assertTrue(deadline.passed());
+        }
+    }
+
+    /** What the client sends and follows is what the size limit of a reader counts on: no compressed answer is asked for, and a redirect is the answer itself. */
+    @Test
+    @Timeout(60)
+    void theClientAsksForNoCompressionAndFollowsNoRedirectItWasNotToldTo() throws IOException {
+        List<String> asked = new CopyOnWriteArrayList<>();
+        HttpServer server = HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0);
+        server.createContext("/", exchange -> {
+            try (exchange) {
+                asked.add(exchange.getRequestURI().getPath() + " " + exchange.getRequestHeaders().getFirst("Accept-Encoding"));
+                exchange.getResponseHeaders().set("Location", "/other");
+                exchange.sendResponseHeaders(302, -1);
+            }
+        });
+        server.start();
+        try {
+            String address = UriComponentsBuilder.newInstance().scheme("http").host(server.getAddress().getAddress().getHostAddress()).port(server.getAddress().getPort()).path("/first").toUriString();
+            RestClient client = HeaderTimeoutHttpClient.restClient(RestClient.builder(), HttpRedirects.DONT_FOLLOW, Duration.ofSeconds(30), Duration.ofSeconds(30));
+
+            assertEquals(302, client.get().uri(address).retrieve().toBodilessEntity().getStatusCode().value());
+            assertEquals(List.of("/first null"), asked);
+        } finally {
+            server.stop(0);
         }
     }
 }

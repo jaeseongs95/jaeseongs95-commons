@@ -4,6 +4,7 @@
 package io.github.jaeseongs95.commons.gradle;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -16,6 +17,7 @@ import java.nio.file.FileSystem;
 import java.nio.file.FileSystems;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Locale;
 import java.util.jar.Attributes;
 import java.util.jar.JarEntry;
 import java.util.jar.JarOutputStream;
@@ -45,10 +47,7 @@ class JarSigningTest {
     @BeforeEach
     void keyAndJar() throws IOException, InterruptedException {
         project = ProjectBuilder.builder().withProjectDir(Files.createDirectory(folder.resolve("project")).toFile()).build();
-        Process keytool = new ProcessBuilder(Path.of(System.getProperty("java.home"), "bin", "keytool").toString(), "-genkeypair", "-keystore", folder.resolve("test.p12").toString(),
-                "-storetype", "PKCS12", "-storepass", PASSWORD, "-alias", "release", "-keyalg", "EC", "-groupname", "secp256r1", "-dname", "CN=test", "-validity", "2")
-                .redirectErrorStream(true).redirectOutput(folder.resolve("keytool.log").toFile()).start();
-        assertEquals(0, keytool.waitFor(), Files.readString(folder.resolve("keytool.log")));
+        newKey("release");
         unsigned = folder.resolve("product-6.0.0.jar");
         Manifest manifest = new Manifest();
         manifest.getMainAttributes().put(Attributes.Name.MANIFEST_VERSION, "1.0");
@@ -81,6 +80,13 @@ class JarSigningTest {
         task.getUnsignedJar().set(unsigned.toFile());
         task.getExpectedCertificateSha256().set("");
         return task;
+    }
+
+    private void newKey(String alias) throws IOException, InterruptedException {
+        Process keytool = new ProcessBuilder(Path.of(System.getProperty("java.home"), "bin", "keytool").toString(), "-genkeypair", "-keystore", folder.resolve("test.p12").toString(),
+                "-storetype", "PKCS12", "-storepass", PASSWORD, "-alias", alias, "-keyalg", "EC", "-groupname", "secp256r1", "-dname", "CN=" + alias, "-validity", "2")
+                .redirectErrorStream(true).redirectOutput(folder.resolve("keytool.log").toFile()).start();
+        assertEquals(0, keytool.waitFor(), Files.readString(folder.resolve("keytool.log")));
     }
 
     private void sign() {
@@ -155,5 +161,42 @@ class JarSigningTest {
         GradleException refused = assertThrows(GradleException.class, task::verify);
 
         assertTrue(refused.getMessage().contains("another certificate"), refused.getMessage());
+    }
+
+    @Test
+    void theExpectedFingerprintIsReadAsKeytoolPrintsIt() {
+        sign();
+        String printed = SignedJars.signature(signed).certificateSha256().toUpperCase(Locale.ROOT).replaceAll("(..)(?!$)", "$1:");
+        VerifySignedJarTask task = verifyTask();
+        task.getExpectedCertificateSha256().set(printed);
+
+        assertDoesNotThrow(task::verify);
+    }
+
+    @Test
+    void anEntryChangedAfterSigningDoesNotMatchTheSignature() throws IOException {
+        sign();
+        try (FileSystem zip = FileSystems.newFileSystem(signed)) {
+            Files.write(zip.getPath("a", "Main.class"), new byte[] {3, 2, 1});
+        }
+
+        GradleException refused = assertThrows(GradleException.class, () -> SignedJars.signature(signed));
+
+        assertTrue(refused.getMessage().contains("does not match its signature"), refused.getMessage());
+    }
+
+    @Test
+    void aJarSignedBySecondSignerIsRefused() throws IOException, InterruptedException {
+        sign();
+        newKey("second");
+        SignJarTask again = signTask("again", folder.resolve("test.p12").toString());
+        again.getUnsignedJar().set(signed.toFile());
+        again.getOutputDirectory().set(folder.resolve("twice").toFile());
+        again.getAlias().set("second");
+        again.sign();
+
+        GradleException refused = assertThrows(GradleException.class, () -> SignedJars.signature(folder.resolve("twice").resolve("product-6.0.0.jar")));
+
+        assertTrue(refused.getMessage().contains("more than one signer"), refused.getMessage());
     }
 }

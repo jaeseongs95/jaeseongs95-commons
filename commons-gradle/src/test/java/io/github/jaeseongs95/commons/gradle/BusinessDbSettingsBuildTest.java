@@ -1,0 +1,143 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright (C) 2026 Jaeseong Song
+
+package io.github.jaeseongs95.commons.gradle;
+
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.io.IOException;
+import java.nio.file.Path;
+
+import org.gradle.testkit.runner.BuildResult;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+
+/**
+ * Which database a task of a database module is given ({@link BusinessDbTests}), in a real build with the property prefix {@code product}, where {@code businessDbTest} is on lane 2. No test
+ * and no database is run: a task prints the connection each test task has.
+ *
+ * <pre>
+ * Case                        Input                                   businessDbTest is given
+ * the default                 none                                    the default URL and account of lane 2
+ * another lane account        default.laneUser                        that account
+ * lane 1 named alone          the settings of lane 1                  lane 1
+ * lane 2 named                the settings of lanes 1 and 2           lane 2
+ * another product             -Pproduct.test.dbms                     also dbmsMigrationTest, with the product's server; no task of the separate tag
+ * a product not listed        -Pproduct.test.dbms=absent              the build fails and names the listed ones
+ * a product not described     a product without its URL               the build fails and names the property
+ * </pre>
+ */
+class BusinessDbSettingsBuildTest {
+    @TempDir
+    static Path project;
+
+    private static GradleFixture build;
+
+    @BeforeAll
+    static void writeTheBuild() throws IOException {
+        build = new GradleFixture(project);
+        build.write("settings.gradle.kts", """
+                dependencyResolutionManagement {
+                    repositories {
+                        mavenCentral()
+                    }
+                }
+                rootProject.name = "database-fixture"
+                include("store")
+                """);
+        build.write("gradle.properties", """
+                group=example
+                commons.propertyPrefix=product
+                product.test.businessDb.default.url=jdbc:postgresql://127.0.0.1:1/{account}
+                product.test.businessDb.default.user=first
+                product.test.businessDb.default.passwordFile=dev/test.pw
+                product.test.dbms.products=mariadb,partial
+                product.test.dbms.product.mariadb.driver=org.mariadb.jdbc:mariadb-java-client
+                product.test.dbms.product.mariadb.url=jdbc:mariadb://127.0.0.1:1/product
+                product.test.dbms.product.mariadb.user=other
+                product.test.dbms.product.mariadb.passwordFile=dev/other.pw
+                product.test.dbms.product.partial.driver=org.mariadb.jdbc:mariadb-java-client
+                """);
+        build.write("store/build.gradle.kts", """
+                plugins {
+                    java
+                    id("io.github.jaeseongs95.commons.database-tests")
+                }
+                businessDb {
+                    lanes.put("businessDbTest", 2)
+                    separateTest("exampleTest", "example")
+                    migrationTestOnOtherProducts()
+                }
+                val shown = listOf("businessDbTest", "exampleTest", "dbmsMigrationTest").filter { it in tasks.names }.map { tasks.named<Test>(it).get() }
+                tasks.register("show") {
+                    val lines = shown.flatMap { task -> task.systemProperties.map { (name, value) -> "${task.name} $name=$value;" } }
+                    doLast {
+                        lines.forEach(::println)
+                    }
+                }
+                """);
+    }
+
+    private static String shown(String... arguments) {
+        return build.succeeds(arguments).getOutput();
+    }
+
+    @Test
+    void theDefaultDatabaseOfALaneHasTheAccountOfThatLane() {
+        String output = shown(":store:show");
+
+        assertTrue(output.contains("businessDbTest product.test.businessDb.url=jdbc:postgresql://127.0.0.1:1/first_l2;"), output);
+        assertTrue(output.contains("businessDbTest product.test.businessDb.user=first_l2;"), output);
+        assertTrue(output.contains("exampleTest product.test.businessDb.user=first;"), output);
+        assertFalse(output.contains("dbmsMigrationTest "), output);
+    }
+
+    @Test
+    void theAccountOfALaneFollowsTheStatedPattern() {
+        String output = shown(":store:show", "-Pproduct.test.businessDb.default.laneUser={user}-{lane}");
+
+        assertTrue(output.contains("businessDbTest product.test.businessDb.user=first-2;"), output);
+    }
+
+    @Test
+    void aLaneThatIsNotNamedIsLaneOneAndANamedOneIsItsOwn() {
+        String[] one = {":store:show", "-Pproduct.test.businessDb.url=jdbc:one", "-Pproduct.test.businessDb.user=one", "-Pproduct.test.businessDb.passwordFile=one.pw"};
+
+        String alone = shown(one);
+        assertTrue(alone.contains("businessDbTest product.test.businessDb.url=jdbc:one;"), alone);
+        assertFalse(alone.contains("first"), "a default is mixed into a run that names its database: " + alone);
+
+        String both = shown(one[0], one[1], one[2], one[3], "-Pproduct.test.businessDb.lane2.url=jdbc:two", "-Pproduct.test.businessDb.lane2.user=two",
+                "-Pproduct.test.businessDb.lane2.passwordFile=two.pw");
+        assertTrue(both.contains("businessDbTest product.test.businessDb.url=jdbc:two;"), both);
+        assertTrue(both.contains("businessDbTest product.test.businessDb.user=two;"), both);
+        assertTrue(both.contains("exampleTest product.test.businessDb.url=jdbc:one;"), both);
+    }
+
+    @Test
+    void theMigrationsOfAnotherProductRunOnItsServerAndCompareWithTheDefaultDatabase() {
+        String output = shown(":store:show", "-Pproduct.test.dbms=mariadb", "-Pproduct.test.dbms.url=jdbc:mariadb://elsewhere/db");
+
+        assertTrue(output.contains("dbmsMigrationTest product.test.dbms=mariadb;"), output);
+        assertTrue(output.contains("dbmsMigrationTest product.test.dbms.url=jdbc:mariadb://elsewhere/db;"), output);
+        assertTrue(output.contains("dbmsMigrationTest product.test.dbms.user=other;"), output);
+        assertTrue(output.contains("dbmsMigrationTest product.test.businessDb.user=first;"), output);
+        assertTrue(output.contains("businessDbTest product.test.businessDb.url=jdbc:mariadb://elsewhere/db;"), output);
+        assertFalse(output.contains("exampleTest "), "the test of the default database has a task on another product: " + output);
+    }
+
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', textBlock = """
+            absent  | -Pproduct.test.dbms is one of [mariadb, partial]
+            partial | The database product partial needs the property product.test.dbms.product.partial.url.
+            """)
+    void aProductThatIsNotListedOrNotDescribedIsRefused(String product, String message) {
+        BuildResult result = build.fails(":store:show", "-Pproduct.test.dbms=" + product);
+
+        assertTrue(result.getOutput().contains(message), result.getOutput());
+    }
+}

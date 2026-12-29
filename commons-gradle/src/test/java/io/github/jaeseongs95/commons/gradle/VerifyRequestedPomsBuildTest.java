@@ -128,4 +128,17 @@ class VerifyRequestedPomsBuildTest {
 
         assertEquals(TaskOutcome.SUCCESS, GradleFixture.outcome(accepted, ":verifyRequestedPoms"));
     }
+
+    @Test
+    void thePomIsVerifiedWithoutTheConfigurationCacheToo() throws IOException {
+        verification(false);
+
+        BuildResult refused = build.fails("verifyRequestedPoms");
+
+        assertTrue(refused.getOutput().contains("lib-1.0.pom"), refused.getOutput());
+
+        verification(true);
+
+        assertEquals(TaskOutcome.SUCCESS, GradleFixture.outcome(build.succeeds("verifyRequestedPoms"), ":verifyRequestedPoms"));
+    }
 }

@@ -62,4 +62,27 @@ class LinkFixturesTest {
         Path target = Files.createDirectory(work.resolve("target"));
         assertThrows(java.nio.file.NoSuchFileException.class, () -> LinkFixtures.symbolicLink(work.resolve("no-folder").resolve("link"), target));
     }
+
+    @Test
+    void aDirectoryLinkToAFolderThatIsGoneIsStillALink() throws IOException {
+        Path missing = work.resolve("gone");
+        Path link = work.resolve("link");
+
+        LinkFixtures.danglingDirectoryLink(link, missing);
+
+        assertTrue(LinkFixtures.isLink(link));
+        assertFalse(Files.exists(link), "the link leads nowhere");
+    }
+
+    @Test
+    void aJunctionIsALinkThatIsNotASymbolicLink() throws IOException {
+        Path target = Files.createDirectory(work.resolve("target"));
+        Files.writeString(target.resolve("inside.txt"), "z");
+
+        Path link = LinkFixtures.junction(work.resolve("junction"), target);
+
+        assertTrue(LinkFixtures.isLink(link));
+        assertFalse(Files.isSymbolicLink(link));
+        assertEquals("z", Files.readString(link.resolve("inside.txt")));
+    }
 }

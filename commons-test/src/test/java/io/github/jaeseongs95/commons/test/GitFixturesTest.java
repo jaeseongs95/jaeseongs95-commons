@@ -1,0 +1,64 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright (C) 2026 Jaeseong Song
+
+package io.github.jaeseongs95.commons.test;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.List;
+import java.util.concurrent.TimeUnit;
+
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
+import org.junit.jupiter.api.io.TempDir;
+
+/** A repository a test lays out is made with the fixture's own author and branch, whatever the machine's git settings say, and a failing git fails the test. */
+@Timeout(180)
+class GitFixturesTest {
+    @TempDir
+    Path work;
+
+    private final GitFixtures git = new GitFixtures("Fixture Author");
+
+    @Test
+    void theCommitHasTheGivenAuthorOnTheMainBranch() throws Exception {
+        git.init(work);
+        Files.writeString(work.resolve("a.txt"), "line\n");
+        git.git(work, "add", "a.txt");
+        git.git(work, "commit", "-q", "-m", "first");
+
+        assertEquals("ref: refs/heads/main", Files.readString(work.resolve(".git").resolve("HEAD")).strip());
+        assertEquals("Fixture Author|test@example.invalid|Fixture Author", said("log", "-1", "--format=%an|%ae|%cn"));
+    }
+
+    @Test
+    void aGitThatEndsWithAnErrorFailsTheTestWithWhatItPrinted() throws Exception {
+        git.init(work);
+
+        AssertionError failure = assertThrows(AssertionError.class, () -> git.git(work, "rev-parse", "--verify", "no-such-revision"));
+
+        assertTrue(failure.getMessage().contains("no-such-revision"), failure.getMessage());
+        assertTrue(failure.getMessage().contains("fatal"), "git's own words are in the failure: " + failure.getMessage());
+    }
+
+    @Test
+    void anAuthorIsRequired() {
+        assertThrows(NullPointerException.class, () -> new GitFixtures(null));
+    }
+
+    private String said(String... arguments) throws IOException, InterruptedException {
+        List<String> command = new java.util.ArrayList<>(List.of("git", "-C", work.toString()));
+        command.addAll(List.of(arguments));
+        Path output = work.resolve("said.txt");
+        Process process = new ProcessBuilder(command).redirectErrorStream(true).redirectOutput(output.toFile()).start();
+        assertTrue(process.waitFor(1, TimeUnit.MINUTES));
+        assertEquals(0, process.exitValue());
+        return Files.readString(output, StandardCharsets.UTF_8).strip();
+    }
+}
