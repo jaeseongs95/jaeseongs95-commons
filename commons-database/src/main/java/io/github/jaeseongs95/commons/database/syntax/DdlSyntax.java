@@ -113,7 +113,11 @@ public interface DdlSyntax {
         return Optional.empty();
     }
 
-    /** The statement that lets a row be written with its own value of the identity column, or ends that; empty where the product needs none. */
+    /**
+     * The statement that lets a row be written with its own value of the identity column, or ends that; empty where the product needs none. It is a session setting: run it as a
+     * plain statement ({@link java.sql.Statement#execute}) on the connection that writes the rows. SQL Server runs a prepared statement in a batch of its own (sp_executesql), and
+     * a SET made there ends with it (https://learn.microsoft.com/en-us/sql/relational-databases/system-stored-procedures/sp-executesql-transact-sql).
+     */
     default Optional<String> identityInsert(String table, boolean on) {
         return Optional.empty();
     }
