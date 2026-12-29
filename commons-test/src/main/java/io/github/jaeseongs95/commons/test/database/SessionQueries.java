@@ -3,6 +3,8 @@
 
 package io.github.jaeseongs95.commons.test.database;
 
+import java.time.Duration;
+
 import org.checkerframework.checker.tainting.qual.Untainted;
 
 import lombok.AccessLevel;
@@ -25,6 +27,15 @@ final class SessionQueries {
             case SQLSERVER -> "SELECT @@SPID";
             case MYSQL, MARIADB -> "SELECT CONNECTION_ID()";
         };
+    }
+
+    /**
+     * The rest between two looks at {@link #blockedBy}. MariaDB answers from InnoDB's cache of its transactions and locks, which it fills anew only when it has not been read for
+     * 0.1 s (storage/innobase/trx/trx0i_s.cc: can_cache_be_updated, CACHE_MIN_IDLE_TIME_NS; every read sets last_read), so looks closer than that would see the first answer for
+     * ever. The other products answer from live views.
+     */
+    static Duration betweenLooks(DatabaseProduct product) {
+        return product == DatabaseProduct.MARIADB ? Duration.ofMillis(150) : Duration.ofMillis(10);
     }
 
     /** The ids of the sessions that wait for what the session {@code holder} has. */
