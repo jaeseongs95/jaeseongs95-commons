@@ -17,10 +17,11 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.ServiceLoader;
 import java.util.Set;
 import java.util.concurrent.TimeUnit;
-import java.util.function.UnaryOperator;
+import java.util.function.Function;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
@@ -107,9 +108,9 @@ public final class TestDatabase {
         return profile().schema();
     }
 
-    /** The schema of the profile, and the schemas a test makes beside it (the schema's name, {@code _} and a name), which the reset drops with it. */
-    private static boolean isBusinessSchema(String name) {
-        return Pattern.matches(schema() + "(_[a-z0-9_]+)?", name);
+    /** Whether {@code name} is neither the schema of the profile nor one a test makes beside it (the schema's name, {@code _} and a name), which the reset drops with it. */
+    private static boolean isNotBusinessSchema(String name) {
+        return !Pattern.matches(schema() + "(_[a-z0-9_]+)?", name);
     }
 
     /** The tables the schema keeps through {@link #clearData()}, as the list of an {@code IN} condition. */
@@ -170,8 +171,8 @@ public final class TestDatabase {
         private final String namedUrl;
         private final String url;
         /** Null, as {@link #work}, when the account may not make databases or the database is not PostgreSQL's. */
-        private final String template;
-        private final String work;
+        private final @Nullable String template;
+        private final @Nullable String work;
 
         static Clones make(DataSourceFactory dataSources) {
             String namedUrl = setting(URL);
@@ -246,8 +247,9 @@ public final class TestDatabase {
 
         /** Makes the work copy anew from the template. */
         void remake() throws SQLException {
+            String currentWork = Objects.requireNonNull(work, "work");
             try (Connection connection = named(); Statement statement = connection.createStatement()) {
-                drop(statement, work);
+                drop(statement, currentWork);
                 statement.execute(copy());
             }
             TestDatabaseExtension.renewConnections();
@@ -256,7 +258,7 @@ public final class TestDatabase {
         /** Drops the copies: the end of the run, when the pool on the work copy is closed. */
         @Override
         public void close() throws SQLException {
-            if (!active()) {
+            if (work == null || template == null) {
                 return;
             }
             try (Connection connection = named(); Statement statement = connection.createStatement()) {
@@ -295,7 +297,7 @@ public final class TestDatabase {
         };
     }
 
-    static String setting(String property, String variable, UnaryOperator<String> properties, UnaryOperator<String> environment) {
+    static String setting(String property, String variable, Function<String, @Nullable String> properties, Function<String, @Nullable String> environment) {
         String value = properties.apply(property);
         if (value == null || value.isBlank()) {
             value = environment.apply(variable);
@@ -358,13 +360,23 @@ public final class TestDatabase {
             return;
         }
         SimpleDriverDataSource source = dataSources.direct(config);
-        String url = config.jdbcUrl();
-        source.setUrl(url.substring(0, url.lastIndexOf('/') + 1));
+        source.setUrl(serverUrl(config.jdbcUrl()));
         try (Connection connection = source.getConnection(); Statement statement = connection.createStatement()) {
             statement.execute("CREATE SCHEMA IF NOT EXISTS " + schema());
         } catch (SQLException failure) {
             throw new IllegalStateException("The database " + schema() + " of the tests could not be made: " + failure.getMessage(), failure);
         }
+    }
+
+    /**
+     * The URL of the server of a MariaDB or MySQL URL: the database's name taken off, the options after {@code ?} (TLS among them) kept, and a {@code /} in an option's value left alone.
+     * {@code jdbc:mariadb://h:3306/db?serverSslCert=/path/ca.pem} becomes {@code jdbc:mariadb://h:3306/?serverSslCert=/path/ca.pem}.
+     */
+    static String serverUrl(String jdbcUrl) {
+        int query = jdbcUrl.indexOf('?');
+        String path = query < 0 ? jdbcUrl : jdbcUrl.substring(0, query);
+        String parameters = query < 0 ? "" : jdbcUrl.substring(query);
+        return path.substring(0, path.lastIndexOf('/') + 1) + parameters;
     }
 
     /** The names of the tables of the schema as the product stores them, read from the driver; Oracle's recycle bin ({@code BIN$...}) left out. */
@@ -406,7 +418,7 @@ public final class TestDatabase {
         List<String> schemas = businessSchemas();
         try (Connection connection = connect(); Statement statement = connection.createStatement()) {
             for (String schema : schemas) {
-                if (!isBusinessSchema(schema)) {
+                if (isNotBusinessSchema(schema)) {
                     throw new IllegalStateException("a schema that is not a business schema was about to be dropped: " + schema);
                 }
                 statement.execute("DROP SCHEMA \"" + schema + "\" CASCADE");
@@ -528,7 +540,7 @@ public final class TestDatabase {
         try (ResultSet rows = statement.executeQuery("SELECT table_schema, table_name FROM information_schema.tables WHERE table_type = 'BASE TABLE' "
                 + "AND table_schema = '" + schema() + "'" + notKept() + " ORDER BY table_schema, table_name")) {
             while (rows.next()) {
-                if (!isBusinessSchema(rows.getString(1))) {
+                if (isNotBusinessSchema(rows.getString(1))) {
                     throw new IllegalStateException("a schema that is not a business schema was about to be truncated: " + rows.getString(1));
                 }
                 tables.add(rows.getString(1) + "." + rows.getString(2));

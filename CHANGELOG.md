@@ -6,6 +6,23 @@ All notable changes to this repository are documented here. The format follows [
 
 ## [Unreleased]
 
+## [0.1.2] - 2026-12-29
+
+### Security
+
+- `commons-process`: `ToolProcess.Request.toString()` now redacts environment variable values (`<hidden>` / `<unset>`) and omits variable values from rejected environment errors. Command arguments remain visible in process lists and `toString()`, as documented on `Request`.
+- `commons-server`: `ReleaseJarSignature.verify(...)` now opens the JAR once in verification mode and reads `Implementation-Version` from the verified manifest reference.
+- `commons-server`: `BodyGuardFilter` now inspects request bodies whose length is undeclared (including requests with neither `Content-Length` nor `Transfer-Encoding`) up to the configured limit plus one byte before forwarding a buffered request wrapper.
+
+### Fixed
+
+- `commons-server`: `BodyGuardFilter` validates `maxBodyBytes` at construction time (`0` to `Integer.MAX_VALUE - 9`) and throws `IllegalArgumentException` for out-of-range limits.
+- `commons-base`: `SecretValue.destroy()`, `reveal()`, `revealBytes()`, and `equals(...)` now coordinate access so concurrent reads either return the complete secret or throw `IllegalStateException`.
+- `commons-files`: `OwnerOnly.kindOf(...)`, `OwnerOnly.ownerOfNewFiles(...)`, and `KernelPaths.physical(...)` now resolve relative paths against the current working directory before walking ancestors.
+- `commons-test`: `TestDatabase.createNamedDatabase(...)` preserves JDBC query parameters (such as TLS options) when connecting to a MariaDB or MySQL server to create the schema.
+- `commons-gradle`: `BuildLogicCoverageCheck` evaluates Sonar inclusion patterns against both module and fallback project base directories, matching exclusion behavior, and aligns `@Nullable` annotations under `@NullMarked`.
+- `commons-process`: `ToolProcess.Request` and `ToolProcess.startStdio(...)` annotate environment maps as `Map<String, @Nullable String>` under `@NullMarked` to match the contract that `null` values unset variables.
+
 ## [0.1.1] - 2026-12-29
 
 ### Fixed
@@ -24,5 +41,6 @@ All notable changes to this repository are documented here. The format follows [
 - `dev/test-db`: a Docker Compose file with pinned images of the six test database servers, bound to the loopback address.
 - Repository rules: GitFlow branching, signed commits, Apache-2.0 license and the release procedure in `docs/RELEASING.md`.
 
+[0.1.2]: https://github.com/jaeseongs95/jaeseongs95-commons/releases/tag/v0.1.2
 [0.1.1]: https://github.com/jaeseongs95/jaeseongs95-commons/releases/tag/v0.1.1
 [0.1.0]: https://github.com/jaeseongs95/jaeseongs95-commons/releases/tag/v0.1.0

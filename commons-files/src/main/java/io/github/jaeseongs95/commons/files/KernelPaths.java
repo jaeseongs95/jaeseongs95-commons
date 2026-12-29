@@ -12,6 +12,7 @@ import java.nio.file.Path;
 import java.nio.file.attribute.BasicFileAttributes;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 
 import lombok.AccessLevel;
 import lombok.NoArgsConstructor;
@@ -33,7 +34,7 @@ public final class KernelPaths {
 
     /**
      * The real path of the deepest existing ancestor with the unresolved tail appended, so a new file has a stable key too. Two spellings of one place ({@code ..}, a link,
-     * another case on a case-insensitive file system) come out as the same path when the place exists.
+     * another case on a case-insensitive file system) come out as the same path when the place exists. A relative path is read against the current folder, as the kernel reads it.
      *
      * <p>Whether {@code a/b/../c} is {@code a/c} when {@code a/b} does not exist is the file system's own rule (the JDK resolves it on one, and not on another), and a key made
      * by erasing it would call two places one that the file system calls two ({@link Files#isSameFile}). A {@code ..} that lies in the tail, below the deepest ancestor that
@@ -44,7 +45,7 @@ public final class KernelPaths {
      * whose real path cannot be read, or a name on the way that is there and that the file system will not look at (denied, a loop of links) gives a place this rule cannot name: the key then holds a {@code ..} ({@link #climbs}), which every check reads as no known place.
      */
     public static Path physical(Path given) {
-        return physical(given, 0);
+        return physical(given.toAbsolutePath(), 0);
     }
 
     /** Whether the key holds a {@code ..}: a step {@link #physical} could not resolve, so the location of the place is not known. */
@@ -61,11 +62,12 @@ public final class KernelPaths {
         // A . names the place it is in on every file system, before a link and after it: dropping it changes nothing the file system resolves.
         Path path = withoutDots(given);
         int up = firstStepUp(path);
-        if (up < 0 || up == 0 && path.getRoot() == null) {
+        if (up < 0) {
             return resolved(path, links);
         }
         // The names before the first parent segment lead somewhere; the parent segment climbs from there, whatever file system reads the path.
-        Path head = up == 0 ? path.getRoot() : path.getRoot() == null ? path.subpath(0, up) : path.getRoot().resolve(path.subpath(0, up));
+        Path root = Objects.requireNonNull(path.getRoot(), "root");
+        Path head = up == 0 ? root : root.resolve(path.subpath(0, up));
         Path rest = path.getNameCount() == up + 1 ? null : path.subpath(up + 1, path.getNameCount());
         Path led = resolved(head, links);
         if (Files.exists(head) && !climbs(led)) {
@@ -165,7 +167,7 @@ public final class KernelPaths {
             return unknown(link, tail);
         }
         Path target = Files.readSymbolicLink(link);
-        Path next = link.getParent() == null ? target : link.getParent().resolve(target);
+        Path next = Objects.requireNonNull(link.getParent(), "link parent").resolve(target);
         for (Path name : tail) {
             next = next.resolve(name);
         }
@@ -189,12 +191,12 @@ public final class KernelPaths {
         if (!dotted) {
             return path;
         }
-        Path result = path.getRoot();
+        Path result = Objects.requireNonNull(path.getRoot(), "root");
         for (Path name : path) {
             if (!".".equals(name.toString())) {
-                result = result == null ? name : result.resolve(name);
+                result = result.resolve(name);
             }
         }
-        return result == null ? path.getFileSystem().getPath("") : result;
+        return result;
     }
 }
