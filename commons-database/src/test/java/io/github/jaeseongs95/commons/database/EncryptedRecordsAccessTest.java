@@ -13,13 +13,17 @@ import io.github.jaeseongs95.commons.database.content.ContentColumnCodec;
 import io.github.jaeseongs95.commons.database.content.Encrypted;
 import io.github.jaeseongs95.commons.database.content.EncryptedRecords;
 import io.github.jaeseongs95.commons.test.database.TestSealer;
+import io.github.jaeseongs95.commons.test.VeridgerCase;
+import io.github.jaeseongs95.commons.test.VeridgerKind;
 
 /** A store's row records are its own: {@link EncryptedRecords}, in another package, takes a record that is not public, as Spring's row mappers do. */
+@VeridgerKind("UNIT")
 class EncryptedRecordsAccessTest {
     record Row(String id, @Encrypted(scope = "test.row", name = "id") String token) {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0007")
     void aRecordThatIsNotPublicIsSealedAndOpened() {
         StaticListableBeanFactory beans = new StaticListableBeanFactory();
         beans.addBean("sealer", new TestSealer());

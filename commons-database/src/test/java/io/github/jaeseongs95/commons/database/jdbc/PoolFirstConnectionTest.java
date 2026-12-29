@@ -29,11 +29,14 @@ import io.github.jaeseongs95.commons.test.database.TestDatabase;
 import io.github.jaeseongs95.commons.database.DatabaseException;
 import io.github.jaeseongs95.commons.database.DatabaseFailure;
 import io.github.jaeseongs95.commons.test.TestPrivateStorage;
+import io.github.jaeseongs95.commons.test.VeridgerCase;
+import io.github.jaeseongs95.commons.test.VeridgerKind;
 
 /**
  * A new pool's first connection is opened when the pool is made, with a time of its own, and not inside its first borrower's wait (connectionTimeout, 1 s). Opening a connection
  * is made to take longer than that wait here, the way a busy machine makes it take: the first borrow must still get a connection at once.
  */
+@VeridgerKind("INT")
 @DatabaseTest
 class PoolFirstConnectionTest {
     private static final Duration BORROW_WAIT = Duration.ofSeconds(1);
@@ -117,6 +120,7 @@ class PoolFirstConnectionTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-INT-0004")
     void aPoolWhoseConnectionsAreAlwaysLostIsUnreachableAfterAFewAttempts() {
         AtomicInteger opened = new AtomicInteger();
         DatabaseException failure = assertThrows(DatabaseException.class,

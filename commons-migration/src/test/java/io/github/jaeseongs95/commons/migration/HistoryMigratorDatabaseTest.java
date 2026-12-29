@@ -39,8 +39,11 @@ import io.github.jaeseongs95.commons.database.DatabaseProduct;
 import io.github.jaeseongs95.commons.test.database.DatabaseTest;
 import io.github.jaeseongs95.commons.test.database.LockWaits;
 import io.github.jaeseongs95.commons.test.database.TestDatabase;
+import io.github.jaeseongs95.commons.test.VeridgerCase;
+import io.github.jaeseongs95.commons.test.VeridgerKind;
 
 /** {@link HistoryMigrator} on the database of the run: translated scripts apply, the history says what happened, and a stopped or a second run does nothing twice. */
+@VeridgerKind("MIG")
 @DatabaseTest
 class HistoryMigratorDatabaseTest {
     private static final String SCHEMA = "commons_test";
@@ -120,6 +123,7 @@ class HistoryMigratorDatabaseTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-MIG-0002")
     void translatedScriptsChangeTheTableAndASecondRunAppliesNothing() throws SQLException {
         MigrationTarget target = target("mig_full_history");
         List<MigrationScript> scripts = List.of(

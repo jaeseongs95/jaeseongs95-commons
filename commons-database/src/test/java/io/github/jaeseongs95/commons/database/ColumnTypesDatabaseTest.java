@@ -20,8 +20,11 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import io.github.jaeseongs95.commons.database.syntax.ColumnTypes;
 import io.github.jaeseongs95.commons.test.database.DatabaseTest;
 import io.github.jaeseongs95.commons.test.database.TestDatabase;
+import io.github.jaeseongs95.commons.test.VeridgerCase;
+import io.github.jaeseongs95.commons.test.VeridgerKind;
 
 /** Every column type of {@link ColumnTypes} on the database of the run: what is written is what is read back, and what is past a bound is refused. */
+@VeridgerKind("INT")
 @DatabaseTest
 class ColumnTypesDatabaseTest {
     private static final String TABLE = "column_types";
@@ -67,6 +70,7 @@ class ColumnTypesDatabaseTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-INT-0002")
     void theValuesAtTheBoundsOfEachTypeAreReadBackAsTheyWereWritten() {
         List<Row> written = List.of(
                 new Row(1, "ABCDEFGH", PERSON, LONG_TEXT, true, LocalDateTime.of(2026, 3, 4, 5, 6, 7, 123_000_000), Long.MAX_VALUE),
@@ -79,6 +83,7 @@ class ColumnTypesDatabaseTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-INT-0003")
     void aTextPastTheLengthOfItsColumnIsAnInvalidInput() {
         TestTables.assertRefused(DatabaseFailure.INVALID_INPUT, () -> insert(new Row(1, "123456789", null, null, null, null, null)));
         TestTables.assertRefused(DatabaseFailure.INVALID_INPUT, () -> insert(new Row(2, null, "123456789", null, null, null, null)));
