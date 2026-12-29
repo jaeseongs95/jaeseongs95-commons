@@ -18,6 +18,7 @@ import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+import io.github.jaeseongs95.commons.test.LinkFixtures;
 import io.github.jaeseongs95.commons.test.VeridgerCase;
 import io.github.jaeseongs95.commons.test.VeridgerKind;
 
@@ -54,5 +55,27 @@ class OwnerOnlyTest {
         assertEquals(OwnerOnly.kindOf(current), OwnerOnly.kindOf(missing));
         // ownerOfNewFiles makes a short-lived probe file in the current folder (the module's folder in a Gradle run) and deletes it.
         assertEquals(OwnerOnly.ownerOfNewFiles(current.resolve(missing), PREFIX), OwnerOnly.ownerOfNewFiles(missing, PREFIX));
+    }
+
+    @Test
+    void kindOfClimbsPastDanglingDirectoryLinks() throws IOException {
+        Path link = work.resolve("dangling-dir");
+        LinkFixtures.danglingDirectoryLink(link, work.resolve("missing-target"));
+        try {
+            assertEquals(OwnerOnly.kindOf(work), OwnerOnly.kindOf(link));
+            assertEquals(OwnerOnly.kindOf(work), OwnerOnly.kindOf(link.resolve("child")));
+        } finally {
+            Files.deleteIfExists(link);
+        }
+    }
+
+    @Test
+    void kindOfClimbsPastDanglingFileSymbolicLinks() throws IOException {
+        Path link = LinkFixtures.symbolicLink(work.resolve("dangling-file"), work.resolve("missing.txt"));
+        try {
+            assertEquals(OwnerOnly.kindOf(work), OwnerOnly.kindOf(link));
+        } finally {
+            Files.deleteIfExists(link);
+        }
     }
 }

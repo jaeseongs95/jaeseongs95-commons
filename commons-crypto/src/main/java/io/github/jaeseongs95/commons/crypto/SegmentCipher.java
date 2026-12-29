@@ -6,13 +6,14 @@ package io.github.jaeseongs95.commons.crypto;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.security.GeneralSecurityException;
+import java.security.InvalidKeyException;
 import java.security.SecureRandom;
+import java.util.Objects;
 
 import javax.crypto.Cipher;
 import javax.crypto.spec.GCMParameterSpec;
 import javax.crypto.spec.SecretKeySpec;
 
-import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 
 /**
@@ -29,9 +30,10 @@ import lombok.extern.slf4j.Slf4j;
  * put in, segments in another order, and a file cut short (the new last segment was not written as the last) fail their tag. The last segment is an end mark with no plain bytes,
  * which the writer adds once the whole file is checked.
  */
-@RequiredArgsConstructor
 @Slf4j
 public class SegmentCipher {
+    /** The required AES-256 key size in bytes. */
+    public static final int KEY_BYTES = 32;
     /** The bytes of the length prefix of a segment. */
     public static final int LENGTH_BYTES = 4;
     /** The bytes of the IV of a segment. */
@@ -40,17 +42,42 @@ public class SegmentCipher {
     public static final int TAG_BYTES = 16;
     /** What a segment costs beyond its plain bytes, the length prefix included. */
     public static final int OVERHEAD = LENGTH_BYTES + IV_BYTES + TAG_BYTES;
+    private static final int TAG_BITS = TAG_BYTES * 8;
     private static final String TRANSFORMATION = "AES/GCM/NoPadding";
 
     private final SecureRandom random;
 
-    /** The bytes of the segment, length prefix included. */
+    /**
+     * Creates a segment cipher using {@code random} to generate fresh per-segment IVs.
+     *
+     * @param random the {@link SecureRandom} source for IV generation
+     * @throws NullPointerException when {@code random} is {@code null}
+     */
+    public SegmentCipher(SecureRandom random) {
+        this.random = Objects.requireNonNull(random, "random");
+    }
+
+    /**
+     * Seals one chunk into a length-prefixed encrypted segment.
+     *
+     * @param key the 32-byte AES-256 key
+     * @param storageKey the file's storage key bound in AAD
+     * @param number the zero-based segment sequence number bound in AAD
+     * @param last whether this segment is the final end-mark segment
+     * @param plain the plaintext chunk bytes
+     * @return the length-prefixed segment bytes ({@code length || iv || ciphertext || tag})
+     * @throws NullPointerException when {@code key}, {@code storageKey}, or {@code plain} is {@code null}
+     * @throws SegmentException with {@link SegmentFailure#CIPHER_FAILED} when {@code key} is not 32 bytes or encryption fails
+     */
     public byte[] seal(byte[] key, String storageKey, long number, boolean last, byte[] plain) {
+        SecretKeySpec secretKey = aes256Key(key);
+        Objects.requireNonNull(storageKey, "storageKey");
+        Objects.requireNonNull(plain, "plain");
         byte[] iv = new byte[IV_BYTES];
         random.nextBytes(iv);
         try {
             Cipher cipher = Cipher.getInstance(TRANSFORMATION);
-            cipher.init(Cipher.ENCRYPT_MODE, new SecretKeySpec(key, "AES"), new GCMParameterSpec(TAG_BYTES * 8, iv));
+            cipher.init(Cipher.ENCRYPT_MODE, secretKey, new GCMParameterSpec(TAG_BITS, iv));
             cipher.updateAAD(additionalData(storageKey, number, last));
             byte[] sealed = cipher.doFinal(plain);
             ByteBuffer segment = ByteBuffer.allocate(LENGTH_BYTES + IV_BYTES + sealed.length);
@@ -62,32 +89,59 @@ public class SegmentCipher {
     }
 
     /**
-     * The plain bytes of a segment given without its length prefix (IV, ciphertext and tag).
+     * Opens a segment body (without its 4-byte length prefix) and verifies its authentication tag.
      *
-     * @throws SegmentException {@link SegmentFailure#CORRUPTED} when the tag does not verify under this place: a changed byte, a changed order,
-     *     another file's segment, a cut end
+     * @param key the 32-byte AES-256 key
+     * @param storageKey the file's storage key bound in AAD
+     * @param number the zero-based segment sequence number bound in AAD
+     * @param last whether this segment is expected to be the final end-mark segment
+     * @param body the segment body ({@code iv || ciphertext || tag})
+     * @return the decrypted plaintext bytes
+     * @throws NullPointerException when {@code key}, {@code storageKey}, or {@code body} is {@code null}
+     * @throws SegmentException with {@link SegmentFailure#CIPHER_FAILED} when {@code key} is not 32 bytes or cipher setup fails,
+     *     or {@link SegmentFailure#CORRUPTED} when {@code body} is too short or the tag does not verify under this place
      */
     public byte[] open(byte[] key, String storageKey, long number, boolean last, byte[] body) {
+        SecretKeySpec secretKey = aes256Key(key);
+        Objects.requireNonNull(storageKey, "storageKey");
+        Objects.requireNonNull(body, "body");
         if (body.length < IV_BYTES + TAG_BYTES) {
             throw SegmentException.corrupted("segment-short");
         }
         try {
             Cipher cipher = Cipher.getInstance(TRANSFORMATION);
-            cipher.init(Cipher.DECRYPT_MODE, new SecretKeySpec(key, "AES"), new GCMParameterSpec(TAG_BYTES * 8, body, 0, IV_BYTES));
+            cipher.init(Cipher.DECRYPT_MODE, secretKey, new GCMParameterSpec(TAG_BITS, body, 0, IV_BYTES));
             cipher.updateAAD(additionalData(storageKey, number, last));
             return cipher.doFinal(body, IV_BYTES, body.length - IV_BYTES);
-        } catch (java.security.InvalidKeyException | java.security.InvalidAlgorithmParameterException | javax.crypto.NoSuchPaddingException | java.security.NoSuchAlgorithmException setup) {
+        } catch (InvalidKeyException | java.security.InvalidAlgorithmParameterException | javax.crypto.NoSuchPaddingException | java.security.NoSuchAlgorithmException setup) {
             throw SegmentException.cipherFailed(setup);
         } catch (GeneralSecurityException tag) {
             // AEADBadTagException and the other failures of a segment that does not open: the file is not what was written.
             LOG.debug("A segment of {} does not open", storageKey, tag);
-            throw SegmentException.corrupted("segment-tag");
+            throw SegmentException.corrupted("segment-tag", tag);
         }
     }
 
-    /** The plain length of a segment whose length prefix says {@code length}. */
+    /**
+     * Computes the plaintext length of a segment whose body length prefix is {@code length}.
+     *
+     * @param length the body length (IV + ciphertext + tag), at least {@code IV_BYTES + TAG_BYTES}
+     * @return the plaintext byte length ({@code length - IV_BYTES - TAG_BYTES})
+     * @throws IllegalArgumentException when {@code length < IV_BYTES + TAG_BYTES}
+     */
     public static long plainLength(long length) {
+        if (length < IV_BYTES + TAG_BYTES) {
+            throw new IllegalArgumentException("Segment length must be at least " + (IV_BYTES + TAG_BYTES) + ": " + length);
+        }
         return length - IV_BYTES - TAG_BYTES;
+    }
+
+    private static SecretKeySpec aes256Key(byte[] key) {
+        Objects.requireNonNull(key, "key");
+        if (key.length != KEY_BYTES) {
+            throw SegmentException.cipherFailed(new InvalidKeyException("AES-256 requires a " + KEY_BYTES + "-byte key, got " + key.length));
+        }
+        return new SecretKeySpec(key, "AES");
     }
 
     private static byte[] additionalData(String storageKey, long number, boolean last) {

@@ -9,6 +9,7 @@ import java.nio.file.AccessDeniedException;
 import java.nio.file.FileStore;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
+import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.nio.file.attribute.AclEntry;
 import java.nio.file.attribute.AclEntryFlag;
@@ -27,9 +28,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 
-import lombok.AccessLevel;
 import lombok.Getter;
-import lombok.NoArgsConstructor;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -55,8 +54,10 @@ import org.jspecify.annotations.Nullable;
  *
  * <p>Both ways of learning the owner make a short-lived probe file. The caller names the start of its name.
  */
-@NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class OwnerOnly {
+    private OwnerOnly() {
+    }
+
     /** The means a file store has to say who may use a path. */
     public enum Kind {
         /** Permission bits. */
@@ -95,6 +96,7 @@ public final class OwnerOnly {
         @Serial
         private static final long serialVersionUID = 1L;
 
+        /** What is wrong with the refused path. */
         private final Problem problem;
 
         private RefusedException(Problem problem, Path path, @Nullable Throwable cause) {
@@ -116,33 +118,48 @@ public final class OwnerOnly {
     }
 
     /**
-     * What the file store of the path (or of the nearest folder above it that exists) offers to say who may use a path: permission bits first, then an access list.
+     * Returns what the file store of {@code path} (or of the nearest existing ancestor above it, climbing past dangling links)
+     * offers to say who may use a path: permission bits first, then an access list.
      *
-     * @return empty when the file store has neither, so a folder or file private to its owner cannot be made there
+     * @param path the path whose file store is inspected
+     * @return the access mechanism offered by the file store, or empty when it has neither
+     * @throws IOException when the file store cannot be determined
      */
     public static Optional<Kind> kindOf(Path path) throws IOException {
+        Objects.requireNonNull(path, "path");
         // Absolute: the parent of a relative path of one name is null, which would end the walk before the current folder.
-        Path existing = path.toAbsolutePath();
-        while (existing.getParent() != null && !Files.exists(existing, LinkOption.NOFOLLOW_LINKS)) {
-            existing = existing.getParent();
+        Path candidate = path.toAbsolutePath();
+        while (true) {
+            if (Files.exists(candidate) || candidate.getParent() == null) {
+                try {
+                    FileStore store = Files.getFileStore(candidate);
+                    if (store.supportsFileAttributeView(POSIX_VIEW)) {
+                        return Optional.of(Kind.POSIX);
+                    }
+                    if (store.supportsFileAttributeView(ACL_VIEW)) {
+                        return Optional.of(Kind.ACL);
+                    }
+                    return Optional.empty();
+                } catch (NoSuchFileException gone) {
+                    if (candidate.getParent() == null) {
+                        throw gone;
+                    }
+                }
+            }
+            candidate = candidate.getParent();
         }
-        FileStore store = Files.getFileStore(existing);
-        if (store.supportsFileAttributeView(POSIX_VIEW)) {
-            return Optional.of(Kind.POSIX);
-        }
-        if (store.supportsFileAttributeView(ACL_VIEW)) {
-            return Optional.of(Kind.ACL);
-        }
-        return Optional.empty();
     }
 
     /**
-     * The principal the file system gives as the owner of a file this process creates in the nearest folder of {@code path} that exists (which is the folder the caller is about to
+     * Returns the principal the file system gives as the owner of a file this process creates in the nearest folder of {@code path} that exists (which is the folder the caller is about to
      * create in): an empty probe file is made there, its owner read and the probe deleted. Only an access list needs it; permission bits name no account. For a relative path the folders
      * above it include the current folder and those above that, so the probe may be made, and deleted again, in the current folder.
      *
+     * @param path the target path whose nearest existing parent folder is probed
      * @param probeFilePrefix the start of the probe file's name
+     * @return the owner principal assigned to newly created files
      * @throws OwnerUnknownException when no folder of the path exists
+     * @throws IOException when creating, reading or deleting the probe file fails
      */
     public static UserPrincipal ownerOfNewFiles(Path path, String probeFilePrefix) throws IOException {
         Objects.requireNonNull(probeFilePrefix, "probeFilePrefix");
@@ -162,9 +179,11 @@ public final class OwnerOnly {
     }
 
     /**
-     * What a new folder is created with: {@code rwx------}, or an access list with full control for {@code owner} that the folder's contents inherit.
+     * Returns the creation attribute for a new private folder: {@code rwx------}, or an access list with full control for {@code owner} that the folder's contents inherit.
      *
-     * @param owner the owner of an access list (ignored for permission bits, and may then be null)
+     * @param kind the file store's access-control mechanism
+     * @param owner the owner of an access list (ignored for permission bits, and may then be {@code null})
+     * @return the {@link FileAttribute} to pass when creating the folder
      */
     public static FileAttribute<?> folderAccess(Kind kind, @Nullable UserPrincipal owner) {
         return switch (kind) {
@@ -174,9 +193,11 @@ public final class OwnerOnly {
     }
 
     /**
-     * What a new file is created with: {@code rw-------}, or an access list with full control for {@code owner}.
+     * Returns the creation attribute for a new private file: {@code rw-------}, or an access list with full control for {@code owner}.
      *
-     * @param owner the owner of an access list (ignored for permission bits, and may then be null)
+     * @param kind the file store's access-control mechanism
+     * @param owner the owner of an access list (ignored for permission bits, and may then be {@code null})
+     * @return the {@link FileAttribute} to pass when creating the file
      */
     public static FileAttribute<?> fileAccess(Kind kind, @Nullable UserPrincipal owner) {
         return switch (kind) {
@@ -197,9 +218,11 @@ public final class OwnerOnly {
     /**
      * Refuses the folder unless it is private, after setting it back to private where this user can.
      *
+     * @param folder the folder to verify
      * @param probeFilePrefix the start of the name of the probe file that is made in the folder to learn the user
      * @throws RefusedException when the folder must not be used
      * @throws java.nio.file.NoSuchFileException when the path is not there
+     * @throws IOException when reading or updating attributes fails
      */
     public static void requireFolder(Path folder, String probeFilePrefix) throws IOException {
         require(folder, true, probeFilePrefix);
@@ -208,8 +231,11 @@ public final class OwnerOnly {
     /**
      * {@link #requireFolder} for a file; the probe file is made beside it.
      *
+     * @param file the file to verify
+     * @param probeFilePrefix the start of the name of the probe file that is made beside the file to learn the user
      * @throws RefusedException when the file must not be used
      * @throws java.nio.file.NoSuchFileException when the path is not there
+     * @throws IOException when reading or updating attributes fails
      */
     public static void requireFile(Path file, String probeFilePrefix) throws IOException {
         require(file, false, probeFilePrefix);

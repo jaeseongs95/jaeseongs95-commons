@@ -5,9 +5,6 @@ package io.github.jaeseongs95.commons.crypto;
 
 import java.util.Arrays;
 
-import lombok.AccessLevel;
-import lombok.NoArgsConstructor;
-
 import io.github.jaeseongs95.commons.base.Digests;
 
 /**
@@ -16,12 +13,19 @@ import io.github.jaeseongs95.commons.base.Digests;
  * from any other. Only the CR of a CR LF pair is dropped: a lone CR is a character of the text and stays, so a stray one still changes the digest. It is for text (UTF-8), where the
  * bytes 0x0D 0x0A never occur inside another character; a binary file is digested with {@link Digests} as it is.
  */
-@NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class TextDigests {
     private static final byte CR = '\r';
     private static final byte LF = '\n';
 
-    /** The bytes with each CR LF pair replaced by its LF; the argument is not changed. */
+    private TextDigests() {
+    }
+
+    /**
+     * Returns a copy of {@code bytes} with each CR LF pair replaced by LF; the argument is not modified.
+     *
+     * @param bytes the UTF-8 text bytes to normalize
+     * @return a new byte array with CRLF line endings normalized to LF
+     */
     public static byte[] withLfLineEnds(byte[] bytes) {
         byte[] out = new byte[bytes.length];
         int length = 0;
@@ -34,14 +38,21 @@ public final class TextDigests {
         return length == out.length ? out : Arrays.copyOf(out, length);
     }
 
-    /** The SHA-256 of the text's bytes with LF line ends, in lower-case hex. */
+    /**
+     * Computes the lower-case hex SHA-256 digest of {@code textBytes} after normalizing CRLF line endings to LF.
+     *
+     * @param textBytes the UTF-8 text bytes
+     * @return the lower-case hexadecimal SHA-256 digest
+     */
     public static String sha256Hex(byte[] textBytes) {
         return Digests.sha256Hex(withLfLineEnds(textBytes));
     }
 
     /**
-     * The digest a quoted span cites for the file it quotes: {@code sha256:} and {@link #sha256Hex}. The tool that writes the span and the reader that checks it against
-     * the installed file both ask here, so a file that a checkout wrote with CRLF line ends is the file that was cited.
+     * Computes the citation digest ({@code sha256:} followed by {@link #sha256Hex}) for a quoted text file.
+     *
+     * @param textBytes the UTF-8 text bytes
+     * @return the {@code sha256:}-prefixed LF-normalized digest
      */
     public static String citationDigest(byte[] textBytes) {
         return "sha256:" + sha256Hex(textBytes);

@@ -6,13 +6,23 @@ package io.github.jaeseongs95.commons.crypto;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import java.nio.ByteBuffer;
+import java.security.InvalidKeyException;
 import java.security.SecureRandom;
 import java.util.Arrays;
 
+import javax.crypto.AEADBadTagException;
+
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+
+import io.github.jaeseongs95.commons.test.VeridgerCase;
+import io.github.jaeseongs95.commons.test.VeridgerKind;
 
 /**
  * One segment of an encrypted file, with the real JDK cipher.
@@ -28,6 +38,7 @@ import org.junit.jupiter.api.Test;
  * s7  round trip          plain bytes of 0, 1 and the largest chunk (262144 bytes) come back
  * </pre>
  */
+@VeridgerKind("SEC")
 class SegmentCipherTest {
     private static final String STORAGE_KEY = "0123456789abcdef0123456789abcdef";
     private static final int KEY_BYTES = 32;
@@ -58,6 +69,9 @@ class SegmentCipherTest {
         SegmentException failure = assertThrows(SegmentException.class, open::run);
         assertEquals(SegmentFailure.CORRUPTED, failure.failure());
         assertEquals(reason, failure.reason());
+        if ("segment-tag".equals(reason)) {
+            assertInstanceOf(AEADBadTagException.class, failure.getCause());
+        }
     }
 
     @Test
@@ -138,6 +152,35 @@ class SegmentCipherTest {
             byte[] segment = cipher.seal(key, STORAGE_KEY, 7, false, plain);
             assertEquals(SegmentCipher.OVERHEAD + length, segment.length);
             assertArrayEquals(plain, cipher.open(key, STORAGE_KEY, 7, false, body(segment)), "length " + length);
+        }
+    }
+
+    @ParameterizedTest
+    @VeridgerCase("CF-TC-SEC-0009")
+    @ValueSource(ints = {0, 16, 24, 31, 33})
+    void nonAes256KeyLengthsFailWithCipherFailedAndInvalidKeyCause(int length) {
+        byte[] wrongKey = new byte[length];
+        byte[] body = new byte[SegmentCipher.IV_BYTES + SegmentCipher.TAG_BYTES];
+
+        SegmentException onSeal = assertThrows(SegmentException.class, () -> cipher.seal(wrongKey, STORAGE_KEY, 0, false, new byte[1]));
+        assertEquals(SegmentFailure.CIPHER_FAILED, onSeal.failure());
+        assertNull(onSeal.reason());
+        assertInstanceOf(InvalidKeyException.class, onSeal.getCause());
+
+        SegmentException onOpen = assertThrows(SegmentException.class, () -> cipher.open(wrongKey, STORAGE_KEY, 0, false, body));
+        assertEquals(SegmentFailure.CIPHER_FAILED, onOpen.failure());
+        assertNull(onOpen.reason());
+        assertInstanceOf(InvalidKeyException.class, onOpen.getCause());
+    }
+
+    @Test
+    void plainLengthValidatesMinimumOverhead() {
+        assertEquals(0L, SegmentCipher.plainLength(SegmentCipher.IV_BYTES + SegmentCipher.TAG_BYTES));
+        assertEquals(100L, SegmentCipher.plainLength(100L + SegmentCipher.IV_BYTES + SegmentCipher.TAG_BYTES));
+        assertEquals(Long.MAX_VALUE - SegmentCipher.IV_BYTES - SegmentCipher.TAG_BYTES, SegmentCipher.plainLength(Long.MAX_VALUE));
+
+        for (long invalid : new long[] {27L, 0L, -1L, Long.MIN_VALUE}) {
+            assertThrows(IllegalArgumentException.class, () -> SegmentCipher.plainLength(invalid), "length " + invalid);
         }
     }
 

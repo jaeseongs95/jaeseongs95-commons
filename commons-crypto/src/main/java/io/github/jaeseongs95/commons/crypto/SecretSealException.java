@@ -4,6 +4,7 @@
 package io.github.jaeseongs95.commons.crypto;
 
 import java.io.Serial;
+import java.util.Objects;
 
 import lombok.Getter;
 import org.jspecify.annotations.Nullable;
@@ -13,16 +14,29 @@ public final class SecretSealException extends RuntimeException {
     @Serial
     private static final long serialVersionUID = 1L;
 
-    /** SECRET_KEY_UNAVAILABLE or SECRET_UNREADABLE. */
+    /** Why sealing or opening failed. */
     @Getter
-    private final String code;
+    private final SecretSealFailure failure;
 
-    public SecretSealException(String code, @Nullable Throwable cause) {
-        super(code, cause);
-        this.code = code;
+    /**
+     * Creates an exception for the given sealing failure and underlying cause.
+     *
+     * @param failure the structured reason for the failure
+     * @param cause the underlying cause, or {@code null}
+     * @throws NullPointerException when {@code failure} is {@code null}
+     */
+    public SecretSealException(SecretSealFailure failure, @Nullable Throwable cause) {
+        super(Objects.requireNonNull(failure, "failure").name(), cause);
+        this.failure = failure;
     }
 
-    public SecretSealException(String code) {
-        this(code, null);
+    /**
+     * Creates an exception for the given sealing failure without an underlying cause.
+     *
+     * @param failure the structured reason for the failure
+     * @throws NullPointerException when {@code failure} is {@code null}
+     */
+    public SecretSealException(SecretSealFailure failure) {
+        this(failure, null);
     }
 }

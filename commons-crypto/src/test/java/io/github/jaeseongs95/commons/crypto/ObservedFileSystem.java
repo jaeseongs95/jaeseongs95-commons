@@ -38,7 +38,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.CopyOnWriteArrayList;
-import java.util.function.UnaryOperator;
 
 import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
@@ -47,8 +46,8 @@ import org.jspecify.annotations.NonNull;
 /**
  * A file system with moments a test can use, over a real one: production code runs against the files of that one, and nothing changes but what a test asks for.
  *
- * <p>At the moment bytes are about to reach a file it records what that file looked like on disk (its size and whether only its owner may open it), and it knows which files are open
- * through it. Each is taken at the instant itself and not by polling, so a test has no timing of its own.
+ * <p>At the moment bytes are about to reach a file it records what that file looked like on disk (its size and whether only its owner may open it).
+ * Each observation is taken at the instant itself and not by polling, so a test has no timing of its own.
  */
 public final class ObservedFileSystem {
     record Observation(String file, long sizeBefore, boolean ownerOnly, String access) {
@@ -58,9 +57,7 @@ public final class ObservedFileSystem {
     private final Wrapper wrapper = new Wrapper();
     private final Provider provider = new Provider();
     private final List<Observation> observations = new CopyOnWriteArrayList<>();
-    private final List<String> open = new CopyOnWriteArrayList<>();
     private volatile boolean hardLinks = true;
-    private volatile UnaryOperator<BasicFileAttributes> seenAttributes = UnaryOperator.identity();
 
     public ObservedFileSystem(FileSystem real) {
         this.real = real;
@@ -73,16 +70,6 @@ public final class ObservedFileSystem {
 
     List<Observation> observations() {
         return List.copyOf(observations);
-    }
-
-    /** From now on every file's attributes are what {@code seen} makes of the real ones, as on a file system that keeps less of them. */
-    public void attributesSeenAs(UnaryOperator<BasicFileAttributes> seen) {
-        seenAttributes = seen;
-    }
-
-    /** The files opened through this file system and not closed yet, by name. */
-    public List<String> open() {
-        return List.copyOf(open);
     }
 
     public Path wrap(Path path) {
@@ -288,19 +275,14 @@ public final class ObservedFileSystem {
 
             @Override
             public void close() throws IOException {
-                if (channel.isOpen()) {
-                    channel.close();
-                    open.remove(file.getFileName().toString());
-                }
+                channel.close();
             }
         }
 
         @Override
         public SeekableByteChannel newByteChannel(Path path, Set<? extends OpenOption> options, FileAttribute<?>... attributes) throws IOException {
             Path file = unwrap(path);
-            ObservedChannel channel = new ObservedChannel(file, delegate().newByteChannel(file, options, attributes));
-            open.add(file.getFileName().toString());
-            return channel;
+            return new ObservedChannel(file, delegate().newByteChannel(file, options, attributes));
         }
 
         @Override
@@ -400,7 +382,7 @@ public final class ObservedFileSystem {
 
         @Override
         public <A extends BasicFileAttributes> A readAttributes(Path path, Class<A> type, LinkOption... options) throws IOException {
-            return type.cast(seenAttributes.apply(delegate().readAttributes(unwrap(path), type, options)));
+            return delegate().readAttributes(unwrap(path), type, options);
         }
 
         @Override

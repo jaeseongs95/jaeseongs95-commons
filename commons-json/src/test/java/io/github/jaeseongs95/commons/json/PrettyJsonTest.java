@@ -4,14 +4,43 @@
 package io.github.jaeseongs95.commons.json;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.Callable;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 
 import org.junit.jupiter.api.Test;
+import tools.jackson.databind.JsonNode;
 
 /** The committed form: two spaces, no space before a colon, an empty container on one line, a final newline. */
 class PrettyJsonTest {
+    private static final String EXPECTED = "{\n  \"a\": 1,\n  \"b\": [\n    true,\n    null\n  ],\n  \"c\": {},\n  \"d\": []\n}\n";
+
     @Test
     void aDocumentHasTheCommittedForm() {
-        assertEquals("{\n  \"a\": 1,\n  \"b\": [\n    true,\n    null\n  ],\n  \"c\": {},\n  \"d\": []\n}\n",
-                PrettyJson.text(Json.MAPPER.readTree("{\"a\":1,\"b\":[true,null],\"c\":{},\"d\":[]}")));
+        assertEquals(EXPECTED, PrettyJson.text(Json.MAPPER.readTree("{\"a\":1,\"b\":[true,null],\"c\":{},\"d\":[]}")));
+        assertThrows(NullPointerException.class, () -> PrettyJson.text(null));
+    }
+
+    @Test
+    void repeatedAndConcurrentCallsShareTheWriterCleanly() throws Exception {
+        JsonNode node = Json.MAPPER.readTree("{\"a\":1,\"b\":[true,null],\"c\":{},\"d\":[]}");
+        for (int i = 0; i < 10; i++) {
+            assertEquals(EXPECTED, PrettyJson.text(node));
+        }
+        int threads = 8;
+        try (ExecutorService pool = Executors.newFixedThreadPool(threads)) {
+            List<Callable<String>> tasks = new ArrayList<>();
+            for (int i = 0; i < threads * 4; i++) {
+                tasks.add(() -> PrettyJson.text(node));
+            }
+            for (Future<String> future : pool.invokeAll(tasks)) {
+                assertEquals(EXPECTED, future.get());
+            }
+        }
     }
 }

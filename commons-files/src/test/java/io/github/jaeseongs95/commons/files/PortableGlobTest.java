@@ -98,9 +98,27 @@ class PortableGlobTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"a\\", "[abc", "{a,b", "{a,{b}}", "[a/b]", "[z-a]", "[a-"})
+    @ValueSource(strings = {"a\\", "[abc", "{a,b", "{a,{b}}", "[a/b]", "[.-/]", "[z-a]", "[a-"})
     void aMalformedGlobIsRefusedLikeTheJdkDoes(String glob) {
         assertThrows(PatternSyntaxException.class, () -> PortableGlob.compile(glob));
+    }
+
+    @Test
+    void rangeEndMetacharactersAreEscapedInsteadOfCorruptingTheClass() {
+        assertTrue(matches("[A-\\]", "A"));
+        assertTrue(matches("[A-\\]", "["));
+        assertTrue(matches("[A-\\]", "\\"));
+        assertFalse(matches("[A-\\]", "a"));
+
+        assertTrue(matches("[A-[]", "A"));
+        assertTrue(matches("[A-[]", "Z"));
+        assertTrue(matches("[A-[]", "["));
+        assertFalse(matches("[A-[]", "\\"));
+
+        assertTrue(matches("[$-&&]", "$"));
+        assertTrue(matches("[$-&&]", "%"));
+        assertTrue(matches("[$-&&]", "&"));
+        assertFalse(matches("[$-&&]", "'"));
     }
 
     @Test

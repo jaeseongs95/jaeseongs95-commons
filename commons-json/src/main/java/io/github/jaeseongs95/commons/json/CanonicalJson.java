@@ -12,11 +12,10 @@ import java.util.Base64;
 import java.util.Collections;
 import java.util.HexFormat;
 import java.util.List;
+import java.util.Objects;
 
 import io.github.jaeseongs95.commons.base.Digests;
 import io.github.jaeseongs95.commons.base.SecretValue;
-import lombok.AccessLevel;
-import lombok.NoArgsConstructor;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.node.ObjectNode;
 
@@ -25,29 +24,84 @@ import tools.jackson.databind.node.ObjectNode;
  * fixed by this specification: control characters as lower-case {@code \}{@code u00xx}, numbers in the shortest
  * form of ECMA-262 Number::toString.
  */
-@NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class CanonicalJson {
-    /** The canonical text of the value; a number that is not finite, or a node that is no JSON value, throws {@link IllegalArgumentException}. */
+    private CanonicalJson() {
+    }
+
+    /**
+     * Serializes a JSON node into its canonical text form.
+     *
+     * @param value the JSON value to serialize
+     * @return the canonical JSON representation of {@code value}
+     * @throws NullPointerException when {@code value} is {@code null}
+     * @throws IllegalArgumentException when {@code value} contains a non-finite number or a node that is not a JSON value
+     */
     public static String of(JsonNode value) {
+        Objects.requireNonNull(value, "value");
         StringBuilder out = new StringBuilder();
         write(value, out);
         return out.toString();
     }
 
-    /** {@code sha256:} and the hex digest of the canonical form. */
+    /**
+     * Computes {@code sha256:} followed by the lower-case hex SHA-256 digest of the canonical form.
+     *
+     * @param value the JSON value to digest
+     * @return the prefixed SHA-256 digest of {@code value}
+     * @throws NullPointerException when {@code value} is {@code null}
+     * @throws IllegalArgumentException when {@code value} cannot be serialized canonically
+     */
     public static String digest(JsonNode value) {
         return "sha256:" + Digests.sha256Hex(of(value));
     }
 
-    /** The {@code integrityToken} of a signed document: HMAC-SHA256, base64url without padding, of the canonical form without that token. */
-    public static String integrityToken(JsonNode document, byte[] key) {
-        ObjectNode unsigned = ((ObjectNode) document).deepCopy();
-        unsigned.remove("integrityToken");
-        return Base64.getUrlEncoder().withoutPadding().encodeToString(Digests.hmacSha256(key, of(unsigned).getBytes(StandardCharsets.UTF_8)));
+    /**
+     * Computes the HMAC-SHA256 of the canonical form of {@code document} (encoded as base64url without padding), optionally excluding top-level fields
+     * without mutating {@code document}.
+     *
+     * @param document the JSON object to authenticate
+     * @param key the non-empty HMAC key bytes
+     * @param excludedFields top-level field names to omit from the canonical representation
+     * @return the base64url-encoded HMAC-SHA256 tag without padding
+     * @throws NullPointerException when {@code document}, {@code key}, {@code excludedFields}, or any element of {@code excludedFields} is {@code null}
+     * @throws IllegalArgumentException when {@code key} is empty or {@code document} cannot be serialized canonically
+     */
+    public static String hmacSha256(ObjectNode document, byte[] key, String... excludedFields) {
+        Objects.requireNonNull(document, "document");
+        Objects.requireNonNull(key, "key");
+        Objects.requireNonNull(excludedFields, "excludedFields");
+        for (String field : excludedFields) {
+            Objects.requireNonNull(field, "excludedFields element");
+        }
+        ObjectNode target = document;
+        if (excludedFields.length > 0) {
+            target = document.deepCopy();
+            for (String field : excludedFields) {
+                target.remove(field);
+            }
+        }
+        return Base64.getUrlEncoder().withoutPadding().encodeToString(Digests.hmacSha256(key, of(target).getBytes(StandardCharsets.UTF_8)));
     }
 
-    /** The same under a key that is held as base64url text in a {@link SecretValue} (a stored signing key, for example): the decoded key lives only for this call and is cleared at its end. */
-    public static String integrityToken(JsonNode document, SecretValue encodedKey) {
+    /**
+     * Computes the HMAC-SHA256 of the canonical form of {@code document} under a base64url-encoded key stored in a {@link SecretValue},
+     * optionally excluding top-level fields without mutating {@code document}. The decoded key lives only for this call and is cleared before returning.
+     *
+     * @param document the JSON object to authenticate
+     * @param encodedKey the secret holding the base64url-encoded HMAC key
+     * @param excludedFields top-level field names to omit from the canonical representation
+     * @return the base64url-encoded HMAC-SHA256 tag without padding
+     * @throws NullPointerException when {@code document}, {@code encodedKey}, {@code excludedFields}, or any element of {@code excludedFields} is {@code null}
+     * @throws IllegalStateException when {@code encodedKey} has been destroyed
+     * @throws IllegalArgumentException when {@code encodedKey} is not valid base64url, decodes to empty bytes, or {@code document} cannot be serialized canonically
+     */
+    public static String hmacSha256(ObjectNode document, SecretValue encodedKey, String... excludedFields) {
+        Objects.requireNonNull(document, "document");
+        Objects.requireNonNull(encodedKey, "encodedKey");
+        Objects.requireNonNull(excludedFields, "excludedFields");
+        for (String field : excludedFields) {
+            Objects.requireNonNull(field, "excludedFields element");
+        }
         byte[] encoded = encodedKey.revealBytes();
         byte[] key;
         try {
@@ -56,7 +110,7 @@ public final class CanonicalJson {
             SecretValue.clear(encoded);
         }
         try {
-            return integrityToken(document, key);
+            return hmacSha256(document, key, excludedFields);
         } finally {
             SecretValue.clear(key);
         }
@@ -101,8 +155,16 @@ public final class CanonicalJson {
         }
     }
 
-    /** ECMAScript number-to-string of the double this number denotes (ECMA-262 Number::toString): integers past 2^53 round to the double. */
+    /**
+     * Formats a number using ECMAScript {@code Number::toString} semantics (ECMA-262): integers past 2^53 round to the nearest IEEE-754 double.
+     *
+     * @param value the decimal number to format
+     * @return the canonical ECMAScript string representation of {@code value}
+     * @throws NullPointerException when {@code value} is {@code null}
+     * @throws IllegalArgumentException when {@code value} converts to a non-finite double
+     */
     public static String number(BigDecimal value) {
+        Objects.requireNonNull(value, "value");
         double number = value.doubleValue();
         if (Double.isNaN(number) || Double.isInfinite(number)) {
             throw new IllegalArgumentException("non-finite number");

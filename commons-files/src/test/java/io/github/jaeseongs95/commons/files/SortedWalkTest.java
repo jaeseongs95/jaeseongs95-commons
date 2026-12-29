@@ -23,13 +23,17 @@ import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+import io.github.jaeseongs95.commons.test.LinkFixtures;
 import io.github.jaeseongs95.commons.test.PathNames;
+import io.github.jaeseongs95.commons.test.VeridgerCase;
+import io.github.jaeseongs95.commons.test.VeridgerKind;
 
 /**
  * A sorted walk reads the entries of a folder in the order of their names, the same on every file system: the bytes it may hash and the files it may count are spent in that
  * order, so the same folder must not be read to another end on another platform.
  */
 @NullMarked
+@VeridgerKind("SEC")
 class SortedWalkTest {
     @TempDir
     Path work;
@@ -165,4 +169,67 @@ class SortedWalkTest {
         assertEquals(List.of("B.txt", "C.txt", "a.txt"), terminated);
     }
 
+    @Test
+    @VeridgerCase("CF-TC-SEC-0007")
+    void directoryLinksToExternalAndCyclicTargetsAreVisitedAsFilesAndNeverDescended() throws IOException {
+        Path root = Files.createDirectory(work.resolve("root"));
+        Path external = Files.createDirectory(work.resolve("external"));
+        Files.writeString(external.resolve("secret.txt"), "outside", StandardCharsets.UTF_8);
+        Files.writeString(root.resolve("a.txt"), "a", StandardCharsets.UTF_8);
+
+        Path extLink = root.resolve("ext-link");
+        Path cycleLink = root.resolve("loop-link");
+        LinkFixtures.directoryLink(extLink, external);
+        LinkFixtures.directoryLink(cycleLink, root);
+        try {
+            Recording walk = new Recording(root);
+            SortedWalk.walk(root, walk);
+            assertEquals(List.of("pre .", "file a.txt", "file ext-link", "file loop-link", "post ."), walk.events);
+
+            Recording direct = new Recording(extLink);
+            SortedWalk.walk(extLink, direct);
+            assertEquals(List.of("file ."), direct.events, "starting directly at a directory link does not descend");
+        } finally {
+            Files.deleteIfExists(cycleLink);
+            Files.deleteIfExists(extLink);
+        }
+    }
+
+    @Test
+    void junctionsToExternalAndCyclicTargetsAreVisitedAsFilesAndNeverDescended() throws IOException {
+        Path root = Files.createDirectory(work.resolve("jroot"));
+        Path external = Files.createDirectory(work.resolve("jext"));
+        Files.writeString(external.resolve("secret.txt"), "outside", StandardCharsets.UTF_8);
+        Files.writeString(root.resolve("a.txt"), "a", StandardCharsets.UTF_8);
+
+        Path extJunction = LinkFixtures.junction(root.resolve("ext-j"), external);
+        Path cycleJunction = LinkFixtures.junction(root.resolve("loop-j"), root);
+        try {
+            Recording walk = new Recording(root);
+            SortedWalk.walk(root, walk);
+            assertEquals(List.of("pre .", "file a.txt", "file ext-j", "file loop-j", "post ."), walk.events);
+        } finally {
+            Files.deleteIfExists(cycleJunction);
+            Files.deleteIfExists(extJunction);
+        }
+    }
+
+    @Test
+    void symbolicLinksToExternalAndCyclicFoldersAreVisitedAsFilesAndNeverDescended() throws IOException {
+        Path root = Files.createDirectory(work.resolve("sroot"));
+        Path external = Files.createDirectory(work.resolve("sext"));
+        Files.writeString(external.resolve("secret.txt"), "outside", StandardCharsets.UTF_8);
+        Files.writeString(root.resolve("a.txt"), "a", StandardCharsets.UTF_8);
+
+        Path extSym = LinkFixtures.symbolicLink(root.resolve("ext-s"), external);
+        Path cycleSym = LinkFixtures.symbolicLink(root.resolve("loop-s"), root);
+        try {
+            Recording walk = new Recording(root);
+            SortedWalk.walk(root, walk);
+            assertEquals(List.of("pre .", "file a.txt", "file ext-s", "file loop-s", "post ."), walk.events);
+        } finally {
+            Files.deleteIfExists(cycleSym);
+            Files.deleteIfExists(extSym);
+        }
+    }
 }

@@ -16,29 +16,47 @@ import java.util.Set;
 import java.util.function.UnaryOperator;
 
 import org.jspecify.annotations.Nullable;
-import lombok.AccessLevel;
-import lombok.NoArgsConstructor;
 
 /**
  * Deeply snapshots mutable containers (maps, lists, sets, other collections and arrays) into unmodifiable views while preserving
  * insertion order and {@code null} elements or values. Pure JDK so domain types can enforce immutability without framework imports.
  */
-@NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class FrozenValues {
+    private FrozenValues() {
+    }
+
     /**
      * Deeply freezes {@code value}, applying {@code transform} before container inspection so boundary layers can convert
      * library-specific mutable trees (such as JSON nodes) into standard collections or scalars.
+     *
+     * @param value the value to snapshot, or {@code null}
+     * @param transform an operator applied repeatedly until stable before freezing containers
+     * @return the deeply unmodifiable snapshot, or {@code null} when {@code value} is {@code null} or transforms to {@code null}
+     * @throws IllegalArgumentException when {@code value} contains a cyclic container or {@code transform} cycles
      */
     public static @Nullable Object freeze(@Nullable Object value, UnaryOperator<@Nullable Object> transform) {
         return freeze(value, transform, new IdentityHashMap<>());
     }
 
-    /** Deeply freezes a string-keyed map, preserving {@code null} input as {@code null} and keeping entry order and {@code null} values. */
+    /**
+     * Deeply freezes a string-keyed map, preserving {@code null} input as {@code null} and keeping entry order and {@code null} values.
+     *
+     * @param values the map to snapshot, or {@code null}
+     * @return an unmodifiable deep snapshot of {@code values}, or {@code null} when {@code values} is {@code null}
+     * @throws IllegalArgumentException when a nested container cycles
+     */
     public static @Nullable Map<String, @Nullable Object> freezeMap(@Nullable Map<String, ?> values) {
         return freezeMap(values, UnaryOperator.identity());
     }
 
-    /** Deeply freezes a string-keyed map using {@code transform} for non-JDK values; {@code null} input stays {@code null}. */
+    /**
+     * Deeply freezes a string-keyed map using {@code transform} for non-JDK values; {@code null} input stays {@code null}.
+     *
+     * @param values the map to snapshot, or {@code null}
+     * @param transform an operator applied before inspecting each nested value
+     * @return an unmodifiable deep snapshot of {@code values}, or {@code null} when {@code values} is {@code null}
+     * @throws IllegalArgumentException when a nested container or {@code transform} cycles
+     */
     public static @Nullable Map<String, @Nullable Object> freezeMap(@Nullable Map<String, ?> values, UnaryOperator<@Nullable Object> transform) {
         if (values == null) {
             return null;

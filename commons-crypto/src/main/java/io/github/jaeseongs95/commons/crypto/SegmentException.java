@@ -30,7 +30,11 @@ public final class SegmentException extends RuntimeException {
     }
 
     static SegmentException corrupted(String reason) {
-        return new SegmentException(SegmentFailure.CORRUPTED, reason, null);
+        return corrupted(reason, null);
+    }
+
+    static SegmentException corrupted(String reason, @Nullable Throwable cause) {
+        return new SegmentException(SegmentFailure.CORRUPTED, reason, cause);
     }
 
     static SegmentException cipherFailed(Throwable cause) {

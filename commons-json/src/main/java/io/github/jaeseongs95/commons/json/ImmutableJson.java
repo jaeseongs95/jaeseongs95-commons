@@ -7,8 +7,6 @@ import java.util.Map;
 
 import io.github.jaeseongs95.commons.base.FrozenValues;
 import org.jspecify.annotations.Nullable;
-import lombok.AccessLevel;
-import lombok.NoArgsConstructor;
 import tools.jackson.core.JsonParser;
 import tools.jackson.databind.DeserializationContext;
 import tools.jackson.databind.JavaType;
@@ -21,7 +19,6 @@ import tools.jackson.databind.module.SimpleModule;
  * Deeply freezes JSON-compatible values, converting mutable Jackson trees ({@link JsonNode}) into unmodifiable maps, lists and scalars
  * so callers cannot mutate snapshots through either original references or returned values.
  */
-@NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class ImmutableJson {
     /** Jackson's own conversion of a tree to maps, lists and scalars, with one difference: bytes stay what they are in JSON, a base64 text. */
     private static final JsonMapper PLAIN_VALUES = JsonMapper.builder().addModule(new SimpleModule().addDeserializer(Object.class, new UntypedObjectDeserializer((JavaType) null, null) {
@@ -32,12 +29,27 @@ public final class ImmutableJson {
         }
     })).build();
 
-    /** Deeply freezes {@code value}, converting {@link JsonNode} trees and mutable JDK containers into immutable structures. */
+    private ImmutableJson() {
+    }
+
+    /**
+     * Deeply freezes {@code value}, converting {@link JsonNode} trees and mutable JDK containers into immutable structures.
+     *
+     * @param value the value to freeze, or {@code null}
+     * @return the deeply unmodifiable snapshot, or {@code null} when {@code value} is {@code null} or a missing node
+     * @throws IllegalArgumentException when a nested container cycles
+     */
     public static @Nullable Object freeze(@Nullable Object value) {
         return FrozenValues.freeze(value, ImmutableJson::unwrapJsonNode);
     }
 
-    /** Deeply freezes a string-keyed map, preserving {@code null} input as {@code null}, entry insertion order and {@code null} values. */
+    /**
+     * Deeply freezes a string-keyed map, preserving {@code null} input as {@code null}, entry insertion order and {@code null} values.
+     *
+     * @param values the map to freeze, or {@code null}
+     * @return an unmodifiable deep snapshot of {@code values}, or {@code null} when {@code values} is {@code null}
+     * @throws IllegalArgumentException when a nested container cycles
+     */
     public static @Nullable Map<String, @Nullable Object> freezeMap(@Nullable Map<String, ?> values) {
         return FrozenValues.freezeMap(values, ImmutableJson::unwrapJsonNode);
     }
