@@ -186,7 +186,8 @@ public final class OwnerOnly {
     }
 
     private static AclEntry fullControl(@Nullable UserPrincipal principal, boolean inheritable) {
-        AclEntry.Builder entry = AclEntry.newBuilder().setType(AclEntryType.ALLOW).setPrincipal(principal).setPermissions(EnumSet.allOf(AclEntryPermission.class));
+        UserPrincipal owner = Objects.requireNonNull(principal, "owner");
+        AclEntry.Builder entry = AclEntry.newBuilder().setType(AclEntryType.ALLOW).setPrincipal(owner).setPermissions(EnumSet.allOf(AclEntryPermission.class));
         if (inheritable) {
             entry.setFlags(AclEntryFlag.FILE_INHERIT, AclEntryFlag.DIRECTORY_INHERIT);
         }
@@ -242,7 +243,7 @@ public final class OwnerOnly {
         }
         UserPrincipal owner = Files.getOwner(path, LinkOption.NOFOLLOW_LINKS);
         if (Files.getFileStore(path).supportsFileAttributeView(POSIX_VIEW)) {
-            if (!isUser(owner, path, folder, probeFilePrefix)) {
+            if (isAnotherOwner(owner, path, folder, probeFilePrefix)) {
                 return Optional.of(Problem.NOT_OWNER);
             }
             Set<PosixFilePermission> bits = posix(path).readAttributes().permissions();
@@ -251,7 +252,7 @@ public final class OwnerOnly {
         if (!Files.getFileStore(path).supportsFileAttributeView(ACL_VIEW)) {
             return Optional.of(Problem.UNSUPPORTED);
         }
-        if (!isUser(owner, path, folder, probeFilePrefix)) {
+        if (isAnotherOwner(owner, path, folder, probeFilePrefix)) {
             return Optional.of(Problem.NOT_OWNER);
         }
         List<AclEntry> allowed = acl(path).getAcl().stream().filter(entry -> entry.type() == AclEntryType.ALLOW).toList();
@@ -262,7 +263,7 @@ public final class OwnerOnly {
     /** Only for a path this user owns: another account's path is not changed, and reading it again refuses it. */
     private static void restrict(Path path, boolean folder, String probeFilePrefix) throws IOException {
         UserPrincipal owner = Files.getOwner(path, LinkOption.NOFOLLOW_LINKS);
-        if (!isUser(owner, path, folder, probeFilePrefix)) {
+        if (isAnotherOwner(owner, path, folder, probeFilePrefix)) {
             return;
         }
         if (Files.getFileStore(path).supportsFileAttributeView(POSIX_VIEW)) {
@@ -279,8 +280,8 @@ public final class OwnerOnly {
         return EnumSet.of(PosixFilePermission.OWNER_READ, PosixFilePermission.OWNER_WRITE, PosixFilePermission.OWNER_EXECUTE);
     }
 
-    /** Whether {@code owner} is the owner the file system gives to a file this process creates in the folder of the path (the folder itself for a folder). */
-    private static boolean isUser(UserPrincipal owner, Path path, boolean folder, String probeFilePrefix) throws IOException {
+    /** Whether {@code owner} is not the owner the file system gives to a file this process creates in the folder of the path (the folder itself for a folder). */
+    private static boolean isAnotherOwner(UserPrincipal owner, Path path, boolean folder, String probeFilePrefix) throws IOException {
         Path in = folder ? path : path.toAbsolutePath().getParent();
         Path probe;
         try {
@@ -288,10 +289,10 @@ public final class OwnerOnly {
         } catch (AccessDeniedException noRight) {
             // A folder this user may not create a file in is not this user's.
             LOG.log(System.Logger.Level.DEBUG, "No file can be made to learn the user ({0})", noRight.getClass().getSimpleName());
-            return false;
+            return true;
         }
         try {
-            return owner.equals(Files.getOwner(probe, LinkOption.NOFOLLOW_LINKS));
+            return !owner.equals(Files.getOwner(probe, LinkOption.NOFOLLOW_LINKS));
         } finally {
             Files.deleteIfExists(probe);
         }

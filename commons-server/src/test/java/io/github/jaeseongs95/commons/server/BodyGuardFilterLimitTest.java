@@ -5,6 +5,7 @@ package io.github.jaeseongs95.commons.server;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import java.nio.charset.StandardCharsets;
@@ -52,6 +53,7 @@ class BodyGuardFilterLimitTest {
 
         filter(LARGEST).doFilter(request, new MockHttpServletResponse(), chain);
 
-        assertArrayEquals(body, ((HttpServletRequest) chain.getRequest()).getInputStream().readAllBytes());
+        HttpServletRequest forwarded = assertInstanceOf(HttpServletRequest.class, chain.getRequest());
+        assertArrayEquals(body, forwarded.getInputStream().readAllBytes());
     }
 }

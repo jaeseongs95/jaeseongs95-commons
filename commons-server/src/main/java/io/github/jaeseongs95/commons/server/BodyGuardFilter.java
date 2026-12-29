@@ -12,7 +12,7 @@ import java.util.Objects;
 import java.util.Set;
 
 import lombok.extern.slf4j.Slf4j;
-import org.jspecify.annotations.NonNull;
+import org.jspecify.annotations.Nullable;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.HttpStatusCode;
 import org.springframework.http.MediaType;
@@ -67,7 +67,7 @@ public final class BodyGuardFilter extends OncePerRequestFilter {
     }
 
     @Override
-    protected void doFilterInternal(HttpServletRequest request, @NonNull HttpServletResponse response, @NonNull FilterChain chain) throws ServletException, IOException {
+    protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain) throws ServletException, IOException {
         // These exact routes have their own bounded guard.
         if (unguardedPaths.contains(request.getRequestURI())) {
             chain.doFilter(request, response);
@@ -76,7 +76,7 @@ public final class BodyGuardFilter extends OncePerRequestFilter {
         HttpServletRequest forwarded = request;
         long declared = request.getContentLengthLong();
         if (declared > 0) {
-            if (!isUtf8Json(request.getContentType())) {
+            if (isNotUtf8Json(request.getContentType())) {
                 reject(request, response, HttpStatus.UNSUPPORTED_MEDIA_TYPE, Reason.CONTENT_TYPE_NOT_JSON);
                 return;
             }
@@ -89,7 +89,7 @@ public final class BodyGuardFilter extends OncePerRequestFilter {
             // filter the transport maps any read failure to 400 or 500.
             byte[] body = request.getInputStream().readNBytes((int) maxBodyBytes + 1);
             if (body.length > 0) {
-                if (!isUtf8Json(request.getContentType())) {
+                if (isNotUtf8Json(request.getContentType())) {
                     reject(request, response, HttpStatus.UNSUPPORTED_MEDIA_TYPE, Reason.CONTENT_TYPE_NOT_JSON);
                     return;
                 }
@@ -109,18 +109,18 @@ public final class BodyGuardFilter extends OncePerRequestFilter {
         refusals.refuse(request, response, status, reason);
     }
 
-    private static boolean isUtf8Json(String contentType) {
+    private static boolean isNotUtf8Json(@Nullable String contentType) {
         if (contentType == null) {
-            return false;
+            return true;
         }
         try {
             MediaType media = MediaType.parseMediaType(contentType);
-            return media.equalsTypeAndSubtype(MediaType.APPLICATION_JSON)
-                    && (media.getCharset() == null || StandardCharsets.UTF_8.equals(media.getCharset()));
+            return !media.equalsTypeAndSubtype(MediaType.APPLICATION_JSON)
+                    || (media.getCharset() != null && !StandardCharsets.UTF_8.equals(media.getCharset()));
         } catch (IllegalArgumentException unusable) {
             // Spring has no parse that reports a malformed media type as a value; the header is the client's input and a malformed one is a refusal.
             LOG.debug("The Content-Type header is not a media type", unusable);
-            return false;
+            return true;
         }
     }
 
@@ -153,7 +153,7 @@ public final class BodyGuardFilter extends OncePerRequestFilter {
                 }
 
                 @Override
-                public int read(byte @NonNull [] target, int offset, int length) {
+                public int read(byte[] target, int offset, int length) {
                     return bytes.read(target, offset, length);
                 }
 

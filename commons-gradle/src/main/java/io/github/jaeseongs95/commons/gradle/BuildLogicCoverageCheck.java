@@ -24,6 +24,7 @@ import javax.xml.XMLConstants;
 import javax.xml.parsers.DocumentBuilder;
 import javax.xml.parsers.DocumentBuilderFactory;
 import javax.xml.parsers.ParserConfigurationException;
+import org.jspecify.annotations.Nullable;
 import org.sonar.api.utils.WildcardPattern;
 import org.w3c.dom.Document;
 import org.w3c.dom.Element;
@@ -113,7 +114,7 @@ public final class BuildLogicCoverageCheck {
      * @param report the XML file that jacocoBuildLogicReport writes
      * @return one line per problem, empty when every build-logic source and the report are analyzed and measured
      */
-    public static List<String> sonarProblems(Map<String, String> properties, Path projectBaseDir, Path mainSources, Path testSources, Path report) {
+    public static List<String> sonarProblems(Map<String, String> properties, @Nullable Path projectBaseDir, Path mainSources, Path testSources, Path report) {
         List<String> problems = new ArrayList<>();
         List<Path> mainFiles = javaFiles(mainSources);
         List<Path> testFiles = javaFiles(testSources);
@@ -148,7 +149,7 @@ public final class BuildLogicCoverageCheck {
         return problems;
     }
 
-    private static Path resolveRootBaseDir(Map<String, String> properties, Path fallbackBaseDir, List<Path> mainFiles, List<Path> testFiles, List<String> problems) {
+    private static @Nullable Path resolveRootBaseDir(Map<String, String> properties, @Nullable Path fallbackBaseDir, List<Path> mainFiles, List<Path> testFiles, List<String> problems) {
         String configured = properties.get(PROJECT_BASE_DIR);
         if (configured != null && !configured.isBlank()) {
             Path baseDir = normalize(Path.of(configured.strip()));
@@ -167,7 +168,7 @@ public final class BuildLogicCoverageCheck {
         return fallbackBaseDir == null ? null : normalize(fallbackBaseDir);
     }
 
-    private static void checkModuleScopedKeys(Map<String, String> properties, Path rootBaseDir, List<Path> mainFiles, List<Path> testFiles, List<String> problems) {
+    private static void checkModuleScopedKeys(Map<String, String> properties, @Nullable Path rootBaseDir, List<Path> mainFiles, List<Path> testFiles, List<String> problems) {
         Set<String> modulePrefixes = new TreeSet<>();
         for (String key : properties.keySet()) {
             for (String suffix : SCOPE_SUFFIXES) {
@@ -219,8 +220,8 @@ public final class BuildLogicCoverageCheck {
     private static void checkScopeKeys(
             Map<String, String> properties,
             String keyPrefix,
-            Path primaryBaseDir,
-            Path fallbackBaseDir,
+            @Nullable Path primaryBaseDir,
+            @Nullable Path fallbackBaseDir,
             List<Path> mainFiles,
             List<Path> testFiles,
             List<String> problems) {
@@ -237,8 +238,8 @@ public final class BuildLogicCoverageCheck {
     private static void checkExclusions(
             Map<String, String> properties,
             String propertyKey,
-            Path primaryBaseDir,
-            Path fallbackBaseDir,
+            @Nullable Path primaryBaseDir,
+            @Nullable Path fallbackBaseDir,
             List<Path> files,
             String kind,
             List<String> problems) {
@@ -263,8 +264,8 @@ public final class BuildLogicCoverageCheck {
     private static void checkInclusions(
             Map<String, String> properties,
             String propertyKey,
-            Path primaryBaseDir,
-            Path fallbackBaseDir,
+            @Nullable Path primaryBaseDir,
+            @Nullable Path fallbackBaseDir,
             List<Path> files,
             String kind,
             List<String> problems) {
@@ -281,7 +282,7 @@ public final class BuildLogicCoverageCheck {
     }
 
     /** The folders among the two that hold the file, the primary one first: a pattern may be relative to either. */
-    private static List<Path> baseDirs(Path file, Path primaryBaseDir, Path fallbackBaseDir) {
+    private static List<Path> baseDirs(Path file, @Nullable Path primaryBaseDir, @Nullable Path fallbackBaseDir) {
         Path normalized = normalize(file);
         return Stream.of(Optional.ofNullable(primaryBaseDir), Optional.ofNullable(fallbackBaseDir)).flatMap(Optional::stream).distinct().filter(normalized::startsWith).toList();
     }
@@ -292,7 +293,7 @@ public final class BuildLogicCoverageCheck {
         return WildcardPattern.create(wildcard).match(toPosix(baseDir.relativize(normalize(file))));
     }
 
-    private static List<Path> coveredFiles(List<Path> files, Path baseDir, List<Path> explicitEntries) {
+    private static List<Path> coveredFiles(List<Path> files, @Nullable Path baseDir, List<Path> explicitEntries) {
         List<Path> covered = new ArrayList<>();
         for (Path file : files) {
             if ((baseDir != null && covers(baseDir, file)) || explicitEntries.stream().anyMatch(entry -> covers(entry, file))) {
@@ -302,7 +303,7 @@ public final class BuildLogicCoverageCheck {
         return covered;
     }
 
-    private static List<Path> optionalEntries(String value) {
+    private static List<Path> optionalEntries(@Nullable String value) {
         if (value == null || value.isBlank()) {
             return List.of();
         }
@@ -315,7 +316,7 @@ public final class BuildLogicCoverageCheck {
         return paths;
     }
 
-    private static boolean isTrue(String value) {
+    private static boolean isTrue(@Nullable String value) {
         return value != null && Boolean.parseBoolean(value.strip());
     }
 
@@ -327,17 +328,17 @@ public final class BuildLogicCoverageCheck {
         return value.substring(index);
     }
 
-    private static List<String> patternsOf(String value) {
+    private static List<String> patternsOf(@Nullable String value) {
         return value == null ? List.of() : Stream.of(value.split(",")).map(String::strip).filter(pattern -> !pattern.isEmpty()).toList();
     }
 
-    private static Path inferBaseDir(Path mainSources, Path testSources, Path report) {
+    private static @Nullable Path inferBaseDir(Path mainSources, Path testSources, Path report) {
         Path ancestor = commonAncestor(normalize(mainSources), normalize(testSources));
         Path withReport = ancestor == null ? null : commonAncestor(ancestor, normalize(report));
         return withReport != null ? withReport : ancestor;
     }
 
-    private static Path commonAncestor(Path first, Path second) {
+    private static @Nullable Path commonAncestor(@Nullable Path first, @Nullable Path second) {
         if (first == null || second == null) {
             return null;
         }

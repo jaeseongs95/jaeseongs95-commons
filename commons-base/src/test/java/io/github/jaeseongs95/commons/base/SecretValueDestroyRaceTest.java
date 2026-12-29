@@ -43,31 +43,32 @@ class SecretValueDestroyRaceTest {
             encoded[i] = (byte) characters[i];
         }
         String text = new String(characters);
-        ExecutorService threads = Executors.newFixedThreadPool(READERS);
-        try {
-            for (int round = 0; round < ROUNDS; round++) {
-                SecretValue secret = SecretValue.of(text);
-                CountDownLatch start = new CountDownLatch(1);
-                CountDownLatch reading = new CountDownLatch(READERS);
-                List<Future<Integer>> readers = new ArrayList<>();
-                for (int reader = 0; reader < READERS; reader++) {
-                    BooleanSupplier whole = reader % 2 == 0
-                            ? () -> Arrays.equals(encoded, secret.revealBytes())
-                            : () -> Arrays.equals(characters, secret.reveal());
-                    readers.add(threads.submit(readUntilRefused(whole, start, reading)));
+        try (ExecutorService threads = Executors.newFixedThreadPool(READERS)) {
+            try {
+                for (int round = 0; round < ROUNDS; round++) {
+                    SecretValue secret = SecretValue.of(text);
+                    CountDownLatch start = new CountDownLatch(1);
+                    CountDownLatch reading = new CountDownLatch(READERS);
+                    List<Future<Integer>> readers = new ArrayList<>();
+                    for (int reader = 0; reader < READERS; reader++) {
+                        BooleanSupplier whole = reader % 2 == 0
+                                ? () -> Arrays.equals(encoded, secret.revealBytes())
+                                : () -> Arrays.equals(characters, secret.reveal());
+                        readers.add(threads.submit(readUntilRefused(whole, start, reading)));
+                    }
+                    start.countDown();
+                    assertTrue(reading.await(LIMIT_SECONDS, TimeUnit.SECONDS), "every reader has read the live value");
+                    secret.destroy();
+                    for (Future<Integer> reader : readers) {
+                        // a reader ends only by the refusal of a read; the limit fails a reader that never gets one
+                        assertEquals(0, reader.get(LIMIT_SECONDS, TimeUnit.SECONDS), "reads that gave a partly overwritten value");
+                    }
                 }
-                start.countDown();
-                assertTrue(reading.await(LIMIT_SECONDS, TimeUnit.SECONDS), "every reader has read the live value");
-                secret.destroy();
-                for (Future<Integer> reader : readers) {
-                    // a reader ends only by the refusal of a read; the limit fails a reader that never gets one
-                    assertEquals(0, reader.get(LIMIT_SECONDS, TimeUnit.SECONDS), "reads that gave a partly overwritten value");
-                }
+            } finally {
+                threads.shutdownNow();
             }
-        } finally {
-            threads.shutdownNow();
+            assertTrue(threads.awaitTermination(LIMIT_SECONDS, TimeUnit.SECONDS), "the readers end");
         }
-        assertTrue(threads.awaitTermination(LIMIT_SECONDS, TimeUnit.SECONDS), "the readers end");
     }
 
     /** Reads until a read is refused; the result is the number of reads that did not give the whole value. */

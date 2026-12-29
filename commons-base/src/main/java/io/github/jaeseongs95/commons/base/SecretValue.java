@@ -67,7 +67,8 @@ public final class SecretValue implements Destroyable {
      */
     @JsonCreator(mode = JsonCreator.Mode.DELEGATING)
     public static SecretValue fromJson(String text) {
-        if (text != null && text.isEmpty()) {
+        Objects.requireNonNull(text, "text");
+        if (text.isEmpty()) {
             return new SecretValue(new byte[0]);
         }
         return of(text);
