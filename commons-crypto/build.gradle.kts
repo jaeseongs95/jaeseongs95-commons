@@ -1,0 +1,14 @@
+plugins {
+    id("io.github.jaeseongs95.commons.library")
+}
+
+description = "Sealing of stored secrets (AES-GCM with a key file), a private secret storage and segment encryption."
+
+dependencies {
+    api(project(":commons-base"))
+    implementation(project(":commons-files"))
+    implementation("org.slf4j:slf4j-api")
+    testImplementation(project(":commons-test"))
+    testImplementation(libs.jimfs)
+    testImplementation(libs.guava) { because("CVE-2026-102554: jimfs 1.3.2 asks for 33.7.1-jre") }
+}

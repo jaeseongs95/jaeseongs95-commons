@@ -1,0 +1,261 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright (C) 2026 Jaeseong Song
+
+package io.github.jaeseongs95.commons.crypto;
+
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.FileSystems;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.security.SecureRandom;
+import java.util.ArrayList;
+import java.util.Base64;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.atomic.AtomicReference;
+
+import javax.crypto.Cipher;
+import javax.crypto.spec.GCMParameterSpec;
+import javax.crypto.spec.SecretKeySpec;
+
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+
+import io.github.jaeseongs95.commons.test.LinkFixtures;
+
+class LocalFileSealerTest {
+    private static final String PREFIX = "test.seal";
+    private static final String PROBE = ".test-owner-";
+    private static final SecretName NAME = new SecretName("provider.key");
+    private static final Map<String, String> AAD = Map.of("scope", "pc", "scope_id", "local", "fingerprint", "sha256:abc");
+
+    /** The sealer with a random source of its own. */
+    private static LocalFileSealer sealerAt(Path file) {
+        return new LocalFileSealer(file, new SecureRandom(), new LocalPrivateStorage(PROBE), PREFIX);
+    }
+
+    /** JUnit deletes this folder, and everything the test put in it, after each test. */
+    @TempDir
+    private Path folder;
+
+    /** A key file in a folder of its own: a test that needs two keys calls this twice. */
+    private Path keyFile() throws Exception {
+        return Files.createTempDirectory(folder, "seal-").resolve("service").resolve("data.key");
+    }
+
+    @Test
+    void aValueOpensUnderTheSameNameAndDataAndNotOtherwise() throws Exception {
+        LocalFileSealer sealer = sealerAt(keyFile());
+        byte[] secret = "sk-test-secret-value".getBytes(StandardCharsets.UTF_8);
+        SealedValue sealed = sealer.seal(NAME, secret, AAD);
+        assertFalse(sealed.text().contains("sk-test"));
+        assertArrayEquals(secret, sealer.open(sealed, NAME, AAD));
+        assertEquals("SECRET_UNREADABLE", assertThrows(SecretSealException.class, () -> sealer.open(sealed, new SecretName("provider.other"), AAD)).code());
+        Map<String, String> otherScope = Map.of("scope", "pc", "scope_id", "other", "fingerprint", "sha256:abc");
+        assertEquals("SECRET_UNREADABLE", assertThrows(SecretSealException.class, () -> sealer.open(sealed, NAME, otherScope)).code());
+        assertEquals("SECRET_UNREADABLE", assertThrows(SecretSealException.class, () -> sealer.open(sealed, NAME, Map.of("scope", "pc"))).code());
+    }
+
+    @Test
+    void everySealUsesAFreshIvSoTheSameValueSealsDifferently() throws Exception {
+        LocalFileSealer sealer = sealerAt(keyFile());
+        List<String> texts = new ArrayList<>();
+        for (int i = 0; i < 20; i++) {
+            texts.add(sealer.seal(NAME, "same".getBytes(StandardCharsets.UTF_8), AAD).text());
+        }
+        assertEquals(20, texts.stream().distinct().count());
+        assertEquals(20, texts.stream().map(t -> t.split("\\.")[1]).distinct().count(), "twenty different IVs");
+        assertEquals(12, Base64.getUrlDecoder().decode(texts.getFirst().split("\\.")[1]).length, "96-bit IV");
+    }
+
+    @Test
+    void aTamperedOrForeignValueDoesNotOpen() throws Exception {
+        LocalFileSealer sealer = sealerAt(keyFile());
+        String sealed = sealer.seal(NAME, "value".getBytes(StandardCharsets.UTF_8), AAD).text();
+        String[] parts = sealed.split("\\.");
+        byte[] body = Base64.getUrlDecoder().decode(parts[2]);
+        body[0] ^= 1;
+        String flipped = parts[0] + "." + parts[1] + "." + Base64.getUrlEncoder().withoutPadding().encodeToString(body);
+        assertEquals("SECRET_UNREADABLE", assertThrows(SecretSealException.class, () -> sealer.open(new SealedValue(flipped), NAME, AAD)).code());
+        for (String bad : new String[] {"v2." + parts[1] + "." + parts[2], "v1.only", "garbage", "v1..", parts[0] + ".!!!." + parts[2]}) {
+            assertEquals("SECRET_UNREADABLE", assertThrows(SecretSealException.class, () -> sealer.open(new SealedValue(bad), NAME, AAD)).code(), bad);
+        }
+        LocalFileSealer otherKey = sealerAt(keyFile());
+        otherKey.seal(NAME, new byte[] {1}, AAD);
+        assertEquals("SECRET_UNREADABLE", assertThrows(SecretSealException.class, () -> otherKey.open(new SealedValue(sealed), NAME, AAD)).code(),
+                "a value sealed under one key file does not open under another");
+    }
+
+    /** The prefix is part of the additional data: the same key opens a value only under the prefix that sealed it. */
+    @Test
+    void aValueDoesNotOpenUnderAnotherPrefix() throws Exception {
+        Path file = keyFile();
+        SealedValue sealed = sealerAt(file).seal(NAME, "value".getBytes(StandardCharsets.UTF_8), AAD);
+        LocalFileSealer other = new LocalFileSealer(file, new SecureRandom(), new LocalPrivateStorage(PROBE), "other.seal");
+        assertEquals("SECRET_UNREADABLE", assertThrows(SecretSealException.class, () -> other.open(sealed, NAME, AAD)).code());
+    }
+
+    /** The stored form and its additional data, taken apart with the JDK's cipher alone: values sealed by an earlier release stay readable only while this holds. */
+    @Test
+    void theAdditionalDataIsThePrefixTheFormTheNameAndTheDataInKeyOrderSeparatedByNul() throws Exception {
+        Path file = keyFile();
+        SealedValue sealed = sealerAt(file).seal(NAME, "value".getBytes(StandardCharsets.UTF_8), Map.of("b", "2", "a", "1"));
+        String[] parts = sealed.text().split("\\.");
+        Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
+        cipher.init(Cipher.DECRYPT_MODE, new SecretKeySpec(Files.readAllBytes(file), "AES"), new GCMParameterSpec(128, Base64.getUrlDecoder().decode(parts[1])));
+        cipher.updateAAD("test.seal\u0000v1\u0000provider.key\u0000a\u00001\u0000b\u00002".getBytes(StandardCharsets.UTF_8));
+
+        assertArrayEquals("value".getBytes(StandardCharsets.UTF_8), cipher.doFinal(Base64.getUrlDecoder().decode(parts[2])));
+    }
+
+    @Test
+    void openingAValueNeverMakesAKey() throws Exception {
+        Path file = keyFile();
+        SealedValue early = new SealedValue("v1.AAAAAAAAAAAAAAAA.AAAAAAAAAAAAAAAAAAAAAA");
+        assertEquals("SECRET_KEY_UNAVAILABLE", assertThrows(SecretSealException.class, () -> sealerAt(file).open(early, NAME, AAD)).code());
+        assertFalse(Files.exists(file));
+    }
+
+    /** A later seal that made another key would leave every value sealed before it unreadable. */
+    @Test
+    void theFirstSealMakesTheKeyAndLaterSealsKeepIt() throws Exception {
+        Path file = keyFile();
+        sealerAt(file).seal(NAME, new byte[] {1}, AAD);
+        byte[] key = Files.readAllBytes(file);
+        assertEquals(32, key.length);
+        sealerAt(file).seal(NAME, new byte[] {2}, AAD);
+        assertArrayEquals(key, Files.readAllBytes(file));
+        assertNoDraftBeside(file, true);
+    }
+
+    @Test
+    void aKeyFileOfTheWrongSizeIsAKeyUnavailableAndIsNeverReplaced() throws Exception {
+        Path file = keyFile();
+        sealerAt(file).seal(NAME, new byte[] {1}, AAD);
+        Files.write(file, new byte[5]);
+        assertEquals("SECRET_KEY_UNAVAILABLE", assertThrows(SecretSealException.class, () -> sealerAt(file).seal(NAME, new byte[] {1}, AAD)).code());
+        assertArrayEquals(new byte[5], Files.readAllBytes(file), "a damaged key file is left for its owner to restore");
+    }
+
+    /** Without hard links the lock file of the writers' turns stays beside the key ({@code AtomicFiles}); nothing else does. */
+    private static void assertNoDraftBeside(Path file, boolean hardLinks) throws IOException {
+        String key = file.getFileName().toString();
+        List<String> expected = hardLinks ? List.of(key) : List.of("." + key + ".lock", key);
+        try (var entries = Files.list(file.getParent())) {
+            assertEquals(expected, entries.map(entry -> entry.getFileName().toString()).sorted().toList(), "no draft is left beside the key");
+        }
+    }
+
+    /** An empty key file is the port's own refusal, and the sealer answers it as it answers a key of the wrong size: the key is unavailable, and it is never replaced. */
+    @Test
+    void anEmptyKeyFileIsAKeyUnavailableAndIsNeverReplaced() throws Exception {
+        Path file = keyFile();
+        sealerAt(file).seal(NAME, new byte[] {1}, AAD);
+        Files.write(file, new byte[0]);
+        SecretSealException onSeal = assertThrows(SecretSealException.class, () -> sealerAt(file).seal(NAME, new byte[] {1}, AAD));
+        assertEquals("SECRET_KEY_UNAVAILABLE", onSeal.code());
+        assertEquals(SecretStorageFailure.PRIVATE_STORAGE_EMPTY,
+                assertInstanceOf(SecretStorageException.class, onSeal.getCause()).failure(), "the port's reason is the cause");
+        assertEquals(0, Files.size(file), "an empty key file is left for its owner to restore");
+    }
+
+    /**
+     * The key file must already be owner-only when its 32 bytes arrive. The fixture records the real file at the moment of
+     * each write, so a creation that writes first and restricts afterward (the window in question) fails here on every platform.
+     */
+    @Test
+    void theKeyFileIsOwnerOnlyBeforeAnyOfItsBytesAreWritten() throws Exception {
+        ObservedFileSystem observing = new ObservedFileSystem(FileSystems.getDefault());
+        Path file = observing.wrap(Files.createTempDirectory(folder, "seal-")).resolve("service").resolve("data.key");
+        LocalFileSealer sealer = sealerAt(file);
+        sealer.seal(NAME, new byte[] {1}, AAD);
+
+        List<ObservedFileSystem.Observation> writes = observing.observations();
+        assertEquals(1, writes.size(), "one write of the key: " + writes);
+        ObservedFileSystem.Observation write = writes.getFirst();
+        assertEquals(0, write.sizeBefore(), "nothing was in the file before the owner-only state: " + write);
+        assertTrue(write.ownerOnly(), "the key file allows others when its bytes are written: " + write.access());
+        assertTrue(ObservedFileSystem.ownerOnly(file), "the finished key file: " + ObservedFileSystem.describeAccess(file));
+    }
+
+    /** A file system without hard links (FAT, exFAT) is no reason to have no key: the draft is moved into the name. */
+    @Test
+    void theKeyIsCreatedOnAFileSystemWithoutHardLinks() throws Exception {
+        ObservedFileSystem observing = new ObservedFileSystem(FileSystems.getDefault());
+        observing.withoutHardLinks();
+        Path file = observing.wrap(Files.createTempDirectory(folder, "seal-")).resolve("service").resolve("data.key");
+        SealedValue sealed = sealerAt(file).seal(NAME, "value".getBytes(StandardCharsets.UTF_8), AAD);
+        assertEquals(32, Files.size(file));
+        assertTrue(ObservedFileSystem.ownerOnly(file), ObservedFileSystem.describeAccess(file));
+        assertArrayEquals("value".getBytes(StandardCharsets.UTF_8), sealerAt(file).open(sealed, NAME, AAD));
+        assertNoDraftBeside(file, false);
+    }
+
+    /**
+     * Another process makes the key between this one's look for it and its own publication: the random source, which the sealer asks for its key bytes in that window, runs the other
+     * one to its end. The first key stays and both values open with it, with hard links and without.
+     */
+    @ParameterizedTest(name = "hard links: {0}")
+    @ValueSource(booleans = {true, false})
+    void aKeyThatAnotherProcessMadeFirstIsUsedAndNotReplaced(boolean hardLinks) throws Exception {
+        ObservedFileSystem files = new ObservedFileSystem(FileSystems.getDefault());
+        if (!hardLinks) {
+            files.withoutHardLinks();
+        }
+        Path file = files.wrap(Files.createTempDirectory(folder, "seal-")).resolve("service").resolve("data.key");
+        AtomicReference<SealedValue> first = new AtomicReference<>();
+        AtomicReference<byte[]> firstKey = new AtomicReference<>();
+        SecureRandom whileTheOtherFinishes = new SecureRandom() {
+            @Override
+            public void nextBytes(byte[] bytes) {
+                super.nextBytes(bytes);
+                if (bytes.length == 32) {
+                    first.set(sealerAt(file).seal(NAME, "first".getBytes(StandardCharsets.UTF_8), AAD));
+                    firstKey.set(assertDoesNotThrow(() -> Files.readAllBytes(file)));
+                }
+            }
+        };
+        SealedValue second = new LocalFileSealer(file, whileTheOtherFinishes, new LocalPrivateStorage(PROBE), PREFIX).seal(NAME, "second".getBytes(StandardCharsets.UTF_8), AAD);
+        assertNotNull(first.get(), "the other process made its key in the window");
+        assertArrayEquals(firstKey.get(), Files.readAllBytes(file), "the first key is not replaced");
+        assertArrayEquals("first".getBytes(StandardCharsets.UTF_8), sealerAt(file).open(first.get(), NAME, AAD));
+        assertArrayEquals("second".getBytes(StandardCharsets.UTF_8), sealerAt(file).open(second, NAME, AAD));
+        assertNoDraftBeside(file, hardLinks);
+    }
+
+    /**
+     * The storage trusts the PC: a key file that was opened to other accounts after its creation is read as it is, and is not repaired. It is opened by the means its file
+     * store has: permission bits, or an entry of an access list.
+     */
+    @Test
+    void aKeyFileThatOthersMayReadIsStillReadAndNotRepaired() throws Exception {
+        Path file = keyFile();
+        SealedValue sealed = sealerAt(file).seal(NAME, "value".getBytes(StandardCharsets.UTF_8), AAD);
+        OpenedToOthers.open(file);
+        String opened = ObservedFileSystem.describeAccess(file);
+        assertArrayEquals("value".getBytes(StandardCharsets.UTF_8), sealerAt(file).open(sealed, NAME, AAD));
+        assertEquals(opened, ObservedFileSystem.describeAccess(file), "nothing is repaired");
+    }
+
+    /** On every system that makes a symbolic link to a file; Windows without the privilege ends it with that assumption (LinkFixtures). */
+    @Test
+    void aKeyFileThatIsASymbolicLinkIsFollowed() throws Exception {
+        Path file = keyFile();
+        SealedValue sealed = sealerAt(file).seal(NAME, "value".getBytes(StandardCharsets.UTF_8), AAD);
+        Path link = file.resolveSibling("link.key");
+        LinkFixtures.symbolicLink(link, file);
+        assertArrayEquals("value".getBytes(StandardCharsets.UTF_8), sealerAt(link).open(sealed, NAME, AAD));
+    }
+}
