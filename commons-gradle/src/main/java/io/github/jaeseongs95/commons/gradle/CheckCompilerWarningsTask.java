@@ -7,6 +7,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
+import org.gradle.work.DisableCachingByDefault;
 import org.gradle.api.DefaultTask;
 import org.gradle.api.GradleException;
 import org.gradle.api.provider.MapProperty;
@@ -20,6 +21,7 @@ import org.gradle.api.tasks.compile.JavaCompile;
  * spelling that turns a category off is seen: {@code -Xlint} takes a list of keys, any of which may be put off with a minus, and {@code none} puts all of them off
  * (<a href="https://docs.oracle.com/en/java/javase/25/docs/specs/man/javac.html">javac</a>).
  */
+@DisableCachingByDefault(because = "It only checks its inputs and writes no output that a cache could keep")
 public abstract class CheckCompilerWarningsTask extends DefaultTask {
     /** The one category that is off: javac warns there of every annotation that no processor claims, and Lombok, the only processor, claims only its own. */
     private static final String ALLOWED = "-processing";
