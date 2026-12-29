@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.fail;
 
 import java.nio.file.Path;
 import java.time.Duration;
@@ -14,6 +15,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -31,7 +33,7 @@ class ToolProcessRequestTextTest {
     @Test
     @VeridgerCase("CF-TC-SEC-0003")
     void noEnvironmentValueIsShownByARequestOrByTheRefusalOfAVariable() {
-        Map<String, String> environment = new LinkedHashMap<>();
+        Map<String, @Nullable String> environment = new LinkedHashMap<>();
         environment.put("TOKEN", SECRET);
         environment.put("GONE", null);
         String text = ToolProcess.Request.of(List.of("tool"), ToolProcess.Stderr.DISCARD, Duration.ofSeconds(1)).withEnvironment(environment).toString();
@@ -39,8 +41,11 @@ class ToolProcessRequestTextTest {
         assertFalse(text.contains(SECRET), text);
 
         // a NUL is refused by every system, and the JDK's own message quotes the refused value
-        IllegalArgumentException refused = assertThrows(IllegalArgumentException.class,
-                () -> ToolProcess.startStdio(List.of("tool"), temporary, Map.of("TOKEN", SECRET + '\0')));
+        IllegalArgumentException refused = assertThrows(IllegalArgumentException.class, () -> {
+            try (ToolProcess.Stdio _ = ToolProcess.startStdio(List.of("tool"), temporary, Map.of("TOKEN", SECRET + '\0'))) {
+                fail("startStdio should have rejected NUL in environment value");
+            }
+        });
         assertTrue(refused.getMessage().contains("TOKEN"), refused.getMessage());
         assertFalse(refused.getMessage().contains(SECRET), refused.getMessage());
         assertNull(refused.getCause());

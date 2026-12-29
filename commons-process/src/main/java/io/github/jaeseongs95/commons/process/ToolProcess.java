@@ -29,7 +29,6 @@ import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.RequiredArgsConstructor;
 import lombok.With;
-import org.jspecify.annotations.NonNull;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -60,15 +59,16 @@ public final class ToolProcess {
 
     /**
      * What to run. {@code directory} and {@code input} may be null; a null value in {@code environment} removes that variable from the child's. An environment value may be a secret
-     * (a token, a password), so the text of a request names the variables and shows no value.
+     * (a token, a password), so the text of a request names the variables and shows no value. Command arguments are visible in the operating system's process list and included in
+     * {@link #toString()}, so secrets belong in environment variables or input rather than command arguments.
      */
-    public record Request(List<String> command, @Nullable Path directory, @With Map<String, String> environment, @With byte @Nullable [] input, Stderr stderr, Duration timeout, long maxOutputBytes,
+    public record Request(List<String> command, @Nullable Path directory, @With Map<String, @Nullable String> environment, @With byte @Nullable [] input, Stderr stderr, Duration timeout, long maxOutputBytes,
             boolean inheritEnvironment) {
         /** No output limit. */
         public static final long UNLIMITED = Long.MAX_VALUE;
 
         /** Existing callers inherit their environment; session-targeted transports explicitly opt out below. */
-        public Request(List<String> command, @Nullable Path directory, Map<String, String> environment, byte @Nullable [] input, Stderr stderr, Duration timeout, long maxOutputBytes) {
+        public Request(List<String> command, @Nullable Path directory, Map<String, @Nullable String> environment, byte @Nullable [] input, Stderr stderr, Duration timeout, long maxOutputBytes) {
             this(command, directory, environment, input, stderr, timeout, maxOutputBytes, true);
         }
 
@@ -106,8 +106,8 @@ public final class ToolProcess {
         @Override
         public boolean equals(Object other) {
             if (this == other) return true;
-            if (!(other instanceof Request(List<String> otherCommand, Path otherDirectory, Map<String, String> otherEnvironment, byte[] otherInput, Stderr otherStderr,
-                    Duration otherTimeout, long otherMaxOutputBytes, boolean otherInheritEnvironment))) return false;
+            if (!(other instanceof Request(var otherCommand, var otherDirectory, var otherEnvironment, var otherInput, var otherStderr,
+                    var otherTimeout, var otherMaxOutputBytes, var otherInheritEnvironment))) return false;
             return maxOutputBytes == otherMaxOutputBytes && inheritEnvironment == otherInheritEnvironment
                     && Objects.equals(command, otherCommand) && Objects.equals(directory, otherDirectory)
                     && Objects.equals(environment, otherEnvironment) && Arrays.equals(input, otherInput)
@@ -120,7 +120,7 @@ public final class ToolProcess {
         }
 
         @Override
-        public @NonNull String toString() {
+        public String toString() {
             // the names only: a value may be a secret
             String variables = environment.entrySet().stream()
                     .map(variable -> variable.getKey() + "=" + (variable.getValue() == null ? "<unset>" : "<hidden>"))
@@ -148,7 +148,7 @@ public final class ToolProcess {
         }
 
         @Override
-        public @NonNull String toString() {
+        public String toString() {
             return "Finished[exitCode=" + exitCode + ", output=" + (output == null ? "null" : "<" + output.length + " bytes>") + "]";
         }
     }
@@ -175,7 +175,7 @@ public final class ToolProcess {
     }
 
     /** A host protocol that exchanges requests and replies while the process stays open. The caller owns its protocol deadline. */
-    public static Stdio startStdio(List<String> command, Path directory, Map<String, String> environment) throws IOException {
+    public static Stdio startStdio(List<String> command, Path directory, Map<String, @Nullable String> environment) throws IOException {
         // a stdio peer gets only the environment it is given, and its error stream is not part of the protocol
         return new Stdio(configure(new ProcessBuilder(command), directory, environment, false, Stderr.DISCARD).start());
     }
@@ -282,7 +282,7 @@ public final class ToolProcess {
         }
     }
 
-    private static ProcessBuilder configure(ProcessBuilder builder, Path directory, Map<String, String> environment, boolean inheritEnvironment, Stderr stderr) {
+    private static ProcessBuilder configure(ProcessBuilder builder, @Nullable Path directory, Map<String, @Nullable String> environment, boolean inheritEnvironment, Stderr stderr) {
         if (!inheritEnvironment) {
             builder.environment().clear();
         }
