@@ -1,0 +1,51 @@
+# Releasing
+
+All modules of this repository are released **together under one version**. Versions follow [Semantic Versioning 2.0.0](https://semver.org/).
+
+## Choosing the version
+
+| What changed | Bump (from 1.0.0) | Bump (while 0.y.z) |
+|---|---|---|
+| A change that breaks the public API (removal, renamed or changed signature, changed behavioral promise) | MAJOR | y |
+| A compatible addition | MINOR | y or z |
+| Bug fixes only | PATCH | z |
+
+The public API is every `public` type of a module and its `public` and `protected` members. A package whose name contains `internal` is not public API.
+
+## Before releasing
+
+1. `main` is clean and `./gradlew build` passes (all tests included).
+2. If a module that touches a database changed, its tests passed on the test database of every supported DBMS.
+3. Known vulnerabilities (CVEs) and licenses of the dependencies were checked.
+4. If the public API changed, `CHANGELOG.md` states what breaks and how to migrate.
+
+## Releasing
+
+1. In `gradle.properties`, drop `-SNAPSHOT` from `version`.
+2. Turn the `Unreleased` section of `CHANGELOG.md` into a section for that version with its date ([Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/)).
+3. Commit `chore(release): v<version>`, tag it `v<version>`, and push `main` and the tag.
+4. Publish a GitHub Release from that tag with the changelog entry. The workflow `.github/workflows/publish.yml` then checks the tag and version, runs `./gradlew build` (tests included) and `./gradlew publish` to **GitHub Packages**. Each module appears under the repository's Packages.
+5. Commit the next `-SNAPSHOT` version and push it.
+
+A published version cannot be published again. If the workflow fails, fix the cause and release the next PATCH version. To try a build locally, `./gradlew publishToMavenLocal` publishes to `~/.m2` only.
+
+## Consuming a release
+
+GitHub Packages requires authentication even for public packages: use your user name and a token with `read:packages`, or `GITHUB_TOKEN` in GitHub Actions.
+
+```kotlin
+// settings.gradle.kts
+dependencyResolutionManagement {
+    repositories {
+        maven {
+            name = "jaeseongs95Commons"
+            url = uri("https://maven.pkg.github.com/jaeseongs95/jaeseongs95-commons")
+            credentials(PasswordCredentials::class) // properties jaeseongs95CommonsUsername, jaeseongs95CommonsPassword
+            content { includeGroup("io.github.jaeseongs95.commons") }
+        }
+        mavenCentral()
+    }
+}
+```
+
+Each consuming project pins an **exact version** in its version catalog. Do not use `-SNAPSHOT` or ranges (`+`, `[1.0,2.0)`). Run the project's full test suite when taking a new version.

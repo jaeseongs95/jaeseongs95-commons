@@ -1,0 +1,51 @@
+# 발행 절차
+
+이 저장소의 모든 모듈은 **한 버전으로 함께** 발행한다. 버전은 [SemVer(Semantic Versioning 2.0.0)](https://semver.org/)를 따른다.
+
+## 버전 정하기
+
+| 바뀐 것 | 올리는 자리 (1.0.0 이후) | 올리는 자리 (0.y.z 동안) |
+|---|---|---|
+| 공개 API를 깨는 변경(지움, 이름·서명 변경, 동작 약속 변경) | MAJOR | y |
+| 깨지 않는 기능 추가 | MINOR | y 또는 z |
+| 결함 수정만 | PATCH | z |
+
+공개 API는 각 모듈의 `public` 타입과 그 `public`·`protected` 멤버다. 이름에 `internal`이 들어간 패키지는 공개 API가 아니다.
+
+## 발행 전 확인
+
+1. `main`이 깨끗하고 `./gradlew build`가 통과한다(모든 시험 포함).
+2. DB에 닿는 모듈을 바꿨다면 지원하는 모든 DBMS의 시험 DB에서 시험이 통과했다.
+3. 의존성의 알려진 취약점(CVE)과 라이선스를 확인했다.
+4. 공개 API가 바뀌었다면 깨지는 점과 옮기는 방법이 `CHANGELOG.md`에 있다.
+
+## 발행
+
+1. `gradle.properties`의 `version`에서 `-SNAPSHOT`을 떼어 발행할 버전으로 바꾼다.
+2. `CHANGELOG.md`의 `Unreleased` 절을 그 버전의 절로 바꾸고 날짜를 적는다([Keep a Changelog 1.1.0](https://keepachangelog.com/ko/1.1.0/)).
+3. 커밋 `chore(release): v<버전>`을 만들고 태그 `v<버전>`을 단 뒤 `main`과 태그를 푸시한다.
+4. 그 태그로 GitHub Release를 발행하고 변경 기록을 옮긴다. 발행하면 워크플로 `.github/workflows/publish.yml`이 태그·버전을 확인하고 `./gradlew build`(시험 포함) 뒤 `./gradlew publish`로 **GitHub Packages**에 올린다. 결과는 저장소의 Packages 칸에 모듈마다 하나씩 보인다.
+5. `version`을 다음 버전의 `-SNAPSHOT`으로 올리는 커밋을 만들고 푸시한다.
+
+한 번 올린 버전은 다시 올릴 수 없다. 워크플로가 실패하면 원인을 고친 뒤 다음 PATCH 버전으로 낸다. 자기 컴퓨터에서 시험 삼아 받아 보려면 `./gradlew publishToMavenLocal`로 `~/.m2`에만 올린다.
+
+## 쓰는 쪽에서 받기
+
+GitHub Packages는 공개 패키지에도 로그인을 요구한다. 계정 이름과 `read:packages` 권한 토큰을 쓰고, GitHub Actions에서는 `GITHUB_TOKEN`을 쓴다.
+
+```kotlin
+// settings.gradle.kts
+dependencyResolutionManagement {
+    repositories {
+        maven {
+            name = "jaeseongs95Commons"
+            url = uri("https://maven.pkg.github.com/jaeseongs95/jaeseongs95-commons")
+            credentials(PasswordCredentials::class) // 속성 jaeseongs95CommonsUsername, jaeseongs95CommonsPassword
+            content { includeGroup("io.github.jaeseongs95.commons") }
+        }
+        mavenCentral()
+    }
+}
+```
+
+쓰는 프로젝트는 버전 카탈로그에 **고정된 버전**을 적어 받는다. `-SNAPSHOT`이나 범위 버전(`+`, `[1.0,2.0)`)은 쓰지 않는다. 새 버전을 받을 때는 그 프로젝트의 전체 시험을 다시 돌린다.
