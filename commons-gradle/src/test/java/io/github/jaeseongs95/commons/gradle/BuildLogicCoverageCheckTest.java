@@ -23,6 +23,9 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
+import io.github.jaeseongs95.commons.test.VeridgerCase;
+import io.github.jaeseongs95.commons.test.VeridgerKind;
+
 /**
  * the check that build-logic is analyzed and measured. Each failing case removes one thing from a good input, so a check that ignored that part would turn the case green.
  *
@@ -42,6 +45,7 @@ import org.junit.jupiter.params.provider.ValueSource;
  *
  * <p>Every report of these cases has the DOCTYPE JaCoCo writes, which names a {@code report.dtd} that is not there: one that is read is read without it.
  */
+@VeridgerKind("UNIT")
 class BuildLogicCoverageCheckTest {
     private static final String PACKAGE = "io/github/example/build";
 
@@ -317,6 +321,18 @@ class BuildLogicCoverageCheckTest {
         tests.put(":custom.sonar.projectBaseDir", root.resolve("custom").toString());
         tests.put(":custom.sonar.tests", test.toString());
         assertEquals(List.of("ATest.java"), excludedNames(with(tests, ":custom.sonar.test.exclusions", "**/ATest.java"), ":custom.sonar.test.exclusions excludes "));
+    }
+
+    @Test
+    @VeridgerCase("CF-TC-UNIT-0012")
+    void anInclusionOfAModuleMayBeRelativeToTheModuleOrToTheProject() {
+        String key = ":build-logic.sonar.inclusions";
+        assertEquals(List.of(), sonar(with(good(), key, "build-logic/src/main/java/**/*.java")), "relative to the project's folder");
+        assertEquals(List.of(), sonar(with(good(), key, "src/main/java/**/*.java")), "relative to the module's folder");
+
+        List<String> problems = sonar(with(good(), key, "product-app/src/main/java/**/*.java"));
+        assertEquals(3, problems.size(), problems.toString());
+        assertTrue(problems.stream().allMatch(line -> line.startsWith(key + " does not include build-logic source ")), problems.toString());
     }
 
     /** The file names of the problems, each of which begins with {@code start}. */

@@ -274,7 +274,7 @@ public final class BuildLogicCoverageCheck {
         }
         for (Path file : files) {
             List<Path> baseDirs = baseDirs(file, primaryBaseDir, fallbackBaseDir);
-            if (baseDirs.isEmpty() || stated.stream().noneMatch(pattern -> matches(baseDirs.getFirst(), file, pattern))) {
+            if (baseDirs.stream().noneMatch(baseDir -> stated.stream().anyMatch(pattern -> matches(baseDir, file, pattern)))) {
                 problems.add(propertyKey + " does not include build-logic " + kind + " " + file + ", so Sonar excludes it from analysis");
             }
         }
