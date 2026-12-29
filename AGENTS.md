@@ -73,7 +73,7 @@ docs/                       # 발행 절차 등 사람용 문서(영·한)
 
 - 이 이름 밖의 가지는 만들 수 없다. `main`·`develop`는 지울 수 없고 강제 푸시할 수 없다.
 - `main`에는 `release/*`·`hotfix/*`의 PR만 합친다. `feature/*`·`fix/*`를 `main`에 바로 합치지 않는다.
-- 발행: `release/X.Y.Z`에서 `gradle.properties`의 `version`을 `X.Y.Z`로, `CHANGELOG.md`의 `Unreleased`를 그 버전으로 바꾼다 → `main`에 PR로 합친다 → `main`의 merge 커밋에 태그 `vX.Y.Z`를 달고 GitHub Release를 발행한다(워크플로가 GitHub Packages에 올린다) → 같은 가지를 `develop`에 합치고 `develop`의 `version`을 다음 `-SNAPSHOT`으로 올린다.
+- 발행: `release/X.Y.Z`에서 `gradle.properties`의 `version`을 `X.Y.Z`로, `CHANGELOG.md`와 `CHANGELOG.ko.md`의 `Unreleased`를 그 버전으로 바꾼다 → `main`에 PR로 합친다 → `main`의 merge 커밋에 태그 `vX.Y.Z`를 달고 GitHub Release를 발행한다(워크플로가 GitHub Packages에 올린다) → 같은 가지를 `develop`에 합치고 `develop`의 `version`을 다음 `-SNAPSHOT`으로 올린다.
 - hotfix도 같은 방식으로 PATCH 버전을 올려 낸다.
 
 ## 의존성과 보안
