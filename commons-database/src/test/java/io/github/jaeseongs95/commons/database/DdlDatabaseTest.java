@@ -67,6 +67,11 @@ class DdlDatabaseTest {
         return new DdlSyntax.Column(name, definition);
     }
 
+    /** A column as the catalog of a table gives it: with its type apart from its definition. */
+    private DdlSyntax.Column current(@Untainted String name, @Untainted String type, @Untainted String rest) {
+        return new DdlSyntax.Column(name, type + rest, type);
+    }
+
     @Test
     void addedColumnsAreThereAndTheRowThatWasThereTakesTheDefault() throws SQLException {
         jdbc.sql("CREATE TABLE " + QUALIFIED + " (id " + types.bigintType() + " NOT NULL PRIMARY KEY)").update();
@@ -132,8 +137,8 @@ class DdlDatabaseTest {
         jdbc.sql("CREATE INDEX " + INDEX + " ON " + QUALIFIED + " (name)").update();
         jdbc.sql("INSERT INTO " + QUALIFIED + " (id, name, note) VALUES (1, 'a', 'kept')").update();
 
-        run(ddl.setNotNull(QUALIFIED, "note", List.of(column("id", types.bigintType() + " NOT NULL"), column("name", types.textType(32) + " NOT NULL"),
-                        column("note", types.textType(32))),
+        run(ddl.setNotNull(QUALIFIED, "note", List.of(current("id", types.bigintType(), " NOT NULL"), current("name", types.textType(32), " NOT NULL"),
+                        current("note", types.textType(32), "")),
                 List.of("ALTER TABLE " + QUALIFIED + " ADD PRIMARY KEY (id)", "CREATE INDEX " + INDEX + " ON " + QUALIFIED + " (name)")));
 
         assertFalse(TestTables.columns(connection, TABLE).get("note"));
