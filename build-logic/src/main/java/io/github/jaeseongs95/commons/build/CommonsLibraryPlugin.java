@@ -210,9 +210,6 @@ public final class CommonsLibraryPlugin implements Plugin<Project> {
                 test.systemProperty(DATABASE_PROPERTY + "driverPath", driverPath);
             }
             test.usesService(use);
-            // One coverage file per product, so that the runs on the six servers add up in the reports instead of the last one replacing the others.
-            test.getExtensions().getByType(JacocoTaskExtension.class)
-                    .setDestinationFile(project.getLayout().getBuildDirectory().file("jacoco/databaseTest-" + product + ".exec").map(RegularFile::getAsFile));
             // What the tests read is a database, not a file of this build: a run with nothing changed still has to ask it.
             test.getOutputs().upToDateWhen(_ -> false);
             test.getOutputs().doNotCacheIf("the tests read a database", _ -> true);
@@ -233,6 +230,11 @@ public final class CommonsLibraryPlugin implements Plugin<Project> {
             task.getReports().getXml().getRequired().set(true);
             task.getReports().getHtml().getRequired().set(true);
         });
+        // One coverage file per product, so that the runs on the six servers add up in the reports instead of the last one replacing the others. Set here, after the JaCoCo plugin:
+        // the action given to register runs before the plugin's configureEach has added the extension to the task.
+        String product = project.getProviders().gradleProperty(DATABASE_PROPERTY + "product").getOrElse("postgresql");
+        project.getTasks().named("databaseTest", Test.class).configure(test -> test.getExtensions().getByType(JacocoTaskExtension.class)
+                .setDestinationFile(project.getLayout().getBuildDirectory().file("jacoco/databaseTest-" + product + ".exec").map(RegularFile::getAsFile)));
         project.getTasks().named(JavaBasePlugin.CHECK_TASK_NAME, check -> check.dependsOn(report));
         offerCoverage(project);
     }
