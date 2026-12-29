@@ -72,6 +72,8 @@ final class VirtualScratch {
     boolean failAtomicCreateDir;
     boolean failAtomicCreateFile;
     boolean returnNullAclView;
+    boolean createdAsSymlink;
+    boolean createdAsOther;
     /** A file whose name ends with this cannot be opened (an I/O error); empty for none. */
     String failToOpenSuffix = "";
     List<AclEntry> aclForRoot = List.of();
@@ -300,8 +302,24 @@ final class VirtualScratch {
         @Override public <A extends BasicFileAttributes> A readAttributes(Path path, Class<A> type, LinkOption... options) throws IOException {
             VirtualPath file = (VirtualPath) path;
             BasicFileAttributes real = Files.readAttributes(fs.toReal(file), BasicFileAttributes.class, options);
+            boolean created = file.parts().size() >= 3;
+            boolean symlink = created && config.createdAsSymlink;
+            boolean other = created && config.createdAsOther;
             if (type != PosixFileAttributes.class) {
-                return type.cast(real);
+                if (!symlink && !other) {
+                    return type.cast(real);
+                }
+                return type.cast(new BasicFileAttributes() {
+                    @Override public FileTime lastModifiedTime() { return real.lastModifiedTime(); }
+                    @Override public FileTime lastAccessTime() { return real.lastAccessTime(); }
+                    @Override public FileTime creationTime() { return real.creationTime(); }
+                    @Override public boolean isRegularFile() { return !symlink && !other && real.isRegularFile(); }
+                    @Override public boolean isDirectory() { return !symlink && !other && real.isDirectory(); }
+                    @Override public boolean isSymbolicLink() { return symlink || real.isSymbolicLink(); }
+                    @Override public boolean isOther() { return other || real.isOther(); }
+                    @Override public long size() { return real.size(); }
+                    @Override public @Nullable Object fileKey() { return real.fileKey(); }
+                });
             }
             Set<PosixFilePermission> permissions = permissionsOf(file);
             UserPrincipal owner = ownerOf(file);
@@ -312,10 +330,10 @@ final class VirtualScratch {
                 @Override public FileTime lastModifiedTime() { return real.lastModifiedTime(); }
                 @Override public FileTime lastAccessTime() { return real.lastAccessTime(); }
                 @Override public FileTime creationTime() { return real.creationTime(); }
-                @Override public boolean isRegularFile() { return real.isRegularFile(); }
-                @Override public boolean isDirectory() { return real.isDirectory(); }
-                @Override public boolean isSymbolicLink() { return real.isSymbolicLink(); }
-                @Override public boolean isOther() { return real.isOther(); }
+                @Override public boolean isRegularFile() { return !symlink && !other && real.isRegularFile(); }
+                @Override public boolean isDirectory() { return !symlink && !other && real.isDirectory(); }
+                @Override public boolean isSymbolicLink() { return symlink || real.isSymbolicLink(); }
+                @Override public boolean isOther() { return other || real.isOther(); }
                 @Override public long size() { return real.size(); }
                 @Override public @Nullable Object fileKey() { return real.fileKey(); }
             });

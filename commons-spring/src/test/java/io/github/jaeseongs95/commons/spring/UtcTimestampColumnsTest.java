@@ -5,15 +5,22 @@ package io.github.jaeseongs95.commons.spring;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 
+import java.lang.reflect.Proxy;
+import java.sql.ResultSet;
+import java.sql.SQLException;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.time.LocalDateTime;
+import java.util.List;
 import java.util.TimeZone;
 
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.core.convert.converter.Converter;
 
 import io.github.jaeseongs95.commons.test.VeridgerCase;
 import io.github.jaeseongs95.commons.test.VeridgerKind;
@@ -84,5 +91,29 @@ class UtcTimestampColumnsTest {
         } finally {
             TimeZone.setDefault(before);
         }
+    }
+
+    @Test
+    void helperMethodsConvertInstantsAndResultSetTimestampsIncludingNull() throws SQLException {
+        List<Converter<?, ?>> converters = UtcTimestampColumns.converters();
+        assertEquals(2, converters.size());
+
+        Instant moment = Instant.parse("2026-05-06T07:08:09.123456Z");
+        LocalDateTime expected = LocalDateTime.parse("2026-05-06T07:08:09.123");
+        assertEquals(expected, UtcTimestampColumns.toColumn().convert(moment));
+
+        UtcTimestampColumns columns = new UtcTimestampColumns();
+        assertEquals(expected, columns.column(moment));
+        assertEquals(Instant.parse("2026-05-06T07:08:09.123Z"), columns.instant(resultSetReturning(expected), "created_at"));
+        assertNull(columns.instant(resultSetReturning(null), "created_at"));
+    }
+
+    private static ResultSet resultSetReturning(@Nullable LocalDateTime value) {
+        return (ResultSet) Proxy.newProxyInstance(ResultSet.class.getClassLoader(), new Class<?>[] {ResultSet.class}, (_, method, args) -> {
+            if ("getObject".equals(method.getName()) && args != null && args.length == 2 && "created_at".equals(args[0]) && LocalDateTime.class.equals(args[1])) {
+                return value;
+            }
+            throw new UnsupportedOperationException(method.getName());
+        });
     }
 }

@@ -5,6 +5,7 @@ package io.github.jaeseongs95.commons.spring.message;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.util.HashMap;
 import java.util.Locale;
@@ -85,8 +86,23 @@ class CatalogMessageSourceContractTest {
         assertEquals("changed (one before).", said(catalog, "earlier", 1));
         assertEquals("changed (one before).", said(catalog, "earlier", 1L));
         assertEquals("changed (one before).", said(catalog, "earlier", 1.0), "one, however the number is held");
+        assertEquals("changed (one before).", said(catalog, "earlier", 1.0f));
+        assertEquals("changed (one before).", said(catalog, "earlier", new BigDecimal("1.00")));
+        assertEquals("changed.", said(catalog, "earlier", new BigDecimal("0.00")));
+        assertEquals("changed.", said(catalog, "earlier", -0.0));
+        assertEquals("changed.", said(catalog, "earlier", -0.0f));
         assertEquals("changed (2 before).", said(catalog, "earlier", 2));
         assertEquals("changed (1,234 before).", said(catalog, "earlier", 1234));
+    }
+
+    @Test void nonFiniteFloatsAndDoublesSelectOtherWithoutThrowing() {
+        String catalog = "{\"said\":\"{n}\",\"said#n=0\":\"zero\",\"said#n=other\":\"other\"}";
+        assertEquals("other", said(catalog, "n", Double.NaN));
+        assertEquals("other", said(catalog, "n", Double.POSITIVE_INFINITY));
+        assertEquals("other", said(catalog, "n", Double.NEGATIVE_INFINITY));
+        assertEquals("other", said(catalog, "n", Float.NaN));
+        assertEquals("other", said(catalog, "n", Float.POSITIVE_INFINITY));
+        assertEquals("other", said(catalog, "n", Float.NEGATIVE_INFINITY));
     }
 
     @Test void aChoiceIsMadeByTheValueAndIsOtherForTheRest() {
@@ -102,6 +118,9 @@ class CatalogMessageSourceContractTest {
         var source = source("{\"text\":\"Hello {name}\",\"number\":\"{count,number} files\"}", null);
         assertEquals("Hello {name}", source.getMessage("text", new Object[] {Map.of()}, Locale.ENGLISH));
         assertThrows(IllegalArgumentException.class, () -> source.getMessage("number", new Object[] {Map.of()}, Locale.ENGLISH));
+        Map<String, @Nullable Object> nullCount = new HashMap<>();
+        nullCount.put("count", null);
+        assertThrows(IllegalArgumentException.class, () -> source.getMessage("number", new Object[] {nullCount}, Locale.ENGLISH));
     }
 
     @Test void aQuotedBraceIsABraceAndADoubledApostropheIsOne() {

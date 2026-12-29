@@ -6,7 +6,7 @@ package io.github.jaeseongs95.commons.process;
 import java.util.Objects;
 
 /**
- * What is kept in memory of one output stream of a program run: the first {@value #HEAD_BYTES} bytes and the last {@value #TAIL_BYTES}, as UTF-8 text (malformed bytes are
+ * What is kept in memory of one output stream of a program run: the first bytes ({@code head}) and the last bytes ({@code tail}), as UTF-8 text (malformed bytes are
  * replaced). The whole output is in the run's log file, up to its limit.
  *
  * <p>When nothing was left out, {@code head} is the whole output and {@code tail} is empty; the two are never decoded apart in that case, so a character is not cut where they meet.
@@ -19,13 +19,15 @@ import java.util.Objects;
  * @param logTruncated whether the log file stopped taking this stream's bytes at its limit (the program was not stopped for it; the bytes after the limit are only in {@code tail})
  */
 public record StreamOutput(String head, String tail, long totalBytes, long omittedBytes, boolean logTruncated) {
-    /** How many bytes from the start of a stream are kept in memory: with the tail it bounds the memory of one run; the log file holds the rest. */
-    public static final int HEAD_BYTES = 64 * 1024;
-    /** How many bytes from the end of a stream are kept in memory. */
-    public static final int TAIL_BYTES = 256 * 1024;
     /** A stream that was never written to, or that belongs to a run that was not started. */
     public static final StreamOutput EMPTY = new StreamOutput("", "", 0, 0, false);
 
+    /**
+     * Validates non-null text fields and consistent byte counts.
+     *
+     * @throws NullPointerException when {@code head} or {@code tail} is null
+     * @throws IllegalArgumentException when {@code omittedBytes} is negative or greater than {@code totalBytes}
+     */
     public StreamOutput {
         Objects.requireNonNull(head, "head");
         Objects.requireNonNull(tail, "tail");
@@ -35,7 +37,11 @@ public record StreamOutput(String head, String tail, long totalBytes, long omitt
         }
     }
 
-    /** Whether some of the output is in neither end kept in memory. */
+    /**
+     * Whether some of the output is in neither end kept in memory.
+     *
+     * @return {@code true} if {@code omittedBytes > 0}
+     */
     public boolean omitted() {
         return omittedBytes > 0;
     }

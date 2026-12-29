@@ -12,14 +12,16 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.TreeMap;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Predicate;
+import java.util.regex.Pattern;
 
 import org.jspecify.annotations.Nullable;
 import org.springframework.context.MessageSource;
-import org.springframework.core.io.Resource;
 import org.springframework.context.support.AbstractMessageSource;
+import org.springframework.core.io.Resource;
 import org.springframework.core.io.support.ResourcePatternResolver;
 
 import tools.jackson.databind.JsonNode;
@@ -45,6 +47,7 @@ import tools.jackson.databind.json.JsonMapper;
 public final class CatalogMessageSource extends AbstractMessageSource {
     private static final Locale SOURCE = Locale.ENGLISH;
     private static final String OTHER = "other";
+    private static final Pattern LANGUAGE = Pattern.compile("^[a-z]{2,8}$");
 
     private final ResourcePatternResolver resources;
     private final JsonMapper mapper;
@@ -56,16 +59,19 @@ public final class CatalogMessageSource extends AbstractMessageSource {
     private final Map<String, Map<String, String>> rawCatalogs = new ConcurrentHashMap<>();
 
     /**
+     * Creates a catalog-backed message source.
+     *
      * @param resources finds the catalog files
      * @param mapper reads them
      * @param location the folder of the catalogs as a resource pattern, without a trailing slash
      * @param metadataKeys true for a key that is a record about the catalog and no sentence
+     * @throws NullPointerException when any argument is null
      */
     public CatalogMessageSource(ResourcePatternResolver resources, JsonMapper mapper, String location, Predicate<String> metadataKeys) {
-        this.resources = resources;
-        this.mapper = mapper;
-        this.location = location;
-        this.metadataKeys = metadataKeys;
+        this.resources = Objects.requireNonNull(resources, "resources");
+        this.mapper = Objects.requireNonNull(mapper, "mapper");
+        this.location = Objects.requireNonNull(location, "location");
+        this.metadataKeys = Objects.requireNonNull(metadataKeys, "metadataKeys");
     }
 
     /** A call without a locale is answered in English, not in the JVM's language. */
@@ -74,8 +80,9 @@ public final class CatalogMessageSource extends AbstractMessageSource {
         if (code == null) {
             return null;
         }
-        Sentence sentence = sentence(code, locale);
-        return sentence == null ? getMessageFromParent(code, args, locale == null ? SOURCE : locale) : format(languageOf(locale), sentence, parameters(args));
+        String language = languageOf(locale);
+        Sentence sentence = sentence(code, language);
+        return sentence == null ? getMessageFromParent(code, args, locale == null ? SOURCE : locale) : format(language, sentence, parameters(args));
     }
 
     /** The default message of a caller is a finished text and no pattern. */
@@ -87,36 +94,62 @@ public final class CatalogMessageSource extends AbstractMessageSource {
     /** The compiled pattern of the sentence alone, with its arguments in the order of {@code CatalogPattern.names()}; the wordings they pick are {@link #getMessageInternal}'s. */
     @Override
     protected @Nullable MessageFormat resolveCode(String code, @Nullable Locale locale) {
-        Sentence sentence = sentence(code, locale);
-        return sentence == null ? null : compiled(languageOf(locale), sentence.pattern());
+        String language = languageOf(locale);
+        Sentence sentence = sentence(code, language);
+        return sentence == null ? null : compiled(language, sentence.pattern());
     }
 
     /** One catalog key: its pattern and the wordings its arguments pick (argument name, then selector). */
     private record Sentence(String key, CatalogPattern pattern, @Nullable Map<String, Map<String, CatalogPattern>> wordings) {
     }
 
-    private @Nullable Sentence sentence(String code, @Nullable Locale locale) {
-        String language = languageOf(locale);
+    private @Nullable Sentence sentence(String code, String language) {
         Sentence sentence = catalog(language).get(code);
         return sentence != null || language.equals(SOURCE.getLanguage()) ? sentence : catalog(SOURCE.getLanguage()).get(code);
     }
 
+    private static String normalizedLanguage(@Nullable Locale locale) {
+        if (locale == null) {
+            return SOURCE.getLanguage();
+        }
+        String language = locale.getLanguage();
+        return LANGUAGE.matcher(language).matches() ? language : SOURCE.getLanguage();
+    }
+
     /** The language a locale is answered in: its own when it has a catalog, English when it has none (numbers and all). */
     private String languageOf(@Nullable Locale locale) {
-        String language = locale == null || locale.getLanguage().isEmpty() ? SOURCE.getLanguage() : locale.getLanguage();
+        String language = normalizedLanguage(locale);
+        if (language.equals(SOURCE.getLanguage())) {
+            return language;
+        }
         return catalog(language).isEmpty() ? SOURCE.getLanguage() : language;
     }
 
     private Map<String, Sentence> catalog(String language) {
-        return catalogs.computeIfAbsent(language, this::load);
+        Map<String, Sentence> cached = catalogs.get(language);
+        if (cached != null) {
+            return cached;
+        }
+        Map<String, Sentence> loaded = load(language);
+        if (loaded.isEmpty()) {
+            return Map.of();
+        }
+        Map<String, Sentence> existing = catalogs.putIfAbsent(language, loaded);
+        return existing != null ? existing : loaded;
     }
 
     /**
      * The patterns of the catalog that answers {@code locale}, as written (not formatted), for the keys that start with {@code prefix}. A key the language lacks is
      * taken from English, as {@link #getMessage} does. For a client that formats the pattern itself, such as a page in a browser: the sentence is made where its
      * arguments are (a pattern with {@code {name}} and {@code {name,number}}, and the wordings {@code key#name=selector}).
+     *
+     * @param locale the target locale, or {@code null} for English
+     * @param prefix key prefix filter
+     * @return an unmodifiable sorted map of matching keys to raw catalog patterns
+     * @throws NullPointerException when {@code prefix} is null
      */
-    public Map<String, String> patterns(Locale locale, String prefix) {
+    public Map<String, String> patterns(@Nullable Locale locale, String prefix) {
+        Objects.requireNonNull(prefix, "prefix");
         String language = languageOf(locale);
         Map<String, String> result = new TreeMap<>();
         raw(SOURCE.getLanguage()).forEach((key, text) -> {
@@ -135,7 +168,16 @@ public final class CatalogMessageSource extends AbstractMessageSource {
     }
 
     private Map<String, String> raw(String language) {
-        return rawCatalogs.computeIfAbsent(language, this::read);
+        Map<String, String> cached = rawCatalogs.get(language);
+        if (cached != null) {
+            return cached;
+        }
+        Map<String, String> loaded = read(language);
+        if (loaded.isEmpty()) {
+            return Map.of();
+        }
+        Map<String, String> existing = rawCatalogs.putIfAbsent(language, loaded);
+        return existing != null ? existing : loaded;
     }
 
     private Map<String, String> read(String language) {
@@ -218,12 +260,16 @@ public final class CatalogMessageSource extends AbstractMessageSource {
             String name = pattern.names().get(index);
             Map<String, CatalogPattern> choices = wordings == null ? null : wordings.get(name);
             if (choices != null) {
-                CatalogPattern wording = choices.getOrDefault(selector(parameters.get(name)), choices.get(OTHER));
+                CatalogPattern wording = Objects.requireNonNull(choices.getOrDefault(selector(parameters.get(name)), choices.get(OTHER)));
                 arguments[index] = format(language, key, wording, null, parameters);
+            } else if (pattern.numericNames().contains(name)) {
+                Object value = parameters.get(name);
+                if (value == null) {
+                    throw new IllegalArgumentException("The number " + name + " of " + key + " is not given.");
+                }
+                arguments[index] = value;
             } else if (parameters.containsKey(name)) {
                 arguments[index] = parameters.get(name);
-            } else if (pattern.numericNames().contains(name)) {
-                throw new IllegalArgumentException("The number " + name + " of " + key + " is not given.");
             } else {
                 arguments[index] = "{" + name + "}";
             }
@@ -253,9 +299,14 @@ public final class CatalogMessageSource extends AbstractMessageSource {
             case Short whole -> whole.toString();
             case Integer whole -> whole.toString();
             case Long whole -> whole.toString();
-            case Float fraction -> new BigDecimal(fraction.toString()).stripTrailingZeros().toPlainString();
-            case Double fraction -> new BigDecimal(fraction.toString()).stripTrailingZeros().toPlainString();
+            case Float fraction -> Float.isFinite(fraction) ? normalizeDecimal(new BigDecimal(Float.toString(fraction))) : OTHER;
+            case Double fraction -> Double.isFinite(fraction) ? normalizeDecimal(new BigDecimal(Double.toString(fraction))) : OTHER;
+            case BigDecimal decimal -> normalizeDecimal(decimal);
             default -> value.toString();
         };
+    }
+
+    private static String normalizeDecimal(BigDecimal value) {
+        return value.compareTo(BigDecimal.ZERO) == 0 ? "0" : value.stripTrailingZeros().toPlainString();
     }
 }

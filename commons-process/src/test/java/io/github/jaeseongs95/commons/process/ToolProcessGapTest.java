@@ -75,13 +75,13 @@ public class ToolProcessGapTest {
     }
 
     private static ToolProcess.Outcome run(ToolProcess.Request request, Path home) throws IOException, InterruptedException {
-        return ToolProcess.run(request, home, ScratchHomes.PREFIX);
+        return ToolProcess.run(request, home, ScratchHomes.PREFIX, Duration.ofSeconds(10));
     }
 
     @Test
     void stdioCloseWhileInterruptedKillsProcessAndPreservesInterruptFlag() throws Exception {
         Path pidFile = temporary.resolve("stdio-interrupt.pid");
-        ToolProcess.Stdio stdio = ToolProcess.startStdio(javaCommand(ToolProcessProbe.class, "sleep", pidFile.toString()), temporary, System.getenv());
+        ToolProcess.Stdio stdio = ToolProcess.startStdio(javaCommand(ToolProcessProbe.class, "sleep", pidFile.toString()), temporary, System.getenv(), Duration.ofSeconds(10));
         ProcessHandle child = ProcessHandle.of(Long.parseLong(Awaiting.textOf(pidFile, LONG))).orElseThrow();
         try {
             Thread.currentThread().interrupt();

@@ -16,7 +16,12 @@ public final class EntityConverters {
     private EntityConverters() {
     }
 
-    /** The converters, for the custom conversions of a context that gives its own codec. */
+    /**
+     * The converters, for the custom conversions of a context that gives its own codec.
+     *
+     * @param codec the content column codec used for {@link ContentText} conversions
+     * @return immutable list of JDBC converters
+     */
     public static List<Converter<?, ?>> of(ContentColumnCodec codec) {
         List<Converter<?, ?>> converters = new ArrayList<>(UtcTimestampColumns.converters());
         converters.addAll(ContentText.converters(codec));

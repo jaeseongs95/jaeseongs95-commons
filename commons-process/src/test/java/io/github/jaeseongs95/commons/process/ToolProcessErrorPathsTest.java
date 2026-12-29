@@ -34,6 +34,7 @@ import io.github.jaeseongs95.commons.test.ChildJvm;
 
 class ToolProcessErrorPathsTest {
     private static final Duration LONG = Duration.ofMinutes(2);
+    private static final Duration KILL_GRACE = Duration.ofSeconds(10);
 
     @TempDir
     Path temporary;
@@ -50,7 +51,7 @@ class ToolProcessErrorPathsTest {
     }
 
     private static ToolProcess.Outcome run(ToolProcess.Request request, Path home) throws IOException, InterruptedException {
-        return ToolProcess.run(request, home, ScratchHomes.PREFIX);
+        return ToolProcess.run(request, home, ScratchHomes.PREFIX, KILL_GRACE);
     }
 
     @Test
@@ -63,6 +64,18 @@ class ToolProcessErrorPathsTest {
                 () -> ToolProcess.Request.of(List.of("cmd"), ToolProcess.Stderr.DISCARD, Duration.ofMillis(-1)));
         assertThrows(IllegalArgumentException.class,
                 () -> ToolProcess.Request.of(List.of("cmd"), ToolProcess.Stderr.DISCARD, Duration.ofSeconds(1)).limitedTo(-1));
+        assertThrows(NullPointerException.class,
+                () -> ToolProcess.Request.of(List.of("cmd"), null, Duration.ofSeconds(1)));
+        assertThrows(NullPointerException.class,
+                () -> ToolProcess.Request.of(List.of("cmd"), ToolProcess.Stderr.DISCARD, null));
+        Map<String, String> nullKey = new HashMap<>();
+        nullKey.put(null, "v");
+        assertThrows(NullPointerException.class,
+                () -> ToolProcess.Request.of(List.of("cmd"), ToolProcess.Stderr.DISCARD, Duration.ofSeconds(1)).withEnvironment(nullKey));
+        assertThrows(IllegalArgumentException.class,
+                () -> ToolProcess.run(ToolProcess.Request.of(List.of("cmd"), ToolProcess.Stderr.DISCARD, LONG), scratchHome, ScratchHomes.PREFIX, Duration.ofMillis(-1)));
+        assertThrows(NullPointerException.class,
+                () -> ToolProcess.run(ToolProcess.Request.of(List.of("cmd"), ToolProcess.Stderr.DISCARD, LONG), scratchHome, ScratchHomes.PREFIX, null));
     }
 
     @Test
@@ -99,23 +112,33 @@ class ToolProcessErrorPathsTest {
 
     @Test
     void aStdioPeerHasOnlyTheEnvironmentItIsGiven() throws Exception {
-        try (ToolProcess.Stdio stdio = ToolProcess.startStdio(probe("env", inheritedVariable()), temporary, loaderVariables())) {
+        try (ToolProcess.Stdio stdio = ToolProcess.startStdio(probe("env", inheritedVariable()), temporary, loaderVariables(), KILL_GRACE)) {
             assertEquals("<unset>", new String(stdio.output().readAllBytes(), StandardCharsets.UTF_8));
             assertEquals(0, stdio.waitFor());
         }
     }
 
     @Test
+    void startStdioRejectsInvalidArguments() {
+        assertThrows(IllegalArgumentException.class, () -> ToolProcess.startStdio(List.of(), temporary, Map.of(), KILL_GRACE));
+        assertThrows(NullPointerException.class, () -> ToolProcess.startStdio(null, temporary, Map.of(), KILL_GRACE));
+        assertThrows(NullPointerException.class, () -> ToolProcess.startStdio(List.of("cmd"), null, Map.of(), KILL_GRACE));
+        assertThrows(NullPointerException.class, () -> ToolProcess.startStdio(List.of("cmd"), temporary, null, KILL_GRACE));
+        assertThrows(NullPointerException.class, () -> ToolProcess.startStdio(List.of("cmd"), temporary, Map.of(), null));
+        assertThrows(IllegalArgumentException.class, () -> ToolProcess.startStdio(List.of("cmd"), temporary, Map.of(), Duration.ofMillis(-1)));
+    }
+
+    @Test
     void aStdioPeerThatCannotStartIsAnIoException() {
         List<String> missing = List.of(temporary.resolve("missing-program").toString());
         // Closed at once if it started after all, so a failing check leaves no process behind.
-        assertThrows(IOException.class, () -> ToolProcess.startStdio(missing, temporary, Map.of()).close());
+        assertThrows(IOException.class, () -> ToolProcess.startStdio(missing, temporary, Map.of(), KILL_GRACE).close());
     }
 
     @Test
     void startStdioExchangesStreamsWaitsForExitAndKillsRunningProcessOnClose() throws Exception {
         Map<String, String> environment = Map.copyOf(System.getenv());
-        try (ToolProcess.Stdio stdio = ToolProcess.startStdio(probe("echo-input"), temporary, environment)) {
+        try (ToolProcess.Stdio stdio = ToolProcess.startStdio(probe("echo-input"), temporary, environment, KILL_GRACE)) {
             byte[] payload = "stdio-roundtrip".getBytes(StandardCharsets.UTF_8);
             stdio.input().write(payload);
             stdio.input().close();
@@ -126,11 +149,13 @@ class ToolProcessErrorPathsTest {
         }
 
         Path pidFile = temporary.resolve("stdio-sleep.pid");
-        ToolProcess.Stdio sleeper = ToolProcess.startStdio(probe("sleep", pidFile.toString()), temporary, environment);
+        ToolProcess.Stdio sleeper = ToolProcess.startStdio(probe("sleep", pidFile.toString()), temporary, environment, KILL_GRACE);
         try (sleeper) {
             assertTrue(sleeper.isAlive());
             assertTrue(waitForPid(pidFile) > 0, "child JVM should write its pid file");
         }
+        // Idempotent close
+        sleeper.close();
         assertFalse(sleeper.isAlive());
         long pid = Long.parseLong(Files.readString(pidFile).trim());
         assertFalse(ProcessHandle.of(pid).map(ProcessHandle::isAlive).orElse(false));
@@ -139,7 +164,7 @@ class ToolProcessErrorPathsTest {
     /** A peer that ended by itself holds its streams until they are closed. */
     @Test
     void closingAStdioPeerThatHasEndedClosesItsStreams() throws Exception {
-        ToolProcess.Stdio ended = ToolProcess.startStdio(probe("say", "0"), temporary, System.getenv());
+        ToolProcess.Stdio ended = ToolProcess.startStdio(probe("say", "0"), temporary, System.getenv(), KILL_GRACE);
         try (ended) {
             ended.output().readAllBytes();
             ended.waitFor();

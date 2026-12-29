@@ -37,7 +37,9 @@ import org.junit.jupiter.params.provider.ValueSource;
  * wait has a deadline only so that a failure ends the test).
  */
 class ProcessOutputTest {
-    private static final int MEMORY = StreamOutput.HEAD_BYTES + StreamOutput.TAIL_BYTES;
+    private static final int HEAD_BYTES = 64 * 1024;
+    private static final int TAIL_BYTES = 256 * 1024;
+    private static final int MEMORY = HEAD_BYTES + TAIL_BYTES;
     private static final long BIG = 64L * 1024 * 1024;
     private static final String LAST_LINE = "the command's last line";
     private static final AtomicInteger FILES = new AtomicInteger();
@@ -47,12 +49,30 @@ class ProcessOutputTest {
         byte[] head = "a password".getBytes(StandardCharsets.UTF_8);
         byte[] tail = "a token".getBytes(StandardCharsets.UTF_8);
 
-        String printed = new ProcessOutput.Kept(head, tail, 17, false).toString();
+        ProcessOutput.Kept kept = new ProcessOutput.Kept(head, tail, 17, false);
+        String printed = kept.toString();
 
         for (byte[] part : List.of(head, tail)) {
             assertFalse(printed.contains(new String(part, StandardCharsets.UTF_8)), printed);
             assertFalse(printed.contains(Arrays.toString(part)), printed);
         }
+
+        // Defensive copy and validation on Kept
+        head[0] = 'X';
+        tail[0] = 'Y';
+        assertEquals("a password", new String(kept.head(), StandardCharsets.UTF_8));
+        assertEquals("a token", new String(kept.tail(), StandardCharsets.UTF_8));
+        byte[] leakedHead = kept.head();
+        leakedHead[0] = 'Z';
+        assertEquals("a password", new String(kept.head(), StandardCharsets.UTF_8));
+        byte[] leakedTail = kept.tail();
+        leakedTail[0] = 'W';
+        assertEquals("a token", new String(kept.tail(), StandardCharsets.UTF_8));
+
+        assertThrows(NullPointerException.class, () -> new ProcessOutput.Kept(null, new byte[0], 0, false));
+        assertThrows(NullPointerException.class, () -> new ProcessOutput.Kept(new byte[0], null, 0, false));
+        assertThrows(IllegalArgumentException.class, () -> new ProcessOutput.Kept(new byte[0], new byte[0], -1, false));
+        assertThrows(IllegalArgumentException.class, () -> new ProcessOutput.Kept(new byte[2], new byte[2], 3, false));
     }
 
     @TempDir
@@ -64,7 +84,7 @@ class ProcessOutputTest {
     }
 
     private ProcessOutput output(InputStream stdout, InputStream stderr, Duration grace) throws IOException {
-        return new ProcessOutput(stdout, stderr, grace, log(), log());
+        return new ProcessOutput(stdout, stderr, grace, log(), log(), HEAD_BYTES, TAIL_BYTES);
     }
 
     private static byte[] pattern(int length) {
@@ -293,8 +313,8 @@ class ProcessOutputTest {
 
         assertTrue(full.closed(), "released: the reader ended and closed the pipe although it was never empty");
         ProcessOutput.Kept kept = output.stdout();
-        assertEquals(StreamOutput.HEAD_BYTES, kept.head().length, "the first bytes are kept");
-        assertEquals(StreamOutput.TAIL_BYTES, kept.tail().length, "so are the last");
+        assertEquals(HEAD_BYTES, kept.head().length, "the first bytes are kept");
+        assertEquals(TAIL_BYTES, kept.tail().length, "so are the last");
         assertTrue(kept.total() > MEMORY && kept.omitted() == kept.total() - MEMORY, "the bytes between are counted, not kept");
     }
 
@@ -326,8 +346,8 @@ class ProcessOutputTest {
         byte[] over = pattern(MEMORY + 1);
         ProcessOutput.Kept cut = output(new ByteArrayInputStream(new byte[0]), new ByteArrayInputStream(over), Duration.ofSeconds(30)).finish(UnaryOperator.identity()).stderr();
         assertEquals(1, cut.omitted());
-        assertArrayEquals(Arrays.copyOfRange(over, 0, StreamOutput.HEAD_BYTES), cut.head());
-        assertArrayEquals(Arrays.copyOfRange(over, over.length - StreamOutput.TAIL_BYTES, over.length), cut.tail());
+        assertArrayEquals(Arrays.copyOfRange(over, 0, HEAD_BYTES), cut.head());
+        assertArrayEquals(Arrays.copyOfRange(over, over.length - TAIL_BYTES, over.length), cut.tail());
         assertEquals(0, whole.stderr().total(), "the other stream has nothing");
     }
 
@@ -356,8 +376,8 @@ class ProcessOutputTest {
 
         assertEquals(data.length, kept.total());
         assertEquals(data.length - MEMORY, kept.omitted());
-        assertArrayEquals(Arrays.copyOfRange(data, 0, StreamOutput.HEAD_BYTES), kept.head());
-        assertArrayEquals(Arrays.copyOfRange(data, data.length - StreamOutput.TAIL_BYTES, data.length), kept.tail());
+        assertArrayEquals(Arrays.copyOfRange(data, 0, HEAD_BYTES), kept.head());
+        assertArrayEquals(Arrays.copyOfRange(data, data.length - TAIL_BYTES, data.length), kept.tail());
     }
 
     @Test
@@ -365,7 +385,7 @@ class ProcessOutputTest {
         byte[] data = pattern(300_000);
         Path file = logs.resolve("limited.log");
         LogFile limited = LogFile.create(file, 1000);
-        ProcessOutput output = new ProcessOutput(new ByteArrayInputStream(data), new ByteArrayInputStream(new byte[0]), Duration.ofSeconds(30), limited, log()).finish(UnaryOperator.identity());
+        ProcessOutput output = new ProcessOutput(new ByteArrayInputStream(data), new ByteArrayInputStream(new byte[0]), Duration.ofSeconds(30), limited, log(), HEAD_BYTES, TAIL_BYTES).finish(UnaryOperator.identity());
 
         ProcessOutput.Kept kept = output.stdout();
         assertTrue(kept.logTruncated());
@@ -395,7 +415,7 @@ class ProcessOutputTest {
             }
         };
 
-        ProcessOutput output = new ProcessOutput(removesTheLog, new ByteArrayInputStream(new byte[0]), Duration.ofSeconds(30), failing, log()).finish(UnaryOperator.identity());
+        ProcessOutput output = new ProcessOutput(removesTheLog, new ByteArrayInputStream(new byte[0]), Duration.ofSeconds(30), failing, log(), HEAD_BYTES, TAIL_BYTES).finish(UnaryOperator.identity());
 
         ProcessOutput.Kept kept = output.stdout();
         assertTrue(kept.logTruncated(), "bytes that could not be logged are marked");
@@ -409,7 +429,7 @@ class ProcessOutputTest {
         Process leader = startLeader(folder, "FloodingHolder");
         long holder = -1;
         try {
-            ProcessOutput output = new ProcessOutput(leader.getInputStream(), leader.getErrorStream(), Duration.ofMillis(300), log(), log());
+            ProcessOutput output = ProcessOutput.of(leader, Duration.ofMillis(300), log(), log(), HEAD_BYTES, TAIL_BYTES);
             leader.onExit().get(90, TimeUnit.SECONDS);
             holder = ChildPrograms.awaitPid(folder.resolve("holder.pid"));
             assertTrue(Files.exists(folder.resolve("wrote.txt")), "the holder wrote past the limit before the command ended");
@@ -419,8 +439,8 @@ class ProcessOutputTest {
 
             ProcessOutput.Kept kept = output.stdout();
             assertTrue(kept.total() >= 2L * 1024 * 1024, "the holder wrote two mebibytes before the command ended: " + kept.total());
-            assertEquals(StreamOutput.HEAD_BYTES, kept.head().length, "the first bytes are kept");
-            assertEquals(StreamOutput.TAIL_BYTES, kept.tail().length, "and the last");
+            assertEquals(HEAD_BYTES, kept.head().length, "the first bytes are kept");
+            assertEquals(TAIL_BYTES, kept.tail().length, "and the last");
             assertEquals(0, output.stderr().total());
             assertEquals(kept.total(), totalLogBytes(), "the log files hold every byte that was read");
 
@@ -458,7 +478,7 @@ class ProcessOutputTest {
         Process leader = startLeader(folder, "QuietHolder");
         long holder = -1;
         try {
-            ProcessOutput output = new ProcessOutput(leader.getInputStream(), leader.getErrorStream(), Duration.ofSeconds(2), log(), log());
+            ProcessOutput output = ProcessOutput.of(leader, Duration.ofSeconds(2), log(), log(), HEAD_BYTES, TAIL_BYTES);
             leader.onExit().get(90, TimeUnit.SECONDS);
             holder = ChildPrograms.awaitPid(folder.resolve("holder.pid"));
 
@@ -482,5 +502,50 @@ class ProcessOutputTest {
             }
         }
         ReleasedFolder.await(folder);
+    }
+
+    @Test
+    void supportsZeroHeadOrTailLimitsAndHugeDrainGrace() throws IOException {
+        byte[] data = pattern(128);
+        ProcessOutput zeroHead = new ProcessOutput(new ByteArrayInputStream(data), new ByteArrayInputStream(new byte[0]),
+                Duration.ofDays(200_000), log(), log(), 0, 16).finish(UnaryOperator.identity());
+        assertEquals(0, zeroHead.stdout().head().length);
+        assertArrayEquals(Arrays.copyOfRange(data, data.length - 16, data.length), zeroHead.stdout().tail());
+        assertEquals(data.length - 16, zeroHead.stdout().omitted());
+
+        ProcessOutput zeroTail = new ProcessOutput(new ByteArrayInputStream(data), new ByteArrayInputStream(new byte[0]),
+                Duration.ofSeconds(1), log(), log(), 16, 0).finish(UnaryOperator.identity());
+        assertArrayEquals(Arrays.copyOfRange(data, 0, 16), zeroTail.stdout().head());
+        assertEquals(0, zeroTail.stdout().tail().length);
+        assertEquals(data.length - 16, zeroTail.stdout().omitted());
+
+        ProcessOutput bothZero = new ProcessOutput(new ByteArrayInputStream(data), new ByteArrayInputStream(new byte[0]),
+                Duration.ofSeconds(1), log(), log(), 0, 0).finish(UnaryOperator.identity());
+        assertEquals(0, bothZero.stdout().head().length);
+        assertEquals(0, bothZero.stdout().tail().length);
+        assertEquals(data.length, bothZero.stdout().omitted());
+    }
+
+    @Test
+    void capThrowingDuringDrainStillReleasesPumps() throws Exception {
+        FullPipe full = new FullPipe();
+        ProcessOutput output = new ProcessOutput(full, new ByteArrayInputStream(new byte[0]), Duration.ofSeconds(1), log(), log(), 64, 64);
+        assertThrows(IllegalStateException.class, () -> output.finish(_ -> {
+            throw new IllegalStateException("cap failed");
+        }));
+        ChildPrograms.awaitCondition(full::closed, "pumps released even when cap throws");
+    }
+
+    @Test
+    void rejectsInvalidConstructorArguments() throws IOException {
+        InputStream empty = new ByteArrayInputStream(new byte[0]);
+        LogFile outLog = log();
+        LogFile errLog = log();
+        try (outLog; errLog) {
+            assertThrows(NullPointerException.class, () -> ProcessOutput.of(null, Duration.ZERO, outLog, errLog, 0, 0));
+            assertThrows(IllegalArgumentException.class, () -> new ProcessOutput(empty, empty, Duration.ofMillis(-1), outLog, errLog, 0, 0));
+            assertThrows(IllegalArgumentException.class, () -> new ProcessOutput(empty, empty, Duration.ZERO, outLog, errLog, -1, 0));
+            assertThrows(IllegalArgumentException.class, () -> new ProcessOutput(empty, empty, Duration.ZERO, outLog, errLog, 0, -1));
+        }
     }
 }

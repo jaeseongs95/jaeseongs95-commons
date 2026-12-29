@@ -22,9 +22,24 @@ import jakarta.validation.Payload;
 @Target({ElementType.FIELD, ElementType.METHOD, ElementType.PARAMETER, ElementType.RECORD_COMPONENT})
 @Retention(RetentionPolicy.RUNTIME)
 public @interface SecretText {
+    /**
+     * Error message template when the constraint is violated.
+     *
+     * @return the default violation message
+     */
     String message() default "The secret is not accepted";
 
+    /**
+     * Bean Validation groups to which this constraint belongs.
+     *
+     * @return the validation groups
+     */
     Class<?>[] groups() default {};
 
+    /**
+     * Bean Validation payload associated with this constraint.
+     *
+     * @return the payload types
+     */
     Class<? extends Payload>[] payload() default {};
 }

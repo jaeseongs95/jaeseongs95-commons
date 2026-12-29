@@ -66,7 +66,7 @@ class ToolProcessBoundaryTest {
                 ChildJvm.running(OutputRemover.class, "commons.test").arguments(scratchHome.toString()).command(),
                 ToolProcess.Stderr.DISCARD, LONG);
         ToolProcess.RunFailure failure = assertThrows(ToolProcess.RunFailure.class,
-                () -> ToolProcess.run(request, scratchHome, ScratchHomes.PREFIX));
+                () -> ToolProcess.run(request, scratchHome, ScratchHomes.PREFIX, Duration.ofSeconds(10)));
         assertTrue(failure.started(), "process had already started when output disappeared");
         assertEquals("Tool I/O failed after launch", failure.getMessage());
     }

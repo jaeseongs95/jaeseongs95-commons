@@ -8,17 +8,15 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
-import java.lang.reflect.Proxy;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
-import java.util.ArrayDeque;
 import java.util.ArrayList;
-import java.util.Deque;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
@@ -64,6 +62,7 @@ import io.github.jaeseongs95.commons.test.VeridgerKind;
 @VeridgerKind("UNIT")
 class ToolProcessTest {
     private static final Duration LONG = Duration.ofMinutes(2);
+    private static final Duration KILL_GRACE = Duration.ofSeconds(10);
 
     @TempDir
     Path temporary;
@@ -76,7 +75,7 @@ class ToolProcessTest {
     }
 
     private ToolProcess.Outcome run(ToolProcess.Request request) throws IOException, InterruptedException {
-        return ToolProcess.run(request, scratchHome, ScratchHomes.PREFIX);
+        return ToolProcess.run(request, scratchHome, ScratchHomes.PREFIX, KILL_GRACE);
     }
 
     /** The tool itself lists the home while it runs: the scratch of its run is there, and gone after it. */
@@ -144,9 +143,21 @@ class ToolProcessTest {
         assertEquals(result.hashCode(), equalResult.hashCode());
         assertNotEquals(result, new ToolProcess.Finished(0, different));
         assertNotEquals(result, new ToolProcess.Finished(1, same));
-        assertEquals(new ToolProcess.Finished(0, null), new ToolProcess.Finished(0, null));
+        assertThrows(NullPointerException.class, () -> new ToolProcess.Finished(0, null));
         assertFalse(result.toString().contains("private-output"));
         assertFalse(result.toString().contains(java.util.Arrays.toString(first)));
+
+        // Defensive byte[] copy on construction and accessors
+        first[0] = 'X';
+        assertArrayEquals(same, request.input());
+        assertArrayEquals(same, result.output());
+        byte[] leakedInput = request.input();
+        assertNotNull(leakedInput);
+        leakedInput[0] = 'Y';
+        assertArrayEquals(same, request.input());
+        byte[] leakedOutput = result.output();
+        leakedOutput[0] = 'Z';
+        assertArrayEquals(same, result.output());
     }
 
     @Test
@@ -272,27 +283,39 @@ class ToolProcessTest {
         assertEquals("out-text", text(finished(run(request(ToolProcess.Stderr.INHERIT, LONG, "say", "0")))));
     }
 
-    private static ProcessHandle endable(List<Long> ended, long pid) {
-        return (ProcessHandle) Proxy.newProxyInstance(ProcessHandle.class.getClassLoader(), new Class<?>[] {ProcessHandle.class}, (self, method, arguments) -> switch (method.getName()) {
-            case "destroyForcibly" -> {
-                ended.add(pid);
-                yield true;
-            }
-            case "equals" -> self == arguments[0];
-            case "hashCode" -> Long.hashCode(pid);
-            default -> throw new UnsupportedOperationException(method.getName());
-        });
+    @Test
+    void hugeTimeoutDoesNotOverflowNanoConversion() throws Exception {
+        ToolProcess.Finished done = finished(run(request(ToolProcess.Stderr.DISCARD, Duration.ofDays(200_000), "say", "0")));
+        assertEquals(0, done.exitCode());
+        assertEquals("out-text", text(done));
     }
 
     @Test
-    void aProcessStartedBelowTheToolWhileItIsBeingKilledIsEndedByTheNextLook() {
-        List<Long> ended = new ArrayList<>();
-        ProcessHandle first = endable(ended, 1);
-        ProcessHandle replacement = endable(ended, 2);
-        Deque<List<ProcessHandle>> looks = new ArrayDeque<>(List.of(List.of(first), List.of(first, replacement), List.of()));
+    void caseVariantInheritedEnvironmentIsRemovedAndOverriddenOnCaseInsensitiveHosts() throws Exception {
+        Set<String> needed = ChildJvm.LOADER_VARIABLES;
+        String inherited = System.getenv().keySet().stream()
+                .filter(key -> key.matches("[A-Za-z_][A-Za-z0-9_]*") && key.chars().anyMatch(Character::isLetter)
+                        && !needed.contains(key.toLowerCase(Locale.ROOT)))
+                .findFirst().orElseThrow(() -> new AssertionFailedError("this process has no lettered variable"));
+        String swapped = swapAsciiCase(inherited);
+        if (!EnvironmentNames.hostIgnoresCase()) {
+            return;
+        }
+        Map<String, String> removed = new HashMap<>();
+        removed.put(swapped, null);
+        assertEquals("<unset>", text(finished(run(request(ToolProcess.Stderr.DISCARD, LONG, "env", inherited).withEnvironment(removed)))));
 
-        ToolProcess.endBelow(() -> looks.remove().stream());
+        Map<String, String> overridden = new HashMap<>();
+        overridden.put(swapped, "replaced");
+        assertEquals("replaced", text(finished(run(request(ToolProcess.Stderr.DISCARD, LONG, "env", inherited).withEnvironment(overridden)))));
+    }
 
-        assertEquals(List.of(1L, 2L), ended);
+    private static String swapAsciiCase(String value) {
+        StringBuilder out = new StringBuilder(value.length());
+        for (int i = 0; i < value.length(); i++) {
+            char ch = value.charAt(i);
+            out.append(Character.isUpperCase(ch) ? Character.toLowerCase(ch) : Character.toUpperCase(ch));
+        }
+        return out.toString();
     }
 }

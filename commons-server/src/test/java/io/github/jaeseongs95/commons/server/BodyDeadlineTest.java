@@ -8,6 +8,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.PipedInputStream;
@@ -17,10 +18,14 @@ import java.net.InetSocketAddress;
 import java.net.ServerSocket;
 import java.net.Socket;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ForkJoinPool;
+import java.util.concurrent.ForkJoinTask;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 import com.sun.net.httpserver.HttpServer;
 import org.junit.jupiter.api.Test;
@@ -131,6 +136,72 @@ class BodyDeadlineTest {
             assertEquals(List.of("/first null"), asked);
         } finally {
             server.stop(0);
+        }
+    }
+
+    @Test
+    void rejectsNullOrNegativeArgumentsAndHandlesHugeDurationAndCloseBeforeTimeout() {
+        InputStream empty = new ByteArrayInputStream(new byte[0]);
+        assertThrows(NullPointerException.class, () -> new BodyDeadline(null, Duration.ofSeconds(1)));
+        assertThrows(NullPointerException.class, () -> new BodyDeadline(empty, null));
+        assertThrows(IllegalArgumentException.class, () -> new BodyDeadline(empty, Duration.ofMillis(-1)));
+
+        AtomicBoolean closed = new AtomicBoolean();
+        InputStream stream = new InputStream() {
+            @Override
+            public int read() {
+                return -1;
+            }
+
+            @Override
+            public void close() {
+                closed.set(true);
+            }
+        };
+        try (BodyDeadline deadline = new BodyDeadline(stream, Duration.ofDays(200_000))) {
+            assertFalse(deadline.passed());
+        }
+        assertFalse(closed.get(), "closing before timeout must cancel the timer without closing body");
+    }
+
+    @Test
+    @Timeout(60)
+    void expiresPromptlyEvenWhenCommonForkJoinPoolIsSaturated() throws InterruptedException {
+        int workers = Math.max(2, ForkJoinPool.getCommonPoolParallelism() + 2);
+        CountDownLatch entered = new CountDownLatch(ForkJoinPool.getCommonPoolParallelism());
+        CountDownLatch release = new CountDownLatch(1);
+        List<ForkJoinTask<?>> hogs = new ArrayList<>();
+        for (int i = 0; i < workers; i++) {
+            hogs.add(ForkJoinPool.commonPool().submit(() -> {
+                entered.countDown();
+                try {
+                    release.await(30, TimeUnit.SECONDS);
+                } catch (InterruptedException interrupted) {
+                    Thread.currentThread().interrupt();
+                }
+            }));
+        }
+        try {
+            assertTrue(entered.await(10, TimeUnit.SECONDS));
+            CountDownLatch bodyClosed = new CountDownLatch(1);
+            InputStream stream = new InputStream() {
+                @Override
+                public int read() {
+                    return -1;
+                }
+
+                @Override
+                public void close() {
+                    bodyClosed.countDown();
+                }
+            };
+            try (BodyDeadline deadline = new BodyDeadline(stream, Duration.ofMillis(50))) {
+                assertTrue(bodyClosed.await(5, TimeUnit.SECONDS), "deadline must fire without waiting on ForkJoinPool.commonPool()");
+                assertTrue(deadline.passed());
+            }
+        } finally {
+            release.countDown();
+            hogs.forEach(ForkJoinTask::join);
         }
     }
 }

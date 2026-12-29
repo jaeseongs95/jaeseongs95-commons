@@ -5,18 +5,25 @@ package io.github.jaeseongs95.commons.server;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 
+import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicInteger;
 
+import jakarta.servlet.ReadListener;
 import jakarta.servlet.ServletException;
+import jakarta.servlet.ServletInputStream;
 import jakarta.servlet.http.HttpServletRequest;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.http.HttpStatusCode;
 import org.springframework.mock.web.MockFilterChain;
 import org.springframework.mock.web.MockHttpServletRequest;
@@ -52,6 +59,44 @@ class BodyGuardFilterUndeclaredLengthTest {
         return (HttpServletRequest) chain.getRequest();
     }
 
+    private static ServletInputStream countingStream(byte[] payload, AtomicInteger bytesRead) {
+        ByteArrayInputStream delegate = new ByteArrayInputStream(payload);
+        return new ServletInputStream() {
+            @Override
+            public int read() {
+                int value = delegate.read();
+                if (value >= 0) {
+                    bytesRead.incrementAndGet();
+                }
+                return value;
+            }
+
+            @Override
+            public int read(byte[] target, int offset, int length) {
+                int count = delegate.read(target, offset, length);
+                if (count > 0) {
+                    bytesRead.addAndGet(count);
+                }
+                return count;
+            }
+
+            @Override
+            public boolean isFinished() {
+                return delegate.available() == 0;
+            }
+
+            @Override
+            public boolean isReady() {
+                return true;
+            }
+
+            @Override
+            public void setReadListener(ReadListener readListener) {
+                throw new UnsupportedOperationException();
+            }
+        };
+    }
+
     @Test
     @VeridgerCase("CF-TC-SEC-0005")
     void aBodyOfUndeclaredLengthWithoutTransferEncodingIsChecked() throws ServletException, IOException {
@@ -64,5 +109,80 @@ class BodyGuardFilterUndeclaredLengthTest {
         assertArrayEquals(json, passed("application/json", json).getInputStream().readAllBytes());
         assertEquals(0, passed(null, new byte[0]).getInputStream().readAllBytes().length);
         assertEquals(2, reasons.size(), "neither the body within the limit nor the empty one is refused");
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void undeclaredNonJsonBodyRejects415AfterReadingOnlyOneByte(boolean chunked) throws ServletException, IOException {
+        AtomicInteger bytesRead = new AtomicInteger();
+        byte[] payload = "not-json-body-that-must-not-be-buffered".getBytes(StandardCharsets.UTF_8);
+        MockHttpServletRequest request = new MockHttpServletRequest("POST", "/api") {
+            @Override
+            public long getContentLengthLong() {
+                return -1;
+            }
+
+            @Override
+            public ServletInputStream getInputStream() {
+                return countingStream(payload, bytesRead);
+            }
+        };
+        request.setContentType("text/plain");
+        if (chunked) {
+            request.addHeader("Transfer-Encoding", "chunked");
+        }
+        MockHttpServletResponse response = new MockHttpServletResponse();
+        MockFilterChain chain = new MockFilterChain();
+
+        filter.doFilter(request, response, chain);
+
+        assertNull(chain.getRequest());
+        assertEquals(1, bytesRead.get(), "only the first probe byte must be read before 415 rejection");
+        assertEquals(List.of(415), statuses.stream().map(HttpStatusCode::value).toList());
+        assertEquals(List.of(BodyGuardFilter.Reason.CONTENT_TYPE_NOT_JSON), reasons);
+        assertEquals("close", response.getHeader("Connection"));
+    }
+
+    @Test
+    void zeroMaxBodyBytesRejectsOneByteUndeclaredJsonWith413AndAllowsEmptyBody() throws ServletException, IOException {
+        List<HttpStatusCode> zeroStatuses = new ArrayList<>();
+        List<BodyGuardFilter.Reason> zeroReasons = new ArrayList<>();
+        BodyGuardFilter zeroFilter = new BodyGuardFilter(0, Set.of(), (_, _, status, reason) -> {
+            zeroStatuses.add(status);
+            zeroReasons.add(reason);
+        });
+
+        AtomicInteger bytesRead = new AtomicInteger();
+        MockHttpServletRequest nonEmpty = new MockHttpServletRequest("POST", "/api") {
+            @Override
+            public long getContentLengthLong() {
+                return -1;
+            }
+
+            @Override
+            public ServletInputStream getInputStream() {
+                return countingStream("{}".getBytes(StandardCharsets.UTF_8), bytesRead);
+            }
+        };
+        nonEmpty.setContentType("application/json");
+        MockFilterChain rejectedChain = new MockFilterChain();
+        zeroFilter.doFilter(nonEmpty, new MockHttpServletResponse(), rejectedChain);
+
+        assertNull(rejectedChain.getRequest());
+        assertEquals(1, bytesRead.get());
+        assertEquals(List.of(413), zeroStatuses.stream().map(HttpStatusCode::value).toList());
+        assertEquals(List.of(BodyGuardFilter.Reason.BODY_TOO_LARGE), zeroReasons);
+
+        MockHttpServletRequest empty = new MockHttpServletRequest("POST", "/api") {
+            @Override
+            public long getContentLengthLong() {
+                return -1;
+            }
+        };
+        empty.setContent(new byte[0]);
+        MockFilterChain emptyChain = new MockFilterChain();
+        zeroFilter.doFilter(empty, new MockHttpServletResponse(), emptyChain);
+        assertNotNull(emptyChain.getRequest());
+        assertEquals(0, ((HttpServletRequest) emptyChain.getRequest()).getInputStream().readAllBytes().length);
     }
 }

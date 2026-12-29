@@ -12,6 +12,7 @@ import java.time.ZoneOffset;
 import java.util.List;
 import java.util.TimeZone;
 
+import org.jspecify.annotations.Nullable;
 import org.springframework.core.convert.converter.Converter;
 import org.springframework.data.convert.ReadingConverter;
 import org.springframework.data.convert.WritingConverter;
@@ -36,9 +37,15 @@ import io.github.jaeseongs95.commons.base.Timestamps;
  */
 @Component
 public class UtcTimestampColumns {
+    /** Creates a helper component for reading and writing UTC {@code TIMESTAMP} columns. */
+    public UtcTimestampColumns() {
+    }
+
     /**
      * The conversions Spring Data JDBC needs for {@code Instant} properties and parameters. A list of instances because Spring Data JDBC takes converter objects, not beans:
      * {@code JdbcCustomConversions} is made once, by the configuration of Spring Data JDBC.
+     *
+     * @return immutable list containing the UTC writing and reading converters
      */
     public static List<Converter<?, ?>> converters() {
         return List.of(new ToColumn(), new FromColumn());
@@ -47,6 +54,8 @@ public class UtcTimestampColumns {
     /**
      * The writing conversion alone, for an application that reads with Spring Data JDBC's own conversion of the driver's {@code Timestamp}, which is right where the session of the
      * database is a UTC one.
+     *
+     * @return converter from {@link Instant} to UTC {@link LocalDateTime}
      */
     public static Converter<Instant, LocalDateTime> toColumn() {
         return new ToColumn();
@@ -61,12 +70,24 @@ public class UtcTimestampColumns {
         TimeZone.setDefault(TimeZone.getTimeZone(ZoneOffset.UTC));
     }
 
-    /** The time a plain query read from a {@code TIMESTAMP} column; null for a null column. */
-    public Instant instant(ResultSet row, String column) throws SQLException {
+    /**
+     * The time a plain query read from a {@code TIMESTAMP} column; null for a null column.
+     *
+     * @param row the JDBC result set positioned on a row
+     * @param column the {@code TIMESTAMP} column label
+     * @return the UTC instant, or {@code null} when the column value is SQL NULL
+     * @throws SQLException if reading the column fails
+     */
+    public @Nullable Instant instant(ResultSet row, String column) throws SQLException {
         return Timestamps.toInstantOrNull(row.getObject(column, LocalDateTime.class));
     }
 
-    /** The UTC fields bound to a plain TIMESTAMP column. */
+    /**
+     * The UTC fields bound to a plain {@code TIMESTAMP} column.
+     *
+     * @param instant the instant to convert
+     * @return UTC {@link LocalDateTime} truncated to milliseconds
+     */
     public LocalDateTime column(Instant instant) {
         return Timestamps.toTimestamp(instant);
     }

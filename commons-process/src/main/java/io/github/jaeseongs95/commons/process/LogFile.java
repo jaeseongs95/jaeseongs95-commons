@@ -8,8 +8,8 @@ import java.io.OutputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
+import java.util.Objects;
 
-import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
 
 import io.github.jaeseongs95.commons.base.SafeFailure;
@@ -22,8 +22,9 @@ import io.github.jaeseongs95.commons.base.SafeFailure;
  * <p>Nothing is buffered here: a reader of the file (a tool that shows the output of a running program) sees every byte that was read from the pipe. Its one writer is the reader of
  * the pipe ({@link ProcessOutput}), which closes it when the stream ends.
  */
-@Slf4j
 public final class LogFile implements AutoCloseable {
+    private static final System.Logger LOG = System.getLogger(LogFile.class.getName());
+
     private final long limit;
     private @Nullable OutputStream out;
     private long written;
@@ -37,14 +38,34 @@ public final class LogFile implements AutoCloseable {
     /**
      * Makes the file; it must not exist.
      *
+     * @param path the new log file path
+     * @param limit maximum number of bytes written to the file; must not be negative
+     * @return the opened log file
      * @throws IOException when the file cannot be made
+     * @throws NullPointerException when {@code path} is null
+     * @throws IllegalArgumentException when {@code limit} is negative
      */
     public static LogFile create(Path path, long limit) throws IOException {
+        Objects.requireNonNull(path, "path");
+        if (limit < 0) {
+            throw new IllegalArgumentException("Log file limit is not negative: " + limit);
+        }
         return new LogFile(limit, Files.newOutputStream(path, StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE));
     }
 
-    /** Writes the first {@code length} bytes of {@code data}, or as many of them as the limit and the disk allow. */
+    /**
+     * Writes the first {@code length} bytes of {@code data}, or as many of them as the limit and the disk allow.
+     *
+     * @param data the buffer holding bytes to write
+     * @param length number of bytes from the start of {@code data} to write; must be between 0 and {@code data.length} inclusive
+     * @throws NullPointerException when {@code data} is null
+     * @throws IllegalArgumentException when {@code length} is negative or exceeds {@code data.length}
+     */
     public synchronized void write(byte[] data, int length) {
+        Objects.requireNonNull(data, "data");
+        if (length < 0 || length > data.length) {
+            throw new IllegalArgumentException("Invalid write length " + length + " for buffer of size " + data.length);
+        }
         if (length == 0) {
             return;
         }
@@ -58,7 +79,7 @@ public final class LogFile implements AutoCloseable {
                 out.write(data, 0, take);
                 written += take;
             } catch (IOException failed) {
-                LOG.warn("The log file could not be written after {} bytes; the rest of the output is not logged.", written, SafeFailure.capture(failed));
+                LOG.log(System.Logger.Level.WARNING, "The log file could not be written after " + written + " bytes; the rest of the output is not logged.", SafeFailure.capture(failed));
                 closeStream();
                 truncated = true;
                 return;
@@ -69,11 +90,16 @@ public final class LogFile implements AutoCloseable {
         }
     }
 
-    /** Whether some of what was read is not in the file. */
+    /**
+     * Whether some of what was read is not in the file.
+     *
+     * @return {@code true} if bytes were dropped due to the limit or an I/O error
+     */
     public synchronized boolean truncated() {
         return truncated;
     }
 
+    /** Closes the underlying file stream if still open. */
     @Override
     public synchronized void close() {
         closeStream();
@@ -86,7 +112,7 @@ public final class LogFile implements AutoCloseable {
         try {
             out.close();
         } catch (IOException failed) {
-            LOG.warn("The log file could not be closed.", SafeFailure.capture(failed));
+            LOG.log(System.Logger.Level.WARNING, "The log file could not be closed.", SafeFailure.capture(failed));
             truncated = true;
         } finally {
             out = null;

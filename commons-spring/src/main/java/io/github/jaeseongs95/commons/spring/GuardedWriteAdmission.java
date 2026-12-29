@@ -78,6 +78,7 @@ public final class GuardedWriteAdmission extends AbstractPointcutAdvisor impleme
     private record Turns(Semaphore semaphore, long waitNanos, @Nullable Object resource) {
     }
 
+    /** Creates the advisor ordered outside Spring's transaction interceptor. */
     public GuardedWriteAdmission() {
         setOrder(ORDER);
     }
@@ -101,6 +102,7 @@ public final class GuardedWriteAdmission extends AbstractPointcutAdvisor impleme
         if (Boolean.TRUE.equals(admitted.get())) {
             return invocation.proceed();
         }
+        admitted.remove();
         Turns current = turns();
         if (inBusinessTransaction(current)) {
             LOG.debug("{} joins a transaction of the business database that is already open; it does not wait for a turn", invocation.getMethod());

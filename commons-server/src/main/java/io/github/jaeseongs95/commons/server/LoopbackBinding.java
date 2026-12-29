@@ -31,13 +31,15 @@ public final class LoopbackBinding implements InitializingBean {
     private final String scope;
 
     /**
+     * Creates a bean that verifies loopback binding from {@code environment} during context initialization.
      * The settings are read from the environment: the actuator's own properties bean is not there in every context (a packaged image, for one).
      *
      * @param environment the settings of the application
      * @param scope       the words that end the message of a refusal, saying where loopback is required (for example "in this edition")
+     * @throws NullPointerException when {@code environment} or {@code scope} is null
      */
     public LoopbackBinding(Environment environment, String scope) {
-        this.environment = environment;
+        this.environment = Objects.requireNonNull(environment, "environment");
         this.scope = Objects.requireNonNull(scope, "scope");
     }
 
@@ -51,7 +53,12 @@ public final class LoopbackBinding implements InitializingBean {
     public static final class Early implements ApplicationListener<ApplicationEnvironmentPreparedEvent>, Ordered {
         private final String scope;
 
-        /** @param scope the words that end the message of a refusal */
+        /**
+         * Creates an early environment listener that enforces loopback binding before beans are created.
+         *
+         * @param scope the words that end the message of a refusal
+         * @throws NullPointerException when {@code scope} is null
+         */
         public Early(String scope) {
             this.scope = Objects.requireNonNull(scope, "scope");
         }
@@ -67,7 +74,13 @@ public final class LoopbackBinding implements InitializingBean {
         }
     }
 
-    /** Refuses every listener of the settings in {@code environment} that is not on a loopback address. */
+    /**
+     * Refuses every listener configured in {@code environment} that is not on a loopback address.
+     *
+     * @param environment the Spring environment containing server and management settings
+     * @param scope       the words that end the message of a refusal
+     * @throws IllegalStateException when a required listener address is unset or not loopback
+     */
     public static void check(Environment environment, String scope) {
         Binder binder = Binder.get(environment);
         requireLoopback("server.address", scope, binder.bind("server.address", InetAddress.class).map(InetAddress::isLoopbackAddress).orElse(false));

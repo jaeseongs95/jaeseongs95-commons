@@ -23,8 +23,14 @@ import java.util.jar.Manifest;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+
+import io.github.jaeseongs95.commons.test.VeridgerCase;
+import io.github.jaeseongs95.commons.test.VeridgerKind;
 
 /** The ways a jar that was tampered with or signed by several keys is refused; the jars are made with the JDK's own signer. */
+@VeridgerKind("SEC")
 class ReleaseJarSignatureRefusalTest {
     @TempDir
     static Path folder;
@@ -123,6 +129,90 @@ class ReleaseJarSignatureRefusalTest {
 
         assertFalse(refusal instanceof JarSignatureException, "the signature is good; the release is the wrong one");
         assertTrue(refusal.getMessage().contains("2.1.0"), refusal.getMessage());
+    }
+
+    @ParameterizedTest
+    @VeridgerCase("CF-TC-SEC-0013")
+    @ValueSource(strings = {
+            "META-INF/SIG-payload.class",
+            "META-INF/SIG-config.properties",
+            "META-INF/SIG-empty.",
+            "META-INF/SIG-bad.a!",
+            "META-INF/sub/SIG-abc"
+    })
+    void unsignedMetaInfSigLookalikeEntriesAreRefused(String injectedEntry) throws Exception {
+        Path jar = release.signed("2.1.0");
+        Path modified = folder.resolve("injected-" + injectedEntry.replace('/', '_') + ".jar");
+        try (JarFile source = new JarFile(jar.toFile()); JarOutputStream out = new JarOutputStream(Files.newOutputStream(modified))) {
+            for (JarEntry entry : source.stream().toList()) {
+                copy(source, entry, out);
+            }
+            SignedReleaseJars.entry(out, injectedEntry, "unsigned-payload");
+        }
+
+        JarSignatureException refusal = assertThrows(JarSignatureException.class,
+                () -> ReleaseJarSignature.verify(modified, release.certificate(), "2.1.0"));
+        assertEquals(JarSignatureException.Refusal.NOT_SIGNED, refusal.refusal());
+    }
+
+    @Test
+    void aDirectoryEntryContainingDataIsRefused() throws Exception {
+        Path jar = release.signed("2.1.0");
+        Path withNonEmptyDir = folder.resolve("non-empty-dir.jar");
+        try (JarFile source = new JarFile(jar.toFile()); JarOutputStream out = new JarOutputStream(Files.newOutputStream(withNonEmptyDir))) {
+            for (JarEntry entry : source.stream().toList()) {
+                copy(source, entry, out);
+            }
+            out.putNextEntry(new JarEntry("sneaky/"));
+            out.write("payload".getBytes(StandardCharsets.UTF_8));
+            out.closeEntry();
+        }
+
+        JarSignatureException refusal = assertThrows(JarSignatureException.class,
+                () -> ReleaseJarSignature.verify(withNonEmptyDir, release.certificate(), "2.1.0"));
+        assertEquals(JarSignatureException.Refusal.NOT_SIGNED, refusal.refusal());
+        assertTrue(refusal.getMessage().contains("contains data"), refusal.getMessage());
+    }
+
+    @Test
+    void duplicateZipEntryNamesAreRefused() throws Exception {
+        Path jar = release.signed("2.1.0");
+        Path withTwoDirs = folder.resolve("two-dirs.jar");
+        try (JarFile source = new JarFile(jar.toFile()); JarOutputStream out = new JarOutputStream(Files.newOutputStream(withTwoDirs))) {
+            for (JarEntry entry : source.stream().toList()) {
+                copy(source, entry, out);
+            }
+            out.putNextEntry(new JarEntry("dir1/"));
+            out.closeEntry();
+            out.putNextEntry(new JarEntry("dir2/"));
+            out.closeEntry();
+        }
+
+        byte[] raw = Files.readAllBytes(withTwoDirs);
+        byte[] target = "dir2/".getBytes(StandardCharsets.UTF_8);
+        byte[] replacement = "dir1/".getBytes(StandardCharsets.UTF_8);
+        int replaced = 0;
+        for (int i = 0; i <= raw.length - target.length; i++) {
+            boolean match = true;
+            for (int j = 0; j < target.length; j++) {
+                if (raw[i + j] != target[j]) {
+                    match = false;
+                    break;
+                }
+            }
+            if (match) {
+                System.arraycopy(replacement, 0, raw, i, replacement.length);
+                replaced++;
+            }
+        }
+        assertEquals(2, replaced, "expected local header and central directory occurrences");
+        Path duplicated = folder.resolve("duplicate-entry.jar");
+        Files.write(duplicated, raw);
+
+        JarSignatureException refusal = assertThrows(JarSignatureException.class,
+                () -> ReleaseJarSignature.verify(duplicated, release.certificate(), "2.1.0"));
+        assertEquals(JarSignatureException.Refusal.NOT_SIGNED, refusal.refusal());
+        assertTrue(refusal.getMessage().contains("duplicate entry"), refusal.getMessage());
     }
 
     /** An unsigned jar with the manifest of {@code source} and one entry named {@code b.txt}. */

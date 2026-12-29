@@ -11,6 +11,10 @@ import jakarta.validation.ConstraintValidatorContext;
 
 /** Checks {@link SecretText}: the characters of the secret are revealed for this check only and cleared at its end. */
 public final class SecretTextValidator implements ConstraintValidator<SecretText, SecretValue> {
+    /** Creates a validator instance for {@link SecretText}. */
+    public SecretTextValidator() {
+    }
+
     @Override
     public boolean isValid(@Nullable SecretValue value, ConstraintValidatorContext context) {
         if (value == null) {

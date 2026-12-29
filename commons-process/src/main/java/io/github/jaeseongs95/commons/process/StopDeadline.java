@@ -4,6 +4,7 @@
 package io.github.jaeseongs95.commons.process;
 
 import java.time.Duration;
+import java.util.Objects;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 
@@ -22,8 +23,15 @@ public class StopDeadline {
     /** The moment ({@link System#nanoTime()}) the stop must be over; null while no stop has begun. */
     private final AtomicReference<@Nullable Long> moment = new AtomicReference<>();
 
-    /** @param total how long a stop may take from the time it is armed */
+    /**
+     * Creates a stop deadline with the given total budget.
+     *
+     * @param total how long a stop may take from the time it is armed; must not be negative
+     * @throws NullPointerException when {@code total} is null
+     * @throws IllegalArgumentException when {@code total} is negative
+     */
     public StopDeadline(Duration total) {
+        Objects.requireNonNull(total, "total");
         if (total.isNegative()) {
             throw new IllegalArgumentException("The deadline of a stop is not negative: " + total);
         }
@@ -40,7 +48,11 @@ public class StopDeadline {
         moment.set(null);
     }
 
-    /** What is left until the stop must be over; the whole deadline while it has not been armed, and zero once it has passed. */
+    /**
+     * What is left until the stop must be over; the whole deadline while it has not been armed, and zero once it has passed.
+     *
+     * @return the remaining stop duration
+     */
     public Duration remaining() {
         Long fixed = moment.get();
         if (fixed == null) {
@@ -53,12 +65,23 @@ public class StopDeadline {
     /**
      * The time a wait that usually takes {@code usual} may take now: {@code usual} when no stop is going on (the waits of the programs that end on their own are not changed by a
      * deadline of the stop), and not more than what is left of the deadline when one is.
+     *
+     * @param usual the normal wait duration; must not be negative
+     * @return {@code usual} when unarmed, or the minimum of {@code usual} and the remaining stop duration when armed
+     * @throws NullPointerException when {@code usual} is null
+     * @throws IllegalArgumentException when {@code usual} is negative
      */
     public Duration limit(Duration usual) {
-        if (moment.get() == null) {
+        Objects.requireNonNull(usual, "usual");
+        if (usual.isNegative()) {
+            throw new IllegalArgumentException("The usual wait is not negative: " + usual);
+        }
+        Long fixed = moment.get();
+        if (fixed == null) {
             return usual;
         }
-        Duration left = remaining();
+        long leftNanos = fixed - System.nanoTime();
+        Duration left = leftNanos <= 0 ? Duration.ZERO : Duration.ofNanos(leftNanos);
         return left.compareTo(usual) < 0 ? left : usual;
     }
 }

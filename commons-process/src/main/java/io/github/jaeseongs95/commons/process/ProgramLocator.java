@@ -6,8 +6,6 @@ package io.github.jaeseongs95.commons.process;
 import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 
-import lombok.extern.slf4j.Slf4j;
-
 import io.github.jaeseongs95.commons.base.SafeFailure;
 
 /**
@@ -18,15 +16,26 @@ import io.github.jaeseongs95.commons.base.SafeFailure;
  * <p>"A path" is what {@link Path} reads as more than one name on this system: {@code ./gradlew} on every system, {@code .\gradlew.bat} only where the backslash separates
  * names. A program with a root of its own ({@code C:\tool.exe}, {@code \tool.exe}, {@code C:tool.exe}) is left as written.
  */
-@Slf4j
 public class ProgramLocator {
-    /** What is handed to the operating system for {@code program}: the program from the root when it is a relative path, as written otherwise. */
+    private static final System.Logger LOG = System.getLogger(ProgramLocator.class.getName());
+
+    /** Creates a new program locator. */
+    public ProgramLocator() {
+    }
+
+    /**
+     * What is handed to the operating system for {@code program}: the program from the root when it is a relative path, as written otherwise.
+     *
+     * @param program the program name or path
+     * @param root the root directory used to resolve relative paths
+     * @return the resolved path string, or {@code program} unchanged if it is bare, rooted, or not a valid path
+     */
     public String locate(String program, Path root) {
         Path path;
         try {
             path = Path.of(program);
         } catch (InvalidPathException notAPath) {
-            LOG.debug("The program is not a path on this system; it is left to the operating system as written", SafeFailure.capture(notAPath));
+            LOG.log(System.Logger.Level.DEBUG, "The program is not a path on this system; it is left to the operating system as written", SafeFailure.capture(notAPath));
             return program;
         }
         if (path.getRoot() != null || path.getNameCount() < 2) {

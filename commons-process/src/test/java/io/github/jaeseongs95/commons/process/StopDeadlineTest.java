@@ -80,7 +80,14 @@ class StopDeadlineTest {
     }
 
     @Test
-    void aNegativeDeadlineIsRefused() {
+    void aNegativeOrNullDeadlineOrWaitIsRefused() {
+        assertThrows(NullPointerException.class, () -> new StopDeadline(null));
         assertThrows(IllegalArgumentException.class, () -> new StopDeadline(Duration.ofMillis(-1)));
+        StopDeadline deadline = new StopDeadline(SHORT);
+        assertThrows(NullPointerException.class, () -> deadline.limit(null));
+        assertThrows(IllegalArgumentException.class, () -> deadline.limit(Duration.ofMillis(-1)));
+        assertEquals(Duration.ZERO, deadline.limit(Duration.ZERO));
+        deadline.arm();
+        assertEquals(Duration.ZERO, deadline.limit(Duration.ZERO));
     }
 }

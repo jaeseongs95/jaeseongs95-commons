@@ -5,6 +5,7 @@ package io.github.jaeseongs95.commons.process;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -13,7 +14,6 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Collections;
-import java.util.Iterator;
 import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
@@ -33,13 +33,16 @@ import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
+import io.github.jaeseongs95.commons.test.VeridgerCase;
+import io.github.jaeseongs95.commons.test.VeridgerKind;
+
 /**
- * The rounds of {@link ProcessTree#kill()} with the listing of the processes beneath one process given by the test (the constructor takes it; the product's is
+ * The rounds of {@link ProcessTree#kill(Duration)} with the listing of the processes beneath one process given by the test (the constructor takes it; the product's is
  * {@link ProcessHandle#descendants()}), so what each listing answers and when is the test's and no process is started.
  *
  * <pre>
  * k1  the rounds   a tree that grows at every listing is killed round after round until a listing finds nothing alive, and the kill answers true
- * k2  the deadline a process that does not end when it is killed is waited for no longer than what is left of the deadline of the stop (the grace of the kill is ten seconds), and the
+ * k2  the deadline a process that does not end when it is killed is waited for no longer than what is left of the deadline of the stop, and the
  *                  kill answers false
  * k3  no time      a process that was found alive is asked to end when no time is left to wait for it (a real process): the wait is tied to the time, the request is not
  * k4  its end      a killed process that is still ending (looked at anew by its id it answers as ended, and so does the wait of an onExit that begins only after the kill) is waited
@@ -52,7 +55,9 @@ import org.junit.jupiter.params.provider.ValueSource;
  * k9  once         a process that a listing of the same sample already named is not listed again: a sample of a connected tree lists it once
  * </pre>
  */
+@VeridgerKind("UNIT")
 class ProcessTreeKillTest {
+    private static final Duration GRACE = Duration.ofSeconds(10);
     /** A process the test controls: it is alive until it is killed, and killing it ends it. */
     @RequiredArgsConstructor(access = AccessLevel.PACKAGE)
     private static final class Fake implements ProcessHandle {
@@ -398,6 +403,24 @@ class ProcessTreeKillTest {
         tree.sample();
 
         assertEquals(ProcessHandle.current().pid(), tree.pid());
+        assertEquals(ProcessHandle.current().info().startInstant(), tree.startedAt());
+        assertFalse(tree.found(ProcessHandle.current().pid()));
+    }
+
+    @Test
+    @VeridgerCase("CF-TC-UNIT-0021")
+    void killingATreeRootedAtThisProcessReturnsFalseImmediately() {
+        ProcessTree tree = new ProcessTree(ProcessHandle.current(), _ -> Stream.empty());
+        boolean noneAlive = assertTimeoutPreemptively(Duration.ofSeconds(2), () -> tree.kill(GRACE));
+        assertFalse(noneAlive);
+    }
+
+    @Test
+    void rejectsNullAndNegativeGraceOrNullCap() {
+        ProcessTree tree = new ProcessTree(new Fake(1), _ -> Stream.empty());
+        assertThrows(NullPointerException.class, () -> tree.kill(null));
+        assertThrows(IllegalArgumentException.class, () -> tree.kill(Duration.ofMillis(-1)));
+        assertThrows(NullPointerException.class, () -> tree.kill(GRACE, null));
     }
 
     /**
@@ -409,12 +432,12 @@ class ProcessTreeKillTest {
         Fake root = new Fake(1);
         Fake other = new Fake(2);
         ProcessTree tree = new ProcessTree(root, handle -> handle == root ? Stream.of(ProcessHandle.current(), other) : Stream.empty());
-        Iterator<Duration> left = List.of(Duration.ofSeconds(1), Duration.ZERO).iterator();
 
-        boolean noneAlive = tree.kill(_ -> left.next());
+        boolean noneAlive = assertTimeoutPreemptively(Duration.ofSeconds(2), () -> tree.kill(GRACE));
 
         assertFalse(root.isAlive());
         assertFalse(other.isAlive());
+        assertTrue(tree.found(other.pid()));
         assertFalse(noneAlive, "this process is alive, so the kill does not say the tree ended");
     }
 
@@ -427,7 +450,7 @@ class ProcessTreeKillTest {
         reaper.run();
         tree.requestKill();
 
-        boolean[] outcome = answerAndGoneWhenAnswered(List.of(root), tree::kill);
+        boolean[] outcome = answerAndGoneWhenAnswered(List.of(root), cap -> tree.kill(GRACE, cap));
 
         assertTrue(outcome[0]);
         assertTrue(outcome[1], "the kill waited for the process the cancel had asked to end");
@@ -443,7 +466,7 @@ class ProcessTreeKillTest {
         tree.sample();
         reaper.run(); // the sampling goes on for a while before the kill: the reaper has got to the waits asked for when the processes were found
 
-        boolean[] outcome = answerAndGoneWhenAnswered(rootFirst ? List.of(root, child) : List.of(child, root), tree::kill);
+        boolean[] outcome = answerAndGoneWhenAnswered(rootFirst ? List.of(root, child) : List.of(child, root), cap -> tree.kill(GRACE, cap));
 
         assertTrue(outcome[0]);
         assertTrue(outcome[1], "the kill answered after both had ended: their waits began when they were found, not at the kill");
@@ -458,7 +481,7 @@ class ProcessTreeKillTest {
         try {
             ChildPrograms.awaitFile(work.resolve("started.txt"));
 
-            assertTrue(ProcessTree.of(process).kill());
+            assertTrue(ProcessTree.of(process).kill(GRACE));
 
             // the process's own handle, which the JDK opened when it started it, is signaled only when the operating system has finished ending it
             assertFalse(process.isAlive(), "the process is still ending when the kill answers");
@@ -480,7 +503,7 @@ class ProcessTreeKillTest {
         boolean answered;
         boolean interruptKept;
         try {
-            answered = ProcessTree.of(process).kill();
+            answered = ProcessTree.of(process).kill(GRACE);
         } finally {
             interruptKept = Thread.interrupted(); // read and cleared, so nothing after this test runs with it
         }
@@ -503,7 +526,7 @@ class ProcessTreeKillTest {
         earlier.destroyForcibly();
         below.set(later);
 
-        tree.kill();
+        tree.kill(GRACE);
 
         assertFalse(later.isAlive(), "the process that runs under the id now is still alive");
     }
@@ -517,7 +540,7 @@ class ProcessTreeKillTest {
         Function<ProcessHandle, Stream<ProcessHandle>> listing = of -> of != root ? Stream.empty()
                 : made.stream().limit(listings.incrementAndGet()).map(ProcessHandle.class::cast);
 
-        boolean noneAlive = new ProcessTree(root, listing).kill();
+        boolean noneAlive = new ProcessTree(root, listing).kill(GRACE);
 
         assertTrue(noneAlive);
         assertFalse(root.isAlive());
@@ -531,7 +554,7 @@ class ProcessTreeKillTest {
         stop.arm();
 
         // without the deadline the kill waits for its whole grace for a process that stays alive: a kill that keeps the deadline has ended before that grace is over
-        boolean noneAlive = assertTimeoutPreemptively(ProcessTree.KILL_GRACE, () -> new ProcessTree(root, _ -> Stream.empty()).kill(stop::limit));
+        boolean noneAlive = assertTimeoutPreemptively(GRACE, () -> new ProcessTree(root, _ -> Stream.empty()).kill(GRACE, stop::limit));
 
         assertFalse(noneAlive, "a process of the tree was still alive when the kill gave up");
         assertTrue(root.isAlive());
@@ -556,7 +579,7 @@ class ProcessTreeKillTest {
             ChildPrograms.awaitFile(work.resolve("started.txt"));
 
             // the stop of the server has no time left: only the wait is tied to the time, a process that was found is asked to end all the same
-            boolean noneAlive = new ProcessTree(process.toHandle(), ProcessHandle::descendants).kill(_ -> Duration.ZERO);
+            boolean noneAlive = new ProcessTree(process.toHandle(), ProcessHandle::descendants).kill(GRACE, _ -> Duration.ZERO);
 
             assertFalse(noneAlive, "no time was left to see that it ended: the kill does not claim it");
             // what is waited for is the end of the real process (the operating system's wait on it), which only the request for it can bring about; the limit ends the test if it never comes
