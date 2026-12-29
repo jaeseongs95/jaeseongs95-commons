@@ -1,0 +1,61 @@
+# 시험
+
+[English](TESTING.md)
+
+모든 명령은 저장소 최상위에서 실행한다. Windows에서는 `./gradlew` 대신 `.\gradlew.bat`을 쓴다.
+
+## 데이터베이스 서버가 필요 없는 시험
+
+```sh
+./gradlew build
+```
+
+`build`는 단위 시험을 돌린다. 데이터베이스가 필요한 단위 시험은 내장 H2를 쓴다. `business-db` 태그가 붙은 시험은 빠진다.
+
+## 데이터베이스 시험
+
+`business-db` 태그가 붙은 시험은 `databaseTest` 작업에서 여섯 데이터베이스 제품 가운데 하나에 대해 돈다. 시험 서버는 [`dev/test-db/compose.yaml`](../dev/test-db/compose.yaml)에 있으며 Compose 2.30 이상의 Docker가 필요하다. 서버는 `127.0.0.1`에만 열리고, `dev/test-db/*.pw`의 비밀번호는 공개 시험용 값이다.
+
+### 시험 서버 띄우기
+
+PostgreSQL은 기본으로 뜬다.
+
+```sh
+docker compose -f dev/test-db/compose.yaml up -d --wait
+```
+
+다른 제품은 `dbms` 프로필에 있다. 필요한 것만 이름으로 띄우거나 여섯 개를 모두 띄운다.
+
+```sh
+docker compose -f dev/test-db/compose.yaml up -d --wait mysql
+docker compose -f dev/test-db/compose.yaml --profile dbms up -d --wait
+```
+
+처음에는 이미지를 내려받는다. Oracle과 Db2는 정상(healthy) 상태가 되기까지 몇 분 걸린다. Db2 컨테이너는 특권(privileged) 컨테이너다.
+
+### 시험 돌리기
+
+속성 `commons.test.db.product`로 서버를 고른다. 주지 않으면 PostgreSQL에서 돈다. 빌드가 그 제품의 JDBC 드라이버를 내려받는다.
+
+| 제품 | 명령 | 포트 |
+|---|---|---|
+| PostgreSQL 18 | `./gradlew databaseTest` | 55450 |
+| Oracle Database 23ai Free | `./gradlew databaseTest -Pcommons.test.db.product=oracle` | 55451 |
+| Db2 | `./gradlew databaseTest -Pcommons.test.db.product=db2` | 55452 |
+| SQL Server 2022 | `./gradlew databaseTest -Pcommons.test.db.product=sqlserver` | 55453 |
+| MariaDB 11.8 | `./gradlew databaseTest -Pcommons.test.db.product=mariadb` | 55454 |
+| MySQL 8.4 | `./gradlew databaseTest -Pcommons.test.db.product=mysql` | 55455 |
+
+한 서버에는 `databaseTest`를 한 번에 하나만 돌린다. 시험이 그 데이터베이스 안의 것을 지우고 만든다.
+
+다른 서버나 드라이버를 쓰려면 다른 설정만 준다: `-Pcommons.test.db.url=<JDBC URL>`, `-Pcommons.test.db.user=<계정>`, `-Pcommons.test.db.passwordFile=<첫 줄이 비밀번호인 파일>`, `-Pcommons.test.db.driverPath=<드라이버 jar 또는 폴더>`. 시험 데이터만 담는 계정과 데이터베이스를 쓴다.
+
+서버가 응답하지 않으면 시험은 실패한다. 건너뛰지 않는다.
+
+### 정리
+
+```sh
+docker compose -f dev/test-db/compose.yaml --profile dbms down -v
+```
+
+이 Compose 프로젝트의 컨테이너, 네트워크, 익명 볼륨을 지우며, 시험 데이터도 모두 사라진다.

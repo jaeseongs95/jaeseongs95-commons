@@ -1,0 +1,194 @@
+# The database servers the database tests run on, on this computer (docs/TESTING.md). PostgreSQL starts by default; the other products are in the profile dbms and
+# start when named: `docker compose -f dev/test-db/compose.yaml up -d --wait mysql`, or all of them with `--profile dbms`. Every server listens on the loopback only
+# and holds test data and nothing else. The passwords in *.pw are public test values, not secrets; password authentication stays on, as on a real server. Where the
+# engine can keep its data in memory it does. SQL Server and Db2 need direct I/O, which tmpfs lacks, and the Oracle lite image carries its prebuilt database in the
+# data folder, so those keep it in the container (Db2 in an anonymous volume).
+name: commons-test-db
+
+services:
+  postgres:
+    image: postgres:18@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:55450:5432"
+    environment:
+      POSTGRES_DB: postgres
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD_FILE: /run/secrets/admin
+      # TCP asks a password from every address, the container's own loopback included (initdb would trust it).
+      POSTGRES_INITDB_ARGS: "--locale=en_US.utf8 --encoding=UTF8 --auth-host=scram-sha-256"
+      TZ: UTC
+    command: ["postgres", "-c", "fsync=off", "-c", "synchronous_commit=off", "-c", "full_page_writes=off", "-c", "timezone=UTC", "-c", "log_timezone=UTC"]
+    tmpfs:
+      - /var/lib/postgresql:size=1g
+    secrets:
+      - admin
+    volumes:
+      - ./init-postgres:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      # The first-start server listens on the socket only, so this passes once the init script is done.
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U postgres -d commons_test"]
+      interval: 2s
+      timeout: 2s
+      retries: 30
+      start_period: 3s
+
+  # Oracle Database Free (release 23) from Oracle's own registry, which needs no login. The schema is the user commons_test in the pluggable database FREEPDB1:
+  # post_start waits for the database, makes the user (IF NOT EXISTS keeps a restart harmless) and the grants, then leaves the marker the healthcheck waits for
+  # (https://docs.docker.com/compose/how-tos/lifecycle/).
+  oracle:
+    profiles: [dbms]
+    image: container-registry.oracle.com/database/free:23.26.4.0-lite@sha256:0d714311690f0481b49819ff6f35f756441ca165ad3d757c90a8e351fbf567da
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:55451:1521"
+    environment:
+      TZ: UTC
+    secrets:
+      # SYS and SYSTEM take the administrator's public test value (the image reads the secret oracle_pwd); the test account takes test.pw.
+      - source: admin
+        target: oracle_pwd
+      - test
+    post_start:
+      - command:
+          - /bin/bash
+          - -c
+          - |
+            until "$$ORACLE_HOME"/bin/sqlplus -s -L "/ as sysdba" <<<'WHENEVER SQLERROR EXIT FAILURE
+            ALTER SESSION SET CONTAINER = FREEPDB1;
+            EXIT' >/dev/null 2>&1; do sleep 2; done
+            pw=$$(head -n 1 /run/secrets/test | tr -d '\r')
+            "$$ORACLE_HOME"/bin/sqlplus -s "/ as sysdba" <<SQL && touch /tmp/commons-ready
+            WHENEVER SQLERROR EXIT FAILURE
+            ALTER SESSION SET CONTAINER = FREEPDB1;
+            CREATE USER IF NOT EXISTS commons_test IDENTIFIED BY "$${pw}";
+            GRANT CREATE SESSION, CREATE TABLE, CREATE SEQUENCE, CREATE VIEW, UNLIMITED TABLESPACE TO commons_test;
+            EXIT
+            SQL
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/oracle/scripts/base/checkDBStatus.sh >/dev/null && test -f /tmp/commons-ready"]
+      interval: 5s
+      timeout: 10s
+      retries: 60
+      start_period: 20s
+
+  # Db2 Community from IBM's registry. The engine needs a privileged container (it sets kernel parameters). The database is COMMONS (a Db2 database name has at
+  # most eight characters); the instance owner db2inst1 is the account, and the URL names the schema commons_test as the current one. No archive logging. The
+  # healthcheck is the image's own.
+  db2:
+    profiles: [dbms]
+    image: icr.io/db2_community/db2@sha256:8819c196d520b02669422122e60c80c39f83cc9b82e4e36c9a233eb8d634cc8e
+    restart: unless-stopped
+    privileged: true
+    ports:
+      - "127.0.0.1:55452:50000"
+    environment:
+      LICENSE: accept
+      DB2INSTANCE: db2inst1
+      DB2INST1_PASSWORD_FILE: /run/secrets/test
+      DBNAME: COMMONS
+      DB_PAGESIZE: "32768"
+      ARCHIVE_LOGS: "false"
+      TZ: UTC
+    secrets:
+      - test
+
+  # SQL Server 2022 from Microsoft's registry. The image's setup step (init-sqlserver/setup/) makes the database and the login. SQL Server asks three kinds of
+  # characters of a password, so it has a value of its own, for SA and the test account. The image reads passwords from the environment only, so the entry point
+  # reads them from the secret and then runs the image's own one.
+  sqlserver:
+    profiles: [dbms]
+    image: mcr.microsoft.com/mssql/server:2022-latest@sha256:aa8b3d8c1fcfbc2613c30c9f47df4cdb83cca7d1af3793809be23d9268dc8aff
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:55453:1433"
+    environment:
+      ACCEPT_EULA: "Y"
+      MSSQL_PID: Developer
+      TZ: UTC
+    entrypoint:
+      - /bin/bash
+      - -c
+      - |
+        MSSQL_SA_PASSWORD="$$(head -n 1 /run/secrets/sqlserver | tr -d '\r')"
+        MSSQL_PASSWORD="$$MSSQL_SA_PASSWORD"
+        export MSSQL_SA_PASSWORD MSSQL_PASSWORD
+        exec /opt/mssql/bin/launch_sqlservr.sh /opt/mssql/bin/sqlservr
+    secrets:
+      - sqlserver
+    volumes:
+      - ./init-sqlserver/setup:/mssql-server-setup-scripts.d:ro
+    healthcheck:
+      # Healthy once the test account logs in to its database, which the image makes after the server has started.
+      test:
+        - CMD-SHELL
+        - SQLCMDPASSWORD="$$(head -n 1 /run/secrets/sqlserver | tr -d '\r')" /opt/mssql-tools18/bin/sqlcmd -C -b -S 127.0.0.1 -U commons_test -d commons_test -Q 'SELECT 1' -o /dev/null
+      interval: 5s
+      timeout: 10s
+      retries: 60
+      start_period: 15s
+
+  # MariaDB 11.8 (the Docker official image).
+  mariadb:
+    profiles: [dbms]
+    image: mariadb:11.8@sha256:2b25eed044d8a905fc485627cd479a424b44561ae5f5a39b63cc3e89edbb20d8
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:55454:3306"
+    environment:
+      MARIADB_ROOT_PASSWORD_FILE: /run/secrets/admin
+      MARIADB_USER: commons_test
+      MARIADB_PASSWORD_FILE: /run/secrets/test
+      TZ: UTC
+    command: ["mariadbd", "--character-set-server=utf8mb4", "--collation-server=utf8mb4_bin", "--default-time-zone=+00:00", "--innodb-flush-log-at-trx-commit=0", "--skip-log-bin"]
+    tmpfs:
+      - /var/lib/mysql:size=1g
+    secrets:
+      - admin
+      - test
+    volumes:
+      - ./init-mariadb:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 2s
+      timeout: 5s
+      retries: 60
+      start_period: 5s
+
+  # MySQL 8.4 LTS (the Docker official image).
+  mysql:
+    profiles: [dbms]
+    image: mysql:8.4@sha256:40cbe63f35f4ebcf8261d4bf3eceabce8a7d0043fef38b36315206a0c91a60ea
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:55455:3306"
+    environment:
+      MYSQL_ROOT_PASSWORD_FILE: /run/secrets/admin
+      MYSQL_USER: commons_test
+      MYSQL_PASSWORD_FILE: /run/secrets/test
+      TZ: UTC
+    command: ["mysqld", "--character-set-server=utf8mb4", "--collation-server=utf8mb4_bin", "--default-time-zone=+00:00", "--innodb-flush-log-at-trx-commit=0", "--skip-log-bin"]
+    tmpfs:
+      - /var/lib/mysql:size=1g
+    secrets:
+      - admin
+      - test
+    volumes:
+      - ./init-mysql:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      # Healthy once the test account logs in over TCP: the image's first-start server listens on the socket only, so this passes after the init scripts are done.
+      test:
+        - CMD-SHELL
+        - MYSQL_PWD="$$(head -n 1 /run/secrets/test | tr -d '\r')" mysql -h 127.0.0.1 -u commons_test -e 'SELECT 1' -s
+      interval: 2s
+      timeout: 5s
+      retries: 60
+      start_period: 5s
+
+secrets:
+  admin:
+    file: ./admin.pw
+  test:
+    file: ./test.pw
+  sqlserver:
+    file: ./sqlserver.pw
