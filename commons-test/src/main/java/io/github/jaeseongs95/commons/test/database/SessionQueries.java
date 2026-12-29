@@ -50,9 +50,13 @@ final class SessionQueries {
             // https://learn.microsoft.com/en-us/sql/relational-databases/system-dynamic-management-views/sys-dm-exec-requests-transact-sql
             case SQLSERVER -> "SELECT session_id FROM sys.dm_exec_requests WHERE blocking_session_id = " + holder;
             // https://dev.mysql.com/doc/refman/8.4/en/performance-schema-data-lock-waits-table.html
+            // The holder is found by its transaction, not by BLOCKING_THREAD_ID: a row an INSERT holds by an implicit lock gets its lock structure from the waiter that converts it,
+            // so that column names the waiter itself. The holder's own locks of the transaction (its table lock) carry its thread.
             case MYSQL -> "SELECT DISTINCT r.processlist_id FROM performance_schema.data_lock_waits w "
-                    + "JOIN performance_schema.threads r ON r.thread_id = w.requesting_thread_id JOIN performance_schema.threads b ON b.thread_id = w.blocking_thread_id "
-                    + "WHERE b.processlist_id = " + holder;
+                    + "JOIN performance_schema.threads r ON r.thread_id = w.requesting_thread_id "
+                    + "JOIN performance_schema.data_locks l ON l.engine_transaction_id = w.blocking_engine_transaction_id "
+                    + "JOIN performance_schema.threads b ON b.thread_id = l.thread_id "
+                    + "WHERE b.processlist_id = " + holder + " AND r.thread_id <> b.thread_id";
             // https://mariadb.com/kb/en/information-schema-innodb_lock_waits-table/
             case MARIADB -> "SELECT DISTINCT r.trx_mysql_thread_id FROM information_schema.innodb_lock_waits w "
                     + "JOIN information_schema.innodb_trx r ON r.trx_id = w.requesting_trx_id JOIN information_schema.innodb_trx b ON b.trx_id = w.blocking_trx_id "
