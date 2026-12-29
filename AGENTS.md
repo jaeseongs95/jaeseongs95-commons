@@ -10,6 +10,7 @@ gradle.properties           # 저장소 전체의 버전(SemVer)과 group
 gradle/libs.versions.toml   # Spring Boot BOM 밖의 버전만
 build-logic/                # 컨벤션 플러그인 io.github.jaeseongs95.commons.library
 commons-<영역>/             # 공통 모듈 하나(예: commons-database)
+commons-e2e/                # 발행하지 않는 E2E 시험: 발행 산출물만 받아 쓰는 빌드
 docs/                       # 발행 절차 등 사람용 문서(영·한)
 ```
 
@@ -52,10 +53,28 @@ docs/                       # 발행 절차 등 사람용 문서(영·한)
 외부 사람의 코드는 어떤 경로로도 들여오지 않는다. 외부 PR·이슈의 코드를 복사하거나 참고해 옮겨 쓰지 않는다. 결함 제보를 받으면 재현과 원인 확인부터 직접 한다.
 
 1. 변경할 일을 이슈로 연다(무엇을, 왜, 공개 API 영향).
-2. `main`에서 가지를 따서 고친다. 커밋 메시지는 Conventional Commits 1.0.0(`feat(database): …`)을 따른다. 한 커밋에는 한 가지 변경만 담는다.
+2. 아래 GitFlow대로 가지를 따서 고친다. 커밋 메시지는 Conventional Commits 1.0.0(`feat(database): …`)을 따른다. 한 커밋에는 한 가지 변경만 담고, 커밋은 서명한다(저장소 규칙이 서명 없는 커밋을 거부한다).
 3. 시험을 함께 쓴다. 고친 동작을 실패로 보여 주는 시험을 먼저 쓰고 고친다. 기대값은 요구에서 정하며, 통과시키려고 기대값을 바꾸지 않는다. 시험을 빼거나 줄이거나 skip하지 않는다.
-4. 로컬에서 `./gradlew build`가 통과해야 한다. DB에 닿는 시험은 각 DBMS의 시험 DB에서 돌린다.
-5. PR 본문에 Why / What / Trade-offs / Verification과 공개 API 영향을 적고, 주인이 검토한 뒤 `main`에 합친다.
+4. 로컬에서 `./gradlew build`가 통과해야 한다. DB에 닿는 시험은 각 DBMS의 시험 DB에서 돌린다(`./gradlew databaseTest`, 띄우는 방법과 DBMS별 명령은 `docs/TESTING.ko.md`).
+5. PR 본문에 Why / What / Trade-offs / Verification과 공개 API 영향을 적고, 주인이 검토한 뒤 merge 커밋으로 합친다.
+
+## 가지 전략: GitFlow
+
+이 저장소는 [GitFlow](https://nvie.com/posts/a-successful-git-branching-model/)를 따른다. 저장소의 GitHub 규칙(ruleset)이 가지 이름과 보호를 강제한다.
+
+| 가지 | 무엇 | 어디서 따고 | 어디로 합치나 |
+|---|---|---|---|
+| `main` | 발행된 버전만. 커밋마다 태그 `vX.Y.Z` | — | — (PR로만 받는다) |
+| `develop` | 다음 버전을 모으는 통합 가지 | `main`(처음 한 번) | — |
+| `feature/<이름>` | 기능·리팩터링·문서 | `develop` | `develop` |
+| `fix/<이름>` | 아직 발행 안 된 결함 수정 | `develop` | `develop` |
+| `release/X.Y.Z` | 발행 준비(버전 확정, CHANGELOG, 마지막 수정) | `develop` | `main`과 `develop` |
+| `hotfix/X.Y.Z` | 발행된 버전의 급한 결함 수정 | `main` | `main`과 `develop` |
+
+- 이 이름 밖의 가지는 만들 수 없다. `main`·`develop`는 지울 수 없고 강제 푸시할 수 없다.
+- `main`에는 `release/*`·`hotfix/*`의 PR만 합친다. `feature/*`·`fix/*`를 `main`에 바로 합치지 않는다.
+- 발행: `release/X.Y.Z`에서 `gradle.properties`의 `version`을 `X.Y.Z`로, `CHANGELOG.md`의 `Unreleased`를 그 버전으로 바꾼다 → `main`에 PR로 합친다 → `main`의 merge 커밋에 태그 `vX.Y.Z`를 달고 GitHub Release를 발행한다(워크플로가 GitHub Packages에 올린다) → 같은 가지를 `develop`에 합치고 `develop`의 `version`을 다음 `-SNAPSHOT`으로 올린다.
+- hotfix도 같은 방식으로 PATCH 버전을 올려 낸다.
 
 ## 의존성과 보안
 
