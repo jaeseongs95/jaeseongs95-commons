@@ -7,16 +7,23 @@ import java.util.List;
 import java.util.Map;
 import java.util.TreeSet;
 
+import org.gradle.api.Action;
 import org.gradle.api.GradleException;
+import org.gradle.api.file.RegularFile;
+import org.gradle.testing.jacoco.plugins.JacocoTaskExtension;
 import org.gradle.api.Plugin;
 import org.gradle.api.Project;
+import org.gradle.api.artifacts.ConsumableConfiguration;
 import org.gradle.api.artifacts.ExternalModuleDependency;
 import org.gradle.api.artifacts.MinimalExternalModuleDependency;
 import org.gradle.api.artifacts.VersionCatalog;
 import org.gradle.api.artifacts.VersionCatalogsExtension;
 import org.gradle.api.artifacts.dsl.DependencyHandler;
+import org.gradle.api.attributes.Category;
+import org.gradle.api.attributes.VerificationType;
 import org.gradle.api.credentials.PasswordCredentials;
 import org.gradle.api.file.FileCollection;
+import org.gradle.api.model.ObjectFactory;
 import org.gradle.api.plugins.JavaBasePlugin;
 import org.gradle.api.plugins.JavaLibraryPlugin;
 import org.gradle.api.plugins.JavaPlugin;
@@ -57,6 +64,11 @@ public final class CommonsLibraryPlugin implements Plugin<Project> {
 
     /** The name of the file repository of the end-to-end tests. */
     static final String E2E_REPOSITORY = "E2e";
+
+    /** The verification types of what {@link #offerCoverage} offers; the root build script asks for them by the same names. */
+    static final String COVERAGE_DATA = "commons-coverage-data";
+    static final String COVERAGE_CLASSES = "commons-coverage-classes";
+    static final String COVERAGE_SOURCES = "commons-coverage-sources";
 
     /** The JUnit tag of a test class that needs a real database. */
     static final String DATABASE_TAG = "business-db";
@@ -198,6 +210,9 @@ public final class CommonsLibraryPlugin implements Plugin<Project> {
                 test.systemProperty(DATABASE_PROPERTY + "driverPath", driverPath);
             }
             test.usesService(use);
+            // One coverage file per product, so that the runs on the six servers add up in the reports instead of the last one replacing the others.
+            test.getExtensions().getByType(JacocoTaskExtension.class)
+                    .setDestinationFile(project.getLayout().getBuildDirectory().file("jacoco/databaseTest-" + product + ".exec").map(RegularFile::getAsFile));
             // What the tests read is a database, not a file of this build: a run with nothing changed still has to ask it.
             test.getOutputs().upToDateWhen(_ -> false);
             test.getOutputs().doNotCacheIf("the tests read a database", _ -> true);
@@ -219,6 +234,31 @@ public final class CommonsLibraryPlugin implements Plugin<Project> {
             task.getReports().getHtml().getRequired().set(true);
         });
         project.getTasks().named(JavaBasePlugin.CHECK_TASK_NAME, check -> check.dependsOn(report));
+        offerCoverage(project);
+    }
+
+    /**
+     * What the root project's report of all modules takes of this one: the folder of its execution data files (of every test task, and of the builds its tests start), the folder of its
+     * compiled main classes and its source folders. Another project reads them through these configurations and never reaches into this project
+     * (<a href="https://docs.gradle.org/current/userguide/how_to_share_outputs_between_projects.html">Gradle, sharing outputs between projects</a>). Asking for the data runs {@code test}.
+     */
+    private static void offerCoverage(Project project) {
+        SourceSet main = project.getExtensions().getByType(SourceSetContainer.class).getByName(SourceSet.MAIN_SOURCE_SET_NAME);
+        offer(project, "coverageDataElements", COVERAGE_DATA, outgoing -> outgoing.getOutgoing().artifact(project.getLayout().getBuildDirectory().dir("jacoco"),
+                artifact -> artifact.builtBy(project.getTasks().named(JavaPlugin.TEST_TASK_NAME))));
+        offer(project, "coverageClassesElements", COVERAGE_CLASSES, outgoing -> outgoing.getOutgoing().artifact(
+                project.getTasks().named(main.getCompileJavaTaskName(), JavaCompile.class).flatMap(JavaCompile::getDestinationDirectory)));
+        offer(project, "coverageSourcesElements", COVERAGE_SOURCES, outgoing -> main.getJava().getSrcDirs().forEach(folder -> outgoing.getOutgoing().artifact(folder)));
+    }
+
+    private static void offer(Project project, String name, String kind, Action<? super ConsumableConfiguration> artifacts) {
+        project.getConfigurations().consumable(name, configuration -> {
+            ObjectFactory objects = project.getObjects();
+            configuration.attributes(attributes -> attributes
+                    .attribute(Category.CATEGORY_ATTRIBUTE, objects.named(Category.class, Category.VERIFICATION))
+                    .attribute(VerificationType.VERIFICATION_TYPE_ATTRIBUTE, objects.named(VerificationType.class, kind)));
+            artifacts.execute(configuration);
+        });
     }
 
     private static void publishing(Project project) {
