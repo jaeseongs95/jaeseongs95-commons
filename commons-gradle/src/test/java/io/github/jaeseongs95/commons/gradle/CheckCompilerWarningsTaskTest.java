@@ -33,4 +33,10 @@ class CheckCompilerWarningsTaskTest {
     void warningsTurnedOffInTheTaskAreAProblem() {
         assertEquals(1, CheckCompilerWarningsTask.problems(List.of("-Xlint:all", "-Werror", "options.isWarnings = false")).size());
     }
+
+    @Test
+    void failOnErrorDisabledAndArgfilesAreProblems() {
+        assertEquals(1, CheckCompilerWarningsTask.problems(List.of("-Xlint:all", "-Werror", "options.isFailOnError = false")).size());
+        assertEquals(1, CheckCompilerWarningsTask.problems(List.of("-Xlint:all", "-Werror", "@extra-args.txt")).size());
+    }
 }

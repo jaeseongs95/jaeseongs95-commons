@@ -50,12 +50,17 @@ class CoverageMeasurementBuildTest {
                     }
                 }
                 rootProject.name = "coverage-fixture"
-                include("a", "b")
+                include("a", "b", "plain")
                 """);
         build.write("gradle.properties", "group=example\n");
         build.write("build.gradle.kts", """
                 plugins {
                     id("io.github.jaeseongs95.commons.heap-ledger")
+                }
+                """);
+        build.write("plain/build.gradle.kts", """
+                plugins {
+                    base
                 }
                 """);
         for (String module : new String[] {"a", "b"}) {
@@ -110,5 +115,11 @@ class CoverageMeasurementBuildTest {
     @Test
     void theAgentIsOnWhenItIsStated() throws IOException {
         assertTrue(agentOfB(":b:test", "-Pcommons.coverage=true"));
+    }
+
+    @Test
+    void explicitCoverageModulesAndExclusionsWorkInHeterogeneousBuilds() throws IOException {
+        assertTrue(agentOfB(":b:test", ":a:jacocoTestReport", "-Pcommons.coverage.modules=:a,:b"));
+        assertTrue(agentOfB(":b:test", ":a:jacocoTestReport", "-Pcommons.coverage.excludedModules=:plain"));
     }
 }

@@ -55,6 +55,7 @@ final class SessionQueries {
             case MYSQL -> "SELECT DISTINCT r.processlist_id FROM performance_schema.data_lock_waits w "
                     + "JOIN performance_schema.threads r ON r.thread_id = w.requesting_thread_id "
                     + "JOIN performance_schema.data_locks l ON l.engine_transaction_id = w.blocking_engine_transaction_id "
+                    + "AND l.lock_type = 'TABLE' "
                     + "JOIN performance_schema.threads b ON b.thread_id = l.thread_id "
                     + "WHERE b.processlist_id = " + holder + " AND r.thread_id <> b.thread_id";
             // https://mariadb.com/kb/en/information-schema-innodb_lock_waits-table/

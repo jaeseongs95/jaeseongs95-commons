@@ -16,15 +16,20 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 
-import lombok.AccessLevel;
-import lombok.NoArgsConstructor;
-
 /**
  * Opens a file of the test's own to an account that is not the user, with no administrator right: the read bit of the others, or an allow entry for an account that the access list of
  * the root of the file's drive names (a well-known group, taken from the list and not by a name, which is spelled by the system's language).
  */
-@NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class ForeignAccess {
+    private ForeignAccess() {
+    }
+    /**
+     * Grants read access on {@code path} to an account other than its owner using POSIX permissions or an NTFS access list entry.
+     *
+     * @param path the file or directory to open to another account
+     * @throws IOException if file permissions or access lists cannot be read or updated
+     * @throws UnsupportedOperationException if the file store supports neither POSIX permissions nor ACL views
+     */
     public static void grant(Path path) throws IOException {
         if (Files.getFileStore(path).supportsFileAttributeView("posix")) {
             Set<PosixFilePermission> bits = Files.getPosixFilePermissions(path);
@@ -33,20 +38,38 @@ public final class ForeignAccess {
             return;
         }
         AclFileAttributeView view = Files.getFileAttributeView(path, AclFileAttributeView.class);
+        if (view == null) {
+            throw new UnsupportedOperationException("The file store supports neither POSIX permissions nor ACL views: " + path);
+        }
+        Path root = path.toAbsolutePath().getRoot();
+        AclFileAttributeView rootView = root == null ? null : Files.getFileAttributeView(root, AclFileAttributeView.class);
+        if (rootView == null) {
+            throw new UnsupportedOperationException("The root of the path does not support ACL views: " + path);
+        }
         UserPrincipal user = view.getOwner();
-        UserPrincipal other = Files.getFileAttributeView(path.toAbsolutePath().getRoot(), AclFileAttributeView.class).getAcl().stream().map(AclEntry::principal)
+        UserPrincipal other = rootView.getAcl().stream().map(AclEntry::principal)
                 .filter(principal -> !principal.equals(user)).findFirst().orElseThrow(() -> new IllegalStateException("The root of the drive names no other account"));
         List<AclEntry> entries = new ArrayList<>(view.getAcl());
         entries.add(AclEntry.newBuilder().setType(AclEntryType.ALLOW).setPrincipal(other).setPermissions(AclEntryPermission.READ_DATA, AclEntryPermission.READ_ATTRIBUTES).build());
         view.setAcl(entries);
     }
 
-    /** Whether anyone but the owner of the path may use it. */
+    /**
+     * Returns whether anyone other than the owner of {@code path} has access to it.
+     *
+     * @param path the file or directory to inspect
+     * @return {@code true} if another account or group has access
+     * @throws IOException if file permissions or access lists cannot be read
+     * @throws UnsupportedOperationException if the file store supports neither POSIX permissions nor ACL views
+     */
     public static boolean isOpenToOthers(Path path) throws IOException {
         if (Files.getFileStore(path).supportsFileAttributeView("posix")) {
             return Files.getPosixFilePermissions(path).stream().anyMatch(bit -> !bit.name().startsWith("OWNER_"));
         }
         AclFileAttributeView view = Files.getFileAttributeView(path, AclFileAttributeView.class);
+        if (view == null) {
+            throw new UnsupportedOperationException("The file store supports neither POSIX permissions nor ACL views: " + path);
+        }
         UserPrincipal owner = view.getOwner();
         return view.getAcl().stream().anyMatch(entry -> entry.type() == AclEntryType.ALLOW && !entry.principal().equals(owner));
     }

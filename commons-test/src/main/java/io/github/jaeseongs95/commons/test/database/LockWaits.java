@@ -15,8 +15,6 @@ import java.util.List;
 
 import javax.sql.DataSource;
 
-import lombok.AccessLevel;
-import lombok.NoArgsConstructor;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
@@ -32,16 +30,28 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
  * <p>The catalog that names who blocks whom is the database product's ({@code SessionQueries}). The loop waits on that condition, not on a clock: the pause between two looks is a short sleep
  * (no spinning: a test machine may have one CPU), and the deadline is only ever reached by a failure.
  */
-@NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class LockWaits {
     private static final Duration POLL = Duration.ofMillis(10);
 
-    /** The short rest between two looks of a loop that waits for a condition (a sleep, not a spin: a test machine may have one CPU); an interrupt ends the wait. */
+    private LockWaits() {
+    }
+
+    /**
+     * The short rest between two looks of a loop that waits for a condition (a sleep, not a spin: a test machine may have one CPU); an interrupt ends the wait.
+     *
+     * @throws InterruptedException if the thread is interrupted while sleeping
+     */
     public static void pause() throws InterruptedException {
         Thread.sleep(POLL);
     }
 
-    /** The backend identifier of a connection the test holds itself (the holder of a lock the test took with it). */
+    /**
+     * The backend identifier of a connection the test holds itself (the holder of a lock the test took with it).
+     *
+     * @param connection open JDBC connection held by the test
+     * @return database session/backend identifier for {@code connection}
+     * @throws SQLException if querying the session identifier fails
+     */
     public static long backendOf(Connection connection) throws SQLException {
         try (Statement statement = connection.createStatement(); ResultSet rows = statement.executeQuery(SessionQueries.ownSession(TestDatabase.product()))) {
             assertTrue(rows.next(), "the database gave no backend identifier");
@@ -53,6 +63,9 @@ public final class LockWaits {
      * The backend identifier of the connection the transaction of the calling thread runs on: for a holder whose connection is the pool's, taken inside the transaction that holds
      * the lock (the statement joins the transaction of {@code dataSource}, the one the transaction manager was made with, and runs on its connection). Called outside such a
      * transaction it would answer for some other connection, so it fails instead.
+     *
+     * @param dataSource data source bound to the active transaction manager
+     * @return database session/backend identifier for the active transaction's connection
      */
     public static long backendOfThisTransaction(DataSource dataSource) {
         if (!TransactionSynchronizationManager.isActualTransactionActive() || !TransactionSynchronizationManager.hasResource(dataSource)) {
@@ -68,12 +81,27 @@ public final class LockWaits {
     /**
      * Waits, on the condition and not on a clock, until some statement waits for a lock the holder has (a deadline only a failure reaches: then the test fails with
      * {@code failure}). Each look borrows a connection of its own from the shared pool, which is neither the holder's nor the waiter's.
+     *
+     * @param holder backend identifier of the session holding the lock
+     * @param limit maximum time to wait before failing the test
+     * @param failure assertion failure message if the deadline is reached
+     * @throws SQLException if querying the database lock views fails
+     * @throws InterruptedException if interrupted while waiting
      */
     public static void awaitWaiterBlockedBy(long holder, Duration limit, String failure) throws SQLException, InterruptedException {
         awaitWaitersBlockedBy(holder, 1, limit, failure);
     }
 
-    /** Waits as {@link #awaitWaiterBlockedBy} does until at least {@code waiters} statements wait for what the holder has. */
+    /**
+     * Waits as {@link #awaitWaiterBlockedBy} does until at least {@code waiters} statements wait for what the holder has.
+     *
+     * @param holder backend identifier of the session holding the lock
+     * @param waiters minimum number of waiting sessions to observe
+     * @param limit maximum time to wait before failing the test
+     * @param failure assertion failure message if the deadline is reached
+     * @throws SQLException if querying the database lock views fails
+     * @throws InterruptedException if interrupted while waiting
+     */
     public static void awaitWaitersBlockedBy(long holder, int waiters, Duration limit, String failure) throws SQLException, InterruptedException {
         String sql = SessionQueries.blockedBy(TestDatabase.product(), holder); // the product is asked once, not at every look
         Duration between = SessionQueries.betweenLooks(TestDatabase.product());
@@ -88,6 +116,13 @@ public final class LockWaits {
      * For a waiter whose connection the test did not make (a runner that opens its own): waits, on the condition and not on a clock, until exactly one statement waits for a lock the
      * holder has, and answers that statement's backend identifier, which the database names. The holder is the test's own connection, so the waiter found is one that the holder blocks and
      * no other connection's; two waiters at once fail the test (a deadline only a failure reaches: then it fails with {@code failure}).
+     *
+     * @param holder backend identifier of the session holding the lock
+     * @param limit maximum time to wait before failing the test
+     * @param failure assertion failure message if the deadline is reached
+     * @return backend identifier of the single waiting session
+     * @throws SQLException if querying the database lock views fails
+     * @throws InterruptedException if interrupted while waiting
      */
     public static long awaitWaiterBackendBlockedBy(long holder, Duration limit, String failure) throws SQLException, InterruptedException {
         String sql = SessionQueries.blockedBy(TestDatabase.product(), holder);
@@ -104,7 +139,12 @@ public final class LockWaits {
         }
     }
 
-    /** The backends the holder blocks now, in one look. */
+    /**
+     * The backends the holder blocks now, in one look.
+     *
+     * @param holder backend identifier of the session holding the lock
+     * @return list of backend identifiers currently blocked by {@code holder}
+     */
     public static List<Long> blockedBy(long holder) {
         try {
             return backends(SessionQueries.blockedBy(TestDatabase.product(), holder));

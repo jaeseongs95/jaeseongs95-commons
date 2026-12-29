@@ -12,12 +12,9 @@ jimfs = "1.3.2"
 jacoco = "0.8.16"
 # Guava 33.8.0-jre: jimfs 1.3.2 asks for 33.7.1-jre, whose deserialization of its compact collections allocates without a bound (CVE-2026-102554).
 guava = "33.8.0-jre"
-# The plugins that commons-gradle applies and configures.
+# The plugin that commons-gradle applies and configures.
 # gradle-pitest-plugin (Apache-2.0); 1.19.0 (2026-03-29) is its newest release.
 pitestPlugin = "1.19.0"
-sonarqube = "7.5.0.8588"
-# Sonar's plugin API (LGPL-3.0), used only while a build runs, for its comparison of a scope pattern with a path.
-sonarPluginApi = "14.5.0.5698"
 # The JDBC drivers of the database tests (never published): the build downloads the driver of the database a run names. Boot's BOM has the newest release of the
 # PostgreSQL, Oracle, Db2 and MySQL drivers; the two below are newer than the BOM's.
 # mssql-jdbc 13.6.3: the newest release that is not a preview; Boot 4.1.4 manages 13.4.0.
@@ -32,8 +29,6 @@ checker-qual = { module = "org.checkerframework:checker-qual", version.ref = "ch
 jimfs = { module = "com.google.jimfs:jimfs", version.ref = "jimfs" }
 guava = { module = "com.google.guava:guava", version.ref = "guava" }
 pitest-plugin = { module = "info.solidsoft.gradle.pitest:gradle-pitest-plugin", version.ref = "pitestPlugin" }
-sonarqube-plugin = { module = "org.sonarsource.scanner.gradle:sonarqube-gradle-plugin", version.ref = "sonarqube" }
-sonar-plugin-api = { module = "org.sonarsource.api.plugin:sonar-plugin-api", version.ref = "sonarPluginApi" }
 jdbc-postgresql = { module = "org.postgresql:postgresql" }
 jdbc-oracle = { module = "com.oracle.database.jdbc:ojdbc17" }
 jdbc-db2 = { module = "com.ibm.db2:jcc" }

@@ -5,6 +5,7 @@ package io.github.jaeseongs95.commons.gradle;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.File;
@@ -15,16 +16,23 @@ import java.nio.file.attribute.AclFileAttributeView;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.util.Map;
 
+import org.gradle.api.GradleException;
 import org.gradle.api.Project;
 import org.gradle.api.tasks.JavaExec;
 import org.gradle.testfixtures.ProjectBuilder;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+
+import io.github.jaeseongs95.commons.test.VeridgerCase;
+import io.github.jaeseongs95.commons.test.VeridgerKind;
 
 /**
  * The isolation of a task that runs test classes ({@link TestIsolation}): what its environment no longer holds, where its folders are, and what preparing them does before the task runs. The
  * variables are put on the task, so the environment of the machine that runs this test decides nothing.
  */
+@VeridgerKind("CLI")
 class TestIsolationTest {
     @TempDir
     Path folder;
@@ -65,5 +73,20 @@ class TestIsolationTest {
             assertEquals(1, access.size(), access.toString());
             assertEquals(Files.getOwner(temporary), access.getFirst().principal());
         }
+    }
+
+    @ParameterizedTest
+    @VeridgerCase("CF-TC-CLI-0002")
+    @ValueSource(strings = {"", "   ", ".", "..", "../escape", "nested/../../escape", "/etc/passwd", "\\\\server\\share", "C:\\evil", "a:b"})
+    void isolatedFoldersRejectTraversalAbsoluteAndInvalidPaths(String relative) {
+        File taskRoot = folder.resolve("isolated/probe").toFile();
+        assertThrows(GradleException.class, () -> TestIsolation.resolveIsolatedFolder("commons.test.isolation.folders", taskRoot, relative));
+    }
+
+    @Test
+    void isolatedFoldersAcceptSafeRelativePathsUnderTaskRoot() {
+        File taskRoot = folder.resolve("isolated/probe").toFile();
+        File resolved = TestIsolation.resolveIsolatedFolder("commons.test.isolation.folders", taskRoot, "nested/state");
+        assertEquals(taskRoot.toPath().toAbsolutePath().normalize().resolve("nested/state").toFile(), resolved);
     }
 }

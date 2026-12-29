@@ -10,8 +10,8 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import javax.inject.Inject;
-import org.gradle.work.DisableCachingByDefault;
 import org.gradle.api.DefaultTask;
 import org.gradle.api.GradleException;
 import org.gradle.api.file.DirectoryProperty;
@@ -25,6 +25,7 @@ import org.gradle.api.tasks.PathSensitive;
 import org.gradle.api.tasks.PathSensitivity;
 import org.gradle.api.tasks.TaskAction;
 import org.gradle.process.ExecOperations;
+import org.gradle.work.DisableCachingByDefault;
 
 /**
  * Signs a jar with the JDK's {@code jarsigner} (<a href="https://docs.oracle.com/en/java/javase/25/docs/specs/man/jarsigner.html">jarsigner reference</a>) into the output folder, under the same file name, with its sha256
@@ -38,44 +39,97 @@ import org.gradle.process.ExecOperations;
  */
 @DisableCachingByDefault(because = "The signature depends on a key and a timestamp authority that are not inputs, being secrets read only when the task runs")
 public abstract class SignJarTask extends DefaultTask {
+    /** Creates the task; instantiated by Gradle. */
+    public SignJarTask() {
+    }
+
     /** A setting: the task's own value, else the Gradle property, else the environment variable; empty when none is given. It is read when the task runs, so no secret is configuration. */
     static String setting(Property<String> own, ProviderFactory providers, String name, String variable) {
         return own.orElse(providers.gradleProperty(name)).orElse(providers.environmentVariable(variable)).getOrElse("");
     }
 
+    /**
+     * The unsigned input JAR to sign.
+     *
+     * @return property holding the unsigned input JAR file
+     */
     @InputFile
     @PathSensitive(PathSensitivity.NAME_ONLY)
     public abstract RegularFileProperty getUnsignedJar();
 
+    /**
+     * The directory where the signed JAR and its {@code .sha256} checksum file are written.
+     *
+     * @return property holding the output directory
+     */
     @OutputDirectory
     public abstract DirectoryProperty getOutputDirectory();
 
+    /**
+     * Path to the signing keystore; falls back to the Gradle property or environment variable when unset.
+     *
+     * @return property holding the keystore path
+     */
     @Internal
     public abstract Property<String> getKeystore();
 
+    /**
+     * Signing key alias inside the keystore; falls back to the Gradle property or environment variable when unset.
+     *
+     * @return property holding the signing key alias
+     */
     @Internal
     public abstract Property<String> getAlias();
 
+    /**
+     * Keystore password; falls back to the Gradle property or environment variable when unset.
+     *
+     * @return property holding the keystore password
+     */
     @Internal
     public abstract Property<String> getStorePassword();
 
-    /** The password of the key; the store's when not given (a PKCS12 store has one password). */
+    /**
+     * The password of the key; the store's when not given (a PKCS12 store has one password).
+     *
+     * @return property holding the key password
+     */
     @Internal
     public abstract Property<String> getKeyPassword();
 
+    /**
+     * Optional keystore type (such as {@code PKCS12}); falls back to the Gradle property or environment variable when unset.
+     *
+     * @return property holding the keystore type
+     */
     @Internal
     public abstract Property<String> getStoreType();
 
-    /** The URL of a timestamp authority; without one the signature carries no timestamp. */
+    /**
+     * The URL of a timestamp authority ({@code https://} or {@code http://}); without one the signature carries no timestamp.
+     *
+     * @return property holding the timestamp authority URL
+     */
     @Internal
     public abstract Property<String> getTimestampAuthority();
 
+    /**
+     * Gradle process execution service used to invoke {@code jarsigner}.
+     *
+     * @return injected process execution service
+     */
     @Inject
     protected abstract ExecOperations getExecOperations();
 
+    /**
+     * Gradle provider factory used to read signing settings lazily at execution time.
+     *
+     * @return injected Gradle provider factory
+     */
     @Inject
     protected abstract ProviderFactory getProviders();
 
+    /** Signs the unsigned JAR with {@code jarsigner} and writes its SHA-256 checksum file. */
     @TaskAction
     public void sign() {
         ProviderFactory providers = getProviders();
@@ -96,16 +150,29 @@ public abstract class SignJarTask extends DefaultTask {
         if (!missing.isEmpty()) {
             throw new GradleException("Signing needs these Gradle properties or environment variables: " + String.join(", ", missing));
         }
-        Path unsigned = getUnsignedJar().get().getAsFile().toPath();
-        Path folder = getOutputDirectory().get().getAsFile().toPath();
-        Path signed = folder.resolve(unsigned.getFileName().toString());
+        requireNoLeadingDash(settings.name("sign.keystore"), keystore);
+        requireNoLeadingDash(settings.name("sign.alias"), alias);
+        if (!storeType.isBlank()) {
+            requireNoLeadingDash(settings.name("sign.storetype"), storeType);
+        }
+        if (!timestampAuthority.isBlank()) {
+            requireNoLeadingDash(settings.name("sign.tsa"), timestampAuthority);
+            String lowerTsa = timestampAuthority.toLowerCase(Locale.ROOT);
+            if (!lowerTsa.startsWith("https://") && !lowerTsa.startsWith("http://")) {
+                throw new GradleException(settings.name("sign.tsa") + " must start with https:// or http://, not '" + timestampAuthority + "'");
+            }
+        }
+        Path keystorePath = Path.of(keystore).toAbsolutePath().normalize();
+        Path unsigned = getUnsignedJar().get().getAsFile().toPath().toAbsolutePath().normalize();
+        Path folder = getOutputDirectory().get().getAsFile().toPath().toAbsolutePath().normalize();
+        Path signed = folder.resolve(unsigned.getFileName().toString()).toAbsolutePath().normalize();
         Path checksum = folder.resolve(unsigned.getFileName() + ".sha256");
         try {
             Files.createDirectories(folder);
             // What an earlier run made is not left to be taken for the result of this one.
             Files.deleteIfExists(signed);
             Files.deleteIfExists(checksum);
-            List<String> command = new ArrayList<>(List.of(jarsigner(), "-keystore", keystore,
+            List<String> command = new ArrayList<>(List.of(jarsigner(), "-keystore", keystorePath.toString(),
                     "-storepass:env", storePasswordVariable, "-keypass:env", keyPasswordVariable));
             if (!storeType.isBlank()) {
                 command.addAll(List.of("-storetype", storeType));
@@ -125,9 +192,16 @@ public abstract class SignJarTask extends DefaultTask {
         }
     }
 
+    /** Rejects values starting with {@code -} so they cannot be parsed as {@code jarsigner} flags. */
+    static void requireNoLeadingDash(String name, String value) {
+        if (value.startsWith("-")) {
+            throw new GradleException(name + " must not start with '-': '" + value + "'");
+        }
+    }
+
     /** The jarsigner of the JDK that runs the build (gradle/gradle-daemon-jvm.properties). */
     static String jarsigner() {
-        return Path.of(System.getProperty("java.home"), "bin", "jarsigner").toString();
+        return Path.of(System.getProperty("java.home"), "bin", "jarsigner").toAbsolutePath().normalize().toString();
     }
 
     private static void require(String value, String name, List<String> missing) {

@@ -10,6 +10,10 @@ plugins {
     jacoco
 }
 
+repositories {
+    mavenCentral()
+}
+
 jacoco {
     toolVersion = libs.versions.jacoco.get()
 }
@@ -17,16 +21,23 @@ jacoco {
 // Only the paths of the other projects are read, which Isolated Projects allows.
 val modulePaths = subprojects.map { it.path }.filter { it != ":commons-e2e" }
 
-val coverageModules = configurations.dependencyScope("coverageModules")
+val coverageModules = configurations.register("coverageModules") {
+    isCanBeResolved = false
+    isCanBeConsumed = false
+}
 dependencies {
-    modulePaths.forEach { coverageModules(project(it)) }
+    modulePaths.forEach { add(coverageModules.name, project(it)) }
 }
 
-fun coverage(name: String, kind: String): Provider<FileCollection> = configurations.resolvable(name) {
+val coverageKind = Attribute.of("io.github.jaeseongs95.commons.coverage", String::class.java)
+
+fun coverage(name: String, kind: String): Provider<FileCollection> = configurations.register(name) {
+    isCanBeResolved = true
+    isCanBeConsumed = false
     extendsFrom(coverageModules.get())
     attributes {
-        attribute(Category.CATEGORY_ATTRIBUTE, objects.named(Category.VERIFICATION))
-        attribute(VerificationType.VERIFICATION_TYPE_ATTRIBUTE, objects.named(kind))
+        attribute(Category.CATEGORY_ATTRIBUTE, objects.named("commons-coverage"))
+        attribute(coverageKind, kind)
     }
 }.map { it.incoming.files }
 

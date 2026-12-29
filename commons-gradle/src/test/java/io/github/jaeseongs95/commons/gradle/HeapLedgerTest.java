@@ -63,11 +63,21 @@ class HeapLedgerTest {
     @TempDir
     Path folder;
 
+    private final Object signal = new Object();
     private final List<String> messages = new CopyOnWriteArrayList<>();
     private final List<Process> children = new CopyOnWriteArrayList<>();
 
+    private void notifySignal() {
+        synchronized (signal) {
+            signal.notifyAll();
+        }
+    }
+
     private HeapLedger ledger(Duration wait) {
-        return new HeapLedger(folder, LIMIT_MIB, wait, Duration.ofMillis(50), messages::add);
+        return new HeapLedger(folder, LIMIT_MIB, wait, Duration.ofMillis(50), message -> {
+            messages.add(message);
+            notifySignal();
+        });
     }
 
     /**
@@ -102,13 +112,15 @@ class HeapLedgerTest {
     }
 
     private <T> CompletableFuture<T> async(Ask<T> ask) {
-        return CompletableFuture.supplyAsync(() -> {
+        CompletableFuture<T> future = CompletableFuture.supplyAsync(() -> {
             try {
                 return ask.get();
             } catch (InterruptedException e) {
                 throw new IllegalStateException(e);
             }
         }, requests);
+        future.whenComplete((_, _) -> notifySignal());
+        return future;
     }
 
     /**
@@ -210,11 +222,19 @@ class HeapLedgerTest {
         HeapLedger ledger = ledger(Duration.ofSeconds(30));
         try (HeapLedger.BuildReservation holder = request(ledger, "holder", 1800)) {
             assertNotNull(holder);
-            Future<HeapLedger.BuildReservation> interrupted = requests.submit(() -> request(ledger, "interrupted", 600));
+            CountDownLatch exited = new CountDownLatch(1);
+            Future<HeapLedger.BuildReservation> interrupted = requests.submit(() -> {
+                try {
+                    return request(ledger, "interrupted", 600);
+                } finally {
+                    exited.countDown();
+                }
+            });
             waitUntil(() -> waited("interrupted"), 10);
             assertEquals(1, ticketFiles(), "a waiter holds one ticket");
             assertTrue(interrupted.cancel(true));
-            waitUntil(() -> ticketFiles() == 0, 10);
+            assertTrue(exited.await(10, TimeUnit.SECONDS), "the interrupted waiter did not exit in time");
+            assertEquals(0, ticketFiles(), "the interrupted waiter left its ticket");
         }
         assertNextIsAdmitted();
     }
@@ -517,9 +537,11 @@ class HeapLedgerTest {
                     String line;
                     while ((line = in.readLine()) != null) {
                         lines.add(line.startsWith("ADMITTED") ? "ADMITTED" : line);
+                        notifySignal();
                     }
                 } catch (IOException e) {
                     lines.add("READ-FAILED " + e);
+                    notifySignal();
                 }
             });
             reader.setDaemon(true);
@@ -577,14 +599,19 @@ class HeapLedgerTest {
         return count(".lock") - 1; // ledger.lock is the global lock file, which stays
     }
 
-    /** Asks on the thread of the test, so a condition that cannot be read ends the case with its own failure. */
-    private static void waitUntil(BooleanSupplier condition, int seconds) throws InterruptedException {
+    /** Waits on the test's signal monitor until {@code condition} holds or the deadline expires. */
+    private void waitUntil(BooleanSupplier condition, int seconds) throws InterruptedException {
         long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(seconds);
-        while (!condition.getAsBoolean()) {
-            if (System.nanoTime() - deadline >= 0) {
-                throw new AssertionError("the condition was not met in time");
+        synchronized (signal) {
+            while (!condition.getAsBoolean()) {
+                long remainingNanos = deadline - System.nanoTime();
+                if (remainingNanos <= 0L) {
+                    throw new AssertionError("the condition was not met in time");
+                }
+                long millis = TimeUnit.NANOSECONDS.toMillis(remainingNanos);
+                int nanos = (int) (remainingNanos - TimeUnit.MILLISECONDS.toNanos(millis));
+                signal.wait(millis, nanos);
             }
-            TimeUnit.MILLISECONDS.sleep(20);
         }
     }
 }

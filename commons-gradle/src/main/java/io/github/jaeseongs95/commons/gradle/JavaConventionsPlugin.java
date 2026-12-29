@@ -6,19 +6,20 @@ package io.github.jaeseongs95.commons.gradle;
 import java.io.File;
 import java.util.List;
 import java.util.Objects;
+import java.util.Set;
 import java.util.concurrent.Callable;
 import org.gradle.api.GradleException;
-import org.gradle.api.NamedDomainObjectProvider;
 import org.gradle.api.Plugin;
 import org.gradle.api.Project;
-import org.gradle.api.artifacts.ConsumableConfiguration;
 import org.gradle.api.artifacts.MinimalExternalModuleDependency;
 import org.gradle.api.artifacts.VersionCatalog;
 import org.gradle.api.artifacts.VersionCatalogsExtension;
 import org.gradle.api.artifacts.dsl.DependencyHandler;
 import org.gradle.api.artifacts.type.ArtifactTypeDefinition;
+import org.gradle.api.attributes.LibraryElements;
 import org.gradle.api.file.FileCollection;
 import org.gradle.api.file.FileTree;
+import org.gradle.api.model.ObjectFactory;
 import org.gradle.api.plugins.JavaPlugin;
 import org.gradle.api.plugins.JavaPluginExtension;
 import org.gradle.api.provider.Provider;
@@ -46,12 +47,17 @@ import org.gradle.testing.jacoco.tasks.JacocoReportBase;
  * <li>{@code <prefix>.java.compileOnly}: libraries read only when compiling, by default {@code checker-qual}.</li>
  * <li>{@code <prefix>.java.constraints}: constraints as {@code configuration:alias} entries, none by default; {@code <prefix>.java.because.<alias>} states the reason of one.</li>
  * <li>{@code <prefix>.test.measurementTasks}: Test tasks that measure and so keep the processors of the machine, none by default.</li>
+ * <li>{@code <prefix>.coverage.modules}: comma-separated project paths whose coverage data is aggregated into each module's JaCoCo report; when unset, all subprojects are queried.</li>
+ * <li>{@code <prefix>.coverage.excludedModules}: comma-separated project paths excluded from coverage aggregation.</li>
  * </ul>
  */
 public abstract class JavaConventionsPlugin implements Plugin<Project> {
     private static final String TEST_FIXTURES_PLUGIN = "java-test-fixtures";
-    private static final String TEST_FIXTURES = "testFixtures";
     private static final List<String> CLASS_PATHS = List.of("compileClasspath", "runtimeClasspath", "testCompileClasspath", "testRuntimeClasspath", "annotationProcessor", "testAnnotationProcessor");
+
+    /** Creates the plugin; instantiated by Gradle. */
+    public JavaConventionsPlugin() {
+    }
 
     @Override
     public void apply(Project project) {
@@ -203,7 +209,7 @@ public abstract class JavaConventionsPlugin implements Plugin<Project> {
     /**
      * A module's tests can run another module's production classes, so each module's report keeps its own classes and sources but reads the data of every module. A report starts no test: it reads
      * the data there is, that of the last run of a suite when this build does not run it, and comes after the tests this build does run. Use a fresh checkout and select the intended test,
-     * businessDbTest, jacocoTestReport and sonar tasks, because old data cannot be told from the current run's. Missing files are allowed; optional measurement tasks are deliberately not
+     * businessDbTest and jacocoTestReport tasks, because old data cannot be told from the current run's. Missing files are allowed; optional measurement tasks are deliberately not
      * read.
      */
     private static void coverageData(Project project, TestSuites suites) {
@@ -216,37 +222,50 @@ public abstract class JavaConventionsPlugin implements Plugin<Project> {
                 offered -> offered.getOutgoing().artifacts(files, artifact -> artifact.builtBy(project.getTasks().named(Coverage.MARKER))));
         ModuleOutputs.offer(project, "coverageTasks", ModuleOutputs.COVERAGE_TASKS, offered -> offered.getOutgoing().artifacts(files, artifact -> artifact.builtBy(suites.tasks())));
 
-        List<String> modules = project.getRootProject().getSubprojects().stream().map(Project::getPath).toList();
+        ConsumerSettings settings = new ConsumerSettings(project.getProviders());
+        List<String> candidates = settings.property("coverage.modules").isPresent()
+                ? settings.list("coverage.modules", List.of())
+                : project.getRootProject().getSubprojects().stream().map(Project::getPath).toList();
+        Set<String> excluded = Set.copyOf(settings.list("coverage.excludedModules", List.of()));
+        List<String> modules = candidates.stream().filter(path -> !excluded.contains(path)).toList();
+
         var data = ModuleOutputs.take(project, "allCoverageData", ModuleOutputs.COVERAGE_DATA, modules);
         var tasks = ModuleOutputs.take(project, "allCoverageTasks", ModuleOutputs.COVERAGE_TASKS, modules);
+        FileCollection lenientData = data.get().getIncoming().artifactView(view -> view.lenient(true)).getFiles();
+        FileCollection lenientTasks = tasks.get().getIncoming().artifactView(view -> view.lenient(true)).getFiles();
         project.getTasks().withType(JacocoReport.class).configureEach(report -> report.reports(reports -> reports.getXml().getRequired().set(true)));
         // Whichever report of a module is asked for, every module measures: its tests can run the classes of another.
-        project.getTasks().withType(JacocoReportBase.class).configureEach(report -> report.dependsOn(data.get()));
+        project.getTasks().withType(JacocoReportBase.class).configureEach(report -> report.dependsOn(lenientData));
         project.getTasks().named("jacocoTestReport", JacocoReport.class, report -> {
-            report.getExecutionData().from(executionFiles(data.get()));
-            report.mustRunAfter(tasks.get());
+            report.getExecutionData().from(executionFiles(lenientData));
+            report.mustRunAfter(lenientTasks);
         });
     }
 
-    /** The execution data files among those offered, a folder of them included. */
+    /**
+     * The execution data files among those offered, a folder of them included.
+     *
+     * @param offered the file collection containing JaCoCo execution files or directories
+     * @return file tree filtered to {@code .exec} files
+     */
     public static FileTree executionFiles(FileCollection offered) {
         return offered.getAsFileTree().matching(files -> files.include("**/*.exec"));
     }
 
     private static void classFolders(Project project) {
-        SourceSetContainer sourceSets = project.getExtensions().getByType(SourceSetContainer.class);
-        offerClasses(project, "mainClassFolder", ModuleOutputs.MAIN_CLASSES, sourceSets.getByName(SourceSet.MAIN_SOURCE_SET_NAME));
-        var tests = offerClasses(project, "testClassFolders", ModuleOutputs.TEST_CLASSES, sourceSets.getByName(SourceSet.TEST_SOURCE_SET_NAME));
-        project.getPluginManager().withPlugin(TEST_FIXTURES_PLUGIN, _ -> tests.configure(offered -> offerClasses(project, offered, sourceSets.getByName(TEST_FIXTURES))));
-    }
-
-    private static NamedDomainObjectProvider<ConsumableConfiguration> offerClasses(Project project, String name, String kind, SourceSet sourceSet) {
-        return ModuleOutputs.offer(project, name, kind, offered -> offerClasses(project, offered, sourceSet));
-    }
-
-    private static void offerClasses(Project project, ConsumableConfiguration offered, SourceSet sourceSet) {
-        var classes = project.getTasks().named(sourceSet.getCompileJavaTaskName(), JavaCompile.class).flatMap(JavaCompile::getDestinationDirectory);
-        offered.getOutgoing().artifact(classes, artifact -> artifact.setType(ArtifactTypeDefinition.JVM_CLASS_DIRECTORY));
+        SourceSet main = project.getExtensions().getByType(SourceSetContainer.class).getByName(SourceSet.MAIN_SOURCE_SET_NAME);
+        ObjectFactory objects = project.getObjects();
+        var classes = project.getTasks().named(main.getCompileJavaTaskName(), JavaCompile.class).flatMap(JavaCompile::getDestinationDirectory);
+        project.getConfigurations().named(JavaPlugin.RUNTIME_ELEMENTS_CONFIGURATION_NAME, runtimeElements -> {
+            runtimeElements.getOutgoing().getVariants().create("commonsMainClasses", variant -> {
+                variant.getAttributes().attribute(LibraryElements.LIBRARY_ELEMENTS_ATTRIBUTE, objects.named(LibraryElements.class, ModuleOutputs.MAIN_CLASSES));
+                variant.artifact(classes, artifact -> artifact.setType(ArtifactTypeDefinition.JVM_CLASS_DIRECTORY));
+            });
+            runtimeElements.getOutgoing().getVariants().create("commonsMainSources", variant -> {
+                variant.getAttributes().attribute(LibraryElements.LIBRARY_ELEMENTS_ATTRIBUTE, objects.named(LibraryElements.class, ModuleOutputs.MAIN_SOURCES));
+                main.getJava().getSrcDirs().forEach(variant::artifact);
+            });
+        });
     }
 
     private static void checks(Project project) {

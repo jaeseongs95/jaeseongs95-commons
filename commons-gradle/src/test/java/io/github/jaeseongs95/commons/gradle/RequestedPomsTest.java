@@ -13,7 +13,6 @@ import java.util.List;
 import org.gradle.api.Project;
 import org.gradle.testfixtures.ProjectBuilder;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.CleanupMode;
 import org.junit.jupiter.api.io.TempDir;
 
 /**
@@ -31,11 +30,9 @@ class RequestedPomsTest {
     Path folder;
 
     /**
-     * The Gradle user home of the project. Resolving a configuration keeps a file of the results open there ({@code .tmp/gradle*.bin}) until the build session ends, which the session of a
-     * {@link ProjectBuilder} project never does: a folder that is not removed after the case, so that a system which keeps an open file from being deleted does not fail it.
+     * Shared Gradle user home for {@link ProjectBuilder} projects so open cache files do not leave orphaned temporary directories in the OS temp folder.
      */
-    @TempDir(cleanup = CleanupMode.NEVER)
-    Path gradleUserHome;
+    private static final Path GRADLE_USER_HOME = Path.of(System.getProperty("commons.test.projectBuilderUserHome", "build/tmp/project-builder-home")).toAbsolutePath();
 
     private Project project(String declared, String constrained) throws IOException {
         for (String version : List.of("1.0", "2.0")) {
@@ -52,7 +49,7 @@ class RequestedPomsTest {
             Files.writeString(module.resolve("lib-" + version + ".jar"), "jar " + version);
         }
         Project project = ProjectBuilder.builder().withProjectDir(Files.createDirectories(folder.resolve("project")).toFile())
-                .withGradleUserHomeDir(gradleUserHome.toFile()).build();
+                .withGradleUserHomeDir(GRADLE_USER_HOME.toFile()).build();
         project.getRepositories().maven(repository -> repository.setUrl(folder.resolve("repository").toUri()));
         project.getPluginManager().apply("java-library");
         project.getPluginManager().apply(RequestedPomsPlugin.class);

@@ -32,6 +32,9 @@ import org.junit.jupiter.api.extension.ExtensionContext;
 public @interface DatabaseTest {
     /** Prepares the business schemas before the first test of the class and empties the business tables before each test. */
     final class Fresh implements BeforeAllCallback, BeforeEachCallback {
+        /** Creates the JUnit callback instance. */
+        public Fresh() {
+        }
         @Override
         public void beforeAll(ExtensionContext context) throws Exception {
             TestDatabase.prepare();

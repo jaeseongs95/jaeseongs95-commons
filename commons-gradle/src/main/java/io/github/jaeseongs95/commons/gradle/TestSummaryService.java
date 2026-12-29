@@ -26,13 +26,17 @@ public abstract class TestSummaryService implements BuildService<BuildServicePar
     private static final Logger LOGGER = Logging.getLogger(TestSummaryService.class);
     private static final String LINE = "================================================================";
 
+    /** Creates the build service; instantiated by Gradle. */
+    public TestSummaryService() {
+    }
+
     private record Counts(long success, long fail, long skip) {
         long total() {
             return success + fail + skip;
         }
 
         String text() {
-            return "success: " + success + "건, fail: " + fail + "건, skip: " + skip + "건 (total: " + total() + "건)";
+            return "success: " + success + ", fail: " + fail + ", skip: " + skip + " (total: " + total() + ")";
         }
     }
 

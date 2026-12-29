@@ -10,6 +10,7 @@ import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.io.IOException;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.AccessDeniedException;
@@ -20,6 +21,7 @@ import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.Test;
@@ -131,10 +133,34 @@ class FixtureContractTest {
     }
 
     @Test
+    void accessDenialClosesOnCheckFailureAndChainsSuppressedCleanupErrors() {
+        AtomicBoolean closedOnAbort = new AtomicBoolean();
+        assertThrows(TestAbortedException.class, () -> AccessDenials.verifyDenied(() -> closedOnAbort.set(true), () -> true, "still readable"));
+        assertTrue(closedOnAbort.get(), "denial must be closed when check aborts");
+
+        IOException primary = new IOException("check boom");
+        IOException cleanup = new IOException("close boom");
+        IOException thrown = assertThrows(IOException.class, () -> AccessDenials.verifyDenied(() -> {
+            throw cleanup;
+        }, () -> {
+            throw primary;
+        }, "ignored"));
+        assertEquals(primary, thrown);
+        assertEquals(1, thrown.getSuppressed().length);
+        assertEquals(cleanup, thrown.getSuppressed()[0]);
+    }
+
+    @Test
     void theJavaLauncherIsToldByTheFileNameOfItsCommand() {
         Path bin = work.resolve("bin");
         assertTrue(ChildJvm.isJavaProgramName(bin.resolve("java").toString()));
+        assertTrue(ChildJvm.isJavaProgramName(bin.resolve("java.exe").toString()));
+        assertTrue(ChildJvm.isJavaProgramName(bin.resolve("javaw").toString()));
         assertTrue(ChildJvm.isJavaProgramName(bin.resolve("JAVAW.EXE").toString()));
+        assertFalse(ChildJvm.isJavaProgramName(bin.resolve("javac").toString()));
+        assertFalse(ChildJvm.isJavaProgramName(bin.resolve("javadoc").toString()));
+        assertFalse(ChildJvm.isJavaProgramName(bin.resolve("javascript").toString()));
+        assertFalse(ChildJvm.isJavaProgramName(bin.resolve("java.sh").toString()));
         assertFalse(ChildJvm.isJavaProgramName(bin.resolve("python").toString()));
         assertFalse(ChildJvm.isJavaProgramName(work.resolve("java").resolve("git").toString()), "a folder named java is not the program");
         assertFalse(ChildJvm.isJavaProgramName(""));

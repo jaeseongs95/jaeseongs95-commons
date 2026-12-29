@@ -14,5 +14,10 @@ import java.lang.annotation.Target;
 @Retention(RetentionPolicy.SOURCE)
 @Target(ElementType.TYPE)
 public @interface VeridgerKind {
+    /**
+     * The test case kind code for this class.
+     *
+     * @return test case kind code
+     */
     String value();
 }

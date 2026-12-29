@@ -65,6 +65,9 @@ public abstract class BusinessDbTests {
 
     /** The database of one lane; it holds nothing. */
     public abstract static class SharedBusinessDb implements BuildService<BuildServiceParameters.None> {
+        /** Creates the build service; instantiated by Gradle. */
+        public SharedBusinessDb() {
+        }
     }
 
     private final Project project;
@@ -79,6 +82,12 @@ public abstract class BusinessDbTests {
     /** The other product the run names, or null: the database of the build's defaults or of its settings. */
     private final @Nullable OtherProduct other;
 
+    /**
+     * Creates the extension for a module whose tests use a database; instantiated by Gradle.
+     *
+     * @param project the Gradle project to which this extension belongs
+     * @param drivers the task that copies the default JDBC driver into the driver folder
+     */
     @Inject
     public BusinessDbTests(Project project, TaskProvider<Sync> drivers) {
         this.project = project;
@@ -134,10 +143,18 @@ public abstract class BusinessDbTests {
         return project.getLayout().getBuildDirectory().dir("business-db-drivers");
     }
 
-    /** The lane of each task that is not on lane 1, by its name. A PIT run takes the lane of {@code businessDbTest}. */
+    /**
+     * The lane of each task that is not on lane 1, by its name. A PIT run takes the lane of {@code businessDbTest}.
+     *
+     * @return map property from task name to 1-based lane number
+     */
     public abstract MapProperty<String, Integer> getLanes();
 
-    /** Gives a Test task the database: its lane, the driver, the connection and the pool, one test class at a time. */
+    /**
+     * Gives a Test task the database: its lane, the driver, the connection and the pool, one test class at a time.
+     *
+     * @param test the test task to configure for database execution
+     */
     public void runsOnTheDatabase(Test test) {
         Lane lane = laneOf(test.getName());
         hold(test, lane);
@@ -212,14 +229,21 @@ public abstract class BusinessDbTests {
     /** The product's driver alone, at the version of the platforms, in one folder: on no class path, as the default database's driver is ({@link BusinessDbPlugin}). */
     private TaskProvider<Sync> otherDrivers(Product product) {
         DependencyHandler dependencies = project.getDependencies();
-        var declared = project.getConfigurations().dependencyScope("dbmsDrivers");
+        var declared = project.getConfigurations().register("dbmsDrivers", configuration -> {
+            configuration.setCanBeResolved(false);
+            configuration.setCanBeConsumed(false);
+        });
         for (String bom : settings.list("java.platforms", List.of("spring-boot-bom"))) {
             dependencies.add(declared.getName(), dependencies.platform(JavaConventionsPlugin.library(JavaConventionsPlugin.catalog(project), bom)));
         }
         ModuleDependency driver = project.getDependencyFactory().create(product.driver());
         driver.setTransitive(false);
         dependencies.add(declared.getName(), driver);
-        var files = project.getConfigurations().resolvable("dbmsDriverFiles", configuration -> configuration.extendsFrom(declared.get()));
+        var files = project.getConfigurations().register("dbmsDriverFiles", configuration -> {
+            configuration.setCanBeResolved(true);
+            configuration.setCanBeConsumed(false);
+            configuration.extendsFrom(declared.get());
+        });
         return project.getTasks().register("copyDbmsDrivers", Sync.class, copy -> {
             copy.setDescription("Copies the JDBC driver of the database product the run names into one folder.");
             copy.from(files);
@@ -247,19 +271,40 @@ public abstract class BusinessDbTests {
     /** One lane: its number and the settings of its connection that are stated. */
     private record Lane(int number, Map<String, String> connection, String property) {
         List<String> missing() {
-            return SETTINGS.stream().filter(setting -> !connection.containsKey(setting)).map(setting -> "-P" + property + setting).toList();
+            String lanePrefix = number == 1 ? property : property + "lane" + number + ".";
+            return SETTINGS.stream().filter(setting -> !connection.containsKey(setting)).map(setting -> "-P" + lanePrefix + setting).toList();
         }
     }
 
-    /** The task's lane: its own when that lane's database is stated in full, else lane 1. A run that names another product has that one database, lane 1. */
+    /**
+     * The task's lane: its own when that lane's database is stated (in full, or partially so missing settings fail closed), falling back to lane 1 only when no setting of the lane is
+     * given. A part task ({@code businessDbTestPart1}) inherits its suite's lane unless it states its own. A run that names another product has that one database, lane 1.
+     */
     private Lane laneOf(String taskName) {
         if (other != null) {
             Map<String, String> connection = new LinkedHashMap<>(other.settings());
             connection.remove("driverPath");
             return new Lane(1, connection, property);
         }
-        Lane wanted = lane(getLanes().get().getOrDefault(taskName, 1));
-        return wanted.missing().isEmpty() ? wanted : lane(1);
+        Map<String, Integer> lanes = getLanes().get();
+        Integer configured = lanes.get(taskName);
+        if (configured == null) {
+            configured = lanes.get(TestSuites.suiteOf(taskName));
+        }
+        int laneNumber = configured != null ? configured : 1;
+        if (laneNumber < 1) {
+            throw new GradleException("The lane of " + taskName + " must be at least 1, not " + laneNumber);
+        }
+        Lane wanted = lane(laneNumber);
+        if (laneNumber > 1 && wanted.connection().isEmpty()) {
+            return lane(1);
+        }
+        if (laneNumber > 1 && !wanted.missing().isEmpty()) {
+            throw new GradleException(taskName + " needs a database and lane " + laneNumber + " is incomplete: missing " + String.join(", ", wanted.missing())
+                    + ". Give -P" + property + "lane" + laneNumber + ".url=<jdbc url> -P" + property + "lane" + laneNumber + ".user=<account> -P" + property + "lane" + laneNumber
+                    + ".passwordFile=<file>");
+        }
+        return wanted;
     }
 
     private Lane lane(int number) {

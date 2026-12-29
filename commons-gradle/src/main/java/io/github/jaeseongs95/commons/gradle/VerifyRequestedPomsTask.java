@@ -17,11 +17,20 @@ import org.gradle.api.tasks.TaskAction;
  */
 @DisableCachingByDefault(because = "It only checks its inputs and writes no output that a cache could keep")
 public abstract class VerifyRequestedPomsTask extends DefaultTask {
-    /** The POM files. */
+    /** Creates the task; instantiated by Gradle. */
+    public VerifyRequestedPomsTask() {
+    }
+
+    /**
+     * The POM files.
+     *
+     * @return configurable file collection of requested POM files to verify
+     */
     @InputFiles
     @PathSensitive(PathSensitivity.NONE)
     public abstract ConfigurableFileCollection getPoms();
 
+    /** Logs the number of verified POMs that were not selected by dependency resolution. */
     @TaskAction
     public void report() {
         getLogger().info("Verified {} POMs of versions the dependency graphs did not select", getPoms().getFiles().size());

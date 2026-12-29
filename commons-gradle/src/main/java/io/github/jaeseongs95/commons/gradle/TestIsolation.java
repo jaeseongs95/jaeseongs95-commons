@@ -7,6 +7,7 @@ import java.io.File;
 import java.io.IOException;
 import java.nio.file.FileSystemException;
 import java.nio.file.Files;
+import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.nio.file.attribute.AclEntry;
 import java.nio.file.attribute.AclEntryFlag;
@@ -46,7 +47,10 @@ import org.gradle.process.JavaForkOptions;
 final class TestIsolation {
     /** The variables the host agents set in their session and those of the product, which a test must not see. */
     static Pattern hostSessionVariables(String environmentPrefix) {
-        return Pattern.compile("(" + Pattern.quote(environmentPrefix) + "|CLAUDE|CODEX|GEMINI|ANTIGRAVITY|ANTHROPIC|OPENAI).*", Pattern.CASE_INSENSITIVE);
+        String agents = "CLAUDE|CODEX|GEMINI|ANTIGRAVITY|ANTHROPIC|OPENAI";
+        String prefix = environmentPrefix.strip();
+        String names = prefix.isEmpty() ? agents : Pattern.quote(prefix) + "|" + agents;
+        return Pattern.compile("(?:" + names + ")(?:_.*|$)", Pattern.CASE_INSENSITIVE);
     }
 
     private TestIsolation() {
@@ -89,9 +93,10 @@ final class TestIsolation {
         task.getEnvironment().keySet().removeIf(variable -> hostSession.matcher(variable).matches());
         List.of("HOME", "USERPROFILE").forEach(variable -> state(task, variable, home.getAbsolutePath()));
         List<File> folders = new ArrayList<>(List.of(home, temporary));
+        File taskRoot = new File(root, name);
         for (String entry : settings.list("test.isolation.folders", List.of())) {
             String[] pair = pair(settings.name("test.isolation.folders"), entry, ':');
-            File folder = new File(root, name + "/" + pair[1]);
+            File folder = resolveIsolatedFolder(settings.name("test.isolation.folders"), taskRoot, pair[1]);
             folders.add(folder);
             state(task, pair[0], folder.getAbsolutePath());
         }
@@ -115,10 +120,35 @@ final class TestIsolation {
 
     private static String[] pair(String property, String entry, char separator) {
         int at = entry.indexOf(separator);
-        if (at <= 0) {
+        if (at <= 0 || entry.substring(0, at).isBlank()) {
             throw new GradleException(property + " lists entries as NAME" + separator + "value, not '" + entry + "'");
         }
         return new String[] {entry.substring(0, at), entry.substring(at + 1)};
+    }
+
+    /** Resolves a configured isolated folder strictly beneath {@code taskRoot}, refusing blank, absolute, drive-qualified, or escaping paths. */
+    static File resolveIsolatedFolder(String property, File taskRoot, String relative) {
+        if (relative.isBlank()) {
+            throw new GradleException(property + " folder must not be blank");
+        }
+        if (relative.startsWith("/") || relative.startsWith("\\") || relative.indexOf(':') >= 0) {
+            throw new GradleException(property + " folder must be a relative path inside the task's isolated directory, not '" + relative + "'");
+        }
+        Path relativePath;
+        try {
+            relativePath = Path.of(relative);
+        } catch (InvalidPathException invalid) {
+            throw new GradleException(property + " folder is not a valid path: '" + relative + "'", invalid);
+        }
+        if (relativePath.isAbsolute()) {
+            throw new GradleException(property + " folder must be a relative path inside the task's isolated directory, not '" + relative + "'");
+        }
+        Path base = taskRoot.toPath().toAbsolutePath().normalize();
+        Path resolved = base.resolve(relativePath).normalize();
+        if (!resolved.startsWith(base) || resolved.equals(base)) {
+            throw new GradleException(property + " folder escapes the task's isolated directory: '" + relative + "'");
+        }
+        return resolved.toFile();
     }
 
     private static File root(Project project) {

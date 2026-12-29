@@ -35,7 +35,6 @@ import org.springframework.jdbc.datasource.SimpleDriverDataSource;
 import com.zaxxer.hikari.HikariDataSource;
 import com.zaxxer.hikari.HikariPoolMXBean;
 import lombok.AccessLevel;
-import lombok.NoArgsConstructor;
 import lombok.RequiredArgsConstructor;
 
 import io.github.jaeseongs95.commons.database.DatabaseProduct;
@@ -64,8 +63,10 @@ import io.github.jaeseongs95.commons.migration.SchemaMetadata;
  * <p>The test JVM has one pool on the database, {@link TestDatabaseExtension}'s, and every connection of the tests is borrowed from it: the account's connection limit
  * is shared by every test of the run, so no class makes a pool or a connection of its own.
  */
-@NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class TestDatabase {
+    private TestDatabase() {
+    }
+
     private static final String URL = "url";
     private static final String USER = "user";
     private static final String PASSWORD_FILE = "passwordFile";
@@ -136,12 +137,21 @@ public final class TestDatabase {
             ) AS parts
             """;
 
-    /** The settings a product under test connects with: the one account, loopback plain text, the pool of {@link #POOL_SIZE}. */
+    /**
+     * The settings a product under test connects with: the one account, loopback plain text, the pool of {@link #POOL_SIZE}.
+     *
+     * @return database connection configuration using {@link #POOL_SIZE}
+     */
     public static DatabaseConnectionConfig config() {
         return config(POOL_SIZE);
     }
 
-    /** The settings of the database the tests run on: the work copy ({@link Clones}) when the account may make databases, else the database the settings name. */
+    /**
+     * The settings of the database the tests run on: the work copy ({@link Clones}) when the account may make databases, else the database the settings name.
+     *
+     * @param poolSize maximum connection pool size
+     * @return database connection configuration for the test database
+     */
     public static DatabaseConnectionConfig config(int poolSize) {
         // A JVM a test starts runs on the database its parent names to it, as given: only the test JVM makes and drops the copies.
         return configAt(TestDatabaseExtension.inTestRun() ? TestDatabaseExtension.clones().url() : setting(URL), poolSize);
@@ -268,17 +278,30 @@ public final class TestDatabase {
         }
     }
 
-    /** The database product the URL of the tests names: the one thing a test asks when its expectation depends on the DBMS. */
+    /**
+     * The database product the URL of the tests names: the one thing a test asks when its expectation depends on the DBMS.
+     *
+     * @return the active {@link DatabaseProduct}
+     */
     public static DatabaseProduct product() {
         return DatabaseProduct.ofJdbcUrl(config().jdbcUrl());
     }
 
-    /** The one {@link DataSourceFactory} of this test JVM ({@link TestDatabaseExtension#dataSources()}): the user's driver is read from its jar once. */
+    /**
+     * The one {@link DataSourceFactory} of this test JVM ({@link TestDatabaseExtension#dataSources()}): the user's driver is read from its jar once.
+     *
+     * @return shared {@link DataSourceFactory} using the default isolation level
+     */
     public static DataSourceFactory dataSources() {
         return TestDatabaseExtension.dataSources();
     }
 
-    /** The {@link DataSourceFactory} of an edition whose isolation setting is {@code isolation}. */
+    /**
+     * The {@link DataSourceFactory} of an edition whose isolation setting is {@code isolation}.
+     *
+     * @param isolation transaction isolation level for pools created by the returned factory
+     * @return {@link DataSourceFactory} configured with {@code isolation}
+     */
     public static DataSourceFactory dataSources(org.springframework.transaction.annotation.Isolation isolation) {
         return TestDatabaseExtension.dataSources(isolation);
     }
@@ -304,7 +327,7 @@ public final class TestDatabase {
         }
         if (value == null || value.isBlank()) {
             throw new IllegalStateException("The business database of the tests is not named: " + property + " (or the environment variable " + variable + ") is not set. "
-                    + "Run the tests that need it with the Gradle wrapper (gradlew, or gradlew.bat on Windows): businessDbTest, on the repository's test database "
+                    + "Run the tests that need it with the Gradle wrapper (gradlew, or gradlew.bat on Windows): databaseTest or businessDbTest, on the repository's test database "
                     + "or on another one named by the -P properties of the same names for the JDBC URL, the account and the password file (the build gives the driver path).");
         }
         return value;
@@ -313,12 +336,19 @@ public final class TestDatabase {
     /**
      * The one pool of this test JVM ({@link TestDatabaseExtension#pool()}): the fixtures, the checks, the Spring contexts and the stores of the tests all borrow from it,
      * so the connections of the run can never be more than its size. A borrower never closes it (the extension does, when the JVM ends).
+     *
+     * @return the shared test {@link DataSource}
      */
     public static DataSource pool() {
         return TestDatabaseExtension.pool();
     }
 
-    /** A connection borrowed from the shared pool, for the fixtures and the checks of the tests; the caller closes it, which gives it back. */
+    /**
+     * A connection borrowed from the shared pool, for the fixtures and the checks of the tests; the caller closes it, which gives it back.
+     *
+     * @return a connection borrowed from {@link #pool()}
+     * @throws SQLException if obtaining a connection fails
+     */
     public static Connection connect() throws SQLException {
         return pool().getConnection();
     }
@@ -326,6 +356,12 @@ public final class TestDatabase {
     /**
      * Runs one statement of fixed SQL with its values bound by the driver: a value written into the SQL (a date and time above all) is spelled one way by one product and another way
      * by the next.
+     *
+     * @param connection JDBC connection on which to execute the statement
+     * @param sql fixed parameterized SQL statement
+     * @param values positional parameter values bound in order
+     * @return update row count returned by {@link PreparedStatement#executeUpdate()}
+     * @throws SQLException if preparing or executing the statement fails
      */
     public static int update(Connection connection, @Untainted String sql, Object... values) throws SQLException {
         try (PreparedStatement statement = connection.prepareStatement(sql)) {
@@ -336,7 +372,12 @@ public final class TestDatabase {
         }
     }
 
-    /** The schema of the profile and the schemas a test made beside it, and nothing else. */
+    /**
+     * The schema of the profile and the schemas a test made beside it, and nothing else.
+     *
+     * @return sorted list of business schema names
+     * @throws SQLException if querying schema metadata fails
+     */
     public static List<String> businessSchemas() throws SQLException {
         List<String> schemas = new ArrayList<>();
         // An underscore of the schema's own name is escaped: in LIKE it would match any character.
@@ -353,6 +394,9 @@ public final class TestDatabase {
     /**
      * MariaDB and MySQL: a schema is a database, and the product's settings name one in the URL, so it has to be there before the first connection. The test account must be
      * allowed to make the database of the profile's schema name. Nothing on another product. <a href="https://dev.mysql.com/doc/refman/8.4/en/create-database.html">CREATE DATABASE, SCHEMA is its synonym</a>.
+     *
+     * @param dataSources factory used to open a direct server connection
+     * @param config target database connection configuration
      */
     public static void createNamedDatabase(DataSourceFactory dataSources, DatabaseConnectionConfig config) {
         DatabaseProduct product = DatabaseProduct.ofJdbcUrl(config.jdbcUrl());
@@ -376,15 +420,32 @@ public final class TestDatabase {
         int query = jdbcUrl.indexOf('?');
         String path = query < 0 ? jdbcUrl : jdbcUrl.substring(0, query);
         String parameters = query < 0 ? "" : jdbcUrl.substring(query);
-        return path.substring(0, path.lastIndexOf('/') + 1) + parameters;
+        int afterScheme = path.indexOf("://");
+        int slash = afterScheme < 0 ? path.lastIndexOf('/') : path.indexOf('/', afterScheme + 3);
+        if (slash < 0) {
+            return path + "/" + parameters;
+        }
+        return path.substring(0, slash + 1) + parameters;
     }
 
-    /** The names of the tables of the schema as the product stores them, read from the driver; Oracle's recycle bin ({@code BIN$...}) left out. */
+    /**
+     * The names of the tables of the schema as the product stores them, read from the driver; Oracle's recycle bin ({@code BIN$...}) left out.
+     *
+     * @param connection open JDBC connection to inspect
+     * @return list of table names in the configured business schema
+     * @throws SQLException if reading schema metadata fails
+     */
     public static List<String> tables(Connection connection) throws SQLException {
         return new SchemaMetadata(connection, schema()).tables().stream().filter(name -> !name.startsWith("BIN$")).toList();
     }
 
-    /** The tables of the schema dropped on any product, their foreign keys first: a run that failed half way may still have them. The identity sequences go with their tables. */
+    /**
+     * The tables of the schema dropped on any product, their foreign keys first: a run that failed half way may still have them. The identity sequences go with their tables.
+     *
+     * @param connection open JDBC connection on which to drop tables
+     * @param product database product determining DDL syntax
+     * @throws SQLException if inspecting metadata or dropping constraints/tables fails
+     */
     public static void dropTables(Connection connection, DatabaseProduct product) throws SQLException {
         SchemaMetadata schema = new SchemaMetadata(connection, schema());
         List<String> tables = tables(connection);
@@ -405,6 +466,8 @@ public final class TestDatabase {
     /**
      * Drops the schema of the profile (and the schemas a test made beside it) with what is in it; on a product other than PostgreSQL, the tables of the schema.
      * The one place a test removes anything from the shared database.
+     *
+     * @throws SQLException if dropping schemas or tables or renewing pool connections fails
      */
     public static void dropBusinessSchemas() throws SQLException {
         DatabaseProduct product = product();
@@ -435,33 +498,41 @@ public final class TestDatabase {
      * back and never for one to be opened. A test right after the eviction that borrowed before the openings were done failed with no connection
      * (total=0). So the fixture borrows every vacant place itself, each with the time of an opening, holding them all so that
      * each borrow is a new connection, and gives them back: the pool is full again before the next borrower comes. A connection in use elsewhere is replaced when it is given back.
+     *
+     * @param pool HikariCP data source whose connections are evicted and reopened
+     * @throws SQLException if borrowing or closing replacement connections fails
      */
     public static void renewConnections(HikariDataSource pool) throws SQLException {
         HikariPoolMXBean connections = pool.getHikariPoolMXBean();
         connections.softEvictConnections();
         int vacant = pool.getMaximumPoolSize() - connections.getActiveConnections();
         List<Connection> opened = new ArrayList<>();
-        SQLException failure = null;
+        Throwable primary = null;
+        SQLException closeFailure = null;
         try {
             for (int index = 0; index < vacant; index++) {
                 opened.add(borrowNew(pool));
             }
-        } catch (SQLException notOpened) {
-            failure = notOpened;
-        }
-        for (Connection connection : opened) {
-            try {
-                connection.close();
-            } catch (SQLException notReturned) {
-                if (failure == null) {
-                    failure = notReturned;
-                } else {
-                    failure.addSuppressed(notReturned);
+        } catch (Throwable notOpened) {
+            primary = notOpened;
+            throw notOpened;
+        } finally {
+            for (Connection connection : opened) {
+                try {
+                    connection.close();
+                } catch (SQLException notReturned) {
+                    if (primary != null) {
+                        primary.addSuppressed(notReturned);
+                    } else if (closeFailure == null) {
+                        closeFailure = notReturned;
+                    } else {
+                        closeFailure.addSuppressed(notReturned);
+                    }
                 }
             }
         }
-        if (failure != null) {
-            throw failure;
+        if (closeFailure != null) {
+            throw closeFailure;
         }
     }
 
@@ -496,9 +567,10 @@ public final class TestDatabase {
     }
 
     /**
-     * The start of every test: the rows of every business table removed, so that a test sees only what it wrote itself (the module counts, the messaging capacity
-     * and the keys are the service's as a whole, and the tests of a class run on one database). The tables the profile keeps ({@link TestDatabaseProfile#keptTables()}) are left
-     * as they are. It truncates only tables of the schema.
+     * The start of every test: the rows of every business table removed, so that a test sees only what it wrote itself (the tables of the schema are shared across tests of a class
+     * on one database). The tables the profile keeps ({@link TestDatabaseProfile#keptTables()}) are left as they are. It truncates only tables of the schema.
+     *
+     * @throws SQLException if truncating or deleting rows fails
      */
     public static void clearData() throws SQLException {
         truncate("");
@@ -539,14 +611,19 @@ public final class TestDatabase {
         }
         try (ResultSet rows = statement.executeQuery("SELECT table_schema, table_name FROM information_schema.tables WHERE table_type = 'BASE TABLE' "
                 + "AND table_schema = '" + schema() + "'" + notKept() + " ORDER BY table_schema, table_name")) {
-            while (rows.next()) {
-                if (isNotBusinessSchema(rows.getString(1))) {
-                    throw new IllegalStateException("a schema that is not a business schema was about to be truncated: " + rows.getString(1));
-                }
-                tables.add(rows.getString(1) + "." + rows.getString(2));
-            }
+            collectQualifiedTables(statement, rows, tables, TestDatabase::isNotBusinessSchema);
         }
         return tables;
+    }
+
+    static void collectQualifiedTables(Statement statement, ResultSet rows, List<String> tables, java.util.function.Predicate<String> rejectSchema) throws SQLException {
+        while (rows.next()) {
+            String tableSchema = rows.getString(1);
+            if (rejectSchema.test(tableSchema)) {
+                throw new IllegalStateException("a schema that is not a business schema was about to be truncated: " + tableSchema);
+            }
+            tables.add(plain(statement, tableSchema) + "." + plain(statement, rows.getString(2)));
+        }
     }
 
     /**
@@ -583,12 +660,23 @@ public final class TestDatabase {
         return ordered;
     }
 
-    /** A read that takes the row lock, as the product's dialect spells it ({@code FOR UPDATE}, {@code WITH (UPDLOCK, ROWLOCK)}). */
+    /**
+     * A read that takes the row lock, as the product's dialect spells it ({@code FOR UPDATE}, {@code WITH (UPDLOCK, ROWLOCK)}).
+     *
+     * @param columns SQL column list to select
+     * @param table SQL table name to lock
+     * @param rest trailing clauses such as {@code WHERE ...}
+     * @return dialect-specific locking {@code SELECT} SQL statement
+     */
     public static @Untainted String lockedSelect(@Untainted String columns, @Untainted String table, @Untainted String rest) {
         return product().dialect().lockedSelect(columns, table, rest);
     }
 
-    /** The clause, after ORDER BY, that keeps the first row alone, as the product's dialect spells it. */
+    /**
+     * The clause, after ORDER BY, that keeps the first row alone, as the product's dialect spells it.
+     *
+     * @return dialect-specific single-row limit SQL clause
+     */
     public static @Untainted String firstRow() {
         return product().dialect().rowLimit("1");
     }
@@ -596,6 +684,8 @@ public final class TestDatabase {
     /**
      * The start of every test class: the business schemas as a migration leaves them, and empty business tables. A database that is still as the last reset left it
      * ({@link #schemaDigest()}) is only emptied, its identity columns starting over; one that a test changed, or that was never reset in this run, is made anew.
+     *
+     * @throws SQLException if checking, truncating, or resetting the database fails
      */
     public static void prepare() throws SQLException {
         String migrated = TestDatabaseExtension.clones().migrated;
@@ -609,6 +699,8 @@ public final class TestDatabase {
     /**
      * The business schemas made anew, as a migration leaves them. Where the account may make databases, the work copy is made anew from the migrated template
      * ({@link Clones}); else the schemas are dropped and migrated again.
+     *
+     * @throws SQLException if recreating or migrating the database fails
      */
     public static void reset() throws SQLException {
         Clones clones = TestDatabaseExtension.clones();
@@ -637,7 +729,7 @@ public final class TestDatabase {
                 try (ResultSet rows = statement.executeQuery("SELECT table_schema, table_name FROM information_schema.tables WHERE table_schema = '" + schema() + "' "
                         + "AND table_name IN (" + keptList() + ") ORDER BY table_name")) {
                     while (rows.next()) {
-                        kept.add(rows.getString(1) + "." + rows.getString(2));
+                        kept.add(plain(statement, rows.getString(1)) + "." + plain(statement, rows.getString(2)));
                     }
                 }
             }

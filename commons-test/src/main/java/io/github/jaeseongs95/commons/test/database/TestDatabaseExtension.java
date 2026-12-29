@@ -80,7 +80,11 @@ public final class TestDatabaseExtension implements BeforeAllCallback {
         return root != null;
     }
 
-    /** The pool of this JVM, made on the first call, to borrow from and never to close. A call before any test class has started is a failure: only a test run has a pool. */
+    /**
+     * The pool of this JVM, made on the first call, to borrow from and never to close. A call before any test class has started is a failure: only a test run has a pool.
+     *
+     * @return the shared test {@link DataSource}
+     */
     public static DataSource pool() {
         return hikari();
     }
@@ -143,12 +147,21 @@ public final class TestDatabaseExtension implements BeforeAllCallback {
         }
     }
 
-    /** The product's way to a connection, over the one {@link JdbcDrivers} of this JVM: the user's driver jar is read by one class loader. */
+    /**
+     * The product's way to a connection, over the one {@link JdbcDrivers} of this JVM: the user's driver jar is read by one class loader.
+     *
+     * @return shared {@link DataSourceFactory} with {@link Isolation#READ_COMMITTED}
+     */
     public static DataSourceFactory dataSources() {
         return dataSources(Isolation.READ_COMMITTED);
     }
 
-    /** The same, for an edition whose setting is {@code isolation}. */
+    /**
+     * The same, for an edition whose setting is {@code isolation}.
+     *
+     * @param isolation transaction isolation level for pools created by the returned factory
+     * @return {@link DataSourceFactory} configured with {@code isolation}
+     */
     public static DataSourceFactory dataSources(Isolation isolation) {
         if (root == null) {
             throw new IllegalStateException("The business data sources are asked for outside a test run: the extension TestDatabaseExtension has not seen a test class.");

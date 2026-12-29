@@ -12,12 +12,12 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.concurrent.TimeUnit;
 
-import lombok.AccessLevel;
-import lombok.NoArgsConstructor;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -29,20 +29,27 @@ import org.jspecify.annotations.Nullable;
  * gives the tests' children (the system property {@code <prefix>.childHeap}) and the class path is the test's own ({@code <prefix>.classpath}, else {@code java.class.path}), where the
  * prefix is the one {@link #running(Class, String)} is given; {@link #running(Class)} reads no property of a build. A property that is not set adds no option, so a child never gets {@code -Xmxnull}. The child prints in UTF-8 whatever the machine's code page is.
  */
-@NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class ChildJvm {
     private static final Duration DEFAULT_TIMEOUT = Duration.ofMinutes(2);
     private static final String HEAP_SUFFIX = ".childHeap";
     private static final String CLASSPATH_SUFFIX = ".classpath";
+    private static final Set<String> JAVA_LAUNCHERS = Set.of("java", "java.exe", "javaw", "javaw.exe");
+
+    private ChildJvm() {
+    }
 
     /**
      * The names (in lower case) of the variables a child keeps when a test starts it with an emptied environment: what the operating system's loader and the JVM need to start
      * a program at all (the program search path, the system folder and the temporary folders of Windows, and their POSIX counterparts that share the names). A test that empties
      * a child's environment keeps these and nothing else, so that what it removes is only what it asks about.
      */
-    public static final java.util.Set<String> LOADER_VARIABLES = java.util.Set.of("path", "pathext", "systemroot", "systemdrive", "windir", "temp", "tmp", "tmpdir", "comspec");
+    public static final Set<String> LOADER_VARIABLES = Set.of("path", "pathext", "systemroot", "systemdrive", "windir", "temp", "tmp", "tmpdir", "comspec");
 
-    /** The {@code java} program that runs this JVM. */
+    /**
+     * The {@code java} program that runs this JVM.
+     *
+     * @return path to the {@code java} executable
+     */
     public static Path javaProgram() {
         var reported = ProcessHandle.current().info().command();
         if (reported.isPresent()) {
@@ -60,18 +67,31 @@ public final class ChildJvm {
     /**
      * Whether a program is a {@code java} launcher ({@code java}, {@code java.exe}, {@code javaw.exe}): told by the file name of its command, case aside, so no operating
      * system is asked. A process whose command the system does not report is none.
+     *
+     * @param process the process handle to inspect
+     * @return {@code true} if the process command is a {@code java} launcher
      */
     public static boolean isJava(ProcessHandle process) {
         return process.info().command().map(ChildJvm::isJavaProgramName).orElse(false);
     }
 
-    /** Whether the file name of this command is a {@code java} launcher's, case aside. */
+    /**
+     * Whether the file name of this command is a {@code java} launcher's ({@code java}, {@code java.exe}, {@code javaw}, or {@code javaw.exe}), case aside.
+     *
+     * @param command executable path or file name
+     * @return {@code true} if the file name matches a {@code java} launcher
+     */
     public static boolean isJavaProgramName(String command) {
         Path name = command.isEmpty() ? null : Path.of(command).getFileName();
-        return name != null && name.toString().toLowerCase(java.util.Locale.ROOT).startsWith("java");
+        return name != null && JAVA_LAUNCHERS.contains(name.toString().toLowerCase(Locale.ROOT));
     }
 
-    /** A child that runs the {@code main} of the class on the test's own class path, with no heap limit of its own: no property of a build is read. */
+    /**
+     * A child that runs the {@code main} of the class on the test's own class path, with no heap limit of its own: no property of a build is read.
+     *
+     * @param mainClass the class whose {@code main} method will be launched
+     * @return a builder for configuring and starting the child JVM
+     */
     public static Builder running(Class<?> mainClass) {
         return new Builder(Objects.requireNonNull(mainClass, "mainClass").getName(), null, null, System.getProperty("java.class.path"));
     }
@@ -79,8 +99,10 @@ public final class ChildJvm {
     /**
      * A child that runs the {@code main} of the class, with what the build gives the children of its tests.
      *
+     * @param mainClass the class whose {@code main} method will be launched
      * @param propertyPrefix the start of the system properties of the build that runs the test, without the last dot: {@code <prefix>.childHeap} is the heap of the child and
      *     {@code <prefix>.classpath} its class path
+     * @return a builder for configuring and starting the child JVM
      */
     public static Builder running(Class<?> mainClass, String propertyPrefix) {
         String name = Objects.requireNonNull(mainClass, "mainClass").getName();
@@ -88,7 +110,12 @@ public final class ChildJvm {
         return new Builder(name, prefix + HEAP_SUFFIX, System.getProperty(prefix + HEAP_SUFFIX), System.getProperty(prefix + CLASSPATH_SUFFIX, System.getProperty("java.class.path")));
     }
 
-    /** What a finished child left. */
+    /**
+     * What a finished child left.
+     *
+     * @param exitCode process exit code
+     * @param output merged UTF-8 standard output and standard error
+     */
     public record Result(int exitCode, String output) {
     }
 
@@ -111,41 +138,78 @@ public final class ChildJvm {
             this.classpath = classpath;
         }
 
-        /** The arguments of the {@code main}. */
+        /**
+         * The arguments of the {@code main}.
+         *
+         * @param values program arguments to append
+         * @return this builder
+         */
         public Builder arguments(String... values) {
             arguments.addAll(List.of(values));
             return this;
         }
 
-        /** The {@code -Xmx} value ({@code 64m}); {@code null} gives the child no limit of its own. */
+        /**
+         * The {@code -Xmx} value ({@code 64m}); {@code null} gives the child no limit of its own.
+         *
+         * @param value maximum heap size string, or {@code null} for no explicit limit
+         * @return this builder
+         */
         public Builder heap(@Nullable String value) {
             this.heap = value;
             return this;
         }
 
-        /** Replaces the class path of the child (the default is the test's own). */
+        /**
+         * Replaces the class path of the child (the default is the test's own).
+         *
+         * @param value the class path string passed to {@code -cp}
+         * @return this builder
+         */
         public Builder classpath(String value) {
             this.classpath = Objects.requireNonNull(value, "classpath");
             return this;
         }
 
+        /**
+         * Sets the working directory of the child process.
+         *
+         * @param directory the working directory for the child process
+         * @return this builder
+         */
         public Builder workingDirectory(Path directory) {
             this.workingDirectory = directory;
             return this;
         }
 
-        /** Adds a variable to the environment the child inherits. */
+        /**
+         * Adds a variable to the environment the child inherits.
+         *
+         * @param name environment variable name
+         * @param value environment variable value
+         * @return this builder
+         */
         public Builder environment(String name, String value) {
             environment.put(name, value);
             return this;
         }
 
+        /**
+         * Sets the maximum time {@link #run()} waits before killing the child process.
+         *
+         * @param value maximum wait duration
+         * @return this builder
+         */
         public Builder timeout(Duration value) {
             this.timeout = Objects.requireNonNull(value, "timeout");
             return this;
         }
 
-        /** The whole command line, program first. */
+        /**
+         * The whole command line, program first.
+         *
+         * @return immutable list of command-line arguments starting with the {@code java} executable
+         */
         public List<String> command() {
             List<String> command = new ArrayList<>();
             command.add(javaProgram().toString());
@@ -164,7 +228,12 @@ public final class ChildJvm {
             return List.copyOf(command);
         }
 
-        /** Starts the child with its standard error merged into its standard output, for a test that reads or ends it itself. */
+        /**
+         * Starts the child with its standard error merged into its standard output, for a test that reads or ends it itself.
+         *
+         * @return the started child process
+         * @throws IOException if starting the process fails
+         */
         public Process start() throws IOException {
             ProcessBuilder builder = new ProcessBuilder(command()).redirectErrorStream(true);
             if (workingDirectory != null) {
@@ -177,6 +246,10 @@ public final class ChildJvm {
         /**
          * Starts the child, waits for its end for at most the timeout and returns its exit code and its output (standard output and error together). A child that does not end in time
          * is killed with its descendants and the wait fails, with what it had printed.
+         *
+         * @return the child's exit code and merged output
+         * @throws IOException if starting the process or reading its captured output fails
+         * @throws InterruptedException if the current thread is interrupted while waiting for the child
          */
         public Result run() throws IOException, InterruptedException {
             Path output = Files.createTempFile("child-jvm-", ".out");
