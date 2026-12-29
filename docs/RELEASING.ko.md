@@ -17,14 +17,14 @@
 1. `main`이 깨끗하고 `./gradlew build`가 통과한다(모든 시험 포함).
 2. DB에 닿는 모듈을 바꿨다면 지원하는 모든 DBMS의 시험 DB에서 시험이 통과했다.
 3. 의존성의 알려진 취약점(CVE)과 라이선스를 확인했다.
-4. 공개 API가 바뀌었다면 깨지는 점과 옮기는 방법이 `CHANGELOG.md`에 있다.
+4. 공개 API가 바뀌었다면 깨지는 점과 옮기는 방법이 `CHANGELOG.md`와 `CHANGELOG.ko.md`에 있다.
 
 ## 발행
 
 가지 전략은 GitFlow다(`AGENTS.md`의 "가지 전략").
 
 1. `develop`에서 `release/<버전>` 가지를 딴다.
-2. 그 가지에서 `gradle.properties`의 `version`에서 `-SNAPSHOT`을 떼고, `CHANGELOG.md`의 `Unreleased` 절을 그 버전의 절로 바꾸고 날짜를 적는다([Keep a Changelog 1.1.0](https://keepachangelog.com/ko/1.1.0/)). 커밋은 `chore(release): v<버전>`.
+2. 그 가지에서 `gradle.properties`의 `version`에서 `-SNAPSHOT`을 떼고, `CHANGELOG.md`와 `CHANGELOG.ko.md`의 `Unreleased` 절을 그 버전의 절로 바꾸고 날짜를 적는다([Keep a Changelog 1.1.0](https://keepachangelog.com/ko/1.1.0/)). 커밋은 `chore(release): v<버전>`.
 3. `release/<버전>`을 `main`에 PR로 합친다(merge 커밋).
 4. `main`의 그 merge 커밋에 태그 `v<버전>`을 달고, 그 태그로 GitHub Release를 발행해 변경 기록을 옮긴다. 발행하면 워크플로 `.github/workflows/publish.yml`이 태그·버전을 확인하고 `./gradlew build`(시험 포함) 뒤 `./gradlew publish`로 **GitHub Packages**에 올린다. 결과는 저장소의 Packages 칸에 모듈마다 하나씩 보인다.
 5. `release/<버전>`을 `develop`에도 합치고, `develop`의 `version`을 다음 버전의 `-SNAPSHOT`으로 올린다.
