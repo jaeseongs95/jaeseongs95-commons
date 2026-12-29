@@ -8,10 +8,13 @@ import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.lang.reflect.Proxy;
 import java.sql.CallableStatement;
+import java.sql.Clob;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.SQLException;
 import java.sql.Types;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
 
 import javax.sql.DataSource;
@@ -26,38 +29,76 @@ import org.springframework.jdbc.datasource.DelegatingDataSource;
  * <p>The place is the JDBC statement, under everything that binds a parameter: Spring's {@code JdbcClient} (named and positional parameters), {@code JdbcTemplate} and its
  * batches, and Spring Data JDBC. No single hook of Spring is under all of them. A condition that looks for "no value" must say {@code IS NULL}; {@code = ?} with an empty text
  * finds nothing.
+ *
+ * <p>On Oracle it also binds a text longer than {@value #ORACLE_DIRECT_BIND_CHARACTERS} characters as a temporary {@link Clob}. Oracle's thin driver sends such a text by stream
+ * binding (Oracle JDBC Developer's Guide, Globalization Support: direct binding up to 32766 characters), and its stream cuts the text into pieces that can part the two halves of
+ * a surrogate pair, which the database then stores as U+FFFD (seen with ojdbc17 23.26.4: a text of Hangul and emoji lost the character at position 8192). A Clob made from the
+ * whole text keeps every character. The temporary Clobs of a statement are freed when it is closed, so that a pooled session does not keep them.
  */
 public final class EmptyTextAsNullDataSource extends DelegatingDataSource {
     /** The setters of JDBC that take a text, each with the type under which its empty text is written as NULL. */
     private static final Map<String, Integer> NULL_TYPE_OF_TEXT_SETTER = Map.of("setString", Types.VARCHAR, "setObject", Types.VARCHAR, "setNString", Types.NVARCHAR);
 
+    /** The longest text Oracle's thin driver binds directly; a longer one goes by stream binding. */
+    static final int ORACLE_DIRECT_BIND_CHARACTERS = 32766;
+
+    private final boolean longTextAsClob;
+
     public EmptyTextAsNullDataSource(DataSource target) {
+        this(target, false);
+    }
+
+    /**
+     * @param longTextAsClob whether a text longer than {@value #ORACLE_DIRECT_BIND_CHARACTERS} characters is bound as a temporary Clob: for Oracle, whose stream binding parts
+     *     surrogate pairs
+     */
+    public EmptyTextAsNullDataSource(DataSource target, boolean longTextAsClob) {
         super(target);
+        this.longTextAsClob = longTextAsClob;
     }
 
     @Override
     public @NonNull Connection getConnection() throws SQLException {
-        return wrap(super.getConnection());
+        return wrap(super.getConnection(), longTextAsClob);
     }
 
     @Override
     public @NonNull Connection getConnection(@NonNull String username, @NonNull String password) throws SQLException {
-        return wrap(super.getConnection(username, password));
+        return wrap(super.getConnection(username, password), longTextAsClob);
     }
 
-    private static Connection wrap(Connection target) {
+    private static Connection wrap(Connection target, boolean longTextAsClob) {
         return proxy(Connection.class, (self, method, arguments) -> {
             Object answer = forward(target, self, method, arguments);
             return switch (answer) {
-                case CallableStatement statement -> statement(CallableStatement.class, statement);
-                case PreparedStatement statement -> statement(PreparedStatement.class, statement);
+                case CallableStatement statement -> statement(CallableStatement.class, statement, target, longTextAsClob);
+                case PreparedStatement statement -> statement(PreparedStatement.class, statement, target, longTextAsClob);
                 case null, default -> answer;
             };
         });
     }
 
-    private static <T extends PreparedStatement> T statement(Class<T> type, T target) {
+    private static <T extends PreparedStatement> T statement(Class<T> type, T target, Connection connection, boolean longTextAsClob) {
+        List<Clob> made = new ArrayList<>();
         return proxy(type, (self, method, arguments) -> {
+            if (longTextAsClob && arguments != null && arguments.length == 2 && arguments[0] instanceof Integer position && arguments[1] instanceof String text
+                    && text.length() > ORACLE_DIRECT_BIND_CHARACTERS && NULL_TYPE_OF_TEXT_SETTER.containsKey(method.getName())) {
+                Clob whole = method.getName().equals("setNString") ? connection.createNClob() : connection.createClob();
+                made.add(whole);
+                whole.setString(1, text);
+                target.setClob(position, whole);
+                return null;
+            }
+            if (method.getName().equals("close") && method.getParameterCount() == 0) {
+                try {
+                    return forward(target, self, method, arguments);
+                } finally {
+                    for (Clob clob : made) {
+                        clob.free();
+                    }
+                    made.clear();
+                }
+            }
             // The setters that take a parameter's position first and a value second; the callable form that takes a name keeps the driver's behavior (no caller).
             if (arguments != null && arguments.length >= 2 && arguments[0] instanceof Integer position
                     && arguments[1] instanceof CharSequence text && text.isEmpty()) {

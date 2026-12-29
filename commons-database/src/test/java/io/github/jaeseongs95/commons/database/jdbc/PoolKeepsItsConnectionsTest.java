@@ -27,6 +27,7 @@ import org.springframework.transaction.annotation.Isolation;
 import com.zaxxer.hikari.HikariDataSource;
 
 import io.github.jaeseongs95.commons.test.database.DatabaseTest;
+import io.github.jaeseongs95.commons.database.DatabaseProduct;
 import io.github.jaeseongs95.commons.test.database.TestDatabase;
 
 /**
@@ -66,7 +67,7 @@ class PoolKeepsItsConnectionsTest {
 
     @Test
     void aBurstAfterAQuietTimeIsLentConnectionsTheShortWaitOfABorrowerCannotOpen() throws Exception {
-        try (HikariDataSource pool = DataSourceFactory.pool("kept-open", slowToOpen(), SIZE, Isolation.READ_COMMITTED, BORROW_WAIT, FIRST_CONNECTION.toMillis())) {
+        try (HikariDataSource pool = DataSourceFactory.pool("kept-open", slowToOpen(), SIZE, Isolation.READ_COMMITTED, BORROW_WAIT, FIRST_CONNECTION.toMillis(), TestDatabase.product() == DatabaseProduct.ORACLE)) {
             // Nothing is waited for: the burst comes as soon as the pool is handed out.
             int kept = pool.getHikariPoolMXBean().getTotalConnections();
             List<String> answers = burst(pool);
