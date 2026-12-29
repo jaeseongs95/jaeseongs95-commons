@@ -1,0 +1,88 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright (C) 2026 Jaeseong Song
+
+package io.github.jaeseongs95.commons.database.mysql;
+
+import java.util.Optional;
+
+import org.checkerframework.checker.tainting.qual.Untainted;
+import org.jspecify.annotations.NonNull;
+import org.springframework.data.jdbc.core.dialect.JdbcMySqlDialect;
+import org.springframework.data.relational.core.dialect.LimitClause;
+import org.springframework.data.relational.core.sql.IdentifierProcessing;
+
+import io.github.jaeseongs95.commons.database.syntax.RowLimitClause;
+import io.github.jaeseongs95.commons.database.syntax.SqlDialect;
+
+/**
+ * MySQL's query dialect. The row limit is <a href="https://dev.mysql.com/doc/refman/8.4/en/select.html">LIMIT</a>, which takes a parameter in a prepared statement. Parts of a time:
+ * <a href="https://dev.mysql.com/doc/refman/8.4/en/date-and-time-functions.html#function_extract">EXTRACT</a>.
+ *
+ * <p>Probes: <a href="https://dev.mysql.com/doc/refman/8.4/en/string-functions.html">CHAR_LENGTH</a> counts code points; a cast takes {@code CHAR}, not {@code VARCHAR}, and is not padded.
+ * <a href="https://dev.mysql.com/doc/refman/8.4/en/date-and-time-functions.html">LOCALTIMESTAMP</a> is the session's time zone, which is the server's unless one is set.
+ *
+ * <p>The schema character set probe asks the default character set of the current schema, the server's ({@code character_set_server}) and the database's own verdict: 1 when both are {@code utf8mb4}, else 0
+ * (the first two are for the message only). The verdict is {@code LOWER(name) = 'utf8mb4'} for each name inside a {@code CASE}: a character set name is a string, and whether {@code =} on strings ignores
+ * case depends on the collation of the operands (<a href="https://dev.mysql.com/doc/refman/8.4/en/case-sensitivity.html">case sensitivity in string searches</a>; a {@code _bin} collation compares
+ * case-sensitively and the collation of a system variable's value differs from the column's,
+ * <a href="https://dev.mysql.com/doc/refman/8.4/en/charset-collation-coercibility.html">collation coercibility</a>), so the names are folded first.
+ * <a href="https://dev.mysql.com/doc/refman/8.4/en/string-functions.html#function_lower">LOWER</a> changes every non-binary string whatever its collation, and a literal has the lowest coercibility, so it
+ * takes the collation of the column or variable with no "illegal mix of collations". A name that is NULL makes the condition unknown, and {@code CASE} answers 0 for it. The cast of the encoding probe is in
+ * the connection's character set ({@code CAST(... AS CHAR)} with no {@code CHARACTER SET}), so a schema in latin1 with a driver connected as utf8mb4 would pass it, while the tables are made in the schema's
+ * own set. A created schema takes the server's set when none is given (<a href="https://dev.mysql.com/doc/refman/8.4/en/charset-database.html">database character set</a>), so both are asked. Only
+ * {@code utf8mb4} holds the text: {@code utf8mb3} (and {@code utf8}, its alias) "supports BMP characters only"
+ * (<a href="https://dev.mysql.com/doc/refman/8.4/en/charset-unicode-utf8mb3.html">utf8mb3</a>). <a href="https://dev.mysql.com/doc/refman/8.4/en/information-schema-schemata-table.html">SCHEMATA</a>.
+ */
+public class MySqlDialect extends JdbcMySqlDialect implements SqlDialect {
+    /** With the quoting Spring Data's dialect of the product has when none is read from a connection: backticks, lower case. */
+    public static final MySqlDialect INSTANCE = new MySqlDialect(IdentifierProcessing.create(new IdentifierProcessing.Quoting("`"), IdentifierProcessing.LetterCasing.LOWER_CASE));
+
+    /** With the quoting of identifiers of a connected database. */
+    public MySqlDialect(IdentifierProcessing identifierProcessing) {
+        super(identifierProcessing);
+    }
+
+
+    @Override
+    public @NonNull LimitClause limit() {
+        return new RowLimitClause(this, super.limit().getClausePosition());
+    }
+
+    @Override
+    public @Untainted String rowLimit(@Untainted String parameter) {
+        return "LIMIT " + parameter;
+    }
+
+    /** Rows are skipped without a limit only by a limit of the largest number, as Spring Data's dialect writes it. */
+    @Override
+    public @Untainted String rowOffset(@Untainted String parameter) {
+        return "LIMIT " + parameter + ", 18446744073709551615";
+    }
+
+    @Override
+    public @Untainted String rowLimitOffset(@Untainted String limit, @Untainted String offset) {
+        return rowLimit(limit) + " OFFSET " + offset;
+    }
+
+    @Override
+    public String encodingProbe() {
+        return "SELECT CHAR_LENGTH(CAST(? AS CHAR(40))), CAST(? AS CHAR(40))";
+    }
+
+    @Override
+    public boolean countsCodePoints() {
+        return true;
+    }
+
+    @Override
+    public Optional<String> databaseTimeProbe() {
+        return Optional.of("SELECT LOCALTIMESTAMP");
+    }
+
+    @Override
+    public Optional<String> schemaCharsetProbe() {
+        return Optional.of("SELECT DEFAULT_CHARACTER_SET_NAME, @@character_set_server, "
+                + "CASE WHEN LOWER(DEFAULT_CHARACTER_SET_NAME) = 'utf8mb4' AND LOWER(@@character_set_server) = 'utf8mb4' THEN 1 ELSE 0 END "
+                + "FROM information_schema.SCHEMATA WHERE SCHEMA_NAME = DATABASE()");
+    }
+}

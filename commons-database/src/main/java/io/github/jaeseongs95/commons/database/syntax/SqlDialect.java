@@ -1,0 +1,94 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright (C) 2026 Jaeseong Song
+
+package io.github.jaeseongs95.commons.database.syntax;
+
+import java.util.Optional;
+
+import org.checkerframework.checker.tainting.qual.Untainted;
+import org.springframework.data.jdbc.core.dialect.JdbcDialect;
+
+/**
+ * The query dialect of one database product: Spring Data JDBC's dialect of the product, which renders the repositories' derived queries, widened by what hand-written SQL needs.
+ * One object serves both, so a derived query and a hand-written one never spell the same thing two ways. The defaults are the ANSI forms; a product's class overrides only what its
+ * product does not take. Each product's class extends Spring's {@code Jdbc<Product>Dialect} and overrides {@link #limit()} with {@link RowLimitClause}.
+ */
+public interface SqlDialect extends JdbcDialect {
+    /** The parts of a {@code TIMESTAMP} column that {@link #timeField} takes out. */
+    enum TimeField { YEAR, MONTH, DAY, HOUR, MINUTE }
+
+    /** The clause that limits the rows of a query to {@code parameter}, a JDBC placeholder or a whole number's digits (never a value from a caller). ANSI: {@code FETCH FIRST n ROWS ONLY}. */
+    default @Untainted String rowLimit(@Untainted String parameter) {
+        return "FETCH FIRST " + parameter + " ROWS ONLY";
+    }
+
+    /** The clause that skips {@code parameter} rows, placed before {@link #rowLimit}. ANSI: {@code OFFSET n ROWS}. */
+    default @Untainted String rowOffset(@Untainted String parameter) {
+        return "OFFSET " + parameter + " ROWS";
+    }
+
+    /** The clause that skips {@code offset} rows and reads at most {@code limit}; both are a JDBC placeholder or a whole number's digits. ANSI: the offset, then the limit. */
+    default @Untainted String rowLimitOffset(@Untainted String limit, @Untainted String offset) {
+        return rowOffset(offset) + " " + rowLimit(limit);
+    }
+
+    /**
+     * A query of one table whose rows stay locked for writing until the transaction ends; all arguments are fixed SQL, {@code rest} is the {@code WHERE} clause and, when more than one row
+     * is read, the {@code ORDER BY} that gives the order of the locks. ANSI: {@code FOR UPDATE} after the query.
+     */
+    default @Untainted String lockedSelect(@Untainted String columns, @Untainted String table, @Untainted String rest) {
+        return "SELECT " + columns + " FROM " + table + " " + rest + " FOR UPDATE";
+    }
+
+    /** The expression of one part of a {@code TIMESTAMP} column, a whole number; the column is fixed SQL. ANSI: {@code EXTRACT(part FROM column)}. */
+    default @Untainted String timeField(TimeField field, @Untainted String column) {
+        @Untainted String part = switch (field) {
+            case YEAR -> "YEAR";
+            case MONTH -> "MONTH";
+            case DAY -> "DAY";
+            case HOUR -> "HOUR";
+            case MINUTE -> "MINUTE";
+        };
+        return "EXTRACT(" + part + " FROM " + column + ")";
+    }
+
+    // ---- start-up probes: the product's own spelling of what the start-up checks ask the database
+
+    /**
+     * A query with two {@code ?} (the same text twice) for the start-up check that the database keeps UTF-8 text in its variable-length character type: the number of characters the
+     * database counts in the cast value, and the cast value itself. See {@code DataSourceFactory} for the judgment. The count catches a database that counts bytes (PostgreSQL's
+     * SQL_ASCII); the value catches a type that loses the text (a code page that has no such character turns it into {@code ?}, and the count may still be right). Both must equal
+     * the text ({@link #countsCodePoints}).
+     *
+     * <p>The text of the check holds a character outside the Basic Multilingual Plane (an emoji), which no legacy code page has: a Korean code page (PostgreSQL EUC_KR, Oracle
+     * KO16MSWIN949, SQL Server Korean_Wansung, Db2 CP949) holds Korean syllables and would pass a check of Korean alone. The length of the cast is 40: it is counted in bytes on
+     * Oracle ({@code VARCHAR2} has BYTE semantics by default), SQL Server (a UTF-8 {@code VARCHAR}) and Db2, where the text is 10 bytes.
+     *
+     * <p>Each product spells it itself, not a JDBC scalar function escape ({@code {fn CHAR_LENGTH(...)}}): the escape's translation is each driver's own and a driver's
+     * documentation of it could not be confirmed for all seven products, and the products differ in more than the function name (a FROM clause, the type name). Where a cast
+     * to {@code CHAR(n)} would pad the value (PostgreSQL's value comes back padded), a variable-length type is used.
+     *
+     * <p>The result is the database's, not the schema's character set, except on MariaDB and MySQL where the cast takes the connection's character set
+     * ({@link #schemaCharsetProbe}).
+     */
+    String encodingProbe();
+
+    /** Whether the count of {@link #encodingProbe()} is the number of code points of the text. */
+    boolean countsCodePoints();
+
+    /** A query of one column, the local time of the database's clock; empty where the answer would not be the database's own. */
+    Optional<String> databaseTimeProbe();
+
+    /**
+     * A query of one column, the page size in bytes of the database, for the check before the migrations that the database can hold the keys of the tables; empty where the
+     * product's keys do not depend on it.
+     */
+    default Optional<String> pageSizeProbe() {
+        return Optional.empty();
+    }
+
+    /** A query of the character sets of the schema and the server and the database's own verdict (MariaDB, MySQL); empty where the encoding probe is the whole check. */
+    default Optional<String> schemaCharsetProbe() {
+        return Optional.empty();
+    }
+}

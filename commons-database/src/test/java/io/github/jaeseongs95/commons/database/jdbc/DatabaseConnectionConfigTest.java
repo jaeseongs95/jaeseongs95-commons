@@ -1,0 +1,218 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright (C) 2026 Jaeseong Song
+
+package io.github.jaeseongs95.commons.database.jdbc;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.nio.file.Path;
+import java.util.EnumMap;
+import java.util.Map;
+import java.util.Set;
+
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.ValueSource;
+
+import io.github.jaeseongs95.commons.database.DatabaseProduct;
+import io.github.jaeseongs95.commons.database.DatabaseFailure;
+import io.github.jaeseongs95.commons.database.DatabaseException;
+import io.github.jaeseongs95.commons.database.jdbc.DatabaseConnectionConfig.TlsPolicy;
+
+/** The TLS and credential rules of the settings record: enforced where the settings are made, for every database product. */
+class DatabaseConnectionConfigTest {
+    /** A password file and a driver that do not exist: the record never reads them, it only carries the paths. */
+    private static final Path FILE = Path.of("no-such-dir", "unused.credential");
+    private static final Path DRIVER = Path.of("no-such-dir", "unused-driver.jar");
+
+    private static final Set<DatabaseProduct> REFUSED = Set.of(DatabaseProduct.H2);
+
+    private static void config(String url, TlsPolicy policy) {
+        new DatabaseConnectionConfig(url, "app_owner", FILE, DRIVER, policy, 4, REFUSED);
+    }
+
+    /** 127.1 is a literal the JDK reads as 127.0.0.1. */
+    @ParameterizedTest
+    @ValueSource(strings = {"127.0.0.1", "127.255.255.254", "127.1.2.3", "[::1]", "127.1"})
+    void anIpLiteralLoopbackAddressCountsAsLoopback(String host) {
+        assertTrue(DatabaseConnectionConfig.isLoopbackHost(host));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"localhost", "LOCALHOST", "127.0.0.1.evil.example", "10.0.0.5", "128.0.0.1", "0.0.0.0", "[::2]",
+                "999.0.0.1", "db.example.com", "[::ffff:10.0.0.1]", "10.1"})
+    void aNameOrAnotherAddressDoesNotCountAsLoopback(String host) {
+        assertFalse(DatabaseConnectionConfig.isLoopbackHost(host));
+    }
+
+    @Test
+    void plainTextIsAcceptedForALoopbackAddress() {
+        config("jdbc:postgresql://127.0.0.1:5432/app", TlsPolicy.LOOPBACK_PLAINTEXT);
+        config("jdbc:postgresql://[::1]:5432/app", TlsPolicy.LOOPBACK_PLAINTEXT);
+        config("jdbc:mariadb://127.0.0.1:3306/app", TlsPolicy.LOOPBACK_PLAINTEXT);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"jdbc:postgresql://localhost:5432/app", "jdbc:postgresql://10.1.2.3/app",
+                "jdbc:postgresql://db.example.com:5432/app?sslmode=disable", "jdbc:mariadb://localhost:3306/app", "jdbc:mariadb://db.example.com:3306/app?sslMode=disable",
+                "jdbc:mysql://10.1.2.3:3306/app"})
+    void plainTextIsRefusedForAnyOtherHost(String url) {
+        assertEquals(DatabaseFailure.REMOTE_DB_TLS_NOT_VERIFIED, assertThrows(DatabaseException.class, () -> config(url, TlsPolicy.LOOPBACK_PLAINTEXT)).code());
+    }
+
+    @Test
+    void anyOtherHostNeedsTheServerVerifiedByTheDriversOwnOption() {
+        // PostgreSQL: sslmode=verify-full and a root certificate. MariaDB: sslMode=verify-full. MySQL: sslMode=VERIFY_IDENTITY.
+        config("jdbc:postgresql://db.example.com:5432/app?sslmode=verify-full&sslrootcert=/etc/app/root.crt", TlsPolicy.VERIFY_FULL);
+        config("jdbc:postgresql://localhost:5432/app?sslmode=verify-full&sslrootcert=C:/ca/root.crt&ApplicationName=app", TlsPolicy.VERIFY_FULL);
+        config("jdbc:mariadb://db.example.com:3306/app?sslMode=verify-full", TlsPolicy.VERIFY_FULL);
+        config("jdbc:mariadb://db.example.com:3306/app?sslMode=verify-full&serverSslCert=/etc/app/root.crt", TlsPolicy.VERIFY_FULL);
+        config("jdbc:mysql://db.example.com:3306/app?sslMode=VERIFY_IDENTITY", TlsPolicy.VERIFY_FULL);
+        // Asking for verify-full on a loopback address also needs the root certificate (PostgreSQL).
+        assertEquals(DatabaseFailure.REMOTE_DB_TLS_NOT_VERIFIED, assertThrows(DatabaseException.class,
+                () -> config("jdbc:postgresql://127.0.0.1:5432/app?sslmode=verify-full", TlsPolicy.VERIFY_FULL)).code());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+                "jdbc:postgresql://db.example.com:5432/app?sslmode=require&sslrootcert=/etc/app/root.crt",
+                "jdbc:postgresql://db.example.com:5432/app?sslmode=verify-ca&sslrootcert=/etc/app/root.crt",
+                "jdbc:postgresql://db.example.com:5432/app?sslmode=verify-full",
+                "jdbc:postgresql://db.example.com:5432/app?sslmode=verify-full&sslrootcert=",
+                "jdbc:postgresql://db.example.com:5432/app?sslmode=allow&sslrootcert=/etc/app/root.crt",
+                "jdbc:postgresql://db.example.com:5432/app?sslmode=VERIFY-FULL&sslrootcert=/etc/app/root.crt",
+                "jdbc:postgresql://db.example.com:5432/app?sslmode=&sslrootcert=/etc/app/root.crt",
+                "jdbc:postgresql://db.example.com:5432/app",
+                "jdbc:mariadb://db.example.com:3306/app?sslMode=verify-ca",
+                "jdbc:mariadb://db.example.com:3306/app?sslMode=trust",
+                "jdbc:mariadb://db.example.com:3306/app",
+                "jdbc:mysql://db.example.com:3306/app?sslMode=VERIFY_CA",
+                "jdbc:mysql://db.example.com:3306/app?sslMode=REQUIRED"})
+    void aUrlThatDoesNotHaveTheDriverVerifyTheServerIsRefused(String url) {
+        assertEquals(DatabaseFailure.REMOTE_DB_TLS_NOT_VERIFIED, assertThrows(DatabaseException.class, () -> config(url, TlsPolicy.VERIFY_FULL)).code());
+    }
+
+    /** A driver leaves out an option it does not know, so a name it spells otherwise, or one that is not known, would leave the server unverified without a word. */
+    @ParameterizedTest
+    @ValueSource(strings = {"jdbc:mariadb://db.example.com:3306/app?sslmode=verify-full", "jdbc:postgresql://db.example.com:5432/app?sslMode=verify-full&sslrootcert=/etc/app/root.crt",
+            "jdbc:postgresql://db.example.com:5432/app?sslmode=verify-full&sslrootcert=/etc/app/root.crt&sslfactory=org.example.TrustsAll"})
+    void aTlsOptionTheDriverOrTheRulesDoNotKnowIsRefused(String url) {
+        assertEquals(DatabaseFailure.INVALID_DATABASE_CONFIG, assertThrows(DatabaseException.class, () -> config(url, TlsPolicy.VERIFY_FULL)).code());
+    }
+
+    /** The address before the options is the one the TLS rule judges, so no option may name another. */
+    @ParameterizedTest
+    @ValueSource(strings = {"host=db.example.com", "PORT=5433", "dbname=other", "PGHOST=db.example.com", "service=remote"})
+    void noOptionNamesAnotherAddress(String option) {
+        assertEquals(DatabaseFailure.INVALID_DATABASE_CONFIG,
+                assertThrows(DatabaseException.class, () -> config("jdbc:postgresql://127.0.0.1:5432/app?" + option, TlsPolicy.LOOPBACK_PLAINTEXT)).code());
+    }
+
+    /** One verified remote URL for each database product; a product added without one fails {@link #everyProductHasAVerifiedRemoteUrl}. */
+    private static final Map<DatabaseProduct, String> VERIFIED = new EnumMap<>(Map.of(
+            DatabaseProduct.POSTGRESQL, "jdbc:postgresql://db.example.com:5432/app?sslmode=verify-full&sslrootcert=/etc/app/root.crt",
+            DatabaseProduct.MARIADB, "jdbc:mariadb://db.example.com:3306/app?sslMode=verify-full",
+            DatabaseProduct.MYSQL, "jdbc:mysql://db.example.com:3306/app?sslMode=VERIFY_IDENTITY",
+            DatabaseProduct.ORACLE, "jdbc:oracle:thin:@tcps://db.example.com:2484/app?ssl_server_dn_match=on",
+            DatabaseProduct.SQLSERVER, "jdbc:sqlserver://db.example.com:1433;databaseName=app;encrypt=true;trustServerCertificate=false",
+            DatabaseProduct.DB2, "jdbc:db2://db.example.com:50001/app:sslConnection=true;sslClientHostnameValidation=BASIC;"));
+
+    @ParameterizedTest
+    @EnumSource(value = DatabaseProduct.class, names = "H2", mode = EnumSource.Mode.EXCLUDE)
+    void everyProductHasAVerifiedRemoteUrl(DatabaseProduct product) {
+        config(VERIFIED.get(product), TlsPolicy.VERIFY_FULL);
+        assertTrue(DatabaseConnectionConfig.asksForTls(VERIFIED.get(product)));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"jdbc:postgresql://127.0.0.1:5432/app", "jdbc:mariadb://127.0.0.1:3306/app", "jdbc:mysql://127.0.0.1:3306/app",
+            "jdbc:oracle:thin:@//127.0.0.1:1521/app", "jdbc:sqlserver://127.0.0.1:1433;databaseName=app", "jdbc:db2://127.0.0.1:50000/app"})
+    void everyProductTakesPlainTextOnALoopbackAddress(String url) {
+        config(url, TlsPolicy.LOOPBACK_PLAINTEXT);
+        assertFalse(DatabaseConnectionConfig.asksForTls(url));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "jdbc:oracle:thin:@//db.example.com:1521/app",
+            "jdbc:oracle:thin:@//db.example.com:2484/app?ssl_server_dn_match=on",
+            "jdbc:oracle:thin:@tcps://db.example.com:2484/app",
+            "jdbc:oracle:thin:@tcps://db.example.com:2484/app?ssl_server_dn_match=off",
+            "jdbc:sqlserver://db.example.com:1433;databaseName=app;encrypt=true",
+            "jdbc:sqlserver://db.example.com:1433;databaseName=app;encrypt=true;trustServerCertificate=true",
+            "jdbc:sqlserver://db.example.com:1433;databaseName=app;encrypt=false;trustServerCertificate=false",
+            "jdbc:db2://db.example.com:50001/app:sslConnection=true;",
+            "jdbc:db2://db.example.com:50001/app:sslConnection=true;sslClientHostnameValidation=OFF;"})
+    void aUrlOfTheOtherProductsThatDoesNotVerifyTheServerIsRefused(String url) {
+        assertEquals(DatabaseFailure.REMOTE_DB_TLS_NOT_VERIFIED, assertThrows(DatabaseException.class, () -> config(url, TlsPolicy.VERIFY_FULL)).code());
+    }
+
+    /** Another host among the options, a second value of one option, braces the driver splits otherwise, an unknown TLS option and a connect descriptor. */
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "jdbc:sqlserver://127.0.0.1:1433;databaseName=app;serverName=db.example.com",
+            "jdbc:sqlserver://127.0.0.1:1433;databaseName=app;failoverPartner=db.example.com",
+            "jdbc:sqlserver://db.example.com;databaseName=app;encrypt=true;trustServerCertificate=false;TrustServerCertificate=true",
+            "jdbc:sqlserver://db.example.com;databaseName=app;encrypt=true;trustServerCertificate=false;trustManagerClass=example.Trusting",
+            "jdbc:sqlserver://db.example.com;databaseName={app;encrypt=true};trustServerCertificate=false",
+            "jdbc:sqlserver://127.0.0.1:1433/app",
+            "jdbc:db2://db.example.com:50001/app:sslconnection=true;",
+            "jdbc:db2://127.0.0.1:50000/app:clientRerouteAlternateServerName=db.example.com;",
+            "jdbc:oracle:thin:@(DESCRIPTION=(ADDRESS=(PROTOCOL=tcps)(HOST=db.example.com)(PORT=2484))(CONNECT_DATA=(SERVICE_NAME=app)))"})
+    void aUrlOfTheOtherProductsThatCannotBeJudgedIsRefused(String url) {
+        assertEquals(DatabaseFailure.INVALID_DATABASE_CONFIG, assertThrows(DatabaseException.class, () -> config(url, TlsPolicy.VERIFY_FULL)).code());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"jdbc:postgresql://127.0.0.1:5432/app?password=secret", "jdbc:postgresql://127.0.0.1:5432/app?user=x&passfile=/p",
+                "jdbc:postgresql://127.0.0.1:5432/app?%70assword=secret", "jdbc:postgresql://127.0.0.1:5432/app?%ZZ=1",
+                "jdbc:mariadb://127.0.0.1:3306/app?user=x&Password=secret", "jdbc:mariadb://app_owner:secret@127.0.0.1:3306/app", "jdbc:db2://127.0.0.1:50000/app:password=secret;",
+                "jdbc:oracle:thin:scott/tiger@//127.0.0.1:1521/svc", "jdbc:sqlserver://127.0.0.1:1433;databaseName=app;user=u;password=secret",
+                "jdbc:postgresql://127.0.0.1:5432,127.0.0.2:5432/app", "jdbc:postgresql:///app", "postgres://127.0.0.1/app",
+                "jdbc:postgresql://127.0.0.1:5432", "jdbc:postgresql://127.0.0.1:5432/", "jdbc:postgresql://127.0.0.1:5432/app/other"})
+    void aUrlNeverCarriesAPasswordAndMustBeASingleHostUrl(String url) {
+        assertEquals(DatabaseFailure.INVALID_DATABASE_CONFIG, assertThrows(DatabaseException.class, () -> config(url, TlsPolicy.LOOPBACK_PLAINTEXT)).code());
+    }
+
+    /** The one database account (the owner) is required with its password file, and the user's driver with them, so no config can lack either. */
+    @Test
+    void theUrlTheOneAccountItsPasswordFileAndTheDriverAreRequired() {
+        String url = "jdbc:postgresql://127.0.0.1:5432/app";
+        assertEquals(DatabaseFailure.INVALID_DATABASE_CONFIG, assertThrows(DatabaseException.class,
+                () -> new DatabaseConnectionConfig(null, "app_owner", FILE, DRIVER, TlsPolicy.LOOPBACK_PLAINTEXT, 4, REFUSED)).code());
+        assertEquals(DatabaseFailure.INVALID_DATABASE_CONFIG, assertThrows(DatabaseException.class,
+                () -> new DatabaseConnectionConfig(url, "app_owner", null, DRIVER, TlsPolicy.LOOPBACK_PLAINTEXT, 4, REFUSED)).code());
+        assertEquals(DatabaseFailure.INVALID_DATABASE_CONFIG, assertThrows(DatabaseException.class,
+                () -> new DatabaseConnectionConfig(url, null, FILE, DRIVER, TlsPolicy.LOOPBACK_PLAINTEXT, 4, REFUSED)).code());
+        assertEquals(DatabaseFailure.INVALID_DATABASE_CONFIG, assertThrows(DatabaseException.class,
+                () -> new DatabaseConnectionConfig(url, "app_owner", FILE, DRIVER, null, 4, REFUSED)).code());
+        assertEquals(DatabaseFailure.INVALID_DATABASE_CONFIG, assertThrows(DatabaseException.class,
+                () -> new DatabaseConnectionConfig(url, "app_owner", FILE, null, TlsPolicy.LOOPBACK_PLAINTEXT, 4, REFUSED)).code());
+    }
+
+    @Test
+    void thePoolHoldsAtLeastOneConnection() {
+        String url = "jdbc:postgresql://127.0.0.1:5432/app";
+        assertEquals(DatabaseFailure.INVALID_DATABASE_CONFIG, assertThrows(DatabaseException.class,
+                () -> new DatabaseConnectionConfig(url, "app_owner", FILE, DRIVER, TlsPolicy.LOOPBACK_PLAINTEXT, 0, REFUSED)).code());
+        assertEquals(1, new DatabaseConnectionConfig(url, "app_owner", FILE, DRIVER, TlsPolicy.LOOPBACK_PLAINTEXT, 1, REFUSED).poolSize());
+    }
+
+    /** A product the application refuses is refused by that reason; H2 that is not refused has no rule that verifies a server and stays unsupported. */
+    @Test
+    void aRefusedProductIsRefusedAndH2WithoutARefusalIsUnsupported() {
+        String h2 = "jdbc:h2:tcp://127.0.0.1:9092/app";
+        String postgresql = "jdbc:postgresql://127.0.0.1:5432/app";
+        assertEquals(DatabaseFailure.DATABASE_PRODUCT_REFUSED, assertThrows(DatabaseException.class, () -> config(h2, TlsPolicy.LOOPBACK_PLAINTEXT)).code());
+        assertEquals(DatabaseFailure.DATABASE_PRODUCT_REFUSED, assertThrows(DatabaseException.class,
+                () -> new DatabaseConnectionConfig(postgresql, "app_owner", FILE, DRIVER, TlsPolicy.LOOPBACK_PLAINTEXT, 4, Set.of(DatabaseProduct.POSTGRESQL))).code());
+        assertEquals(DatabaseFailure.UNSUPPORTED_DATABASE_PRODUCT, assertThrows(DatabaseException.class,
+                () -> new DatabaseConnectionConfig(h2, "app_owner", FILE, DRIVER, TlsPolicy.LOOPBACK_PLAINTEXT, 4, Set.of())).code());
+        assertEquals(DatabaseFailure.INVALID_DATABASE_CONFIG, assertThrows(DatabaseException.class,
+                () -> new DatabaseConnectionConfig(postgresql, "app_owner", FILE, DRIVER, TlsPolicy.LOOPBACK_PLAINTEXT, 4, null)).code());
+    }
+}

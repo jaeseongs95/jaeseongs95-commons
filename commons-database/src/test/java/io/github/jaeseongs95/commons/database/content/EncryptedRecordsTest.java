@@ -1,0 +1,158 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright (C) 2026 Jaeseong Song
+
+package io.github.jaeseongs95.commons.database.content;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.beans.factory.support.StaticListableBeanFactory;
+
+import io.github.jaeseongs95.commons.crypto.SecretSealException;
+import io.github.jaeseongs95.commons.crypto.SecretSealer;
+import io.github.jaeseongs95.commons.test.database.TestSealer;
+
+/**
+ * The cases of {@link EncryptedRecords}, the common path of the {@link Encrypted} columns, with a real AES-GCM sealer ({@link TestSealer}) and no database.
+ *
+ * <pre>
+ * e1  sealed on write         the column of an encrypted component holds no plain text; the others are written as they are, in the record's order, in snake case or the declared column
+ * e2  opened on read          the sealed value reads back as the original, the other components unchanged
+ * e3  bound to its row        a value moved to another name or another bound value does not open (SecretSealException); the same row opens it
+ * e5  null                    a null component is null written and read, a null row is a null row, a record with no encrypted component is returned as it is
+ * e6  wrong declaration       a component that is not a String, a missing or encrypted or reserved bound component and a blank scope fail with the component named
+ * e8  no sealer               an application without one fails when an encrypted value is written or read (never the clear value written)
+ * e9  a bound null            a null bound component is refused when a value is sealed (the value would be bound to nothing)
+ * </pre>
+ */
+class EncryptedRecordsTest {
+    private static final LocalDateTime AT = LocalDateTime.of(2026, 1, 1, 0, 0);
+
+    record Credential(String id, String fingerprint, @Encrypted(scope = "test.credential", name = "id", bind = "fingerprint") String token, LocalDateTime createdAt) {
+    }
+
+    record Renamed(String id, @Encrypted(scope = "test.renamed", name = "id", column = "sealed") String secret) {
+    }
+
+    record Plain(String name, int itemCount) {
+    }
+
+    record NotText(String id, @Encrypted(scope = "test.bad", name = "id") int count) {
+    }
+
+    record NoName(@Encrypted(scope = "test.bad", name = "nobody") String value) {
+    }
+
+    record BoundToSealed(String id, @Encrypted(scope = "test.bad", name = "id") String first, @Encrypted(scope = "test.bad", name = "id", bind = "first") String second) {
+    }
+
+    record BoundToMissing(String id, @Encrypted(scope = "test.bad", name = "id", bind = "nothing") String value) {
+    }
+
+    record BoundToScope(String id, String scope, @Encrypted(scope = "test.bad", name = "id", bind = "scope") String value) {
+    }
+
+    record BlankScope(String id, @Encrypted(scope = " ", name = "id") String value) {
+    }
+
+    private static EncryptedRecords withSealer() {
+        StaticListableBeanFactory beans = new StaticListableBeanFactory();
+        beans.addBean("sealer", new TestSealer());
+        return new EncryptedRecords(beans.getBeanProvider(SecretSealer.class), ContentColumnCodec.asWritten());
+    }
+
+    private static EncryptedRecords withoutSealer() {
+        return new EncryptedRecords(new StaticListableBeanFactory().getBeanProvider(SecretSealer.class), ContentColumnCodec.asWritten());
+    }
+
+    @Test
+    void e1TheColumnOfAnEncryptedComponentHoldsNoPlainText() {
+        EncryptedRecords records = withSealer();
+        Map<String, Object> columns = records.columns(new Credential("a", "fp1", "sk-plain-secret", AT));
+        assertEquals(List.of("id", "fingerprint", "token", "created_at"), new ArrayList<>(columns.keySet()));
+        assertEquals("a", columns.get("id"));
+        assertEquals("fp1", columns.get("fingerprint"));
+        assertEquals(AT, columns.get("created_at"));
+        String sealed = (String) columns.get("token");
+        assertNotEquals("sk-plain-secret", sealed);
+        assertFalse(sealed.contains("sk-plain-secret"));
+        assertEquals(List.of("id", "sealed"), new ArrayList<>(records.columns(new Renamed("a", "secret")).keySet()), "the declared column is the name written");
+    }
+
+    @Test
+    void e2ASealedValueReadsBackAsTheOriginal() {
+        EncryptedRecords records = withSealer();
+        LocalDateTime later = AT.plusDays(1);
+        Credential original = new Credential("a", "fp1", "sk-plain-secret", later);
+        String sealed = (String) records.columns(original).get("token");
+        assertEquals(original, records.open(new Credential("a", "fp1", sealed, later), Credential.class));
+    }
+
+    @Test
+    void e3AValueMovedToAnotherRowOrBoundValueDoesNotOpen() {
+        EncryptedRecords records = withSealer();
+        String sealed = (String) records.columns(new Credential("a", "fp1", "sk-plain-secret", AT)).get("token");
+        assertEquals("SECRET_UNREADABLE", assertThrows(SecretSealException.class, () -> records.open(new Credential("b", "fp1", sealed, AT), Credential.class)).code(), "another name");
+        assertEquals("SECRET_UNREADABLE", assertThrows(SecretSealException.class, () -> records.open(new Credential("a", "fp2", sealed, AT), Credential.class)).code(), "another bound value");
+        assertEquals("SECRET_UNREADABLE", assertThrows(SecretSealException.class, () -> records.open(new Credential("a", "fp1", "not-a-sealed-value", AT), Credential.class)).code(), "malformed stored value");
+        assertEquals("sk-plain-secret", records.open(new Credential("a", "fp1", sealed, AT), Credential.class).token());
+    }
+
+    @Test
+    void e5ANullStaysNullAndARecordWithNothingEncryptedIsReturnedAsItIs() {
+        EncryptedRecords records = withSealer();
+        assertNull(records.columns(new Credential("a", "fp1", null, AT)).get("token"));
+        assertNull(records.open(new Credential("a", "fp1", null, AT), Credential.class).token());
+        assertNull(records.open(null, Credential.class));
+        Plain plain = new Plain("p", 1);
+        assertSame(plain, records.open(plain, Plain.class));
+        assertEquals(List.of("name", "item_count"), new ArrayList<>(records.columns(plain).keySet()));
+    }
+
+    @ParameterizedTest
+    @ValueSource(classes = {NotText.class, NoName.class, BoundToSealed.class, BoundToMissing.class, BoundToScope.class, BlankScope.class})
+    void e6AWrongDeclarationFailsAndNamesItsRecord(Class<?> wrong) {
+        EncryptedRecords records = withSealer();
+        IllegalStateException refused = assertThrows(IllegalStateException.class, () -> records.check(wrong));
+        assertTrue(refused.getMessage().contains(wrong.getName()), refused.getMessage());
+    }
+
+    @Test
+    void e6TheFailureNamesTheComponentAndARightDeclarationPasses() {
+        EncryptedRecords records = withSealer();
+        assertTrue(assertThrows(IllegalStateException.class, () -> records.check(NotText.class)).getMessage().contains("NotText.count"));
+        records.check(Credential.class);
+        records.check(Plain.class);
+        records.check(String.class);
+    }
+
+    @Test
+    void e8WithoutASealerNothingIsWrittenOrRead() {
+        EncryptedRecords records = withoutSealer();
+        IllegalStateException written = assertThrows(IllegalStateException.class, () -> records.columns(new Credential("a", "fp1", "sk-plain-secret", AT)));
+        assertFalse(written.getMessage().contains("sk-plain-secret"));
+        assertThrows(IllegalStateException.class, () -> records.open(new Credential("a", "fp1", "t1.x.y", AT), Credential.class));
+        assertEquals("q", records.open(new Plain("q", 2), Plain.class).name(), "a row with nothing encrypted needs no sealer");
+        assertNull(records.columns(new Credential("a", "fp1", null, AT)).get("token"), "a null needs no sealer either");
+    }
+
+    @Test
+    void e9ANullBoundComponentIsRefusedWhenAValueIsSealed() {
+        EncryptedRecords records = withSealer();
+        assertThrows(IllegalArgumentException.class, () -> records.columns(new Credential(null, "fp1", "x", AT)));
+        assertThrows(IllegalArgumentException.class, () -> records.columns(new Credential("a", null, "x", AT)));
+    }
+}

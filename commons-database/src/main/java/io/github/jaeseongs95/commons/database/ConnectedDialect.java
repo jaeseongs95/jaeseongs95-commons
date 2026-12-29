@@ -1,0 +1,140 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright (C) 2026 Jaeseong Song
+
+package io.github.jaeseongs95.commons.database;
+
+import java.sql.DatabaseMetaData;
+import java.util.Objects;
+import java.util.Optional;
+import java.util.concurrent.atomic.AtomicReference;
+
+import javax.sql.DataSource;
+
+import org.checkerframework.checker.tainting.qual.Untainted;
+import org.jspecify.annotations.Nullable;
+import org.springframework.dao.DataAccessException;
+import org.springframework.data.jdbc.core.dialect.DialectResolver;
+import org.springframework.data.jdbc.core.dialect.JdbcDialect;
+import org.springframework.data.jdbc.core.dialect.JdbcMariaDbDialect;
+import org.springframework.data.jdbc.core.dialect.JdbcMySqlDialect;
+import org.springframework.data.relational.core.sql.IdentifierProcessing;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.support.JdbcUtils;
+import org.springframework.jdbc.support.MetaDataAccessException;
+import org.springframework.stereotype.Component;
+
+import io.github.jaeseongs95.commons.database.mariadb.MariaDbDialect;
+import io.github.jaeseongs95.commons.database.mysql.MySqlDialect;
+import io.github.jaeseongs95.commons.database.syntax.SqlDialect;
+import io.github.jaeseongs95.commons.database.syntax.DdlSyntax;
+
+/**
+ * The dialect of the actual database, resolved on first use. The hand-written SQL takes its spellings here, and Spring Data JDBC is given the same {@link #dialect()} object
+ * for the queries it renders.
+ */
+@Component
+public class ConnectedDialect implements RowLocks {
+    private final DataSource dataSource;
+    private record Resolved(DatabaseProduct product, SqlDialect dialect) {
+    }
+
+    private final AtomicReference<@Nullable Resolved> resolved = new AtomicReference<>();
+
+    public ConnectedDialect(DataSource dataSource) {
+        this.dataSource = dataSource;
+    }
+
+    /** The one dialect of the database; every call answers the same object. */
+    public SqlDialect dialect() {
+        return resolved().dialect();
+    }
+
+    private Resolved resolved() {
+        @Nullable Resolved known = resolved.get();
+        if (known != null) {
+            return known;
+        }
+        // No lock: a wait here could hold back the thread whose transaction has the pool's only connection. Calls that ask at the same time each look, and all take the first answer.
+        resolved.compareAndSet(null, resolve());
+        return Objects.requireNonNull(resolved.get());
+    }
+
+    private Resolved resolve() {
+        DatabaseProduct product;
+        try {
+            product = DatabaseProduct.ofProductName(JdbcUtils.extractDatabaseMetaData(dataSource, DatabaseMetaData::getDatabaseProductName));
+        } catch (MetaDataAccessException failure) {
+            throw new DatabaseException(DatabaseFailure.STORE_UNREACHABLE, "Could not inspect database product", failure);
+        }
+        return new Resolved(product, switch (product) {
+            case MARIADB -> new MariaDbDialect(identifierProcessing(product, JdbcMariaDbDialect.class));
+            case MYSQL -> new MySqlDialect(identifierProcessing(product, JdbcMySqlDialect.class));
+            case H2, POSTGRESQL, ORACLE, DB2, SQLSERVER -> product.dialect();
+        });
+    }
+
+    /**
+     * How the connected MariaDB or MySQL server quotes identifiers, which depends on its settings. Spring Data JDBC reads that from the connection when it resolves its dialect, so its
+     * answer is taken rather than its rule copied; a dialect of another product than {@code expected} is refused.
+     */
+    private IdentifierProcessing identifierProcessing(DatabaseProduct product, Class<? extends JdbcDialect> expected) {
+        JdbcDialect spring;
+        try {
+            spring = DialectResolver.getDialect(new JdbcTemplate(dataSource));
+        } catch (DatabaseException refused) {
+            // Also a DataAccessException: a store that is not ready keeps its own code.
+            throw refused;
+        } catch (DataAccessException failure) {
+            throw new DatabaseException(DatabaseFailure.STORE_UNREACHABLE, "Could not inspect database dialect", failure);
+        }
+        if (!expected.isInstance(spring)) {
+            throw new DatabaseException(DatabaseFailure.DATABASE_PRODUCT_MISMATCH, "Database " + product + " does not match Spring Data JDBC's dialect " + spring.getName());
+        }
+        return spring.getIdentifierProcessing();
+    }
+
+    /** The product of the database. */
+    public DatabaseProduct product() {
+        return resolved().product();
+    }
+
+    /** The parameter is a JDBC placeholder, not the value. */
+    public @Untainted String rowLimit(@Untainted String parameter) {
+        return dialect().rowLimit(parameter);
+    }
+
+    /** Appends the dialect's row limit to an otherwise complete query. */
+    public @Untainted String applyLimit(@Untainted String statement, @Untainted String parameter) {
+        return statement + " " + rowLimit(parameter);
+    }
+
+    /** Inserts a limited SELECT into fixed SQL surrounding a subquery; all arguments are fixed SQL, and the limit is a bound parameter. */
+    public @Untainted String limitedSubquery(@Untainted String prefix, @Untainted String select, @Untainted String suffix) {
+        return prefix + applyLimit(select, "?") + suffix;
+    }
+
+    @Override
+    public @Untainted String lockedSelect(@Untainted String columns, @Untainted String table, @Untainted String rest) {
+        return dialect().lockedSelect(columns, table, rest);
+    }
+
+    /** The expression of one part of a {@code TIMESTAMP} column, a whole number; the column is fixed SQL. */
+    public @Untainted String timeField(SqlDialect.TimeField field, @Untainted String column) {
+        return dialect().timeField(field, column);
+    }
+
+    /** Starts a short-lived statement from fixed SQL. */
+    public SqlStatement query(@Untainted String sql) {
+        return new SqlStatement(this, sql);
+    }
+
+    /** See {@link DdlSyntax#identityRestart}; all arguments are names the caller quoted. */
+    public Optional<String> identityRestart(String table, String column, long next) {
+        return product().ddl().identityRestart(table, column, next);
+    }
+
+    /** See {@link DdlSyntax#identityInsert}. */
+    public Optional<String> identityInsert(String table, boolean on) {
+        return product().ddl().identityInsert(table, on);
+    }
+}

@@ -1,0 +1,182 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright (C) 2026 Jaeseong Song
+
+package io.github.jaeseongs95.commons.database;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+
+import java.util.Arrays;
+import java.util.Optional;
+
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.EnumSource;
+
+import io.github.jaeseongs95.commons.database.syntax.SqlDialect;
+
+/** Cases: each of the seven dialects writes its row limit, row offset, locking query, parts of a time, LIKE escaping and start-up probes in the product's own spelling. */
+class DialectSpellingTest {
+    @ParameterizedTest
+    @CsvSource({
+            "H2, FETCH FIRST :count ROWS ONLY",
+            "POSTGRESQL, FETCH FIRST :count ROWS ONLY",
+            "ORACLE, FETCH FIRST :count ROWS ONLY",
+            "DB2, FETCH FIRST :count ROWS ONLY",
+            "SQLSERVER, OFFSET 0 ROWS FETCH NEXT :count ROWS ONLY",
+            // Changed requirement: MariaDB takes the same LIMIT as MySQL and as Spring Data's MariaDB dialect, for every version; one spelling per product.
+            "MARIADB, LIMIT :count",
+            "MYSQL, LIMIT :count"})
+    void limitsTheRows(DatabaseProduct product, String limit) {
+        assertEquals(limit, product.dialect().rowLimit(":count"));
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+            "H2, OFFSET :skip ROWS",
+            "POSTGRESQL, OFFSET :skip ROWS",
+            "ORACLE, OFFSET :skip ROWS",
+            "DB2, OFFSET :skip ROWS",
+            "SQLSERVER, OFFSET :skip ROWS",
+            "MARIADB, 'LIMIT :skip, 18446744073709551615'",
+            "MYSQL, 'LIMIT :skip, 18446744073709551615'"})
+    void skipsRows(DatabaseProduct product, String offset) {
+        assertEquals(offset, product.dialect().rowOffset(":skip"));
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+            "H2, OFFSET 3 ROWS FETCH FIRST 7 ROWS ONLY",
+            "POSTGRESQL, OFFSET 3 ROWS FETCH FIRST 7 ROWS ONLY",
+            "ORACLE, OFFSET 3 ROWS FETCH FIRST 7 ROWS ONLY",
+            "DB2, OFFSET 3 ROWS FETCH FIRST 7 ROWS ONLY",
+            "SQLSERVER, OFFSET 3 ROWS FETCH NEXT 7 ROWS ONLY",
+            "MARIADB, LIMIT 7 OFFSET 3",
+            "MYSQL, LIMIT 7 OFFSET 3"})
+    void limitsAndSkipsInTheOrderOfTheProduct(DatabaseProduct product, String clause) {
+        assertEquals(clause, product.dialect().limit().getLimitOffset(7, 3));
+    }
+
+    @ParameterizedTest
+    @EnumSource
+    void theClauseOfDerivedQueriesIsTheOneOfHandWrittenSql(DatabaseProduct product) {
+        SqlDialect dialect = product.dialect();
+        assertEquals(dialect.rowLimit("7"), dialect.limit().getLimit(7));
+        assertEquals(dialect.rowOffset("3"), dialect.limit().getOffset(3));
+    }
+
+    @Test
+    void everyProductHasADialectOfItsOwn() {
+        assertEquals(DatabaseProduct.values().length, Arrays.stream(DatabaseProduct.values()).map(DatabaseProduct::dialect).distinct().count());
+    }
+
+    private static String locked(DatabaseProduct product) {
+        return product.dialect().lockedSelect("revision", "app.item", "WHERE id = ? ORDER BY id");
+    }
+
+    @ParameterizedTest
+    @EnumSource(names = {"H2", "POSTGRESQL", "ORACLE", "MARIADB", "MYSQL"})
+    void theLockStandsAtTheEndOfTheQuery(DatabaseProduct product) {
+        assertEquals("SELECT revision FROM app.item WHERE id = ? ORDER BY id FOR UPDATE", locked(product));
+    }
+
+    @ParameterizedTest
+    @EnumSource(names = "SQLSERVER")
+    void sqlServerTakesTheLockAsAHintOfTheTable(DatabaseProduct product) {
+        assertEquals("SELECT revision FROM app.item WITH (UPDLOCK, ROWLOCK) WHERE id = ? ORDER BY id", locked(product));
+    }
+
+    @ParameterizedTest
+    @EnumSource(names = "DB2")
+    void db2IsToldToKeepTheLock(DatabaseProduct product) {
+        assertEquals("SELECT revision FROM app.item WHERE id = ? ORDER BY id FOR UPDATE WITH RS USE AND KEEP EXCLUSIVE LOCKS", locked(product));
+    }
+
+    @ParameterizedTest
+    @EnumSource(mode = EnumSource.Mode.EXCLUDE, names = "SQLSERVER")
+    void takesAPartOfATimeWithExtract(DatabaseProduct product) {
+        for (SqlDialect.TimeField field : SqlDialect.TimeField.values()) {
+            assertEquals("EXTRACT(" + field.name() + " FROM at)", product.dialect().timeField(field, "at"));
+        }
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+            "YEAR, 'DATEPART(YEAR, at)'",
+            "MONTH, 'DATEPART(MONTH, at)'",
+            "DAY, 'DATEPART(DAY, at)'",
+            "HOUR, 'DATEPART(HOUR, at)'",
+            "MINUTE, 'DATEPART(MINUTE, at)'"})
+    void takesAPartOfATimeWithDatepartOnSqlServer(SqlDialect.TimeField field, String expression) {
+        assertEquals(expression, DatabaseProduct.SQLSERVER.dialect().timeField(field, "at"));
+    }
+
+    @Test
+    void asksDb2ForThePageSizeOfTheDatabase() {
+        assertEquals(Optional.of("SELECT PAGESIZE FROM SYSCAT.TABLESPACES WHERE TBSPACE = 'SYSCATSPACE'"), DatabaseProduct.DB2.dialect().pageSizeProbe());
+    }
+
+    @ParameterizedTest
+    @EnumSource(mode = EnumSource.Mode.EXCLUDE, names = "DB2")
+    void asksNoOtherProductForAPageSize(DatabaseProduct product) {
+        assertEquals(Optional.empty(), product.dialect().pageSizeProbe());
+    }
+
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', value = {
+            "H2         | SELECT CHAR_LENGTH(CAST(? AS VARCHAR(40))), CAST(? AS VARCHAR(40))",
+            "POSTGRESQL | SELECT CHAR_LENGTH(CAST(? AS VARCHAR(40))), CAST(? AS VARCHAR(40))",
+            "ORACLE     | SELECT LENGTH(CAST(? AS VARCHAR2(40))), CAST(? AS VARCHAR2(40)) FROM DUAL",
+            "DB2        | SELECT CHARACTER_LENGTH(CAST(? AS VARCHAR(40)) USING CODEUNITS32), CAST(? AS VARCHAR(40)) FROM SYSIBM.SYSDUMMY1",
+            "SQLSERVER  | SELECT LEN(CAST(? AS VARCHAR(40))), CAST(? AS VARCHAR(40))",
+            "MARIADB    | SELECT CHAR_LENGTH(CAST(? AS CHAR(40))), CAST(? AS CHAR(40))",
+            "MYSQL      | SELECT CHAR_LENGTH(CAST(? AS CHAR(40))), CAST(? AS CHAR(40))"})
+    void probesTheEncodingWithTheCharacterCountOfTheProduct(DatabaseProduct product, String query) {
+        assertEquals(query, product.dialect().encodingProbe());
+    }
+
+    @ParameterizedTest
+    @EnumSource
+    void theEncodingProbeTakesTheTextTwiceForTheCountAndForTheValue(DatabaseProduct product) {
+        assertEquals(2, product.dialect().encodingProbe().chars().filter(c -> c == '?').count());
+    }
+
+    @ParameterizedTest
+    @EnumSource
+    void judgesTheCountOfCodePointsOnEveryProductButH2(DatabaseProduct product) {
+        assertEquals(product != DatabaseProduct.H2, product.dialect().countsCodePoints());
+    }
+
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', value = {
+            "H2         | SELECT LOCALTIMESTAMP",
+            "MARIADB    | SELECT LOCALTIMESTAMP",
+            "MYSQL      | SELECT LOCALTIMESTAMP",
+            "DB2        | SELECT CURRENT TIMESTAMP FROM SYSIBM.SYSDUMMY1",
+            "SQLSERVER  | SELECT SYSDATETIME()"})
+    void asksTheDatabaseForItsOwnTime(DatabaseProduct product, String query) {
+        assertEquals(Optional.of(query), product.dialect().databaseTimeProbe());
+    }
+
+    @ParameterizedTest
+    @EnumSource(names = {"POSTGRESQL", "ORACLE"})
+    void asksNoTimeWhereTheDriverGivesTheSessionTheClientsZone(DatabaseProduct product) {
+        assertEquals(Optional.empty(), product.dialect().databaseTimeProbe());
+    }
+
+    @ParameterizedTest
+    @EnumSource(names = {"MARIADB", "MYSQL"})
+    void asksTheSchemaCharacterSetOnMariaDbAndMySql(DatabaseProduct product) {
+        // Third column: the database's own verdict, with the case of both names folded first (LOWER), so the code compares no name.
+        String query = "SELECT DEFAULT_CHARACTER_SET_NAME, @@character_set_server, "
+                + "CASE WHEN LOWER(DEFAULT_CHARACTER_SET_NAME) = 'utf8mb4' AND LOWER(@@character_set_server) = 'utf8mb4' THEN 1 ELSE 0 END "
+                + "FROM information_schema.SCHEMATA WHERE SCHEMA_NAME = DATABASE()";
+        assertEquals(Optional.of(query), product.dialect().schemaCharsetProbe());
+    }
+
+    @ParameterizedTest
+    @EnumSource(mode = EnumSource.Mode.EXCLUDE, names = {"MARIADB", "MYSQL"})
+    void asksNoSchemaCharacterSetElsewhere(DatabaseProduct product) {
+        assertEquals(Optional.empty(), product.dialect().schemaCharsetProbe());
+    }
+}
