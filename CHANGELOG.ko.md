@@ -6,6 +6,23 @@
 
 ## [Unreleased]
 
+## [0.1.2] - 2026-12-29
+
+### 보안 강화
+
+- `commons-process`: `ToolProcess.Request.toString()`이 환경 변수 값을 가리고(`<hidden>` / `<unset>`), 거부된 환경 변수 예외 문구에서도 값을 출력하지 않습니다. 명령행 인자는 OS 프로세스 목록과 `toString()`에 그대로 나타나므로 비밀은 환경 변수나 표준 입력으로 전달해야 함을 `Request` Javadoc에 명시했습니다.
+- `commons-server`: `ReleaseJarSignature.verify(...)`가 검증 모드로 JAR을 한 번만 열고 검증된 매니페스트 참조에서 `Implementation-Version`을 읽도록 강화했습니다.
+- `commons-server`: `BodyGuardFilter`가 길이가 선언되지 않은 요청 본문(`Content-Length`와 `Transfer-Encoding`이 모두 없는 요청 포함)도 한도+1바이트까지 읽어 형식·크기를 검사한 뒤 버퍼링된 요청 래퍼로 전달하도록 강화했습니다.
+
+### 고침
+
+- `commons-server`: `BodyGuardFilter` 생성자가 `maxBodyBytes` 허용 범위(`0`~`Integer.MAX_VALUE - 9`)를 검사하고 범위 밖 값에 `IllegalArgumentException`을 던집니다.
+- `commons-base`: `SecretValue.destroy()`, `reveal()`, `revealBytes()`, `equals(...)`의 동시 접근을 동기화해, 동시 읽기 시 항상 온전한 값을 돌려주거나 `IllegalStateException`을 던집니다.
+- `commons-files`: `OwnerOnly.kindOf(...)`, `OwnerOnly.ownerOfNewFiles(...)`, `KernelPaths.physical(...)`가 상위 경로를 탐색하기 전에 상대 경로를 현재 작업 폴더 기준 절대 경로로 변환합니다.
+- `commons-test`: `TestDatabase.createNamedDatabase(...)`가 MariaDB·MySQL 서버에 접속해 스키마를 만들 때 JDBC URL의 쿼리 매개변수(TLS 옵션 등)를 보존합니다.
+- `commons-gradle`: `BuildLogicCoverageCheck`가 제외 패턴과 마찬가지로 Sonar 포함 패턴도 모듈 기준 폴더와 프로젝트 기준 폴더 모두에서 평가하며, `@NullMarked` 아래 `@Nullable` 어노테이션을 정리했습니다.
+- `commons-process`: `ToolProcess.Request`와 `ToolProcess.startStdio(...)`의 환경 변수 맵을 `@NullMarked` 아래 `Map<String, @Nullable String>`으로 선언해 `null` 값이 변수를 제거하는 계약과 일치시켰습니다.
+
 ## [0.1.1] - 2026-12-29
 
 ### 고침
@@ -24,5 +41,6 @@
 - `dev/test-db`: 시험 DB 서버 여섯 종의 이미지를 고정하고 loopback 주소에만 여는 Docker Compose 파일.
 - 저장소 규칙: GitFlow 가지 전략, 서명 커밋, Apache-2.0 라이선스, `docs/RELEASING.ko.md`의 발행 절차.
 
+[0.1.2]: https://github.com/jaeseongs95/jaeseongs95-commons/releases/tag/v0.1.2
 [0.1.1]: https://github.com/jaeseongs95/jaeseongs95-commons/releases/tag/v0.1.1
 [0.1.0]: https://github.com/jaeseongs95/jaeseongs95-commons/releases/tag/v0.1.0
