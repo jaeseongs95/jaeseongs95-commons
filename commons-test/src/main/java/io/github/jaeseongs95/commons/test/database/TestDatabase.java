@@ -358,13 +358,23 @@ public final class TestDatabase {
             return;
         }
         SimpleDriverDataSource source = dataSources.direct(config);
-        String url = config.jdbcUrl();
-        source.setUrl(url.substring(0, url.lastIndexOf('/') + 1));
+        source.setUrl(serverUrl(config.jdbcUrl()));
         try (Connection connection = source.getConnection(); Statement statement = connection.createStatement()) {
             statement.execute("CREATE SCHEMA IF NOT EXISTS " + schema());
         } catch (SQLException failure) {
             throw new IllegalStateException("The database " + schema() + " of the tests could not be made: " + failure.getMessage(), failure);
         }
+    }
+
+    /**
+     * The URL of the server of a MariaDB or MySQL URL: the database's name taken off, the options after {@code ?} (TLS among them) kept, and a {@code /} in an option's value left alone.
+     * {@code jdbc:mariadb://h:3306/db?serverSslCert=/path/ca.pem} becomes {@code jdbc:mariadb://h:3306/?serverSslCert=/path/ca.pem}.
+     */
+    static String serverUrl(String jdbcUrl) {
+        int query = jdbcUrl.indexOf('?');
+        String path = query < 0 ? jdbcUrl : jdbcUrl.substring(0, query);
+        String parameters = query < 0 ? "" : jdbcUrl.substring(query);
+        return path.substring(0, path.lastIndexOf('/') + 1) + parameters;
     }
 
     /** The names of the tables of the schema as the product stores them, read from the driver; Oracle's recycle bin ({@code BIN$...}) left out. */
