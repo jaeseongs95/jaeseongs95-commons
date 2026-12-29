@@ -1,0 +1,116 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright (C) 2026 Jaeseong Song
+
+package io.github.jaeseongs95.commons.base;
+
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collection;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Queue;
+import java.util.Set;
+import java.util.function.UnaryOperator;
+import java.util.stream.Stream;
+
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
+
+/** A frozen map does not change with the containers it was made from, and refuses a change by its reader. */
+class FrozenValuesTest {
+    /** A container of the caller, what the caller does to it once it was frozen, and what the frozen copy still says. */
+    static Stream<Arguments> containersOfTheCaller() {
+        List<Object> list = new ArrayList<>(Arrays.asList("a", null));
+        Set<Object> set = new LinkedHashSet<>(Arrays.asList("a", "b", null));
+        Queue<Object> queue = new ArrayDeque<>(List.of("a"));
+        Map<String, Object> map = new LinkedHashMap<>();
+        map.put("field", "summary");
+        map.put("detail", null);
+        Object[] objects = {"a", null};
+        int[] ints = {1, 2};
+        long[] longs = {10L, 20L};
+        byte[] bytes = {4, 5};
+        boolean[] booleans = {true, false};
+        return Stream.of(
+                Arguments.of("list", list, (Runnable) () -> list.set(0, "changed"), Arrays.asList("a", null)),
+                Arguments.of("set", set, (Runnable) () -> set.add("changed"), new LinkedHashSet<>(set)),
+                Arguments.of("queue", queue, (Runnable) () -> queue.add("changed"), List.of("a")),
+                Arguments.of("map", map, (Runnable) () -> map.put("field", "changed"), new LinkedHashMap<>(map)),
+                Arguments.of("objects", objects, (Runnable) () -> objects[0] = "changed", Arrays.asList("a", null)),
+                Arguments.of("ints", ints, (Runnable) () -> ints[0] = 99, List.of(1, 2)),
+                Arguments.of("longs", longs, (Runnable) () -> longs[0] = 99L, List.of(10L, 20L)),
+                Arguments.of("bytes", bytes, (Runnable) () -> bytes[0] = 99, List.of((byte) 4, (byte) 5)),
+                Arguments.of("booleans", booleans, (Runnable) () -> booleans[0] = false, List.of(true, false)));
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("containersOfTheCaller")
+    void aFrozenMapDoesNotChangeWithTheContainersItWasMadeFrom(String kind, Object container, Runnable change, Object said) {
+        Map<String, Object> given = new LinkedHashMap<>();
+        given.put("direct", container);
+        given.put("nested", new ArrayList<>(List.of(container)));
+        Map<String, Object> read = FrozenValues.freezeMap(given);
+        change.run();
+        given.put("injected", true);
+
+        assertEquals(Map.of("direct", said, "nested", List.of(said)), read, kind);
+        assertRefusesAnEntry(read);
+        assertRefusesToBeCleared(read.get("direct"));
+        assertRefusesToBeCleared(assertInstanceOf(List.class, read.get("nested")).getFirst());
+    }
+
+    private static void assertRefusesToBeCleared(Object container) {
+        assertThrows(UnsupportedOperationException.class, container instanceof Map<?, ?> map ? map::clear : assertInstanceOf(Collection.class, container)::clear);
+    }
+
+    @Test
+    void theOrderOfTheEntriesAndANullValueAreKept() {
+        Map<String, Object> given = new LinkedHashMap<>();
+        given.put("second", null);
+        given.put("first", new LinkedHashSet<>(List.of("b", "a")));
+        Map<String, Object> read = FrozenValues.freezeMap(given);
+        assertEquals(List.of("second", "first"), List.copyOf(read.keySet()));
+        assertNull(read.get("second"));
+        assertArrayEquals(new Object[] {"b", "a"}, assertInstanceOf(Set.class, read.get("first")).toArray());
+    }
+
+    @Test
+    void noMapStaysNoMap() {
+        assertNull(FrozenValues.freezeMap(null));
+    }
+
+    @Test
+    void cyclicContainersAreRejectedWhileSharedDagReferencesAreAllowed() {
+        List<Object> shared = new ArrayList<>(List.of("value"));
+        Map<String, Object> dag = new LinkedHashMap<>();
+        dag.put("left", shared);
+        dag.put("right", shared);
+        Map<String, Object> frozenDag = FrozenValues.freezeMap(dag);
+        shared.add("mutated");
+        assertEquals(List.of("value"), frozenDag.get("left"));
+        assertEquals(List.of("value"), frozenDag.get("right"));
+
+        Map<String, Object> cyclicMap = new LinkedHashMap<>();
+        cyclicMap.put("inner", new LinkedHashMap<>(Map.of("outer", cyclicMap)));
+        assertThrows(IllegalArgumentException.class, () -> FrozenValues.freezeMap(cyclicMap));
+
+        List<Object> cyclicList = new ArrayList<>();
+        cyclicList.add(new ArrayList<>(List.of(cyclicList)));
+        assertThrows(IllegalArgumentException.class, () -> FrozenValues.freeze(cyclicList, UnaryOperator.identity()));
+    }
+
+    private static void assertRefusesAnEntry(Map<String, Object> map) {
+        assertThrows(UnsupportedOperationException.class, () -> map.put("x", "y"));
+    }
+}

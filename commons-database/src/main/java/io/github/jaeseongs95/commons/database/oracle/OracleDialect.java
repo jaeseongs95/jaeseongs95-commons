@@ -1,0 +1,50 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright (C) 2026 Jaeseong Song
+
+package io.github.jaeseongs95.commons.database.oracle;
+
+import java.util.Optional;
+
+import org.jspecify.annotations.NonNull;
+import org.springframework.data.jdbc.core.dialect.JdbcOracleDialect;
+import org.springframework.data.relational.core.dialect.LimitClause;
+
+import io.github.jaeseongs95.commons.database.syntax.RowLimitClause;
+import io.github.jaeseongs95.commons.database.syntax.SqlDialect;
+
+/**
+ * Oracle's query dialect. It takes the ANSI forms of {@link SqlDialect}.
+ *
+ * <p>Row limit: <a href="https://docs.oracle.com/en/database/oracle/oracle-database/23/sqlrf/SELECT.html">SELECT</a>. Parts of a time:
+ * <a href="https://docs.oracle.com/en/database/oracle/oracle-database/23/sqlrf/EXTRACT-datetime.html">EXTRACT</a> (HOUR and MINUTE need a TIMESTAMP, not a DATE).
+ *
+ * <p>Probes: <a href="https://docs.oracle.com/en/database/oracle/oracle-database/23/sqlrf/LENGTH.html">LENGTH</a> counts the characters of the database character set; the type is {@code VARCHAR2} and the
+ * query has {@code FROM DUAL}, as before 23ai. There is no database time probe: the JDBC driver gives each session the time zone of the client's JVM.
+ */
+public class OracleDialect extends JdbcOracleDialect implements SqlDialect {
+    public static final OracleDialect INSTANCE = new OracleDialect();
+
+    private OracleDialect() {
+    }
+
+
+    @Override
+    public @NonNull LimitClause limit() {
+        return new RowLimitClause(this, super.limit().getClausePosition());
+    }
+
+    @Override
+    public String encodingProbe() {
+        return "SELECT LENGTH(CAST(? AS VARCHAR2(40))), CAST(? AS VARCHAR2(40)) FROM DUAL";
+    }
+
+    @Override
+    public boolean countsCodePoints() {
+        return true;
+    }
+
+    @Override
+    public Optional<String> databaseTimeProbe() {
+        return Optional.empty();
+    }
+}

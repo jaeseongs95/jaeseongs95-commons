@@ -1,0 +1,65 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright (C) 2026 Jaeseong Song
+
+package io.github.jaeseongs95.commons.database;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+
+import java.util.Locale;
+
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.parallel.ResourceLock;
+import org.junit.jupiter.api.parallel.Resources;
+
+import com.zaxxer.hikari.HikariDataSource;
+
+/** Cases: a statement is assembled from its pieces; its parameter names keep ASCII digits in any locale; the row limit is the database's. */
+class SqlStatementTest {
+    private static final HikariDataSource POOL = pool();
+
+    private final ConnectedDialect database = new ConnectedDialect(POOL);
+
+    private static HikariDataSource pool() {
+        HikariDataSource pool = new HikariDataSource();
+        pool.setJdbcUrl("jdbc:h2:mem:sqlStatementTest");
+        pool.setUsername("sa");
+        pool.setMaximumPoolSize(2);
+        return pool;
+    }
+
+    @AfterAll
+    static void closePool() {
+        POOL.close();
+    }
+
+    /** The alternatives of a group are positional; an empty group cannot match any row. */
+    @Test
+    void assemblesTheAlternativesOfAGroup() {
+        assertEquals("SELECT (1 = 0)", database.query("SELECT ").orGroup("event = ?", 0).build());
+        assertEquals("SELECT (event = ? OR event = ?)", database.query("SELECT ").orGroup("event = ?", 2).build());
+    }
+
+    /** A parameter name has the digits 0 to 9 also where the user's locale writes numbers in others. */
+    @Test
+    @ResourceLock(Resources.LOCALE)
+    void eachPairOfAGroupHasItsOwnParametersWhateverDigitsTheLocaleWrites() {
+        Locale previous = Locale.getDefault(Locale.Category.FORMAT);
+        Locale.setDefault(Locale.Category.FORMAT, Locale.forLanguageTag("ar-EG-u-nu-arab"));
+        try {
+            assertEquals("SELECT * FROM prompt WHERE ((host = :host0 AND session_id = :session0) OR (host = :host1 AND session_id = :session1)) AND text LIKE :pattern "
+                            + "ORDER BY received_at DESC FETCH FIRST :limit ROWS ONLY",
+                    database.query("SELECT * FROM prompt WHERE ").orGroup("(host = :host%1$d AND session_id = :session%1$d)", 2)
+                            .and("text LIKE :pattern").orderBy("received_at DESC").limit(":limit"));
+        } finally {
+            Locale.setDefault(Locale.Category.FORMAT, previous);
+        }
+    }
+
+    @Test
+    void addsTheDialectLimitToAStatementAndToASubquery() {
+        assertEquals("SELECT id FROM item ORDER BY id FETCH FIRST :count ROWS ONLY", database.applyLimit("SELECT id FROM item ORDER BY id", ":count"));
+        assertEquals("DELETE FROM item WHERE id IN (SELECT id FROM item FETCH FIRST ? ROWS ONLY)",
+                database.limitedSubquery("DELETE FROM item WHERE id IN (", "SELECT id FROM item", ")"));
+    }
+}

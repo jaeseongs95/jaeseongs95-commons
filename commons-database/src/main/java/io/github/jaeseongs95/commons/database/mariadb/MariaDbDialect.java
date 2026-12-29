@@ -1,0 +1,82 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright (C) 2026 Jaeseong Song
+
+package io.github.jaeseongs95.commons.database.mariadb;
+
+import java.util.Optional;
+
+import org.checkerframework.checker.tainting.qual.Untainted;
+import org.jspecify.annotations.NonNull;
+import org.springframework.data.jdbc.core.dialect.JdbcMariaDbDialect;
+import org.springframework.data.relational.core.dialect.LimitClause;
+import org.springframework.data.relational.core.sql.IdentifierProcessing;
+
+import io.github.jaeseongs95.commons.database.syntax.RowLimitClause;
+import io.github.jaeseongs95.commons.database.syntax.SqlDialect;
+
+/**
+ * MariaDB's query dialect. The row limit is <a href="https://mariadb.com/docs/server/reference/sql-statements/data-manipulation/selecting-data/limit">LIMIT</a>, in every version, as Spring Data's dialect of
+ * the product writes it. Parts of a time: <a href="https://mariadb.com/docs/server/reference/sql-functions/date-time-functions/extract">EXTRACT</a>.
+ *
+ * <p>Probes: <a href="https://mariadb.com/docs/server/reference/sql-functions/string-functions/char_length">CHAR_LENGTH</a>; a cast takes {@code CHAR}, not {@code VARCHAR}, and is not padded.
+ * {@code LOCALTIMESTAMP} is the session's time zone, which is the server's unless one is set.
+ *
+ * <p>The schema character set probe asks the default character set of the current schema, the server's ({@code character_set_server}) and the database's own verdict (1 when both are {@code utf8mb4}),
+ * because the cast of the encoding probe is in the connection's character set while the tables are made in the schema's. The names are folded with
+ * <a href="https://mariadb.com/docs/server/reference/sql-functions/string-functions/lower">LOWER</a> first, since whether {@code =} ignores case depends on the collation; a NULL name answers 0.
+ * Only {@code utf8mb4} holds the text (<a href="https://mariadb.com/docs/server/reference/data-types/string-data-types/character-sets/supported-character-sets-and-collations">character sets</a>);
+ * <a href="https://mariadb.com/docs/server/reference/system-tables/information-schema/information-schema-tables/information-schema-schemata-table">SCHEMATA</a>.
+ */
+public class MariaDbDialect extends JdbcMariaDbDialect implements SqlDialect {
+    /** With the quoting Spring Data's dialect of the product has when none is read from a connection: backticks, lower case. */
+    public static final MariaDbDialect INSTANCE = new MariaDbDialect(IdentifierProcessing.create(new IdentifierProcessing.Quoting("`"), IdentifierProcessing.LetterCasing.LOWER_CASE));
+
+    /** With the quoting of identifiers of a connected database. */
+    public MariaDbDialect(IdentifierProcessing identifierProcessing) {
+        super(identifierProcessing);
+    }
+
+
+    @Override
+    public @NonNull LimitClause limit() {
+        return new RowLimitClause(this, super.limit().getClausePosition());
+    }
+
+    @Override
+    public @Untainted String rowLimit(@Untainted String parameter) {
+        return "LIMIT " + parameter;
+    }
+
+    /** Rows are skipped without a limit only by a limit of the largest number, as Spring Data's dialect writes it. */
+    @Override
+    public @Untainted String rowOffset(@Untainted String parameter) {
+        return "LIMIT " + parameter + ", 18446744073709551615";
+    }
+
+    @Override
+    public @Untainted String rowLimitOffset(@Untainted String limit, @Untainted String offset) {
+        return rowLimit(limit) + " OFFSET " + offset;
+    }
+
+    @Override
+    public String encodingProbe() {
+        return "SELECT CHAR_LENGTH(CAST(? AS CHAR(40))), CAST(? AS CHAR(40))";
+    }
+
+    @Override
+    public boolean countsCodePoints() {
+        return true;
+    }
+
+    @Override
+    public Optional<String> databaseTimeProbe() {
+        return Optional.of("SELECT LOCALTIMESTAMP");
+    }
+
+    @Override
+    public Optional<String> schemaCharsetProbe() {
+        return Optional.of("SELECT DEFAULT_CHARACTER_SET_NAME, @@character_set_server, "
+                + "CASE WHEN LOWER(DEFAULT_CHARACTER_SET_NAME) = 'utf8mb4' AND LOWER(@@character_set_server) = 'utf8mb4' THEN 1 ELSE 0 END "
+                + "FROM information_schema.SCHEMATA WHERE SCHEMA_NAME = DATABASE()");
+    }
+}

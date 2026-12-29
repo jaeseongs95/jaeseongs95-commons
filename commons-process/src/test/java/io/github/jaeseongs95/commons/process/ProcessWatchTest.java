@@ -1,0 +1,91 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright (C) 2026 Jaeseong Song
+
+package io.github.jaeseongs95.commons.process;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.time.Duration;
+import java.time.Instant;
+import java.util.Optional;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Test;
+
+/** Real processes, no substitutes: what ProcessWatch reports is what the JDK's ProcessHandle says, on every OS alike. */
+class ProcessWatchTest {
+    private static final Duration WAIT = Duration.ofSeconds(20);
+    private Process process;
+
+    @AfterEach
+    void stop() {
+        if (process != null) {
+            process.destroyForcibly();
+        }
+    }
+
+    private static long now() {
+        return Instant.now().toEpochMilli();
+    }
+
+    /**
+     * The watch wakes its caller from the exit future, which holds its result before it runs what depends on it: once the caller is woken the end is already the watch's
+     * answer, with nothing to wait for.
+     */
+    @Test
+    void reportsTheEndOfAWatchedProcessAndWakesTheCaller() throws Exception {
+        process = HostProcessFixture.start();
+        CountDownLatch woken = new CountDownLatch(1);
+        ProcessWatch watch = ProcessWatch.bind(process.pid(), now() + 60_000, woken::countDown);
+        assertFalse(watch.startToken().isBlank());
+        assertEquals(Optional.empty(), watch.endReason());
+        process.destroyForcibly();
+        assertTrue(woken.await(WAIT.toSeconds(), TimeUnit.SECONDS));
+        assertEquals(Optional.of(ProcessWatch.PROCESS_ENDED), watch.endReason());
+        assertEquals(Optional.of(ProcessWatch.PROCESS_ENDED), watch.endReason(), "the end stays the answer");
+    }
+
+    /** A process this JVM has waited for has ended: no process holds its id until the system gives the id to another. */
+    @Test
+    void refusesAPidNothingUses() throws Exception {
+        process = HostProcessFixture.start();
+        long pid = process.pid();
+        process.destroyForcibly();
+        process.waitFor();
+        assertEquals(Optional.empty(), ProcessHandle.of(pid), "a process that was waited for is gone");
+        ProcessWatch.BindFailed failed = assertThrows(ProcessWatch.BindFailed.class, () -> ProcessWatch.bind(pid, now(), () -> { }));
+        assertEquals("HOST_PROCESS_GONE", failed.reason());
+    }
+
+    @Test
+    void refusesAProcessBornAfterTheReportedTime() throws Exception {
+        long before = now() - 30_000;
+        process = HostProcessFixture.start();
+        ProcessWatch.BindFailed failed = assertThrows(ProcessWatch.BindFailed.class, () -> ProcessWatch.bind(process.pid(), before, () -> { }));
+        assertEquals("HOST_BORN_AFTER_BOUND", failed.reason());
+    }
+
+    /** The same intent as the earlier read of the OS's own start field: the token that identifies a birth is what the JDK reports as the process's start time. */
+    @Test
+    void theStartTokenIsTheJdksStartInstantOfTheBoundProcess() throws Exception {
+        process = HostProcessFixture.start();
+        ProcessWatch watch = ProcessWatch.bind(process.pid(), now() + 60_000, () -> { });
+        assertEquals(ProcessHandle.of(process.pid()).orElseThrow().info().startInstant().orElseThrow().toString(), watch.startToken());
+        assertEquals(watch.startToken(), ProcessWatch.bind(process.pid(), now() + 60_000, () -> { }).startToken(), "two binds of one process read one birth");
+    }
+
+    /** Closing a watch gives up the notification; it is not an end of the host. */
+    @Test
+    void closingAWatchOfALiveHostReportsNoEnd() throws Exception {
+        process = HostProcessFixture.start();
+        ProcessWatch watch = ProcessWatch.bind(process.pid(), now() + 60_000, () -> { });
+        watch.close();
+        assertEquals(Optional.empty(), watch.endReason());
+    }
+
+}

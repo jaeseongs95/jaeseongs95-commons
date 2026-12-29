@@ -1,0 +1,128 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright (C) 2026 Jaeseong Song
+
+package io.github.jaeseongs95.commons.database.sqlserver;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Optional;
+import java.util.StringJoiner;
+
+import org.checkerframework.checker.tainting.qual.Untainted;
+
+import io.github.jaeseongs95.commons.database.syntax.DdlSyntax;
+
+/**
+ * SQL Server's DDL. {@code ADD} is written once, without the word COLUMN, before all the columns. It refuses two cascading paths from one table to another (error 1785),
+ * so the {@code ON DELETE CASCADE} of old scripts is left out. DDL is part of the transaction. An identity column moves past an inserted value by itself.
+ *
+ * <p><a href="https://learn.microsoft.com/en-us/sql/t-sql/statements/alter-table-transact-sql">ALTER TABLE</a>,
+ * <a href="https://learn.microsoft.com/en-us/sql/relational-databases/errors-events/mssqlserver-1785-database-engine-error">error 1785</a>,
+ * <a href="https://learn.microsoft.com/en-us/sql/relational-databases/system-information-schema-views/check-constraints-transact-sql">CHECK_CONSTRAINTS</a>,
+ * <a href="https://learn.microsoft.com/en-us/sql/t-sql/statements/set-identity-insert-transact-sql">SET IDENTITY_INSERT</a>,
+ * <a href="https://learn.microsoft.com/en-us/sql/t-sql/functions/datalength-transact-sql">DATALENGTH</a>,
+ * <a href="https://learn.microsoft.com/en-us/sql/t-sql/functions/substring-transact-sql">SUBSTRING</a>,
+ * <a href="https://learn.microsoft.com/en-us/sql/t-sql/functions/charindex-transact-sql">CHARINDEX</a>,
+ * <a href="https://learn.microsoft.com/en-us/sql/t-sql/language-elements/rollback-transaction-transact-sql">ROLLBACK</a>.
+ */
+public final class SqlServerDdl implements DdlSyntax {
+    public static final SqlServerDdl INSTANCE = new SqlServerDdl();
+
+    private SqlServerDdl() {
+    }
+
+    @Override
+    public List<String> addColumns(@Untainted String table, List<Column> columns) {
+        StringJoiner added = new StringJoiner(", ", "ALTER TABLE " + table + " ADD ", "");
+        for (Column column : columns) {
+            added.add(column.name() + " " + column.definition());
+        }
+        return List.of(added.toString());
+    }
+
+    /**
+     * A column that has a default cannot be dropped while the default's constraint exists, and the constraint of a default written without a name has a name the server made. So each
+     * column is dropped after its default constraint, found in the catalog and dropped in one batch. EXECUTE takes only string literals and variables joined by +, not a function
+     * call, so the statement is built in a variable first
+     * (<a href="https://learn.microsoft.com/en-us/sql/t-sql/statements/alter-table-transact-sql">ALTER TABLE, DROP COLUMN</a>,
+     * <a href="https://learn.microsoft.com/en-us/sql/relational-databases/system-catalog-views/sys-default-constraints-transact-sql">sys.default_constraints</a>,
+     * <a href="https://learn.microsoft.com/en-us/sql/t-sql/language-elements/execute-transact-sql">EXECUTE a character string</a>).
+     */
+    @Override
+    public List<String> dropColumns(@Untainted String table, List<@Untainted String> columns, List<Column> currentColumns, List<@Untainted String> currentIndexes) {
+        List<String> statements = new ArrayList<>();
+        for (String column : columns) {
+            statements.add("DECLARE @name sysname = (SELECT d.name FROM sys.default_constraints d JOIN sys.columns c ON c.object_id = d.parent_object_id "
+                    + "AND c.column_id = d.parent_column_id WHERE d.parent_object_id = OBJECT_ID(N'" + table + "') AND c.name = N'" + column + "'); "
+                    + "DECLARE @drop nvarchar(max) = N'ALTER TABLE " + table + " DROP CONSTRAINT ' + QUOTENAME(@name); "
+                    + "IF @name IS NOT NULL EXEC (@drop);");
+            statements.add("ALTER TABLE " + table + " DROP COLUMN " + column);
+        }
+        return statements;
+    }
+
+    @Override
+    public List<String> setNotNull(@Untainted String table, @Untainted String column, List<Column> currentColumns, List<@Untainted String> currentIndexes) {
+        Column current = DdlSyntax.columnNamed(table, column, currentColumns);
+        return List.of("ALTER TABLE " + table + " ALTER COLUMN " + column + " " + current.definition() + " NOT NULL");
+    }
+
+    @Override
+    public @Untainted String octetLength(@Untainted String expression) {
+        return "DATALENGTH(" + expression + ")";
+    }
+
+    @Override
+    public @Untainted String substring(@Untainted String expression, @Untainted String from, @Untainted String length) {
+        return "SUBSTRING(" + expression + ", " + from + ", " + length + ")";
+    }
+
+    @Override
+    public @Untainted String position(@Untainted String sought, @Untainted String within) {
+        return "CHARINDEX(" + sought + ", " + within + ")";
+    }
+
+    /** An index name belongs to its table (<a href="https://learn.microsoft.com/en-us/sql/t-sql/statements/drop-index-transact-sql">DROP INDEX</a>). */
+    @Override
+    public @Untainted String dropIndex(@Untainted String schema, @Untainted String table, @Untainted String index) {
+        return "DROP INDEX " + index + " ON " + schema + "." + table;
+    }
+
+    @Override
+    public boolean keepsCascade() {
+        return false;
+    }
+
+    @Override
+    public boolean ddlCommitsImmediately() {
+        return false;
+    }
+
+    @Override
+    public @Untainted String checksQuery(@Untainted String schema) {
+        // Upper case: a case-sensitive SQL Server collation also compares catalog names by case.
+        return "SELECT tc.TABLE_NAME, tc.CONSTRAINT_NAME, cc.CHECK_CLAUSE FROM INFORMATION_SCHEMA.TABLE_CONSTRAINTS tc "
+                + "JOIN INFORMATION_SCHEMA.CHECK_CONSTRAINTS cc ON cc.CONSTRAINT_SCHEMA = tc.CONSTRAINT_SCHEMA AND cc.CONSTRAINT_NAME = tc.CONSTRAINT_NAME "
+                + "WHERE tc.CONSTRAINT_SCHEMA = '" + schema + "' AND tc.CONSTRAINT_TYPE = 'CHECK' ORDER BY tc.TABLE_NAME, tc.CONSTRAINT_NAME";
+    }
+
+    @Override
+    public Optional<String> identityRestart(String table, String column, long next) {
+        return Optional.empty();
+    }
+
+    @Override
+    public Optional<String> identityInsert(String table, boolean on) {
+        return Optional.of("SET IDENTITY_INSERT " + table + (on ? " ON" : " OFF"));
+    }
+
+    /**
+     * The length in bytes is asked, not {@code = ''}: Transact-SQL pads the shorter text with spaces before comparing, so a text of spaces equals the empty text, and {@code LEN}
+     * leaves trailing spaces out too (<a href="https://learn.microsoft.com/en-us/sql/t-sql/language-elements/string-comparison-assignment">String comparison</a>,
+     * <a href="https://learn.microsoft.com/en-us/sql/t-sql/functions/datalength-transact-sql">DATALENGTH</a>).
+     */
+    @Override
+    public @Untainted String emptyText(@Untainted String expression) {
+        return "DATALENGTH(" + expression + ") = 0";
+    }
+}

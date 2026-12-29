@@ -1,0 +1,114 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright (C) 2026 Jaeseong Song
+
+package io.github.jaeseongs95.commons.database;
+
+import org.springframework.boot.jdbc.DatabaseDriver;
+
+import io.github.jaeseongs95.commons.database.db2.Db2ColumnTypes;
+import io.github.jaeseongs95.commons.database.db2.Db2Ddl;
+import io.github.jaeseongs95.commons.database.db2.Db2Dialect;
+import io.github.jaeseongs95.commons.database.h2.H2ColumnTypes;
+import io.github.jaeseongs95.commons.database.h2.H2Ddl;
+import io.github.jaeseongs95.commons.database.h2.H2Dialect;
+import io.github.jaeseongs95.commons.database.mariadb.MariaDbColumnTypes;
+import io.github.jaeseongs95.commons.database.mariadb.MariaDbDdl;
+import io.github.jaeseongs95.commons.database.mariadb.MariaDbDialect;
+import io.github.jaeseongs95.commons.database.mysql.MySqlColumnTypes;
+import io.github.jaeseongs95.commons.database.mysql.MySqlDdl;
+import io.github.jaeseongs95.commons.database.mysql.MySqlDialect;
+import io.github.jaeseongs95.commons.database.oracle.OracleColumnTypes;
+import io.github.jaeseongs95.commons.database.oracle.OracleDdl;
+import io.github.jaeseongs95.commons.database.oracle.OracleDialect;
+import io.github.jaeseongs95.commons.database.postgres.PostgresColumnTypes;
+import io.github.jaeseongs95.commons.database.postgres.PostgresDdl;
+import io.github.jaeseongs95.commons.database.postgres.PostgresDialect;
+import io.github.jaeseongs95.commons.database.sqlserver.SqlServerColumnTypes;
+import io.github.jaeseongs95.commons.database.sqlserver.SqlServerDdl;
+import io.github.jaeseongs95.commons.database.sqlserver.SqlServerDialect;
+import io.github.jaeseongs95.commons.database.syntax.SqlDialect;
+import io.github.jaeseongs95.commons.database.syntax.ColumnTypes;
+import io.github.jaeseongs95.commons.database.syntax.DdlSyntax;
+
+/**
+ * The database products this library writes SQL for. The SQL is ANSI SQL; where a product does not take an ANSI form, the product's own spelling lives in the three parts
+ * this enum hands out, each in the product's own package: the query dialect ({@link SqlDialect}), the column types ({@link ColumnTypes}) and the DDL ({@link DdlSyntax}). No other
+ * class names a product's spelling. A product is added by its package and one constant here.
+ */
+public enum DatabaseProduct {
+    H2, POSTGRESQL, ORACLE, DB2, SQLSERVER, MARIADB, MYSQL;
+
+    /**
+     * The query dialect of the product with the product's default quoting of identifiers. It is for SQL written by hand where no connection is at hand (the migration
+     * runner, the start-up probes); the dialect of the connected database itself, which also renders Spring Data JDBC's queries, is {@link ConnectedDialect#dialect()}.
+     */
+    public SqlDialect dialect() {
+        return switch (this) {
+            case H2 -> H2Dialect.INSTANCE;
+            case POSTGRESQL -> PostgresDialect.INSTANCE;
+            case ORACLE -> OracleDialect.INSTANCE;
+            case DB2 -> Db2Dialect.INSTANCE;
+            case SQLSERVER -> SqlServerDialect.INSTANCE;
+            case MARIADB -> MariaDbDialect.INSTANCE;
+            case MYSQL -> MySqlDialect.INSTANCE;
+        };
+    }
+
+    /** The names of the column types the migration scripts declare, as the product spells them. */
+    public ColumnTypes columnTypes() {
+        return switch (this) {
+            case H2 -> H2ColumnTypes.INSTANCE;
+            case POSTGRESQL -> PostgresColumnTypes.INSTANCE;
+            case ORACLE -> OracleColumnTypes.INSTANCE;
+            case DB2 -> Db2ColumnTypes.INSTANCE;
+            case SQLSERVER -> SqlServerColumnTypes.INSTANCE;
+            case MARIADB -> MariaDbColumnTypes.INSTANCE;
+            case MYSQL -> MySqlColumnTypes.INSTANCE;
+        };
+    }
+
+    /** The DDL statements and catalog queries of the migration runner and of the database dump, as the product spells them. */
+    public DdlSyntax ddl() {
+        return switch (this) {
+            case H2 -> H2Ddl.INSTANCE;
+            case POSTGRESQL -> PostgresDdl.INSTANCE;
+            case ORACLE -> OracleDdl.INSTANCE;
+            case DB2 -> Db2Ddl.INSTANCE;
+            case SQLSERVER -> SqlServerDdl.INSTANCE;
+            case MARIADB -> MariaDbDdl.INSTANCE;
+            case MYSQL -> MySqlDdl.INSTANCE;
+        };
+    }
+
+    static DatabaseProduct of(DatabaseDriver driver) {
+        return switch (driver) {
+            case H2 -> H2;
+            case POSTGRESQL -> POSTGRESQL;
+            case ORACLE -> ORACLE;
+            case DB2 -> DB2;
+            case SQLSERVER -> SQLSERVER;
+            case MARIADB -> MARIADB;
+            case MYSQL -> MYSQL;
+            default -> throw new DatabaseException(DatabaseFailure.UNSUPPORTED_DATABASE_PRODUCT, "Unsupported database: " + driver);
+        };
+    }
+
+    /** The product a JDBC URL names (no connection is made); DatabaseFailure.UNSUPPORTED_DATABASE_PRODUCT for one this library has no SQL for. */
+    public static DatabaseProduct ofJdbcUrl(String jdbcUrl) {
+        return of(DatabaseDriver.fromJdbcUrl(jdbcUrl));
+    }
+
+    /** The product a connection reports ({@code DatabaseMetaData.getDatabaseProductName()}); DatabaseFailure.UNSUPPORTED_DATABASE_PRODUCT for one this library has no SQL for. */
+    public static DatabaseProduct ofProductName(String productName) {
+        return of(DatabaseDriver.fromProductName(productName));
+    }
+
+    /** Checks the configured URL against the product of the connection before the pool is made ready. */
+    public static void requireSame(String jdbcUrl, String productName) {
+        DatabaseProduct configured = ofJdbcUrl(jdbcUrl);
+        DatabaseProduct actual = ofProductName(productName);
+        if (configured != actual) {
+            throw new DatabaseException(DatabaseFailure.DATABASE_PRODUCT_MISMATCH, "Configured database " + configured + " does not match connected product " + actual);
+        }
+    }
+}

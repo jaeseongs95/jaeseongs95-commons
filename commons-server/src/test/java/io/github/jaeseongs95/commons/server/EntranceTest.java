@@ -1,0 +1,118 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright (C) 2026 Jaeseong Song
+
+package io.github.jaeseongs95.commons.server;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.security.KeyPair;
+import java.security.KeyPairGenerator;
+import java.security.Signature;
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import java.time.ZoneOffset;
+import java.util.Base64;
+import java.util.List;
+import java.util.function.Consumer;
+
+import com.nimbusds.jose.jwk.Curve;
+import com.nimbusds.jose.jwk.ECKey;
+import com.nimbusds.jose.jwk.JWKSet;
+import com.nimbusds.jose.jwk.gen.ECKeyGenerator;
+import com.nimbusds.jose.jwk.source.ImmutableJWKSet;
+import org.junit.jupiter.api.Test;
+import org.springframework.security.core.AuthenticationException;
+import org.springframework.security.oauth2.jose.jws.SignatureAlgorithm;
+import org.springframework.security.oauth2.jwt.BadJwtException;
+import org.springframework.security.oauth2.jwt.JwsHeader;
+import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.security.oauth2.jwt.JwtClaimsSet;
+import org.springframework.security.oauth2.jwt.JwtDecoder;
+import org.springframework.security.oauth2.jwt.JwtEncoderParameters;
+import org.springframework.security.oauth2.jwt.NimbusJwtEncoder;
+
+/** What the entrance of a server accepts and refuses. */
+class EntranceTest {
+    private static final Instant START = Instant.parse("2026-01-01T00:00:00Z");
+
+    private static final String SERVER = "https://server.example.test";
+    private static final String INSTALLATION_CLAIM = "ins";
+
+    private static Jwt token(Consumer<JwtClaimsSet.Builder> change, ECKey key) {
+        JwtClaimsSet.Builder claims = JwtClaimsSet.builder().issuer(SERVER).audience(List.of(SERVER)).subject("p1").claim(INSTALLATION_CLAIM, "i1")
+                .issuedAt(START).expiresAt(START.plusSeconds(60));
+        change.accept(claims);
+        return new NimbusJwtEncoder(new ImmutableJWKSet<>(new JWKSet(key)))
+                .encode(JwtEncoderParameters.from(JwsHeader.with(SignatureAlgorithm.ES256).keyId(key.getKeyID()).build(), claims.build()));
+    }
+
+    private static ECKey signingKey() throws Exception {
+        return new ECKeyGenerator(Curve.P_256).keyID("k").generate();
+    }
+
+    @Test
+    void onlyATokenOfThisServerThatHasNotExpiredIsDecoded() throws Exception {
+        ECKey key = signingKey();
+        JwtDecoder decoder = AccessTokens.decoder(new ImmutableJWKSet<>(new JWKSet(key.toPublicJWK())), SERVER, Clock.fixed(START, ZoneOffset.UTC));
+
+        assertEquals("p1", decoder.decode(token(_ -> {
+        }, key).getTokenValue()).getSubject());
+        for (Jwt refused : new Jwt[] {token(claims -> claims.issuer("https://other.example.test"), key), token(claims -> claims.audience(List.of("https://other.example.test")), key),
+                token(claims -> claims.issuedAt(START.minusSeconds(120)).expiresAt(START.minusSeconds(1)), key), token(claims -> claims.claims(all -> all.remove("exp")), key),
+                token(_ -> {
+                }, signingKey())}) {
+            assertThrows(BadJwtException.class, () -> decoder.decode(refused.getTokenValue()));
+        }
+    }
+
+    @Test
+    void onlyATokenOfAnActiveInstallationNamesAPrincipal() throws Exception {
+        Jwt token = token(_ -> {
+        }, signingKey());
+
+        Object principal = AccessTokens.authentication((person, installation) -> person.equals("p1") && installation.equals("i1"), INSTALLATION_CLAIM).convert(token).getPrincipal();
+
+        assertEquals(new AuthenticatedPrincipal("p1", "i1", ViewScope.SELF), principal);
+        assertThrows(AuthenticationException.class, () -> AccessTokens.authentication((_, _) -> false, INSTALLATION_CLAIM).convert(token));
+    }
+
+    @Test
+    void aChallengeEndsAndBelongsToItsPurpose() {
+        Challenges now = new Challenges(Clock.fixed(START, ZoneOffset.UTC), Duration.ofMinutes(2));
+        String challenge = now.issue("token");
+
+        assertTrue(now.read(challenge, "token").isPresent());
+        assertFalse(now.read(challenge, "enroll").isPresent());
+        assertFalse(new Challenges(Clock.fixed(START, ZoneOffset.UTC), Duration.ofMinutes(2)).read(challenge, "token").isPresent(), "a key of another process");
+        Challenges ended = new Challenges(Clock.fixed(START, ZoneOffset.UTC), Duration.ZERO);
+        assertFalse(ended.read(ended.issue("token"), "token").isPresent());
+    }
+
+    @Test
+    void aSignatureProvesOnlyItsOwnMessage() throws Exception {
+        KeyPair keys = KeyPairGenerator.getInstance("Ed25519").generateKeyPair();
+        Signature signer = Signature.getInstance("Ed25519");
+        signer.initSign(keys.getPrivate());
+        signer.update(new byte[] {1});
+        String signature = Base64.getEncoder().encodeToString(signer.sign());
+        String publicKey = Base64.getEncoder().encodeToString(keys.getPublic().getEncoded());
+
+        assertTrue(InstallationKeys.verifies(publicKey, new byte[] {1}, signature));
+        assertFalse(InstallationKeys.verifies(publicKey, new byte[] {2}, signature));
+        assertFalse(InstallationKeys.verifies("not a key", new byte[] {1}, signature));
+    }
+
+    @Test
+    void attemptsBeyondTheWindowAreRefused() {
+        AttemptLimiter limiter = new AttemptLimiter(Clock.fixed(START, ZoneOffset.UTC), 2, Duration.ofMinutes(1));
+
+        assertTrue(limiter.tryAcquire("a"));
+        assertTrue(limiter.tryAcquire("a"));
+        assertFalse(limiter.tryAcquire("a"));
+        assertTrue(limiter.tryAcquire("b"));
+    }
+}

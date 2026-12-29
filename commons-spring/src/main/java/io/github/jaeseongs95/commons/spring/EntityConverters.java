@@ -1,0 +1,25 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright (C) 2026 Jaeseong Song
+
+package io.github.jaeseongs95.commons.spring;
+
+import java.util.ArrayList;
+import java.util.List;
+
+import org.springframework.core.convert.converter.Converter;
+
+import io.github.jaeseongs95.commons.database.content.ContentColumnCodec;
+import io.github.jaeseongs95.commons.database.content.ContentText;
+
+/** Every conversion the entities of an application need of Spring Data JDBC: the times ({@link UtcTimestampColumns}) and the content columns ({@link ContentText}). */
+public final class EntityConverters {
+    private EntityConverters() {
+    }
+
+    /** The converters, for the custom conversions of a context that gives its own codec. */
+    public static List<Converter<?, ?>> of(ContentColumnCodec codec) {
+        List<Converter<?, ?>> converters = new ArrayList<>(UtcTimestampColumns.converters());
+        converters.addAll(ContentText.converters(codec));
+        return List.copyOf(converters);
+    }
+}

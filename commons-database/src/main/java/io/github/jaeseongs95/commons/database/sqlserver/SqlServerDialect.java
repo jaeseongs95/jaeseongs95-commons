@@ -1,0 +1,83 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright (C) 2026 Jaeseong Song
+
+package io.github.jaeseongs95.commons.database.sqlserver;
+
+import java.util.Optional;
+
+import org.checkerframework.checker.tainting.qual.Untainted;
+import org.jspecify.annotations.NonNull;
+import org.springframework.data.jdbc.core.dialect.JdbcSqlServerDialect;
+import org.springframework.data.relational.core.dialect.LimitClause;
+
+import io.github.jaeseongs95.commons.database.syntax.RowLimitClause;
+import io.github.jaeseongs95.commons.database.syntax.SqlDialect;
+
+/**
+ * SQL Server's query dialect. A row limit is part of the
+ * <a href="https://learn.microsoft.com/en-us/sql/t-sql/queries/select-order-by-clause-transact-sql">ORDER BY clause</a> and has an {@code OFFSET} before it, so a limit alone skips no rows.
+ *
+ * <p>Probes: there is no {@code CHAR_LENGTH}; {@code LEN} counts a supplementary character as one when the collation is supplementary-character aware, and UTF-8 collations ({@code _UTF8}, available only for
+ * such Windows collations) are (<a href="https://learn.microsoft.com/en-us/sql/relational-databases/collations/collation-and-unicode-support">collation and Unicode support</a>, Supplementary characters). The
+ * cast is to {@code VARCHAR}, not {@code NVARCHAR}: {@code NVARCHAR} is UTF-16 whatever the collation and would always pass, while the schema's {@code VARCHAR} holds the text whole only with a UTF-8 collation
+ * (SQL Server 2019 or later); a Korean (code page 949) collation holds the Korean syllables but not the emoji, which comes back as {@code ?}
+ * (<a href="https://learn.microsoft.com/en-us/sql/t-sql/data-types/char-and-varchar-transact-sql">char and varchar</a>); <a href="https://learn.microsoft.com/en-us/sql/t-sql/functions/len-transact-sql">LEN</a>
+ * drops trailing spaces. <a href="https://learn.microsoft.com/en-us/sql/t-sql/functions/sysdatetime-transact-sql">SYSDATETIME</a> is the clock of the computer of the instance.
+ */
+public class SqlServerDialect extends JdbcSqlServerDialect implements SqlDialect {
+    public static final SqlServerDialect INSTANCE = new SqlServerDialect();
+
+    private SqlServerDialect() {
+    }
+
+
+    @Override
+    public @NonNull LimitClause limit() {
+        return new RowLimitClause(this, super.limit().getClausePosition());
+    }
+
+    @Override
+    public @Untainted String rowLimit(@Untainted String parameter) {
+        return "OFFSET 0 ROWS FETCH NEXT " + parameter + " ROWS ONLY";
+    }
+
+    /** The one {@code OFFSET} of the clause is the caller's, so the {@code OFFSET 0} of {@link #rowLimit} is not repeated. */
+    @Override
+    public @Untainted String rowLimitOffset(@Untainted String limit, @Untainted String offset) {
+        return rowOffset(offset) + " FETCH NEXT " + limit + " ROWS ONLY";
+    }
+
+    /** SQL Server has no {@code FOR UPDATE} outside a cursor; the <a href="https://learn.microsoft.com/en-us/sql/t-sql/queries/hints-transact-sql-table">table hint</a> stands after the table. */
+    @Override
+    public @Untainted String lockedSelect(@Untainted String columns, @Untainted String table, @Untainted String rest) {
+        return "SELECT " + columns + " FROM " + table + " WITH (UPDLOCK, ROWLOCK) " + rest;
+    }
+
+    /** SQL Server has no {@code EXTRACT}; <a href="https://learn.microsoft.com/en-us/sql/t-sql/functions/datepart-transact-sql">DATEPART</a> gives a whole number. */
+    @Override
+    public @Untainted String timeField(TimeField field, @Untainted String column) {
+        @Untainted String part = switch (field) {
+            case YEAR -> "YEAR";
+            case MONTH -> "MONTH";
+            case DAY -> "DAY";
+            case HOUR -> "HOUR";
+            case MINUTE -> "MINUTE";
+        };
+        return "DATEPART(" + part + ", " + column + ")";
+    }
+
+    @Override
+    public String encodingProbe() {
+        return "SELECT LEN(CAST(? AS VARCHAR(40))), CAST(? AS VARCHAR(40))";
+    }
+
+    @Override
+    public boolean countsCodePoints() {
+        return true;
+    }
+
+    @Override
+    public Optional<String> databaseTimeProbe() {
+        return Optional.of("SELECT SYSDATETIME()");
+    }
+}

@@ -1,0 +1,23 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright (C) 2026 Jaeseong Song
+
+package io.github.jaeseongs95.commons.spring;
+
+import java.lang.annotation.Documented;
+import java.lang.annotation.ElementType;
+import java.lang.annotation.Retention;
+import java.lang.annotation.RetentionPolicy;
+import java.lang.annotation.Target;
+
+/**
+ * Marks a service method whose transaction reads an application-wide guard row for update. Such transactions run one after another in the database anyway: a second one waits for
+ * the first one's commit, and while it waits it holds a connection of the pool. The {@link GuardedWriteAdmission} around such a method lets it borrow a connection only when it is
+ * its turn, so that the waiting is done in this process and not on a pooled connection. The method's own transaction is unchanged; the database still decides who wins.
+ *
+ * <p>Every public transactional method that reaches such a guard read carries this annotation.
+ */
+@Documented
+@Retention(RetentionPolicy.RUNTIME)
+@Target(ElementType.METHOD)
+public @interface GuardedWrite {
+}

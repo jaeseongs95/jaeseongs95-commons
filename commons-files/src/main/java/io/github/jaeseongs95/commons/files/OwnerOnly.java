@@ -1,0 +1,305 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright (C) 2026 Jaeseong Song
+
+package io.github.jaeseongs95.commons.files;
+
+import java.io.IOException;
+import java.io.Serial;
+import java.nio.file.AccessDeniedException;
+import java.nio.file.FileStore;
+import java.nio.file.Files;
+import java.nio.file.LinkOption;
+import java.nio.file.Path;
+import java.nio.file.attribute.AclEntry;
+import java.nio.file.attribute.AclEntryFlag;
+import java.nio.file.attribute.AclEntryPermission;
+import java.nio.file.attribute.AclEntryType;
+import java.nio.file.attribute.AclFileAttributeView;
+import java.nio.file.attribute.BasicFileAttributes;
+import java.nio.file.attribute.FileAttribute;
+import java.nio.file.attribute.PosixFileAttributeView;
+import java.nio.file.attribute.PosixFilePermission;
+import java.nio.file.attribute.PosixFilePermissions;
+import java.nio.file.attribute.UserPrincipal;
+import java.util.EnumSet;
+import java.util.List;
+import java.util.Objects;
+import java.util.Optional;
+import java.util.Set;
+
+import lombok.AccessLevel;
+import lombok.Getter;
+import lombok.NoArgsConstructor;
+import org.jspecify.annotations.Nullable;
+
+/**
+ * The one place that says what "a folder or a file that only its owner may use" is made of, for every operating system. It decides by what the file store of the path offers and not by the name
+ * of the operating system: permission bits ({@code posix} view, {@code rwx------} for a folder and {@code rw-------} for a file) or an access list ({@code acl} view): full control for the
+ * owner. Both are the attribute that a create call takes, so the folder or file is private from its first instant and nothing is narrowed afterward.
+ *
+ * <p>The owner an access list names is the one the file system gives to a file this process creates ({@link #ownerOfNewFiles}). That is what the JDK offers on every system without
+ * reading an access token or looking an account up by a name that a localized system spells differently. No account is composed and none is searched for by name.
+ *
+ * <p>{@link #requireFolder} and {@link #requireFile} say what a folder or a file that holds a secret must be each time it is read or written, and not only when it was made: plain
+ * (no link of any kind), owned by the user of this process, and open to nobody else. They read with the JDK's attribute views and decide by which view the file has, never by the
+ * operating system's name. A path that others may use and that this user owns is set back to the user alone and read again; what is still wrong after that is refused.
+ *
+ * <p><b>Who is allowed.</b> The user alone, on either view. Permission bits: the user as the owner, and no bit for the group or for others; an access list of the POSIX kind shows
+ * in the group bits, so it is refused with them. An access list: the user as the owner, an allow entry for nobody but the user, and at least one for the user (a list that grants
+ * nothing is also what the JDK reports for a path with no list at all, which everyone may use). The administrative accounts of Windows could use the file anyway, but the JDK gives
+ * no way to tell them from another account without looking a localized name up, so their entries are removed with the rest. What this does not see: an access list that a file system
+ * keeps beside its permission bits and does not fold into them.
+ *
+ * <p>The user is the owner the file system gives to a file this process creates in the folder, which needs no account to be looked up by name. A process of the same user can read
+ * what is kept there; nothing of this class stops that.
+ *
+ * <p>Both ways of learning the owner make a short-lived probe file. The caller names the start of its name.
+ */
+@NoArgsConstructor(access = AccessLevel.PRIVATE)
+public final class OwnerOnly {
+    /** The means a file store has to say who may use a path. */
+    public enum Kind {
+        /** Permission bits. */
+        POSIX,
+        /** An access list. */
+        ACL
+    }
+
+    /** The probe could not be made because no folder of the path exists, so the owner of a new file cannot be learnt. */
+    public static final class OwnerUnknownException extends IOException {
+        @Serial
+        private static final long serialVersionUID = 1L;
+
+        OwnerUnknownException(Path path) {
+            super("No folder of the path exists to learn the owner of a new file from: " + path);
+        }
+    }
+
+    /** What is wrong with a path. */
+    public enum Problem {
+        /** A symbolic link, a junction or another reparse point. */
+        LINK,
+        /** A folder where a file is expected, or a file where a folder is. */
+        WRONG_KIND,
+        /** Another account owns it (or this user may not create a file in the folder). */
+        NOT_OWNER,
+        /** Another account has access to it, or the list that says who has is empty. */
+        OTHER_ACCESS,
+        /** The file system says nothing about who may use a path. */
+        UNSUPPORTED
+    }
+
+    /** A path that must not be used. The message says which, why and what to do about it. */
+    @Getter
+    public static final class RefusedException extends IOException {
+        @Serial
+        private static final long serialVersionUID = 1L;
+
+        private final Problem problem;
+
+        private RefusedException(Problem problem, Path path, @Nullable Throwable cause) {
+            super("PRIVATE_FILE_REFUSED " + problem + " " + path + " : remove every access of other accounts and keep your user as the owner, or delete the folder and create it again", cause);
+            this.problem = problem;
+        }
+    }
+
+    private static final String POSIX_VIEW = "posix";
+    private static final String ACL_VIEW = "acl";
+    private static final System.Logger LOG = System.getLogger(OwnerOnly.class.getName());
+
+    /** The access list as the attribute that a create call takes. */
+    private record AclAttribute(List<AclEntry> value) implements FileAttribute<List<AclEntry>> {
+        @Override
+        public String name() {
+            return "acl:acl";
+        }
+    }
+
+    /**
+     * What the file store of the path (or of the nearest folder above it that exists) offers to say who may use a path: permission bits first, then an access list.
+     *
+     * @return empty when the file store has neither, so a folder or file private to its owner cannot be made there
+     */
+    public static Optional<Kind> kindOf(Path path) throws IOException {
+        Path existing = path;
+        while (existing.getParent() != null && !Files.exists(existing, LinkOption.NOFOLLOW_LINKS)) {
+            existing = existing.getParent();
+        }
+        FileStore store = Files.getFileStore(existing);
+        if (store.supportsFileAttributeView(POSIX_VIEW)) {
+            return Optional.of(Kind.POSIX);
+        }
+        if (store.supportsFileAttributeView(ACL_VIEW)) {
+            return Optional.of(Kind.ACL);
+        }
+        return Optional.empty();
+    }
+
+    /**
+     * The principal the file system gives as the owner of a file this process creates in the nearest folder of {@code path} that exists (which is the folder the caller is about to
+     * create in): an empty probe file is made there, its owner read and the probe deleted. Only an access list needs it; permission bits name no account.
+     *
+     * @param probeFilePrefix the start of the probe file's name
+     * @throws OwnerUnknownException when no folder of the path exists
+     */
+    public static UserPrincipal ownerOfNewFiles(Path path, String probeFilePrefix) throws IOException {
+        Objects.requireNonNull(probeFilePrefix, "probeFilePrefix");
+        Path folder = path.getParent();
+        while (folder != null && !Files.isDirectory(folder)) {
+            folder = folder.getParent();
+        }
+        if (folder == null) {
+            throw new OwnerUnknownException(path);
+        }
+        Path probe = Files.createTempFile(folder, probeFilePrefix, ".tmp");
+        try {
+            return Files.getOwner(probe, LinkOption.NOFOLLOW_LINKS);
+        } finally {
+            Files.deleteIfExists(probe);
+        }
+    }
+
+    /**
+     * What a new folder is created with: {@code rwx------}, or an access list with full control for {@code owner} that the folder's contents inherit.
+     *
+     * @param owner the owner of an access list (ignored for permission bits, and may then be null)
+     */
+    public static FileAttribute<?> folderAccess(Kind kind, @Nullable UserPrincipal owner) {
+        return switch (kind) {
+            case POSIX -> PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rwx------"));
+            case ACL -> new AclAttribute(List.of(fullControl(owner, true)));
+        };
+    }
+
+    /**
+     * What a new file is created with: {@code rw-------}, or an access list with full control for {@code owner}.
+     *
+     * @param owner the owner of an access list (ignored for permission bits, and may then be null)
+     */
+    public static FileAttribute<?> fileAccess(Kind kind, @Nullable UserPrincipal owner) {
+        return switch (kind) {
+            case POSIX -> PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rw-------"));
+            case ACL -> new AclAttribute(List.of(fullControl(owner, false)));
+        };
+    }
+
+    private static AclEntry fullControl(@Nullable UserPrincipal principal, boolean inheritable) {
+        AclEntry.Builder entry = AclEntry.newBuilder().setType(AclEntryType.ALLOW).setPrincipal(principal).setPermissions(EnumSet.allOf(AclEntryPermission.class));
+        if (inheritable) {
+            entry.setFlags(AclEntryFlag.FILE_INHERIT, AclEntryFlag.DIRECTORY_INHERIT);
+        }
+        return entry.build();
+    }
+
+    /**
+     * Refuses the folder unless it is private, after setting it back to private where this user can.
+     *
+     * @param probeFilePrefix the start of the name of the probe file that is made in the folder to learn the user
+     * @throws RefusedException when the folder must not be used
+     * @throws java.nio.file.NoSuchFileException when the path is not there
+     */
+    public static void requireFolder(Path folder, String probeFilePrefix) throws IOException {
+        require(folder, true, probeFilePrefix);
+    }
+
+    /**
+     * {@link #requireFolder} for a file; the probe file is made beside it.
+     *
+     * @throws RefusedException when the file must not be used
+     * @throws java.nio.file.NoSuchFileException when the path is not there
+     */
+    public static void requireFile(Path file, String probeFilePrefix) throws IOException {
+        require(file, false, probeFilePrefix);
+    }
+
+    private static void require(Path path, boolean folder, String probeFilePrefix) throws IOException {
+        Objects.requireNonNull(probeFilePrefix, "probeFilePrefix");
+        Optional<Problem> found = violation(path, folder, probeFilePrefix);
+        IOException notSet = null;
+        if (found.equals(Optional.of(Problem.OTHER_ACCESS))) {
+            try {
+                restrict(path, folder, probeFilePrefix);
+            } catch (IOException failed) {
+                notSet = failed;
+            }
+            found = violation(path, folder, probeFilePrefix);
+        }
+        if (found.isPresent()) {
+            throw new RefusedException(found.get(), path, notSet);
+        }
+    }
+
+    /** What is wrong with the path now, or nothing; it changes nothing on the path (it makes and removes one probe file in the folder, to learn the user). */
+    static Optional<Problem> violation(Path path, boolean folder, String probeFilePrefix) throws IOException {
+        BasicFileAttributes attributes = Files.readAttributes(path, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS);
+        if (attributes.isSymbolicLink() || attributes.isOther()) {
+            return Optional.of(Problem.LINK);
+        }
+        if (folder ? !attributes.isDirectory() : !attributes.isRegularFile()) {
+            return Optional.of(Problem.WRONG_KIND);
+        }
+        UserPrincipal owner = Files.getOwner(path, LinkOption.NOFOLLOW_LINKS);
+        if (Files.getFileStore(path).supportsFileAttributeView(POSIX_VIEW)) {
+            if (!isUser(owner, path, folder, probeFilePrefix)) {
+                return Optional.of(Problem.NOT_OWNER);
+            }
+            Set<PosixFilePermission> bits = posix(path).readAttributes().permissions();
+            return bits.stream().anyMatch(bit -> !ownerBits().contains(bit)) ? Optional.of(Problem.OTHER_ACCESS) : Optional.empty();
+        }
+        if (!Files.getFileStore(path).supportsFileAttributeView(ACL_VIEW)) {
+            return Optional.of(Problem.UNSUPPORTED);
+        }
+        if (!isUser(owner, path, folder, probeFilePrefix)) {
+            return Optional.of(Problem.NOT_OWNER);
+        }
+        List<AclEntry> allowed = acl(path).getAcl().stream().filter(entry -> entry.type() == AclEntryType.ALLOW).toList();
+        boolean userAlone = !allowed.isEmpty() && allowed.stream().allMatch(entry -> entry.principal().equals(owner));
+        return userAlone ? Optional.empty() : Optional.of(Problem.OTHER_ACCESS);
+    }
+
+    /** Only for a path this user owns: another account's path is not changed, and reading it again refuses it. */
+    private static void restrict(Path path, boolean folder, String probeFilePrefix) throws IOException {
+        UserPrincipal owner = Files.getOwner(path, LinkOption.NOFOLLOW_LINKS);
+        if (!isUser(owner, path, folder, probeFilePrefix)) {
+            return;
+        }
+        if (Files.getFileStore(path).supportsFileAttributeView(POSIX_VIEW)) {
+            PosixFileAttributeView view = posix(path);
+            Set<PosixFilePermission> bits = EnumSet.copyOf(ownerBits());
+            bits.retainAll(view.readAttributes().permissions());
+            view.setPermissions(bits);
+            return;
+        }
+        acl(path).setAcl(List.of(fullControl(owner, folder)));
+    }
+
+    private static Set<PosixFilePermission> ownerBits() {
+        return EnumSet.of(PosixFilePermission.OWNER_READ, PosixFilePermission.OWNER_WRITE, PosixFilePermission.OWNER_EXECUTE);
+    }
+
+    /** Whether {@code owner} is the owner the file system gives to a file this process creates in the folder of the path (the folder itself for a folder). */
+    private static boolean isUser(UserPrincipal owner, Path path, boolean folder, String probeFilePrefix) throws IOException {
+        Path in = folder ? path : path.toAbsolutePath().getParent();
+        Path probe;
+        try {
+            probe = Files.createTempFile(in, probeFilePrefix, ".tmp");
+        } catch (AccessDeniedException noRight) {
+            // A folder this user may not create a file in is not this user's.
+            LOG.log(System.Logger.Level.DEBUG, "No file can be made to learn the user ({0})", noRight.getClass().getSimpleName());
+            return false;
+        }
+        try {
+            return owner.equals(Files.getOwner(probe, LinkOption.NOFOLLOW_LINKS));
+        } finally {
+            Files.deleteIfExists(probe);
+        }
+    }
+
+    private static PosixFileAttributeView posix(Path path) {
+        return Files.getFileAttributeView(path, PosixFileAttributeView.class, LinkOption.NOFOLLOW_LINKS);
+    }
+
+    private static AclFileAttributeView acl(Path path) {
+        return Files.getFileAttributeView(path, AclFileAttributeView.class, LinkOption.NOFOLLOW_LINKS);
+    }
+}

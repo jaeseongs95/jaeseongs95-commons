@@ -1,0 +1,159 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright (C) 2026 Jaeseong Song
+
+package io.github.jaeseongs95.commons.crypto;
+
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+
+import java.nio.ByteBuffer;
+import java.security.SecureRandom;
+import java.util.Arrays;
+
+import org.junit.jupiter.api.Test;
+
+/**
+ * One segment of an encrypted file, with the real JDK cipher.
+ *
+ * <h2>Test cases</h2>
+ * <pre>
+ * s1  segment format     a segment is a 4-byte big-endian length, a 12-byte IV, the ciphertext and a 16-byte tag; the length counts what follows it; the end mark has no plain bytes
+ * s2  fresh IV           two seals of the same plain bytes under the same place differ, in the IV and in the ciphertext
+ * s3  AAD binds place    the storage key, the number of the segment and the last mark are authenticated: another value opens nothing (CORRUPTED, reason segment-tag)
+ * s4  changed byte        one changed bit in the IV, the ciphertext or the tag does not open
+ * s5  wrong key           another key does not open
+ * s6  short body          a body shorter than IV and tag is CORRUPTED, reason segment-short
+ * s7  round trip          plain bytes of 0, 1 and the largest chunk (262144 bytes) come back
+ * </pre>
+ */
+class SegmentCipherTest {
+    private static final String STORAGE_KEY = "0123456789abcdef0123456789abcdef";
+    private static final int KEY_BYTES = 32;
+    private static final int LARGEST_CHUNK = 262144;
+    private static final int IV_FROM = SegmentCipher.LENGTH_BYTES;
+    private static final int CIPHERTEXT_FROM = SegmentCipher.LENGTH_BYTES + SegmentCipher.IV_BYTES;
+
+    private final SecureRandom random = new SecureRandom();
+    private final SegmentCipher cipher = new SegmentCipher(random);
+
+    private byte[] key() {
+        byte[] key = new byte[KEY_BYTES];
+        random.nextBytes(key);
+        return key;
+    }
+
+    private byte[] plain(int length) {
+        byte[] plain = new byte[length];
+        random.nextBytes(plain);
+        return plain;
+    }
+
+    private static byte[] body(byte[] segment) {
+        return Arrays.copyOfRange(segment, SegmentCipher.LENGTH_BYTES, segment.length);
+    }
+
+    private static void assertCorrupted(String reason, Runnable open) {
+        SegmentException failure = assertThrows(SegmentException.class, open::run);
+        assertEquals(SegmentFailure.CORRUPTED, failure.failure());
+        assertEquals(reason, failure.reason());
+    }
+
+    @Test
+    void aSegmentIsALengthAnIvTheCiphertextAndATag() {
+        byte[] key = key();
+        byte[] plain = plain(100);
+        byte[] segment = cipher.seal(key, STORAGE_KEY, 3, false, plain);
+
+        assertEquals(SegmentCipher.LENGTH_BYTES + SegmentCipher.IV_BYTES + plain.length + SegmentCipher.TAG_BYTES, segment.length);
+        assertEquals(SegmentCipher.OVERHEAD + plain.length, segment.length, "what a segment costs beyond its plain bytes is the length prefix, the IV and the tag");
+        assertEquals(segment.length - SegmentCipher.LENGTH_BYTES, ByteBuffer.wrap(segment).getInt(), "the length counts the IV, the ciphertext and the tag, not itself");
+        assertEquals(4 + 12 + 16, SegmentCipher.OVERHEAD, "a 4-byte length, a 12-byte IV and a 16-byte tag");
+        assertArrayEquals(plain, cipher.open(key, STORAGE_KEY, 3, false, body(segment)));
+        assertFalse(SegmentCipherTest.contains(segment, plain), "the plain bytes are not in the segment");
+    }
+
+    @Test
+    void everySealMakesANewIvAndSoANewCiphertext() {
+        byte[] key = key();
+        byte[] plain = plain(64);
+        byte[] first = cipher.seal(key, STORAGE_KEY, 0, false, plain);
+        byte[] second = cipher.seal(key, STORAGE_KEY, 0, false, plain);
+
+        assertFalse(Arrays.equals(Arrays.copyOfRange(first, IV_FROM, CIPHERTEXT_FROM), Arrays.copyOfRange(second, IV_FROM, CIPHERTEXT_FROM)), "the IV is new for each segment");
+        assertFalse(Arrays.equals(first, second));
+        assertArrayEquals(plain, cipher.open(key, STORAGE_KEY, 0, false, body(first)));
+        assertArrayEquals(plain, cipher.open(key, STORAGE_KEY, 0, false, body(second)));
+    }
+
+    @Test
+    void theAdditionalDataBindsTheStorageKeyTheNumberAndTheLastMark() {
+        byte[] key = key();
+        byte[] body = body(cipher.seal(key, STORAGE_KEY, 2, false, plain(40)));
+
+        assertArrayEquals(cipher.open(key, STORAGE_KEY, 2, false, body), cipher.open(key, STORAGE_KEY, 2, false, body), "control: its own place opens it");
+        assertCorrupted("segment-tag", () -> cipher.open(key, "fedcba9876543210fedcba9876543210", 2, false, body)); // another file's place
+        assertCorrupted("segment-tag", () -> cipher.open(key, STORAGE_KEY, 3, false, body)); // another number: segments in another order
+        assertCorrupted("segment-tag", () -> cipher.open(key, STORAGE_KEY, 1, false, body));
+        assertCorrupted("segment-tag", () -> cipher.open(key, STORAGE_KEY, 2, true, body)); // a segment is not the end mark of a file cut short at it
+        byte[] mark = body(cipher.seal(key, STORAGE_KEY, 2, true, new byte[0]));
+        assertCorrupted("segment-tag", () -> cipher.open(key, STORAGE_KEY, 2, false, mark)); // an end mark is not a data segment
+    }
+
+    @Test
+    void aChangedByteInTheIvTheCiphertextOrTheTagDoesNotOpen() {
+        byte[] key = key();
+        byte[] segment = cipher.seal(key, STORAGE_KEY, 0, false, plain(50));
+        int[] places = {IV_FROM, CIPHERTEXT_FROM, CIPHERTEXT_FROM + 49, segment.length - 1};
+
+        for (int place : places) {
+            byte[] changed = flipped(segment, place);
+            assertCorrupted("segment-tag", () -> cipher.open(key, STORAGE_KEY, 0, false, body(changed)));
+        }
+    }
+
+    @Test
+    void anotherKeyDoesNotOpenASegment() {
+        byte[] body = body(cipher.seal(key(), STORAGE_KEY, 0, false, plain(10)));
+
+        assertCorrupted("segment-tag", () -> cipher.open(key(), STORAGE_KEY, 0, false, body));
+    }
+
+    @Test
+    void aBodyShorterThanTheIvAndTheTagIsRefusedAsShort() {
+        byte[] key = key();
+
+        assertCorrupted("segment-short", () -> cipher.open(key, STORAGE_KEY, 0, false, new byte[SegmentCipher.IV_BYTES + SegmentCipher.TAG_BYTES - 1]));
+        assertCorrupted("segment-short", () -> cipher.open(key, STORAGE_KEY, 0, false, new byte[0]));
+    }
+
+    @Test
+    void plainBytesOfAnyLengthUpToTheLargestChunkComeBack() {
+        byte[] key = key();
+        int[] lengths = {0, 1, 255, 256, LARGEST_CHUNK};
+
+        for (int length : lengths) {
+            byte[] plain = plain(length);
+            byte[] segment = cipher.seal(key, STORAGE_KEY, 7, false, plain);
+            assertEquals(SegmentCipher.OVERHEAD + length, segment.length);
+            assertArrayEquals(plain, cipher.open(key, STORAGE_KEY, 7, false, body(segment)), "length " + length);
+        }
+    }
+
+    /** The bytes with one bit of the byte at {@code index} changed. */
+    private static byte[] flipped(byte[] bytes, int index) {
+        byte[] changed = bytes.clone();
+        changed[index] = (byte) (changed[index] ^ 0x01);
+        return changed;
+    }
+
+    private static boolean contains(byte[] haystack, byte[] needle) {
+        for (int start = 0; start + needle.length <= haystack.length; start++) {
+            if (Arrays.equals(haystack, start, start + needle.length, needle, 0, needle.length)) {
+                return true;
+            }
+        }
+        return false;
+    }
+}
