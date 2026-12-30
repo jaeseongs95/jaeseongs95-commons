@@ -8,6 +8,7 @@ import static org.junit.jupiter.api.Assertions.*;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.math.BigDecimal;
+import java.math.BigInteger;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -28,7 +29,11 @@ import org.springframework.core.io.support.PathMatchingResourcePatternResolver;
 
 import tools.jackson.databind.json.JsonMapper;
 
+import io.github.jaeseongs95.commons.test.VeridgerCase;
+import io.github.jaeseongs95.commons.test.VeridgerKind;
+
 @NullMarked
+@VeridgerKind("UNIT")
 class CatalogMessageSourceContractTest {
     @TempDir
     Path tempDir;
@@ -108,7 +113,9 @@ class CatalogMessageSourceContractTest {
         assertEquals("changed (1,234 before).", said(catalog, "earlier", 1234));
     }
 
-    @Test void nonFiniteFloatsAndDoublesSelectOtherWithoutThrowing() {
+    @Test
+    @VeridgerCase("CF-TC-UNIT-0024")
+    void nonFiniteFloatsAndDoublesSelectOtherWithoutThrowing() {
         String catalog = "{\"said\":\"{n}\",\"said#n=0\":\"zero\",\"said#n=other\":\"other\"}";
         assertEquals("other", said(catalog, "n", Double.NaN));
         assertEquals("other", said(catalog, "n", Double.POSITIVE_INFINITY));
@@ -118,6 +125,10 @@ class CatalogMessageSourceContractTest {
         assertEquals("other", said(catalog, "n", Float.NEGATIVE_INFINITY));
         assertEquals("other", said(catalog, "n", new BigDecimal("1E+100000000")));
         assertEquals("other", said(catalog, "n", new BigDecimal("1E-100000000")));
+        assertEquals("other", said(catalog, "n", new BigDecimal("100E+2147483647")));
+        assertEquals("other", said(catalog, "n", new BigDecimal("-100E+2147483647")));
+        assertEquals("other", said(catalog, "n", new BigDecimal(BigInteger.TEN, Integer.MIN_VALUE)));
+        assertEquals("other", said(catalog, "n", new BigDecimal("100E-2147483647")));
     }
 
     @Test void aChoiceIsMadeByTheValueAndIsOtherForTheRest() {

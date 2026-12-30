@@ -28,7 +28,7 @@ public final class LogFile implements AutoCloseable {
     private final long limit;
     private @Nullable OutputStream out;
     private long written;
-    private boolean truncated;
+    private volatile boolean truncated;
 
     private LogFile(long limit, OutputStream out) {
         this.limit = limit;
@@ -95,7 +95,7 @@ public final class LogFile implements AutoCloseable {
      *
      * @return {@code true} if bytes were dropped due to the limit or an I/O error
      */
-    public synchronized boolean truncated() {
+    public boolean truncated() {
         return truncated;
     }
 

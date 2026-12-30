@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import java.io.IOException;
+import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -20,6 +21,7 @@ import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.context.NoSuchMessageException;
+import org.springframework.core.io.AbstractResource;
 import org.springframework.core.io.Resource;
 import org.springframework.core.io.support.PathMatchingResourcePatternResolver;
 import org.springframework.core.io.support.ResourcePatternResolver;
@@ -79,14 +81,40 @@ class CatalogMessageSourceTest {
         Files.writeString(root.resolve("en/messages.json"), "{\"greeting\":\"Hello\"}", StandardCharsets.UTF_8);
         Files.createDirectories(root.resolve("ko"));
         Files.writeString(root.resolve("ko/messages.json"), "{\"greeting\":\"안녕하세요\"}", StandardCharsets.UTF_8);
+        Files.createDirectories(root.resolve("ja"));
+        Files.writeString(root.resolve("ja/messages.json"), "{}", StandardCharsets.UTF_8);
 
         AtomicInteger resolverCalls = new AtomicInteger();
+        AtomicInteger emptyCatalogStreamOpens = new AtomicInteger();
         PathMatchingResourcePatternResolver delegate = new PathMatchingResourcePatternResolver();
         ResourcePatternResolver realCountingResolver = new ResourcePatternResolver() {
             @Override
             public Resource[] getResources(String locationPattern) throws IOException {
                 resolverCalls.incrementAndGet();
-                return delegate.getResources(locationPattern);
+                Resource[] found = delegate.getResources(locationPattern);
+                Resource[] wrapped = new Resource[found.length];
+                for (int i = 0; i < found.length; i++) {
+                    Resource target = found[i];
+                    boolean isJa = target.getURL().getPath().contains("/ja/");
+                    wrapped[i] = isJa ? new AbstractResource() {
+                        @Override
+                        public String getDescription() {
+                            return target.getDescription();
+                        }
+
+                        @Override
+                        public java.net.URL getURL() throws IOException {
+                            return target.getURL();
+                        }
+
+                        @Override
+                        public InputStream getInputStream() throws IOException {
+                            emptyCatalogStreamOpens.incrementAndGet();
+                            return target.getInputStream();
+                        }
+                    } : target;
+                }
+                return wrapped;
             }
 
             @Override
@@ -103,6 +131,13 @@ class CatalogMessageSourceTest {
 
         assertEquals("안녕하세요", source.getMessage("greeting", null, Locale.KOREAN));
         assertEquals(1, resolverCalls.get(), "available catalogs must be discovered in a single pattern scan");
+
+        // An existing empty catalog (ja) must be cached once instead of re-opening and re-parsing JSON on every request.
+        for (int i = 0; i < 50; i++) {
+            assertEquals("Hello", source.getMessage("greeting", null, Locale.JAPANESE));
+            assertEquals(Map.of("greeting", "Hello"), source.patterns(Locale.JAPANESE, ""));
+        }
+        assertEquals(1, emptyCatalogStreamOpens.get(), "discovered empty catalog must be opened and parsed only once");
 
         for (String badTag : List.of("..", "../en", "*", "**", "en/*", "12", "a", "abcdefghi")) {
             Locale untrusted = Locale.of(badTag);

@@ -19,12 +19,14 @@ public final class AttemptLimiter {
     private record Window(Instant end, int count) {
     }
 
-    /** Insertion-ordered map: every new or reset window shares the same fixed {@link #window} duration, so earliest-expiring entries stay at the head. */
+    /** Insertion-ordered map: every new or reset window shares the same fixed {@link #window} duration under monotonic clamped timestamps, so earliest-expiring entries stay at the head. */
     private final Map<String, Window> windows = new LinkedHashMap<>();
     private final Clock clock;
     private final int allowed;
     private final Duration window;
     private final int maxKeys;
+    /** Highest observed clock instant, keeping expiration order monotonic even if wall-clock time steps backward. */
+    private Instant highWater = Instant.MIN;
 
     /**
      * Creates a fixed-window per-key attempt limiter.
@@ -63,7 +65,7 @@ public final class AttemptLimiter {
     public synchronized boolean isExhausted(String key) {
         Objects.requireNonNull(key, "key");
         Window current = windows.get(key);
-        return current != null && clock.instant().isBefore(current.end()) && current.count() >= allowed;
+        return current != null && monotonicNow().isBefore(current.end()) && current.count() >= allowed;
     }
 
     /**
@@ -75,11 +77,11 @@ public final class AttemptLimiter {
      */
     public synchronized boolean tryAcquire(String key) {
         Objects.requireNonNull(key, "key");
-        Instant now = clock.instant();
+        Instant now = monotonicNow();
         Window current = windows.get(key);
         if (current == null || !now.isBefore(current.end())) {
             if (current == null && windows.size() >= maxKeys) {
-                evictExpiredHead(now);
+                evictOneExpiredHead(now);
                 if (windows.size() >= maxKeys) {
                     return false;
                 }
@@ -97,12 +99,18 @@ public final class AttemptLimiter {
         return true;
     }
 
-    private void evictExpiredHead(Instant now) {
+    private Instant monotonicNow() {
+        Instant sample = clock.instant();
+        if (sample.isAfter(highWater)) {
+            highWater = sample;
+        }
+        return highWater;
+    }
+
+    /** Evicts at most one expired head entry — enough to admit one new key in O(1) without a latency spike during mass expiry. */
+    private void evictOneExpiredHead(Instant now) {
         Iterator<Map.Entry<String, Window>> iterator = windows.entrySet().iterator();
-        while (iterator.hasNext()) {
-            if (now.isBefore(iterator.next().getValue().end())) {
-                break;
-            }
+        if (iterator.hasNext() && !now.isBefore(iterator.next().getValue().end())) {
             iterator.remove();
         }
     }

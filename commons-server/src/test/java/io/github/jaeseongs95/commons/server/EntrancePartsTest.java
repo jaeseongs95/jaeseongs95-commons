@@ -166,6 +166,15 @@ class EntrancePartsTest {
         assertTrue(ordered.tryAcquire("third"), "second expired at +15s and must be evicted at the head");
         assertFalse(ordered.isExhausted("first"));
 
+        // Backward wall-clock jump (NTP step) must keep expiration ordering monotonic so head eviction never stalls.
+        Hands backward = new Hands();
+        AttemptLimiter ntpSafe = new AttemptLimiter(backward, 1, Duration.ofSeconds(10), 2);
+        assertTrue(ntpSafe.tryAcquire("k1"));
+        backward.now = START.minusSeconds(5);
+        assertTrue(ntpSafe.tryAcquire("k2"));
+        backward.now = START.plusSeconds(10);
+        assertTrue(ntpSafe.tryAcquire("k3"), "head must expire at clamped high-water + window despite prior backward clock step");
+
         int saturatedKeys = 20_000;
         AttemptLimiter saturated = new AttemptLimiter(clock, 1, Duration.ofMinutes(5), saturatedKeys);
         for (int i = 0; i < saturatedKeys; i++) {
@@ -177,6 +186,10 @@ class EntrancePartsTest {
         }
         long elapsedMillis = Duration.ofNanos(System.nanoTime() - startNanos).toMillis();
         assertTrue(elapsedMillis < 2_000, "saturated flood rejection must be O(1), took " + elapsedMillis + " ms");
+
+        // Mass expiry of all saturated keys must evict in O(1) per call (one head entry per admitted key), not sweep the full table at once.
+        clock.now = clock.now.plus(Duration.ofMinutes(6));
+        assertTrue(saturated.tryAcquire("after-mass-expiry"));
 
         assertThrows(NullPointerException.class, () -> LoopbackBinding.check(null, "in test"));
         assertThrows(NullPointerException.class, () -> LoopbackBinding.check(new org.springframework.mock.env.MockEnvironment(), null));

@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.fail;
 
 import java.time.Duration;
 import java.time.Instant;
@@ -64,7 +65,11 @@ class ProcessWatchTest {
         process.destroyForcibly();
         process.waitFor();
         assertEquals(Optional.empty(), ProcessHandle.of(pid), "a process that was waited for is gone");
-        ProcessWatch.BindFailed failed = assertThrows(ProcessWatch.BindFailed.class, () -> ProcessWatch.bind(pid, now(), () -> { }));
+        ProcessWatch.BindFailed failed = assertThrows(ProcessWatch.BindFailed.class, () -> {
+            try (ProcessWatch watch = ProcessWatch.bind(pid, now(), () -> { })) {
+                fail("bind must fail for an exited pid, got " + watch.startToken());
+            }
+        });
         assertEquals(ProcessWatch.BindFailed.Reason.PROCESS_GONE, failed.reason());
     }
 
@@ -72,7 +77,11 @@ class ProcessWatchTest {
     void refusesAProcessBornAfterTheReportedTime() throws Exception {
         long before = now() - 30_000;
         process = HostProcessFixture.start();
-        ProcessWatch.BindFailed failed = assertThrows(ProcessWatch.BindFailed.class, () -> ProcessWatch.bind(process.pid(), before, () -> { }));
+        ProcessWatch.BindFailed failed = assertThrows(ProcessWatch.BindFailed.class, () -> {
+            try (ProcessWatch watch = ProcessWatch.bind(process.pid(), before, () -> { })) {
+                fail("bind must fail when process was born after aliveAt, got " + watch.startToken());
+            }
+        });
         assertEquals(ProcessWatch.BindFailed.Reason.BORN_AFTER_BOUND, failed.reason());
     }
 
@@ -80,14 +89,21 @@ class ProcessWatchTest {
     @VeridgerCase("CF-TC-SEC-0011")
     void handlesExtremeAliveAtBoundsAndNullOnExit() throws Exception {
         process = HostProcessFixture.start();
-        assertThrows(NullPointerException.class, () -> ProcessWatch.bind(process.pid(), now(), null));
+        assertThrows(NullPointerException.class, () -> {
+            try (ProcessWatch watch = ProcessWatch.bind(process.pid(), now(), null)) {
+                fail("bind must reject null onExit, got " + watch.startToken());
+            }
+        });
 
         try (ProcessWatch watch = ProcessWatch.bind(process.pid(), Long.MAX_VALUE, () -> { })) {
             assertFalse(watch.startToken().isBlank());
         }
 
-        ProcessWatch.BindFailed failed = assertThrows(ProcessWatch.BindFailed.class,
-                () -> ProcessWatch.bind(process.pid(), Long.MIN_VALUE, () -> { }));
+        ProcessWatch.BindFailed failed = assertThrows(ProcessWatch.BindFailed.class, () -> {
+            try (ProcessWatch watch = ProcessWatch.bind(process.pid(), Long.MIN_VALUE, () -> { })) {
+                fail("bind must fail for Long.MIN_VALUE aliveAt, got " + watch.startToken());
+            }
+        });
         assertEquals(ProcessWatch.BindFailed.Reason.BORN_AFTER_BOUND, failed.reason());
     }
 

@@ -134,10 +134,10 @@ public final class CatalogMessageSource extends AbstractMessageSource {
         if (cached != null) {
             return cached;
         }
-        Map<String, Sentence> loaded = load(language);
-        if (loaded.isEmpty()) {
+        if (!discovered().containsKey(language)) {
             return Map.of();
         }
+        Map<String, Sentence> loaded = load(language);
         Map<String, Sentence> existing = catalogs.putIfAbsent(language, loaded);
         return existing != null ? existing : loaded;
     }
@@ -176,10 +176,10 @@ public final class CatalogMessageSource extends AbstractMessageSource {
         if (cached != null) {
             return cached;
         }
-        Map<String, String> loaded = read(language);
-        if (loaded.isEmpty()) {
+        if (!discovered().containsKey(language)) {
             return Map.of();
         }
+        Map<String, String> loaded = read(language);
         Map<String, String> existing = rawCatalogs.putIfAbsent(language, loaded);
         return existing != null ? existing : loaded;
     }
@@ -369,8 +369,16 @@ public final class CatalogMessageSource extends AbstractMessageSource {
         if (value.compareTo(BigDecimal.ZERO) == 0) {
             return "0";
         }
+        int signChars = value.signum() < 0 ? 1 : 0;
+        long rawScale = value.scale();
+        // When scale <= 0, the plain decimal length is invariant under stripTrailingZeros(), which can overflow int scale near Integer.MIN_VALUE.
+        if (rawScale <= 0) {
+            long integerLength = signChars + ((long) value.precision() - rawScale);
+            if (integerLength > maxSelectorLength) {
+                return OTHER;
+            }
+        }
         BigDecimal normalized = value.stripTrailingZeros();
-        int signChars = normalized.signum() < 0 ? 1 : 0;
         long scale = normalized.scale();
         long integerDigits = normalized.precision() - scale;
         long plainLength = scale <= 0
