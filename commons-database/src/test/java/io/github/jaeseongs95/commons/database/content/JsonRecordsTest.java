@@ -6,6 +6,8 @@ package io.github.jaeseongs95.commons.database.content;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
+import java.util.concurrent.atomic.AtomicReference;
+
 import org.junit.jupiter.api.Test;
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.json.JsonMapper;
@@ -38,6 +40,10 @@ class JsonRecordsTest {
         assertThrows(IllegalArgumentException.class, () -> records.withText("\"plain\"", "a", "b"));
         assertThrows(IllegalArgumentException.class, () -> records.withState("123", State.DONE));
         assertThrows(IllegalArgumentException.class, () -> records.withRevision("null", 1));
-        assertThrows(IllegalArgumentException.class, () -> records.withRevision(null, 1));
+        assertThrows(IllegalArgumentException.class, () -> records.withRevision(nullValue(), 1));
+    }
+
+    private static <T> T nullValue() {
+        return new AtomicReference<T>().get();
     }
 }

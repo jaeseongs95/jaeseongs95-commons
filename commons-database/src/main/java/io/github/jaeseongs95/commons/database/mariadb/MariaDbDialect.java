@@ -3,7 +3,6 @@
 
 package io.github.jaeseongs95.commons.database.mariadb;
 
-import java.util.Objects;
 import java.util.Optional;
 
 import org.checkerframework.checker.tainting.qual.Untainted;
@@ -85,20 +84,7 @@ public class MariaDbDialect extends JdbcMariaDbDialect implements SqlDialect {
 
     @Override
     public void emitPagination(SqlFragmentSink sink, @Nullable Runnable emitOffset, @Nullable Runnable emitLimit) {
-        Objects.requireNonNull(sink, "sink");
-        if (emitLimit == null && emitOffset == null) {
-            return;
-        }
-        sink.text(" LIMIT ");
-        if (emitLimit != null) {
-            emitLimit.run();
-        } else {
-            sink.text("18446744073709551615");
-        }
-        if (emitOffset != null) {
-            sink.text(" OFFSET ");
-            emitOffset.run();
-        }
+        SqlDialect.emitLimitOffsetPagination(sink, emitOffset, emitLimit, "18446744073709551615");
     }
 
     @Override

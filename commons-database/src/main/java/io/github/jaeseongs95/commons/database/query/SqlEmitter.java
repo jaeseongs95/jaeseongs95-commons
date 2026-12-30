@@ -381,7 +381,7 @@ final class SqlEmitter implements SqlFragmentSink {
             case NumberLiteral(String raw) -> sql.append(raw);
             case BooleanLiteral(boolean value) -> sql.append(target.columnTypes().booleanLiteral(value));
             case NullLiteral _ -> sql.append("NULL");
-            case TimestampLiteral(String iso) -> sql.append(target.dialect().timestampLiteral(iso));
+            case TimestampLiteral literal -> sql.append(target.dialect().timestampLiteral(literal.iso()));
             case UnaryMinus(ScalarExpr operand) -> {
                 sql.append('-');
                 emitScalar(operand);
@@ -436,9 +436,9 @@ final class SqlEmitter implements SqlFragmentSink {
                     target.ddl().emitSubstring(this, () -> emitScalar(e), () -> emitScalar(from), () -> emitScalar(len));
             case Position(ScalarExpr sought, ScalarExpr within) ->
                     target.ddl().emitPosition(this, () -> emitScalar(sought), () -> emitScalar(within));
-            case Extract(var field, ScalarExpr arg) -> {
-                @Untainted String rendered = emitScalarToString(arg);
-                sql.append(target.dialect().timeField(field, rendered));
+            case Extract extract -> {
+                @Untainted String rendered = emitScalarToString(extract.arg());
+                sql.append(target.dialect().timeField(extract.field(), rendered));
             }
             case Cast(ScalarExpr e, CastType targetType) -> {
                 sql.append("CAST(");

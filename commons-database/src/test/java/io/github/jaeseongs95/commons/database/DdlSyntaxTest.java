@@ -10,7 +10,10 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.List;
 import java.util.Optional;
+import java.util.concurrent.atomic.AtomicReference;
 
+import org.checkerframework.checker.tainting.qual.Untainted;
+import org.jspecify.annotations.NullMarked;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
@@ -362,7 +365,6 @@ class DdlSyntaxTest {
     }
 
     @Test
-    @VeridgerCase("CF-TC-UNIT-0026")
     void customEighthDdlSyntaxUsesDefaultCreateIndexAndDropIndex() {
         DdlSyntax custom = new CustomDdlSyntax();
         DdlSyntax.IndexDefinition def = new DdlSyntax.IndexDefinition(
@@ -378,7 +380,6 @@ class DdlSyntaxTest {
     }
 
     @ParameterizedTest
-    @VeridgerCase("CF-TC-UNIT-0026")
     @CsvSource(delimiter = '|', value = {
             "H2 | DROP INDEX s.i | DROP INDEX i | DROP INDEX s.i",
             "POSTGRESQL | DROP INDEX s.i | DROP INDEX i | DROP INDEX s.i",
@@ -399,7 +400,6 @@ class DdlSyntaxTest {
     }
 
     @Test
-    @VeridgerCase("CF-TC-UNIT-0026")
     void validatesIndexRecordsWithoutEchoingRawInvalidIdentifiers() {
         List<String> invalidIdentifiers = List.of("", " ", "1bad", "SYS_NC00004$", "bad-name", "bad.name", "\"quoted\"", "bad;drop", "한글");
         List<DdlSyntax.IndexColumn> validColumns = List.of(new DdlSyntax.IndexColumn("col_a"));
@@ -424,11 +424,11 @@ class DdlSyntaxTest {
             }
         }
 
-        assertThrows(IllegalArgumentException.class, () -> new DdlSyntax.IndexColumn(null));
-        assertThrows(IllegalArgumentException.class, () -> new DdlSyntax.IndexDefinition(null, null, "ix_ok", validColumns, false));
-        assertThrows(IllegalArgumentException.class, () -> new DdlSyntax.IndexDefinition(null, "tbl_ok", null, validColumns, false));
-        assertThrows(IllegalArgumentException.class, () -> new DdlSyntax.IndexRef(null, null, "ix_ok"));
-        assertThrows(IllegalArgumentException.class, () -> new DdlSyntax.IndexRef(null, "tbl_ok", null));
+        assertThrows(IllegalArgumentException.class, () -> new DdlSyntax.IndexColumn(nullValue()));
+        assertThrows(IllegalArgumentException.class, () -> new DdlSyntax.IndexDefinition(null, nullValue(), "ix_ok", validColumns, false));
+        assertThrows(IllegalArgumentException.class, () -> new DdlSyntax.IndexDefinition(null, "tbl_ok", nullValue(), validColumns, false));
+        assertThrows(IllegalArgumentException.class, () -> new DdlSyntax.IndexRef(null, nullValue(), "ix_ok"));
+        assertThrows(IllegalArgumentException.class, () -> new DdlSyntax.IndexRef(null, "tbl_ok", nullValue()));
         assertThrows(IllegalArgumentException.class, () -> new DdlSyntax.IndexDefinition(null, "tbl_ok", "ix_ok", List.of(), false));
 
         IllegalArgumentException dupEx = assertThrows(IllegalArgumentException.class, () -> new DdlSyntax.IndexDefinition(
@@ -441,7 +441,6 @@ class DdlSyntaxTest {
     }
 
     @ParameterizedTest
-    @VeridgerCase("CF-TC-UNIT-0026")
     @EnumSource
     void reportsBackslashEscapingOnlyForMySqlAndMariaDb(DatabaseProduct product) {
         boolean expected = product == DatabaseProduct.MYSQL || product == DatabaseProduct.MARIADB;
@@ -449,7 +448,6 @@ class DdlSyntaxTest {
     }
 
     @ParameterizedTest
-    @VeridgerCase("CF-TC-UNIT-0026")
     @CsvSource(delimiter = '|', quoteCharacter = '"', value = {
             "H2|OCTET_LENGTH(x)|POSITION(s IN w)|SUBSTRING(e FROM f FOR l)",
             "POSTGRESQL|OCTET_LENGTH(CAST(x AS TEXT))|POSITION(s IN w)|SUBSTRING(e FROM f FOR l)",
@@ -487,6 +485,11 @@ class DdlSyntaxTest {
         return next -> appendFragment(buffer, next);
     }
 
+    private static <T> T nullValue() {
+        return new AtomicReference<T>().get();
+    }
+
+    @NullMarked
     private static final class CustomDdlSyntax implements DdlSyntax {
         @Override
         public boolean ddlCommitsImmediately() {
@@ -494,12 +497,12 @@ class DdlSyntaxTest {
         }
 
         @Override
-        public String checksQuery(String schema) {
+        public @Untainted String checksQuery(@Untainted String schema) {
             return "SELECT 1 WHERE '" + schema + "' = ''";
         }
 
         @Override
-        public Optional<String> identityRestart(String table, String column, long next) {
+        public Optional<@Untainted String> identityRestart(@Untainted String table, @Untainted String column, long next) {
             return Optional.empty();
         }
     }

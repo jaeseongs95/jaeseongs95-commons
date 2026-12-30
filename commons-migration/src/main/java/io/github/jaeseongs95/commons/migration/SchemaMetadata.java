@@ -266,10 +266,9 @@ public final class SchemaMetadata {
                 return i + 1;
             }
             if (next == ',') {
-                i++;
-                while (i < length && text.charAt(i) == ' ') {
+                do {
                     i++;
-                }
+                } while (i < length && text.charAt(i) == ' ');
                 if (i >= length || text.charAt(i) == ')') {
                     throw new IllegalArgumentException("Invalid SQL type name in database metadata: " + original);
                 }

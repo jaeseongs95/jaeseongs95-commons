@@ -15,9 +15,12 @@ import java.sql.Connection;
 import java.sql.DatabaseMetaData;
 import java.sql.SQLException;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 
 import javax.sql.DataSource;
 
@@ -75,24 +78,33 @@ class ConnectedDialectTest {
             ObservedDataSource source = new ObservedDataSource(pool);
             ConnectedDialect builder = new ConnectedDialect(source);
             var tx = new TransactionTemplate(new DataSourceTransactionManager(source));
-            var waitingRef = new java.util.concurrent.atomic.AtomicReference<java.util.concurrent.Future<String>>();
-            tx.executeWithoutResult(_ -> {
-                var waiting = executor.submit(() -> builder.rowLimit("?"));
-                waitingRef.set(waiting);
-                try {
-                    assertTrue(source.secondAcquisition.await(5, TimeUnit.SECONDS));
-                    assertEquals("FETCH FIRST ? ROWS ONLY", builder.rowLimit("?"));
-                    assertFalse(waiting.isDone());
-                } catch (InterruptedException e) {
-                    Thread.currentThread().interrupt();
-                    throw new AssertionError(e);
-                }
-            });
-            assertEquals("FETCH FIRST ? ROWS ONLY", waitingRef.get().get(10, TimeUnit.SECONDS));
+            Future<String> waiting = resolveInsideTransaction(tx, executor, source, builder);
+            assertEquals("FETCH FIRST ? ROWS ONLY", waiting.get(10, TimeUnit.SECONDS));
             int asked = source.metadataCalls.get();
             assertEquals("FETCH FIRST ? ROWS ONLY", builder.rowLimit("?"));
             assertEquals(asked, source.metadataCalls.get(), "the product is known by now, so the database is not asked again");
         }
+    }
+
+    private static Future<String> resolveInsideTransaction(
+            TransactionTemplate tx,
+            ExecutorService executor,
+            ObservedDataSource source,
+            ConnectedDialect builder) {
+        var waitingRef = new AtomicReference<Future<String>>();
+        tx.executeWithoutResult(_ -> {
+            var waiting = executor.submit(() -> builder.rowLimit("?"));
+            waitingRef.set(waiting);
+            try {
+                assertTrue(source.secondAcquisition.await(5, TimeUnit.SECONDS));
+                assertEquals("FETCH FIRST ? ROWS ONLY", builder.rowLimit("?"));
+                assertFalse(waiting.isDone());
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                throw new AssertionError(e);
+            }
+        });
+        return waitingRef.get();
     }
 
     @Test

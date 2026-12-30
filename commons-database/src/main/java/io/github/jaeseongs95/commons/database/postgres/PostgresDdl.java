@@ -53,6 +53,6 @@ public final class PostgresDdl implements DdlSyntax {
 
     @Override
     public Optional<@Untainted String> identityRestart(@Untainted String table, @Untainted String column, long next) {
-        return Optional.of(new StringBuilder("ALTER TABLE ").append(table).append(" ALTER COLUMN ").append(column).append(" RESTART WITH ").append(next).toString());
+        return Optional.of("ALTER TABLE " + table + " ALTER COLUMN " + column + " RESTART WITH " + next);
     }
 }

@@ -65,8 +65,9 @@ class EmptyTextAsNullDataSourceTest {
 
     @Test
     void anEmptyTextBoundByNameByPositionOrInABatchIsStoredAsNull() {
+        Object empty = "";
         client.sql("INSERT INTO note (id, body) VALUES (1, :body)").param("body", "").update();
-        client.sql("INSERT INTO note (id, body) VALUES (2, ?)").param("").update();
+        client.sql("INSERT INTO note (id, body) VALUES (2, ?)").param(empty).update();
         template.update("INSERT INTO note (id, body) VALUES (3, ?)", "");
         template.batchUpdate("INSERT INTO note (id, body) VALUES (?, ?)", List.of(new Object[] {4, ""}, new Object[] {5, "kept"}));
 
@@ -76,7 +77,8 @@ class EmptyTextAsNullDataSourceTest {
 
     @Test
     void aTextOfOneBlankIsAValueAndStaysOne() {
-        client.sql("INSERT INTO note (id, body) VALUES (1, ?)").param(" ").update();
+        Object space = " ";
+        client.sql("INSERT INTO note (id, body) VALUES (1, ?)").param(space).update();
 
         assertEquals(" ", client.sql("SELECT body FROM note WHERE id = 1").query(String.class).single());
     }

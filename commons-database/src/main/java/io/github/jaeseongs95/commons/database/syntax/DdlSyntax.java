@@ -214,6 +214,66 @@ public interface DdlSyntax {
     }
 
     /**
+     * Formats an {@code ALTER TABLE <table> <prefix><col def>, ...<suffix>} statement for a
+     * product that adds columns in a single list. Returns an empty list when {@code columns} is
+     * empty.
+     *
+     * @param table the fixed SQL table name
+     * @param columns the columns to add
+     * @param prefix clause opening text after the table name (for example {@code " ADD ("})
+     * @param suffix clause closing text (for example {@code ")"})
+     * @return a single-element list containing the statement, or an empty list
+     */
+    static List<@Untainted String> formatAddColumns(@Untainted String table, List<Column> columns, @Untainted String prefix, @Untainted String suffix) {
+        if (columns.isEmpty()) {
+            return List.of();
+        }
+        StringBuilder added = new StringBuilder("ALTER TABLE ").append(table).append(prefix);
+        for (int i = 0; i < columns.size(); i++) {
+            if (i > 0) {
+                added.append(", ");
+            }
+            Column column = columns.get(i);
+            added.append(column.name()).append(' ').append(column.definition());
+        }
+        added.append(suffix);
+        return List.of(added.toString());
+    }
+
+    /**
+     * Emits a three-argument substring function call ({@code <functionName>(expr, from, length<suffix>})
+     * to {@code sink}, validating that none of the arguments is {@code null}.
+     *
+     * @param sink the SQL fragment sink
+     * @param functionName the SQL function name (for example {@code "SUBSTRING"} or {@code "SUBSTR"})
+     * @param emitExpr callback that emits the source string expression
+     * @param emitFrom callback that emits the 1-based start offset expression
+     * @param emitLength callback that emits the character length expression
+     * @param suffix closing call fragment (for example {@code ")"} or {@code ", CODEUNITS32)"})
+     * @throws NullPointerException if any argument is {@code null}
+     */
+    static void emitSubstringCall(
+            SqlFragmentSink sink,
+            @Untainted String functionName,
+            Runnable emitExpr,
+            Runnable emitFrom,
+            Runnable emitLength,
+            @Untainted String suffix) {
+        Objects.requireNonNull(sink, "sink");
+        Objects.requireNonNull(emitExpr, "emitExpr");
+        Objects.requireNonNull(emitFrom, "emitFrom");
+        Objects.requireNonNull(emitLength, "emitLength");
+        sink.text(functionName);
+        sink.text("(");
+        emitExpr.run();
+        sink.text(", ");
+        emitFrom.run();
+        sink.text(", ");
+        emitLength.run();
+        sink.text(suffix);
+    }
+
+    /**
      * The statements that add columns to a table. ANSI: one {@code ALTER TABLE t ADD COLUMN a ..., ADD COLUMN b ...}.
      * Returns an empty list when {@code columns} is empty.
      *

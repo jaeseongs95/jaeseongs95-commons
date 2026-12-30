@@ -438,8 +438,11 @@ class SchemaMetadataTest {
         return cols;
     }
 
+    private static <T> T nullValue() {
+        return new java.util.concurrent.atomic.AtomicReference<T>().get();
+    }
+
     @Test
-    @VeridgerCase("CF-TC-MIG-0006")
     void hasIndexChecksCaseInsensitivelyIgnoresStatisticsAndValidatesIdentifiers() throws SQLException {
         run("CREATE SCHEMA app",
                 "CREATE TABLE app.note (id INTEGER PRIMARY KEY, body VARCHAR(40))",
@@ -536,7 +539,6 @@ class SchemaMetadataTest {
     }
 
     @Test
-    @VeridgerCase("CF-TC-MIG-0006")
     void indexStatementsRejectFilteredIndexesWithoutEchoingFilterCondition() throws SQLException {
         try (Connection mockConn = mock(Connection.class)) {
             DatabaseMetaData meta = mock(DatabaseMetaData.class);
@@ -566,10 +568,9 @@ class SchemaMetadataTest {
     }
 
     @Test
-    @VeridgerCase("CF-TC-MIG-0006")
     void ddlConstructorsRejectNullAndHonorEscapingRuleOverProductName() throws SQLException {
-        assertThrows(NullPointerException.class, () -> new SchemaMetadata(connection, "app", null));
-        assertThrows(NullPointerException.class, () -> SchemaMetadata.forCurrentSchema(connection, null));
+        assertThrows(NullPointerException.class, () -> new SchemaMetadata(connection, "app", nullValue()));
+        assertThrows(NullPointerException.class, () -> SchemaMetadata.forCurrentSchema(connection, nullValue()));
 
         try (Connection mockConn = mock(Connection.class)) {
             DatabaseMetaData meta = mock(DatabaseMetaData.class);
@@ -610,9 +611,8 @@ class SchemaMetadataTest {
 
     @ParameterizedTest
     @ValueSource(strings = {"", "UnknownDatabaseEngine"})
-    @VeridgerCase("CF-TC-MIG-0006")
     void legacyConstructorsFallBackToNoBackslashEscapingWhenProductNameIsNullOrUnknown(String productName) throws SQLException {
-        @Nullable String reported = productName.isEmpty() ? null : productName;
+        String reported = productName.isEmpty() ? null : productName;
         try (Connection mockConn = mock(Connection.class)) {
             DatabaseMetaData meta = mock(DatabaseMetaData.class);
             when(mockConn.getMetaData()).thenReturn(meta);

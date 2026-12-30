@@ -71,14 +71,6 @@ public class SqlServerDialect extends JdbcSqlServerDialect implements SqlDialect
     }
 
     @Override
-    public @Untainted String castVarcharType(int length) {
-        if (length < 1) {
-            throw new IllegalArgumentException("length must be at least 1.");
-        }
-        return "VARCHAR(" + length + ")";
-    }
-
-    @Override
     public @Untainted String castTimestampType() {
         return "DATETIME2(3)";
     }

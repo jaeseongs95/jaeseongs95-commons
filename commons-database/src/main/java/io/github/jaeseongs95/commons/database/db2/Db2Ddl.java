@@ -186,17 +186,7 @@ public final class Db2Ddl implements DdlSyntax {
 
     @Override
     public void emitSubstring(SqlFragmentSink sink, Runnable emitExpr, Runnable emitFrom, Runnable emitLength) {
-        Objects.requireNonNull(sink, "sink");
-        Objects.requireNonNull(emitExpr, "emitExpr");
-        Objects.requireNonNull(emitFrom, "emitFrom");
-        Objects.requireNonNull(emitLength, "emitLength");
-        sink.text("SUBSTRING(");
-        emitExpr.run();
-        sink.text(", ");
-        emitFrom.run();
-        sink.text(", ");
-        emitLength.run();
-        sink.text(", CODEUNITS32)");
+        DdlSyntax.emitSubstringCall(sink, "SUBSTRING", emitExpr, emitFrom, emitLength, ", CODEUNITS32)");
     }
 
     @Override

@@ -547,7 +547,6 @@ class HistoryMigratorTest {
     }
 
     @Test
-    @VeridgerCase("CF-TC-MIG-0006")
     void ambiguousCreateIndexQualificationFailsWithoutEchoingRawSql() {
         MigrationScript ambiguous = script("CREATE TABLE app.t (id INTEGER); CREATE INDEX s1.ix ON t (id);");
         MigrationException failure = assertThrows(MigrationException.class, () -> run(List.of(ambiguous), _ -> { }));

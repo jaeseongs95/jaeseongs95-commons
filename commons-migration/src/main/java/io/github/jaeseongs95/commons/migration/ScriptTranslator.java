@@ -554,23 +554,11 @@ final class ScriptTranslator {
                 continue;
             }
             boolean unique = statement.start(1) >= 0;
-            @Nullable @Untainted String indexSchema = statement.start(2) >= 0 ? code.substring(statement.start(2), statement.end(2)) : null;
+            @Untainted String indexSchema = statement.start(2) >= 0 ? code.substring(statement.start(2), statement.end(2)) : null;
             @Untainted String indexName = code.substring(statement.start(3), statement.end(3));
-            @Nullable @Untainted String tableSchema = statement.start(4) >= 0 ? code.substring(statement.start(4), statement.end(4)) : null;
+            @Untainted String tableSchema = statement.start(4) >= 0 ? code.substring(statement.start(4), statement.end(4)) : null;
             @Untainted String tableName = code.substring(statement.start(5), statement.end(5));
-            @Nullable @Untainted String resolvedSchema;
-            if (indexSchema != null && tableSchema != null) {
-                if (!indexSchema.equalsIgnoreCase(tableSchema)) {
-                    throw new IllegalArgumentException("Index schema does not match table schema.");
-                }
-                resolvedSchema = tableSchema;
-            } else if (tableSchema != null) {
-                resolvedSchema = tableSchema;
-            } else if (indexSchema != null) {
-                throw new IllegalArgumentException("Ambiguous index schema qualification.");
-            } else {
-                resolvedSchema = null;
-            }
+            @Untainted String resolvedSchema = resolveIndexSchema(indexSchema, tableSchema);
             DdlSyntax.IndexDefinition definition = new DdlSyntax.IndexDefinition(resolvedSchema, tableName, indexName, columns, unique);
             @Untainted String translated = ddl.createIndex(definition);
             if (!translated.equals(code)) {
@@ -579,6 +567,22 @@ final class ScriptTranslator {
             }
         }
         return done == 0 ? script : spelled.append(script, done, script.length()).toString();
+    }
+
+    private static @Nullable @Untainted String resolveIndexSchema(@Nullable @Untainted String indexSchema, @Nullable @Untainted String tableSchema) {
+        if (indexSchema != null && tableSchema != null) {
+            if (!indexSchema.equalsIgnoreCase(tableSchema)) {
+                throw new IllegalArgumentException("Index schema does not match table schema.");
+            }
+            return tableSchema;
+        }
+        if (tableSchema != null) {
+            return tableSchema;
+        }
+        if (indexSchema != null) {
+            throw new IllegalArgumentException("Ambiguous index schema qualification.");
+        }
+        return null;
     }
 
     private static @Untainted String replaceInCode(Pattern pattern, @Untainted String text, Predicate<Matcher> accept, CodeReplacement spelling) {

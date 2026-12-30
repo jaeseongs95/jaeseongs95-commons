@@ -40,18 +40,7 @@ public final class SqlServerDdl implements DdlSyntax {
 
     @Override
     public List<@Untainted String> addColumns(@Untainted String table, List<Column> columns) {
-        if (columns.isEmpty()) {
-            return List.of();
-        }
-        StringBuilder added = new StringBuilder("ALTER TABLE ").append(table).append(" ADD ");
-        for (int i = 0; i < columns.size(); i++) {
-            if (i > 0) {
-                added.append(", ");
-            }
-            Column column = columns.get(i);
-            added.append(column.name()).append(' ').append(column.definition());
-        }
-        return List.of(added.toString());
+        return DdlSyntax.formatAddColumns(table, columns, " ADD ", "");
     }
 
     /**
@@ -130,17 +119,7 @@ public final class SqlServerDdl implements DdlSyntax {
 
     @Override
     public void emitSubstring(SqlFragmentSink sink, Runnable emitExpr, Runnable emitFrom, Runnable emitLength) {
-        Objects.requireNonNull(sink, "sink");
-        Objects.requireNonNull(emitExpr, "emitExpr");
-        Objects.requireNonNull(emitFrom, "emitFrom");
-        Objects.requireNonNull(emitLength, "emitLength");
-        sink.text("SUBSTRING(");
-        emitExpr.run();
-        sink.text(", ");
-        emitFrom.run();
-        sink.text(", ");
-        emitLength.run();
-        sink.text(")");
+        DdlSyntax.emitSubstringCall(sink, "SUBSTRING", emitExpr, emitFrom, emitLength, ")");
     }
 
     @Override

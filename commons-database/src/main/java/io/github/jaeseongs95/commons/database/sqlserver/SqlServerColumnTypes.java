@@ -50,7 +50,7 @@ public final class SqlServerColumnTypes implements ColumnTypes {
         if (characters < 1) {
             throw new IllegalArgumentException("characters must be at least 1: " + characters);
         }
-        return new StringBuilder("VARCHAR(").append(characters).append(')').toString();
+        return "VARCHAR(" + characters + ")";
     }
 
     @Override
@@ -58,7 +58,7 @@ public final class SqlServerColumnTypes implements ColumnTypes {
         if (characters < 1) {
             throw new IllegalArgumentException("characters must be at least 1: " + characters);
         }
-        return new StringBuilder("NVARCHAR(").append(characters).append(')').toString();
+        return "NVARCHAR(" + characters + ")";
     }
 
     @Override

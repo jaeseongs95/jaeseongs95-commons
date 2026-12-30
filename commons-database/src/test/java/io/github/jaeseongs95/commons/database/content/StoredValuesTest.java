@@ -15,6 +15,7 @@ import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeParseException;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicReference;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.jdbc.core.SqlParameterValue;
@@ -53,7 +54,7 @@ class StoredValuesTest {
         assertEquals(1_000, StoredValues.parseIso("1970-01-01T00:00:01.000Z"));
         assertEquals("1970-01-01T00:00:00.000Z", StoredValues.isoOrNull(StoredValues.ts(0L)));
         assertNull(StoredValues.ts((String) null));
-        assertNull(StoredValues.instant(null));
+        assertNull(StoredValues.instant(nullValue()));
         assertNull(StoredValues.isoOrNull((LocalDateTime) null));
         assertNull(StoredValues.isoOrNull((Instant) null));
     }
@@ -74,9 +75,13 @@ class StoredValuesTest {
 
         assertThrows(IllegalArgumentException.class, () -> StoredValues.randomHex(random, 0));
         assertThrows(IllegalArgumentException.class, () -> StoredValues.randomHex(random, -4));
-        assertThrows(IllegalArgumentException.class, () -> StoredValues.randomHex(null, 16));
+        assertThrows(IllegalArgumentException.class, () -> StoredValues.randomHex(nullValue(), 16));
         assertThrows(IllegalArgumentException.class, () -> StoredValues.randomBase64Url(random, 0));
         assertThrows(IllegalArgumentException.class, () -> StoredValues.randomBase64Url(random, -1));
-        assertThrows(IllegalArgumentException.class, () -> StoredValues.randomBase64Url(null, 16));
+        assertThrows(IllegalArgumentException.class, () -> StoredValues.randomBase64Url(nullValue(), 16));
+    }
+
+    private static <T> T nullValue() {
+        return new AtomicReference<T>().get();
     }
 }

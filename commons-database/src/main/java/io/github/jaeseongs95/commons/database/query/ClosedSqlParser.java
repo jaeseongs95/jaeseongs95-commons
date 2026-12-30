@@ -126,11 +126,12 @@ final class ClosedSqlParser {
         List<DdlSyntax.IndexColumn> columns = new ArrayList<>();
         do {
             @Untainted String col = expectIdentifier();
-            DdlSyntax.SortDirection direction = DdlSyntax.SortDirection.ASC;
-            if (match(Kind.ASC)) {
-                direction = DdlSyntax.SortDirection.ASC;
-            } else if (match(Kind.DESC)) {
+            DdlSyntax.SortDirection direction;
+            if (match(Kind.DESC)) {
                 direction = DdlSyntax.SortDirection.DESC;
+            } else {
+                match(Kind.ASC);
+                direction = DdlSyntax.SortDirection.ASC;
             }
             columns.add(new DdlSyntax.IndexColumn(col, direction));
         } while (match(Kind.COMMA));
@@ -296,11 +297,12 @@ final class ClosedSqlParser {
         List<OrderItem> items = new ArrayList<>();
         do {
             ScalarExpr expr = parseScalarExpr();
-            DdlSyntax.SortDirection direction = DdlSyntax.SortDirection.ASC;
-            if (match(Kind.ASC)) {
-                direction = DdlSyntax.SortDirection.ASC;
-            } else if (match(Kind.DESC)) {
+            DdlSyntax.SortDirection direction;
+            if (match(Kind.DESC)) {
                 direction = DdlSyntax.SortDirection.DESC;
+            } else {
+                match(Kind.ASC);
+                direction = DdlSyntax.SortDirection.ASC;
             }
             NullOrder nullOrder = null;
             if (match(Kind.NULLS)) {
@@ -670,33 +672,19 @@ final class ClosedSqlParser {
     }
 
     private @Nullable CompOp matchCompOp() {
-        return switch (peek().kind()) {
-            case EQ -> {
-                advance();
-                yield CompOp.EQ;
-            }
-            case NEQ -> {
-                advance();
-                yield CompOp.NEQ;
-            }
-            case LT -> {
-                advance();
-                yield CompOp.LT;
-            }
-            case LTE -> {
-                advance();
-                yield CompOp.LTE;
-            }
-            case GT -> {
-                advance();
-                yield CompOp.GT;
-            }
-            case GTE -> {
-                advance();
-                yield CompOp.GTE;
-            }
+        CompOp op = switch (peek().kind()) {
+            case EQ -> CompOp.EQ;
+            case NEQ -> CompOp.NEQ;
+            case LT -> CompOp.LT;
+            case LTE -> CompOp.LTE;
+            case GT -> CompOp.GT;
+            case GTE -> CompOp.GTE;
             default -> null;
         };
+        if (op != null) {
+            advance();
+        }
+        return op;
     }
 
     private static Comparison validatedComparison(ScalarExpr left, CompOp op, ScalarExpr right) {
@@ -1047,8 +1035,8 @@ final class ClosedSqlParser {
 
     private static ScalarExpr unwrapParens(ScalarExpr expr) {
         ScalarExpr current = expr;
-        while (current instanceof ParenScalar(ScalarExpr inner)) {
-            current = inner;
+        while (current instanceof ParenScalar paren) {
+            current = paren.inner();
         }
         return current;
     }

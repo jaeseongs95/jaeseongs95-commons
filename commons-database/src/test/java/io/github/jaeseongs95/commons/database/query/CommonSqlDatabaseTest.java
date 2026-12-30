@@ -87,7 +87,6 @@ class CommonSqlDatabaseTest {
     }
 
     @Test
-    @VeridgerCase("CF-TC-INT-0005")
     void createsAndDropsPlainAndUniqueIndexesAndVerifiesMetadata() throws SQLException {
         CompiledQuery createPlain = CommonSql.compile(
                 product,
@@ -119,7 +118,6 @@ class CommonSqlDatabaseTest {
     }
 
     @Test
-    @VeridgerCase("CF-TC-INT-0005")
     void executesDmlJoinGroupHavingNullsOrderingAndUnionAll() throws SQLException {
         CompiledQuery insert = CommonSql.compile(
                 product,
@@ -127,7 +125,7 @@ class CommonSqlDatabaseTest {
         LocalDateTime ts = LocalDateTime.of(2026, 1, 15, 10, 20, 30, 123_000_000);
         executeUpdate(insert, params("id", 1L, "code", "alpha", "title", "g1", "note", "b", "flag", true, "madeAt", ts));
         executeUpdate(insert, params("id", 2L, "code", "beta", "title", "g1", "note", null, "flag", false, "madeAt", ts));
-        executeUpdate(insert, params("id", 3L, "code", "gamma", "title", "g2", "note", "a", "flag", true, "madeAt", new NullParam(Types.TIMESTAMP)));
+        executeUpdate(insert, params("id", 3L, "code", "gamma", "title", "g2", "note", "a", "flag", true, "madeAt", NullSentinel.TIMESTAMP));
 
         CompiledQuery update = CommonSql.compile(
                 product,
@@ -171,16 +169,15 @@ class CommonSqlDatabaseTest {
     }
 
     @Test
-    @VeridgerCase("CF-TC-INT-0005")
     void executesCastsTimestampLiteralsBooleanNullAndEscapedLike() throws SQLException {
         CompiledQuery insert = CommonSql.compile(
                 product,
                 "INSERT INTO " + QUALIFIED + " (id, code, title, note, flag, made_at) VALUES (:id, :code, :title, :note, :flag, :madeAt)");
-        executeUpdate(insert, params("id", 1L, "code", "42", "title", "t1", "note", null, "flag", true, "madeAt", new NullParam(Types.TIMESTAMP)));
-        executeUpdate(insert, params("id", 2L, "code", "100%", "title", "t2", "note", "present", "flag", false, "madeAt", new NullParam(Types.TIMESTAMP)));
-        executeUpdate(insert, params("id", 3L, "code", "100x", "title", "t3", "note", "present", "flag", false, "madeAt", new NullParam(Types.TIMESTAMP)));
-        executeUpdate(insert, params("id", 4L, "code", "a_b", "title", "t4", "note", "present", "flag", false, "madeAt", new NullParam(Types.TIMESTAMP)));
-        executeUpdate(insert, params("id", 5L, "code", "axb", "title", "t5", "note", "present", "flag", false, "madeAt", new NullParam(Types.TIMESTAMP)));
+        executeUpdate(insert, params("id", 1L, "code", "42", "title", "t1", "note", null, "flag", true, "madeAt", NullSentinel.TIMESTAMP));
+        executeUpdate(insert, params("id", 2L, "code", "100%", "title", "t2", "note", "present", "flag", false, "madeAt", NullSentinel.TIMESTAMP));
+        executeUpdate(insert, params("id", 3L, "code", "100x", "title", "t3", "note", "present", "flag", false, "madeAt", NullSentinel.TIMESTAMP));
+        executeUpdate(insert, params("id", 4L, "code", "a_b", "title", "t4", "note", "present", "flag", false, "madeAt", NullSentinel.TIMESTAMP));
+        executeUpdate(insert, params("id", 5L, "code", "axb", "title", "t5", "note", "present", "flag", false, "madeAt", NullSentinel.TIMESTAMP));
 
         CompiledQuery castBigint = CommonSql.compile(
                 product,
@@ -225,9 +222,9 @@ class CommonSqlDatabaseTest {
         CompiledQuery insert = CommonSql.compile(
                 product,
                 "INSERT INTO " + QUALIFIED + " (id, code, title, note, flag, made_at) VALUES (:id, :code, :title, :note, :flag, :madeAt)");
-        executeUpdate(insert, params("id", 1L, "code", UTF8_SAMPLE, "title", UTF8_SAMPLE, "note", null, "flag", true, "madeAt", new NullParam(Types.TIMESTAMP)));
-        executeUpdate(insert, params("id", 2L, "code", "bmp", "title", "가나다라", "note", null, "flag", true, "madeAt", new NullParam(Types.TIMESTAMP)));
-        executeUpdate(insert, params("id", 3L, "code", "가😀나", "title", "가😀나", "note", null, "flag", true, "madeAt", new NullParam(Types.TIMESTAMP)));
+        executeUpdate(insert, params("id", 1L, "code", UTF8_SAMPLE, "title", UTF8_SAMPLE, "note", null, "flag", true, "madeAt", NullSentinel.TIMESTAMP));
+        executeUpdate(insert, params("id", 2L, "code", "bmp", "title", "가나다라", "note", null, "flag", true, "madeAt", NullSentinel.TIMESTAMP));
+        executeUpdate(insert, params("id", 3L, "code", "가😀나", "title", "가😀나", "note", null, "flag", true, "madeAt", NullSentinel.TIMESTAMP));
 
         CompiledQuery octetLiteral = CommonSql.compile(product, "SELECT OCTET_LENGTH('" + UTF8_SAMPLE + "')");
         assertEquals(List.of(10L), queryLongs(octetLiteral, Map.of()));
@@ -292,7 +289,7 @@ class CommonSqlDatabaseTest {
         assertEquals(List.of(0L), queryLongs(posParam, params("sought", "zz", "within", "abcdef")));
 
         for (long id = 4; id <= 5; id++) {
-            executeUpdate(insert, params("id", id, "code", "row" + id, "title", "t" + id, "note", null, "flag", true, "madeAt", new NullParam(Types.TIMESTAMP)));
+            executeUpdate(insert, params("id", id, "code", "row" + id, "title", "t" + id, "note", null, "flag", true, "madeAt", NullSentinel.TIMESTAMP));
         }
         CompiledQuery paged = CommonSql.compile(
                 product,
@@ -302,12 +299,11 @@ class CommonSqlDatabaseTest {
     }
 
     @Test
-    @VeridgerCase("CF-TC-INT-0005")
     void locksSingleTableRowWithForUpdateInsideTransaction() throws SQLException {
         CompiledQuery insert = CommonSql.compile(
                 product,
                 "INSERT INTO " + QUALIFIED + " (id, code, title, note, flag, made_at) VALUES (:id, :code, :title, :note, :flag, :madeAt)");
-        executeUpdate(insert, params("id", 1L, "code", "lock_me", "title", "t", "note", null, "flag", true, "madeAt", new NullParam(Types.TIMESTAMP)));
+        executeUpdate(insert, params("id", 1L, "code", "lock_me", "title", "t", "note", null, "flag", true, "madeAt", NullSentinel.TIMESTAMP));
 
         CompiledQuery locked = CommonSql.compile(
                 product,
@@ -371,21 +367,19 @@ class CommonSqlDatabaseTest {
         return rows;
     }
 
-    private record NullParam(int sqlType) {
+    private enum NullSentinel {
+        TIMESTAMP
     }
 
     private static void bindParameters(PreparedStatement statement, @Nullable Object[] bound) throws SQLException {
         for (int i = 0; i < bound.length; i++) {
             int index = i + 1;
             Object value = bound[i];
-            if (value == null) {
-                statement.setNull(index, Types.VARCHAR);
-            } else if (value instanceof NullParam(int sqlType)) {
-                statement.setNull(index, sqlType);
-            } else if (value instanceof LocalDateTime ldt) {
-                statement.setTimestamp(index, Timestamp.valueOf(ldt));
-            } else {
-                statement.setObject(index, value);
+            switch (value) {
+                case null -> statement.setNull(index, Types.VARCHAR);
+                case NullSentinel.TIMESTAMP -> statement.setNull(index, Types.TIMESTAMP);
+                case LocalDateTime ldt -> statement.setTimestamp(index, Timestamp.valueOf(ldt));
+                default -> statement.setObject(index, value);
             }
         }
     }

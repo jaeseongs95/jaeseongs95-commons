@@ -613,15 +613,19 @@ public record DatabaseConnectionConfig(String jdbcUrl, String ownerUser, Path ow
             throw new DatabaseException(DatabaseFailure.INVALID_DATABASE_CONFIG,
                     "The JDBC URL option " + name + " must be a local directory path.");
         }
+        if (containsUriSchemeColon(trimmed)) {
+            throw new DatabaseException(DatabaseFailure.INVALID_DATABASE_CONFIG,
+                    "The JDBC URL option " + name + " must be a local file path, not a URI.");
+        }
+    }
+
+    private static boolean containsUriSchemeColon(String trimmed) {
         boolean windowsDrive = trimmed.length() >= 3
                 && isAsciiLetter(trimmed.charAt(0))
                 && trimmed.charAt(1) == ':'
                 && (trimmed.charAt(2) == '/' || trimmed.charAt(2) == '\\');
         int colon = windowsDrive ? trimmed.indexOf(':', 2) : trimmed.indexOf(':');
-        if (colon >= 0) {
-            throw new DatabaseException(DatabaseFailure.INVALID_DATABASE_CONFIG,
-                    "The JDBC URL option " + name + " must be a local file path, not a URI.");
-        }
+        return colon >= 0;
     }
 
     private static void requireFileUrl(String name, String value) {
@@ -630,13 +634,7 @@ public record DatabaseConnectionConfig(String jdbcUrl, String ownerUser, Path ow
             throw new DatabaseException(DatabaseFailure.INVALID_DATABASE_CONFIG,
                     "The JDBC URL option " + name + " must be a local file: URL.");
         }
-        URI parsed;
-        try {
-            parsed = new URI(trimmed);
-        } catch (URISyntaxException invalid) {
-            throw new DatabaseException(DatabaseFailure.INVALID_DATABASE_CONFIG,
-                    "The JDBC URL option " + name + " must be a valid local file: URL.", invalid);
-        }
+        URI parsed = parseFileUri(name, trimmed);
         String path = parsed.getPath();
         if (parsed.isOpaque()
                 || !"file".equalsIgnoreCase(parsed.getScheme())
@@ -650,6 +648,15 @@ public record DatabaseConnectionConfig(String jdbcUrl, String ownerUser, Path ow
                 || path.startsWith("\\")) {
             throw new DatabaseException(DatabaseFailure.INVALID_DATABASE_CONFIG,
                     "The JDBC URL option " + name + " must be a local file: URL without a host, query, or fragment.");
+        }
+    }
+
+    private static URI parseFileUri(String name, String trimmed) {
+        try {
+            return new URI(trimmed);
+        } catch (URISyntaxException invalid) {
+            throw new DatabaseException(DatabaseFailure.INVALID_DATABASE_CONFIG,
+                    "The JDBC URL option " + name + " must be a valid local file: URL.", invalid);
         }
     }
 

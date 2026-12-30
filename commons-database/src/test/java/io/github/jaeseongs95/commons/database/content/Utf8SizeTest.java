@@ -4,6 +4,8 @@
 package io.github.jaeseongs95.commons.database.content;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.nio.charset.StandardCharsets;
 import java.util.List;
@@ -44,7 +46,7 @@ class Utf8SizeTest {
             boolean expected = sample.getBytes(StandardCharsets.UTF_8).length <= 6;
             assertEquals(expected, validation.getValidator().validate(new Row(sample)).isEmpty(), "sample length=" + sample.length());
         }
-        assertEquals(true, validation.getValidator().validate(new NegativeLimit(null)).isEmpty());
-        assertEquals(false, validation.getValidator().validate(new NegativeLimit("")).isEmpty());
+        assertTrue(validation.getValidator().validate(new NegativeLimit(null)).isEmpty());
+        assertFalse(validation.getValidator().validate(new NegativeLimit("")).isEmpty());
     }
 }

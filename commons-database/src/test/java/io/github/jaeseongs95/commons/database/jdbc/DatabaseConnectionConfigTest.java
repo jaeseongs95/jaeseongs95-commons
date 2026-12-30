@@ -186,15 +186,15 @@ class DatabaseConnectionConfigTest {
     void theUrlTheOneAccountItsPasswordFileAndTheDriverAreRequired() {
         String url = "jdbc:postgresql://127.0.0.1:5432/app";
         assertEquals(DatabaseFailure.INVALID_DATABASE_CONFIG, assertThrows(DatabaseException.class,
-                () -> new DatabaseConnectionConfig(null, "app_owner", FILE, DRIVER, TlsPolicy.LOOPBACK_PLAINTEXT, 4, REFUSED)).code());
+                () -> new DatabaseConnectionConfig(nullValue(), "app_owner", FILE, DRIVER, TlsPolicy.LOOPBACK_PLAINTEXT, 4, REFUSED)).code());
         assertEquals(DatabaseFailure.INVALID_DATABASE_CONFIG, assertThrows(DatabaseException.class,
-                () -> new DatabaseConnectionConfig(url, "app_owner", null, DRIVER, TlsPolicy.LOOPBACK_PLAINTEXT, 4, REFUSED)).code());
+                () -> new DatabaseConnectionConfig(url, "app_owner", nullValue(), DRIVER, TlsPolicy.LOOPBACK_PLAINTEXT, 4, REFUSED)).code());
         assertEquals(DatabaseFailure.INVALID_DATABASE_CONFIG, assertThrows(DatabaseException.class,
-                () -> new DatabaseConnectionConfig(url, null, FILE, DRIVER, TlsPolicy.LOOPBACK_PLAINTEXT, 4, REFUSED)).code());
+                () -> new DatabaseConnectionConfig(url, nullValue(), FILE, DRIVER, TlsPolicy.LOOPBACK_PLAINTEXT, 4, REFUSED)).code());
         assertEquals(DatabaseFailure.INVALID_DATABASE_CONFIG, assertThrows(DatabaseException.class,
-                () -> new DatabaseConnectionConfig(url, "app_owner", FILE, DRIVER, null, 4, REFUSED)).code());
+                () -> new DatabaseConnectionConfig(url, "app_owner", FILE, DRIVER, nullValue(), 4, REFUSED)).code());
         assertEquals(DatabaseFailure.INVALID_DATABASE_CONFIG, assertThrows(DatabaseException.class,
-                () -> new DatabaseConnectionConfig(url, "app_owner", FILE, null, TlsPolicy.LOOPBACK_PLAINTEXT, 4, REFUSED)).code());
+                () -> new DatabaseConnectionConfig(url, "app_owner", FILE, nullValue(), TlsPolicy.LOOPBACK_PLAINTEXT, 4, REFUSED)).code());
     }
 
     @Test
@@ -216,7 +216,11 @@ class DatabaseConnectionConfigTest {
         assertEquals(DatabaseFailure.UNSUPPORTED_DATABASE_PRODUCT, assertThrows(DatabaseException.class,
                 () -> new DatabaseConnectionConfig(h2, "app_owner", FILE, DRIVER, TlsPolicy.LOOPBACK_PLAINTEXT, 4, Set.of())).code());
         assertEquals(DatabaseFailure.INVALID_DATABASE_CONFIG, assertThrows(DatabaseException.class,
-                () -> new DatabaseConnectionConfig(postgresql, "app_owner", FILE, DRIVER, TlsPolicy.LOOPBACK_PLAINTEXT, 4, null)).code());
+                () -> new DatabaseConnectionConfig(postgresql, "app_owner", FILE, DRIVER, TlsPolicy.LOOPBACK_PLAINTEXT, 4, nullValue())).code());
+    }
+
+    private static <T> T nullValue() {
+        return new java.util.concurrent.atomic.AtomicReference<T>().get();
     }
 
     @ParameterizedTest

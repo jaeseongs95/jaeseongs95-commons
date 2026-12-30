@@ -212,7 +212,6 @@ class ScriptTranslatorTest {
 
     @ParameterizedTest
     @EnumSource(names = {"POSTGRESQL", "MYSQL", "MARIADB", "SQLSERVER"})
-    @VeridgerCase("CF-TC-MIG-0006")
     void createIndexDropsIndexSchemaPrefixForProductsThatScopeIndexesToTables(DatabaseProduct product) {
         ScriptTranslator t = translator(product);
         assertEquals("CREATE INDEX ix ON app.t (a);", t.translate("CREATE INDEX app.ix ON app.t (a);"));
@@ -223,7 +222,6 @@ class ScriptTranslatorTest {
 
     @ParameterizedTest
     @EnumSource(names = {"ORACLE", "DB2", "H2"})
-    @VeridgerCase("CF-TC-MIG-0006")
     void createIndexKeepsIndexSchemaPrefixForProductsThatQualifyIndexes(DatabaseProduct product) {
         ScriptTranslator t = translator(product);
         assertEquals("CREATE INDEX app.ix ON app.t (a);", t.translate("CREATE INDEX ix ON app.t (a);"));
@@ -236,7 +234,6 @@ class ScriptTranslatorTest {
     @ValueSource(strings = {
             "CREATE INDEX s1.ix ON s2.t (a);",
             "CREATE INDEX s1.ix ON t (a);"})
-    @VeridgerCase("CF-TC-MIG-0006")
     void createIndexRejectsMismatchedOrIndexOnlySchemaQualification(@Untainted String sql) {
         assertThrows(IllegalArgumentException.class, () -> translator(DatabaseProduct.POSTGRESQL).translate(sql));
         assertThrows(IllegalArgumentException.class, () -> translator(DatabaseProduct.ORACLE).translate(sql));
@@ -248,7 +245,6 @@ class ScriptTranslatorTest {
             "CREATE INDEX ix ON t (a) WHERE active = 1;",
             "CREATE INDEX ix ON t (a) INCLUDE (b);",
             "CREATE INDEX \"ix\" ON t (a);"})
-    @VeridgerCase("CF-TC-MIG-0006")
     void vendorAndExpressionCreateIndexStatementsAreLeftUntouched(@Untainted String sql) {
         assertEquals(sql, translator(DatabaseProduct.POSTGRESQL).translate(sql));
         assertEquals(sql, translator(DatabaseProduct.ORACLE).translate(sql));

@@ -28,22 +28,10 @@ public final class H2Ddl implements DdlSyntax {
 
     @Override
     public List<@Untainted String> addColumns(@Untainted String table, List<Column> columns) {
-        if (columns.isEmpty()) {
-            return List.of();
-        }
         if (columns.size() == 1) {
             return DdlSyntax.super.addColumns(table, columns);
         }
-        StringBuilder added = new StringBuilder("ALTER TABLE ").append(table).append(" ADD (");
-        for (int i = 0; i < columns.size(); i++) {
-            if (i > 0) {
-                added.append(", ");
-            }
-            Column column = columns.get(i);
-            added.append(column.name()).append(' ').append(column.definition());
-        }
-        added.append(')');
-        return List.of(added.toString());
+        return DdlSyntax.formatAddColumns(table, columns, " ADD (", ")");
     }
 
     @Override
@@ -65,6 +53,6 @@ public final class H2Ddl implements DdlSyntax {
 
     @Override
     public Optional<@Untainted String> identityRestart(@Untainted String table, @Untainted String column, long next) {
-        return Optional.of(new StringBuilder("ALTER TABLE ").append(table).append(" ALTER COLUMN ").append(column).append(" RESTART WITH ").append(next).toString());
+        return Optional.of("ALTER TABLE " + table + " ALTER COLUMN " + column + " RESTART WITH " + next);
     }
 }

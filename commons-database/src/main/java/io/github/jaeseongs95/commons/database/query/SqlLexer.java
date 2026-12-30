@@ -4,6 +4,7 @@
 package io.github.jaeseongs95.commons.database.query;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -19,79 +20,84 @@ import io.github.jaeseongs95.commons.database.syntax.SqlDialect;
  * operators, and non-whitespace control characters without echoing raw SQL input.
  */
 final class SqlLexer {
-    private static final Map<String, Kind> KEYWORDS = Map.ofEntries(
-            Map.entry("SELECT", Kind.SELECT),
-            Map.entry("DISTINCT", Kind.DISTINCT),
-            Map.entry("FROM", Kind.FROM),
-            Map.entry("WHERE", Kind.WHERE),
-            Map.entry("GROUP", Kind.GROUP),
-            Map.entry("BY", Kind.BY),
-            Map.entry("HAVING", Kind.HAVING),
-            Map.entry("ORDER", Kind.ORDER),
-            Map.entry("ASC", Kind.ASC),
-            Map.entry("DESC", Kind.DESC),
-            Map.entry("NULLS", Kind.NULLS),
-            Map.entry("FIRST", Kind.FIRST),
-            Map.entry("LAST", Kind.LAST),
-            Map.entry("UNION", Kind.UNION),
-            Map.entry("ALL", Kind.ALL),
-            Map.entry("AS", Kind.AS),
-            Map.entry("ON", Kind.ON),
-            Map.entry("INNER", Kind.INNER),
-            Map.entry("LEFT", Kind.LEFT),
-            Map.entry("JOIN", Kind.JOIN),
-            Map.entry("OFFSET", Kind.OFFSET),
-            Map.entry("ROWS", Kind.ROWS),
-            Map.entry("FETCH", Kind.FETCH),
-            Map.entry("ONLY", Kind.ONLY),
-            Map.entry("FOR", Kind.FOR),
-            Map.entry("UPDATE", Kind.UPDATE),
-            Map.entry("INSERT", Kind.INSERT),
-            Map.entry("INTO", Kind.INTO),
-            Map.entry("VALUES", Kind.VALUES),
-            Map.entry("SET", Kind.SET),
-            Map.entry("DELETE", Kind.DELETE),
-            Map.entry("CREATE", Kind.CREATE),
-            Map.entry("DROP", Kind.DROP),
-            Map.entry("UNIQUE", Kind.UNIQUE),
-            Map.entry("INDEX", Kind.INDEX),
-            Map.entry("AND", Kind.AND),
-            Map.entry("OR", Kind.OR),
-            Map.entry("NOT", Kind.NOT),
-            Map.entry("IS", Kind.IS),
-            Map.entry("NULL", Kind.NULL),
-            Map.entry("TRUE", Kind.TRUE),
-            Map.entry("FALSE", Kind.FALSE),
-            Map.entry("IN", Kind.IN),
-            Map.entry("BETWEEN", Kind.BETWEEN),
-            Map.entry("LIKE", Kind.LIKE),
-            Map.entry("ESCAPE", Kind.ESCAPE),
-            Map.entry("CASE", Kind.CASE),
-            Map.entry("WHEN", Kind.WHEN),
-            Map.entry("THEN", Kind.THEN),
-            Map.entry("ELSE", Kind.ELSE),
-            Map.entry("END", Kind.END),
-            Map.entry("COUNT", Kind.COUNT),
-            Map.entry("SUM", Kind.SUM),
-            Map.entry("MIN", Kind.MIN),
-            Map.entry("MAX", Kind.MAX),
-            Map.entry("AVG", Kind.AVG),
-            Map.entry("COALESCE", Kind.COALESCE),
-            Map.entry("LOWER", Kind.LOWER),
-            Map.entry("UPPER", Kind.UPPER),
-            Map.entry("OCTET_LENGTH", Kind.OCTET_LENGTH),
-            Map.entry("SUBSTRING", Kind.SUBSTRING),
-            Map.entry("POSITION", Kind.POSITION),
-            Map.entry("EXTRACT", Kind.EXTRACT),
-            Map.entry("CAST", Kind.CAST),
-            Map.entry("YEAR", Kind.YEAR),
-            Map.entry("MONTH", Kind.MONTH),
-            Map.entry("DAY", Kind.DAY),
-            Map.entry("HOUR", Kind.HOUR),
-            Map.entry("MINUTE", Kind.MINUTE),
-            Map.entry("BIGINT", Kind.BIGINT),
-            Map.entry("VARCHAR", Kind.VARCHAR),
-            Map.entry("TIMESTAMP", Kind.TIMESTAMP));
+    private static final Map<String, Kind> KEYWORDS = buildKeywords();
+
+    private static Map<String, Kind> buildKeywords() {
+        Map<String, Kind> map = new HashMap<>(100);
+        map.put("SELECT", Kind.SELECT);
+        map.put("DISTINCT", Kind.DISTINCT);
+        map.put("FROM", Kind.FROM);
+        map.put("WHERE", Kind.WHERE);
+        map.put("GROUP", Kind.GROUP);
+        map.put("BY", Kind.BY);
+        map.put("HAVING", Kind.HAVING);
+        map.put("ORDER", Kind.ORDER);
+        map.put("ASC", Kind.ASC);
+        map.put("DESC", Kind.DESC);
+        map.put("NULLS", Kind.NULLS);
+        map.put("FIRST", Kind.FIRST);
+        map.put("LAST", Kind.LAST);
+        map.put("UNION", Kind.UNION);
+        map.put("ALL", Kind.ALL);
+        map.put("AS", Kind.AS);
+        map.put("ON", Kind.ON);
+        map.put("INNER", Kind.INNER);
+        map.put("LEFT", Kind.LEFT);
+        map.put("JOIN", Kind.JOIN);
+        map.put("OFFSET", Kind.OFFSET);
+        map.put("ROWS", Kind.ROWS);
+        map.put("FETCH", Kind.FETCH);
+        map.put("ONLY", Kind.ONLY);
+        map.put("FOR", Kind.FOR);
+        map.put("UPDATE", Kind.UPDATE);
+        map.put("INSERT", Kind.INSERT);
+        map.put("INTO", Kind.INTO);
+        map.put("VALUES", Kind.VALUES);
+        map.put("SET", Kind.SET);
+        map.put("DELETE", Kind.DELETE);
+        map.put("CREATE", Kind.CREATE);
+        map.put("DROP", Kind.DROP);
+        map.put("UNIQUE", Kind.UNIQUE);
+        map.put("INDEX", Kind.INDEX);
+        map.put("AND", Kind.AND);
+        map.put("OR", Kind.OR);
+        map.put("NOT", Kind.NOT);
+        map.put("IS", Kind.IS);
+        map.put("NULL", Kind.NULL);
+        map.put("TRUE", Kind.TRUE);
+        map.put("FALSE", Kind.FALSE);
+        map.put("IN", Kind.IN);
+        map.put("BETWEEN", Kind.BETWEEN);
+        map.put("LIKE", Kind.LIKE);
+        map.put("ESCAPE", Kind.ESCAPE);
+        map.put("CASE", Kind.CASE);
+        map.put("WHEN", Kind.WHEN);
+        map.put("THEN", Kind.THEN);
+        map.put("ELSE", Kind.ELSE);
+        map.put("END", Kind.END);
+        map.put("COUNT", Kind.COUNT);
+        map.put("SUM", Kind.SUM);
+        map.put("MIN", Kind.MIN);
+        map.put("MAX", Kind.MAX);
+        map.put("AVG", Kind.AVG);
+        map.put("COALESCE", Kind.COALESCE);
+        map.put("LOWER", Kind.LOWER);
+        map.put("UPPER", Kind.UPPER);
+        map.put("OCTET_LENGTH", Kind.OCTET_LENGTH);
+        map.put("SUBSTRING", Kind.SUBSTRING);
+        map.put("POSITION", Kind.POSITION);
+        map.put("EXTRACT", Kind.EXTRACT);
+        map.put("CAST", Kind.CAST);
+        map.put("YEAR", Kind.YEAR);
+        map.put("MONTH", Kind.MONTH);
+        map.put("DAY", Kind.DAY);
+        map.put("HOUR", Kind.HOUR);
+        map.put("MINUTE", Kind.MINUTE);
+        map.put("BIGINT", Kind.BIGINT);
+        map.put("VARCHAR", Kind.VARCHAR);
+        map.put("TIMESTAMP", Kind.TIMESTAMP);
+        return Map.copyOf(map);
+    }
 
     private final @Untainted String sql;
     private final int length;
@@ -138,19 +144,19 @@ final class SqlLexer {
                 case '.' -> tokens.add(singleChar(Kind.DOT, "."));
                 case '+' -> tokens.add(singleChar(Kind.PLUS, "+"));
                 case '-' -> {
-                    if (peek(1) == '-') {
+                    if (peekNext() == '-') {
                         throw new IllegalArgumentException("SQL comments are not allowed at offset " + pos + ".");
                     }
                     tokens.add(singleChar(Kind.MINUS, "-"));
                 }
                 case '*' -> {
-                    if (peek(1) == '/') {
+                    if (peekNext() == '/') {
                         throw new IllegalArgumentException("SQL comments are not allowed at offset " + pos + ".");
                     }
                     tokens.add(singleChar(Kind.STAR, "*"));
                 }
                 case '/' -> {
-                    if (peek(1) == '*') {
+                    if (peekNext() == '*') {
                         throw new IllegalArgumentException("SQL comments are not allowed at offset " + pos + ".");
                     }
                     tokens.add(singleChar(Kind.SLASH, "/"));
@@ -180,7 +186,7 @@ final class SqlLexer {
 
     private SqlToken scanLessThan() {
         int start = pos;
-        char next = peek(1);
+        char next = peekNext();
         if (next == '>') {
             pos += 2;
             return new SqlToken(Kind.NEQ, "<>", start);
@@ -195,7 +201,7 @@ final class SqlLexer {
 
     private SqlToken scanGreaterThan() {
         int start = pos;
-        if (peek(1) == '=') {
+        if (peekNext() == '=') {
             pos += 2;
             return new SqlToken(Kind.GTE, ">=", start);
         }
@@ -205,10 +211,9 @@ final class SqlLexer {
 
     private SqlToken scanWordOrTimestamp() {
         int start = pos;
-        pos++;
-        while (pos < length && isIdentPart(sql.charAt(pos))) {
+        do {
             pos++;
-        }
+        } while (pos < length && isIdentPart(sql.charAt(pos)));
         @Untainted String word = sql.substring(start, pos);
         Kind kind = KEYWORDS.get(word.toUpperCase(Locale.ROOT));
         if (kind == null) {
@@ -236,10 +241,9 @@ final class SqlLexer {
             throw new IllegalArgumentException("Invalid named parameter at offset " + start + ".");
         }
         int nameStart = pos;
-        pos++;
-        while (pos < length && isIdentPart(sql.charAt(pos))) {
+        do {
             pos++;
-        }
+        } while (pos < length && isIdentPart(sql.charAt(pos)));
         @Untainted String name = sql.substring(nameStart, pos);
         return new SqlToken(Kind.PARAM, name, start);
     }
@@ -280,7 +284,7 @@ final class SqlLexer {
                 throw new IllegalArgumentException("Disallowed control character in string literal at offset " + pos + ".");
             }
             if (c == '\'') {
-                if (peek(1) == '\'') {
+                if (peekNext() == '\'') {
                     value.append('\'');
                     pos += 2;
                 } else {
@@ -295,8 +299,8 @@ final class SqlLexer {
         throw new IllegalArgumentException("Unterminated string literal at offset " + start + ".");
     }
 
-    private char peek(int delta) {
-        int index = pos + delta;
+    private char peekNext() {
+        int index = pos + 1;
         return index < length ? sql.charAt(index) : '\0';
     }
 

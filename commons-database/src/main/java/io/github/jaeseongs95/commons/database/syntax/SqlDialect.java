@@ -76,7 +76,7 @@ public interface SqlDialect extends JdbcDialect {
      * @param offset the offset placeholder or literal
      * @throws IllegalArgumentException if either argument is {@code null} or {@code "?"}
      */
-    static void rejectPositional(String limit, String offset) {
+    static void rejectPositional(@Nullable String limit, @Nullable String offset) {
         if (limit == null || offset == null) {
             throw new IllegalArgumentException("limit and offset must not be null.");
         }
@@ -177,7 +177,7 @@ public interface SqlDialect extends JdbcDialect {
      * @throws IllegalArgumentException if {@code isoTimestamp} is {@code null}, malformed, or
      *     invalid on the calendar
      */
-    static @Untainted String validateIsoTimestamp(@Untainted String isoTimestamp) {
+    static @Untainted String validateIsoTimestamp(@Nullable @Untainted String isoTimestamp) {
         if (isoTimestamp == null || !matchesIsoTimestampFormat(isoTimestamp)) {
             throw new IllegalArgumentException("Invalid ANSI timestamp literal.");
         }
@@ -233,6 +233,35 @@ public interface SqlDialect extends JdbcDialect {
             sink.text(" FETCH FIRST ");
             emitLimit.run();
             sink.text(" ROWS ONLY");
+        }
+    }
+
+    /**
+     * Emits {@code LIMIT <limit|maxLimit> [OFFSET <offset>]} pagination for dialects where
+     * {@code LIMIT} precedes {@code OFFSET} and an unbounded offset requires an explicit maximum
+     * row count.
+     *
+     * @param sink the SQL fragment sink
+     * @param emitOffset optional callback that emits the row offset expression, or {@code null}
+     * @param emitLimit optional callback that emits the row limit expression, or {@code null}
+     * @param maxLimit fixed upper-bound row count emitted when only {@code emitOffset} is provided
+     * @throws NullPointerException if {@code sink} or {@code maxLimit} is {@code null}
+     */
+    static void emitLimitOffsetPagination(SqlFragmentSink sink, @Nullable Runnable emitOffset, @Nullable Runnable emitLimit, @Untainted String maxLimit) {
+        Objects.requireNonNull(sink, "sink");
+        Objects.requireNonNull(maxLimit, "maxLimit");
+        if (emitLimit == null && emitOffset == null) {
+            return;
+        }
+        sink.text(" LIMIT ");
+        if (emitLimit != null) {
+            emitLimit.run();
+        } else {
+            sink.text(maxLimit);
+        }
+        if (emitOffset != null) {
+            sink.text(" OFFSET ");
+            emitOffset.run();
         }
     }
 

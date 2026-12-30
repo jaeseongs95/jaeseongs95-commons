@@ -35,17 +35,21 @@ class EncryptedRecordsAccessTest {
         beans.addBean("sealer", new TestSealer());
         EncryptedRecords records = new EncryptedRecords(beans.getBeanProvider(SecretSealer.class), ContentColumnCodec.asWritten());
         Row row = new Row("a", "plain");
+        Row other = new Row("b", "other");
 
         assertEquals(row, records.open(records.seal(row, Row.class), Row.class));
+        assertEquals(other, records.open(records.seal(other, Row.class), Row.class));
     }
 
     @Test
     void anUnencryptedRecordThatIsNotPublicIsAccessibleForColumnsSealAndOpen() {
         EncryptedRecords records = new EncryptedRecords(new StaticListableBeanFactory().getBeanProvider(SecretSealer.class), ContentColumnCodec.asWritten());
         UnencryptedRow row = new UnencryptedRow("a", "Alice");
+        UnencryptedRow other = new UnencryptedRow("b", "Bob");
 
         assertSame(row, records.seal(row, UnencryptedRow.class));
         assertSame(row, records.open(row, UnencryptedRow.class));
         assertEquals(Map.of("id", "a", "display_name", "Alice"), records.columns(row));
+        assertEquals(Map.of("id", "b", "display_name", "Bob"), records.columns(other));
     }
 }

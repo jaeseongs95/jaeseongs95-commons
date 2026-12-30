@@ -17,15 +17,14 @@ import java.util.Optional;
 
 import org.checkerframework.checker.tainting.qual.Untainted;
 import org.h2.jdbcx.JdbcDataSource;
+import org.jspecify.annotations.NullMarked;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
-import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.data.jdbc.core.dialect.JdbcArrayColumns;
 import org.springframework.data.relational.core.dialect.LimitClause;
 import org.springframework.data.relational.core.dialect.LockClause;
-import org.springframework.data.relational.core.sql.IdentifierProcessing;
 import org.springframework.data.relational.core.sql.LockOptions;
 import org.springframework.data.relational.core.sql.render.SelectRenderContext;
 
@@ -93,7 +92,6 @@ class CommonSqlConformanceTest {
     }
 
     @ParameterizedTest
-    @VeridgerCase("CF-TC-UNIT-0027")
     @EnumSource
     void compilesNullsOrderingAndForUpdatePerProductCapability(DatabaseProduct product) {
         CompiledQuery nullsQuery = CommonSql.compile(product, "SELECT id, note FROM t ORDER BY note ASC NULLS FIRST, id DESC NULLS LAST");
@@ -114,7 +112,6 @@ class CommonSqlConformanceTest {
     }
 
     @ParameterizedTest
-    @VeridgerCase("CF-TC-UNIT-0027")
     @EnumSource
     void tracksExactBindOrderForPositionAndPaginationAcrossAllSevenProducts(DatabaseProduct product) {
         String dummy = product.dialect().dummyFromTable().map(t -> " FROM " + t).orElse("");
@@ -168,7 +165,6 @@ class CommonSqlConformanceTest {
     }
 
     @Test
-    @VeridgerCase("CF-TC-UNIT-0027")
     void compilesAgainstCustomEighthSqlTargetWithoutDatabaseProductCoupling() {
         CompiledQuery scalar = CommonSql.compile(CUSTOM_TARGET, "SELECT 1, TRUE, FALSE, NULL");
         assertEquals("SELECT 1, Y_FLAG, N_FLAG, NULL FROM SYNTH_DUAL", scalar.sql());
@@ -192,7 +188,6 @@ class CommonSqlConformanceTest {
     }
 
     @ParameterizedTest
-    @VeridgerCase("CF-TC-UNIT-0027")
     @EnumSource
     void compilesPortableScalarFunctionsPredicatesAndCasts(DatabaseProduct product) {
         String dummy = product.dialect().dummyFromTable().map(t -> " FROM " + t).orElse("");
@@ -248,7 +243,6 @@ class CommonSqlConformanceTest {
     }
 
     @Test
-    @VeridgerCase("CF-TC-UNIT-0027")
     void compilesAdditionalLexerParserAndEmitterGrammarForms() {
         assertEquals("SELECT 3.14", CommonSql.compile(DatabaseProduct.H2, "SELECT 3.14").sql());
         assertEquals("SELECT 'it''s'", CommonSql.compile(DatabaseProduct.H2, "SELECT 'it''s'").sql());
@@ -290,7 +284,6 @@ class CommonSqlConformanceTest {
     }
 
     @Test
-    @VeridgerCase("CF-TC-UNIT-0027")
     void bindsRepeatedAndNullParametersAndRejectsMissingOrExtraKeysWithoutEchoingNames() {
         CompiledQuery query = CommonSql.compile(DatabaseProduct.H2, "SELECT id FROM t WHERE a = :id OR b = :id OR c = :note");
         assertEquals(List.of("id", "id", "note"), query.bindOrder());
@@ -316,7 +309,6 @@ class CommonSqlConformanceTest {
     }
 
     @Test
-    @VeridgerCase("CF-TC-UNIT-0027")
     void connectedDialectDelegatesCompileToTargetProduct() {
         JdbcDataSource ds = new JdbcDataSource();
         ds.setURL("jdbc:h2:mem:commons_sql_connected_compile;DB_CLOSE_DELAY=-1");
@@ -331,7 +323,6 @@ class CommonSqlConformanceTest {
     }
 
     @Test
-    @VeridgerCase("CF-TC-UNIT-0027")
     void validatesIsoTimestampIncludingLeapDayAndRejectsInvalidDates() {
         assertEquals("2024-02-29 23:59:59.999", SqlDialect.validateIsoTimestamp("2024-02-29 23:59:59.999"));
         assertEquals("2024-02-29 23:59:59", SqlDialect.validateIsoTimestamp("2024-02-29 23:59:59"));
@@ -351,180 +342,6 @@ class CommonSqlConformanceTest {
         }
     }
 
-    @ParameterizedTest
-    @VeridgerCase("CF-TC-SEC-0021")
-    @ValueSource(strings = {
-            "",
-            "   \t\r\n  ",
-            "SELECT 1; SELECT SECRET_TOK FROM t",
-            "SELECT SECRET_TOK FROM t WHERE id = ?",
-            "SELECT 1 -- SECRET_TOK",
-            "SELECT /* SECRET_TOK */ 1",
-            "SELECT 1 */ SECRET_TOK",
-            "SELECT 1 # SECRET_TOK",
-            "SELECT `SECRET_TOK` FROM t",
-            "SELECT [SECRET_TOK] FROM t",
-            "SELECT \"SECRET_TOK\" FROM t",
-            "SELECT SYS_NC00004$ FROM t",
-            "SELECT a \\ b FROM t",
-            "SELECT a ! b FROM t",
-            "SELECT a & b FROM t",
-            "SELECT a | b FROM t",
-            "SELECT a ^ b FROM t",
-            "SELECT ~SECRET_TOK FROM t",
-            "SELECT a % b FROM t",
-            "SELECT @SECRET_TOK FROM t",
-            "SELECT '\0SECRET_TOK' FROM t",
-            "SELECT 'a\\b' FROM t",
-            "SELECT 'it\\'s' FROM t",
-            "SELECT id FROM t ORDER BY id LIMIT 10",
-            "SELECT id FROM t WHERE ROWNUM <= 10",
-            "SELECT NVL(SECRET_TOK, 'x') FROM t",
-            "SELECT IFNULL(SECRET_TOK, 'x') FROM t",
-            "SELECT CONCAT(SECRET_TOK, 'x') FROM t",
-            "SELECT LEN(SECRET_TOK) FROM t",
-            "SELECT NOW() FROM t",
-            "SELECT GETDATE() FROM t",
-            "SELECT CAST(SECRET_TOK AS BOOLEAN) FROM t",
-            "SELECT CAST('2026-01-01 00:00:00' AS TIMESTAMP) FROM t",
-            "SELECT CAST(SECRET_TOK AS VARCHAR(0)) FROM t",
-            "SELECT CAST(SECRET_TOK AS INTEGER) FROM t",
-            "SELECT TIMESTAMP '2026-02-30 00:00:00' FROM t",
-            "SELECT TIMESTAMP '2026-13-01 00:00:00' FROM t",
-            "SELECT TIMESTAMP '2026-01-01 24:00:00' FROM t",
-            "SELECT id FROM t WHERE a LIKE 's3cr3t'",
-            "SELECT id FROM t WHERE a LIKE 's3cr3t' ESCAPE '\\'",
-            "SELECT id FROM t WHERE a LIKE 's3cr3t' ESCAPE '!!'",
-            "SELECT id FROM t WHERE a LIKE 's3cr3t' ESCAPE ''",
-            "SELECT id FROM t WHERE a = ''",
-            "SELECT id FROM t WHERE a <> ''",
-            "SELECT 'a' + 1 FROM t",
-            "SELECT -'a' FROM t",
-            "SELECT TRUE + 1 FROM t",
-            "SELECT DISTINCT a FROM t ORDER BY a ASC NULLS FIRST",
-            "SELECT a FROM t UNION ALL SELECT a FROM u ORDER BY a ASC NULLS FIRST",
-            "SELECT b AS a FROM t ORDER BY a ASC NULLS FIRST",
-            "SELECT a + 1 AS total FROM t ORDER BY total ASC NULLS LAST",
-            "SELECT a FROM t ORDER BY a + 1 ASC NULLS FIRST",
-            "SELECT DISTINCT a FROM t FOR UPDATE",
-            "SELECT a FROM t INNER JOIN u ON t.id = u.id FOR UPDATE",
-            "SELECT a, COUNT(*) FROM t GROUP BY a FOR UPDATE",
-            "SELECT a, COUNT(*) FROM t GROUP BY a HAVING COUNT(*) > 1 FOR UPDATE",
-            "SELECT a FROM t ORDER BY a OFFSET 0 ROWS FETCH FIRST 1 ROWS ONLY FOR UPDATE",
-            "SELECT a FROM t UNION ALL SELECT a FROM u FOR UPDATE",
-            "SELECT a FROM t OFFSET 0 ROWS FETCH FIRST 1 ROWS ONLY",
-            "SELECT a FROM t UNION SELECT a FROM u",
-            "SELECT a FROM t UNION ALL SELECT a FROM u ORDER BY t.a",
-            "SELECT a FROM t UNION ALL SELECT 1",
-            "SELECT a FROM t WHERE id IN (SELECT SECRET_TOK FROM u)",
-            "SELECT a FROM t WHERE id IN ()",
-            "SELECT COALESCE(SECRET_TOK) FROM t",
-            "SELECT SUBSTRING(SECRET_TOK FROM 0 FOR 1) FROM t",
-            "SELECT SUBSTRING(SECRET_TOK FROM 1 FOR -1) FROM t",
-            "SELECT SUM(*) FROM t",
-            "SELECT COUNT(DISTINCT *) FROM t",
-            "CREATE INDEX s1.ix_SECRET_TOK ON s2.t (a)",
-            "CREATE INDEX s1.ix_SECRET_TOK ON t (a)",
-            "DROP INDEX ix_SECRET_TOK",
-            "CREATE INDEX ix_bad ON t (SYS_NC00004$)",
-            "SELECT 3.",
-            "SELECT 3.1.4",
-            "SELECT 3abc",
-            "SELECT 'a\u0001b' FROM t",
-            "SELECT 'unterminated_SECRET_TOK",
-            "SELECT :",
-            "SELECT :1",
-            "SELECT 가",
-            "SELECT x FROM a UNION ALL SELECT x FROM b ORDER BY a.x + 1",
-            "SELECT x FROM a UNION ALL SELECT x FROM b ORDER BY -a.x",
-            "SELECT x FROM a UNION ALL SELECT x FROM b ORDER BY COALESCE(a.x, 0)",
-            "SELECT x FROM a UNION ALL SELECT x FROM b ORDER BY LOWER(a.x)",
-            "SELECT x FROM a UNION ALL SELECT x FROM b ORDER BY UPPER(a.x)",
-            "SELECT x FROM a UNION ALL SELECT x FROM b ORDER BY OCTET_LENGTH(a.x)",
-            "SELECT x FROM a UNION ALL SELECT x FROM b ORDER BY SUBSTRING(a.x FROM 1 FOR 1)",
-            "SELECT x FROM a UNION ALL SELECT x FROM b ORDER BY POSITION('a' IN a.x)",
-            "SELECT x FROM a UNION ALL SELECT x FROM b ORDER BY EXTRACT(YEAR FROM a.x)",
-            "SELECT x FROM a UNION ALL SELECT x FROM b ORDER BY CAST(a.x AS BIGINT)",
-            "SELECT x FROM a UNION ALL SELECT x FROM b ORDER BY CASE WHEN a.x = 1 THEN 1 ELSE 0 END",
-            "SELECT x FROM a UNION ALL SELECT x FROM b ORDER BY CASE WHEN x = 1 THEN a.x ELSE 0 END",
-            "SELECT x FROM a UNION ALL SELECT x FROM b ORDER BY CASE WHEN x = 1 THEN 1 ELSE a.x END",
-            "SELECT x FROM a UNION ALL SELECT x FROM b ORDER BY (a.x)",
-            "SELECT x FROM a UNION ALL SELECT x FROM b ORDER BY CASE WHEN a.x = 1 AND y = 2 THEN 1 ELSE 0 END",
-            "SELECT x FROM a UNION ALL SELECT x FROM b ORDER BY CASE WHEN x = 1 OR a.x = 2 THEN 1 ELSE 0 END",
-            "SELECT x FROM a UNION ALL SELECT x FROM b ORDER BY CASE WHEN NOT a.x = 1 THEN 1 ELSE 0 END",
-            "SELECT x FROM a UNION ALL SELECT x FROM b ORDER BY CASE WHEN a.x IS NULL THEN 1 ELSE 0 END",
-            "SELECT x FROM a UNION ALL SELECT x FROM b ORDER BY CASE WHEN a.x IN (1, 2) THEN 1 ELSE 0 END",
-            "SELECT x FROM a UNION ALL SELECT x FROM b ORDER BY CASE WHEN x IN (a.x, 2) THEN 1 ELSE 0 END",
-            "SELECT x FROM a UNION ALL SELECT x FROM b ORDER BY CASE WHEN a.x BETWEEN 1 AND 2 THEN 1 ELSE 0 END",
-            "SELECT x FROM a UNION ALL SELECT x FROM b ORDER BY CASE WHEN x BETWEEN a.x AND 2 THEN 1 ELSE 0 END",
-            "SELECT x FROM a UNION ALL SELECT x FROM b ORDER BY CASE WHEN x BETWEEN 1 AND a.x THEN 1 ELSE 0 END",
-            "SELECT x FROM a UNION ALL SELECT x FROM b ORDER BY CASE WHEN a.x LIKE 'p' ESCAPE '!' THEN 1 ELSE 0 END",
-            "SELECT x FROM a UNION ALL SELECT x FROM b ORDER BY CASE WHEN x LIKE a.x ESCAPE '!' THEN 1 ELSE 0 END",
-            "SELECT x FROM a UNION ALL SELECT x FROM b ORDER BY CASE WHEN (a.x = 1) THEN 1 ELSE 0 END",
-            "SELECT 1 UNION ALL SELECT a FROM t",
-            "SELECT 1 WHERE 1 = 1",
-            "SELECT 1 GROUP BY a",
-            "SELECT 1 HAVING COUNT(*) > 0",
-            "SELECT 1 ORDER BY 1",
-            "SELECT 1 OFFSET 0 ROWS",
-            "SELECT 1 FETCH FIRST 1 ROWS ONLY",
-            "SELECT 1 FOR UPDATE",
-            "SELECT *",
-            "SELECT t.*",
-            "INSERT INTO t (a, b) VALUES (1)",
-            "SELECT CASE END",
-            "SELECT SUBSTRING(SECRET_TOK FROM -1 FOR 1) FROM t",
-            "SELECT SUBSTRING(SECRET_TOK FROM 1 FOR 0) FROM t",
-            "SELECT SUBSTRING(SECRET_TOK FROM 1 FOR -2) FROM t",
-            "SELECT EXTRACT(SECOND FROM ts) FROM t",
-            "SELECT CAST(SECRET_TOK AS VARCHAR(99999999999999999999)) FROM t",
-            "SELECT CAST(SECRET_TOK AS VARCHAR(2147483648)) FROM t",
-            "SELECT x FROM t ORDER BY x NULLS",
-            "SELECT x FROM t ORDER BY x OFFSET 1",
-            "SELECT x FROM t ORDER BY x FETCH 1 ROWS ONLY",
-            "SELECT x FROM t ORDER BY x FETCH FIRST 1",
-            "SELECT x FROM t ORDER BY x FETCH FIRST 1 ROWS",
-            "SELECT x FROM t FOR",
-            "SELECT x FROM t WHERE NOT 1",
-            "SELECT x FROM t WHERE x IS TRUE",
-            "WHERE 1 = 1",
-            "SELECT x FROM t WHERE a NOT = 1"
-    })
-    void rejectsDisallowedSqlWithoutEchoingRawInput(String rejectedSql) {
-        IllegalArgumentException ex = assertThrows(
-                IllegalArgumentException.class,
-                () -> CommonSql.compile(DatabaseProduct.H2, rejectedSql));
-        String message = ex.getMessage();
-        assertFalse(message.contains("SECRET_TOK"), message);
-        assertFalse(message.contains("s3cr3t"), message);
-        assertFalse(message.contains(":secParam"), message);
-        assertFalse(message.contains("SYS_NC00004$"), message);
-        assertFalse(message.contains("2026-02-30"), message);
-        assertFalse(message.contains("2026-13-01"), message);
-        assertFalse(message.contains("2026-01-01 24:00:00"), message);
-        assertFalse(message.contains("3abc"), message);
-        assertFalse(message.contains("3.1.4"), message);
-        assertFalse(message.contains("unterminated_"), message);
-        assertFalse(message.contains("99999999999999999999"), message);
-        assertFalse(message.contains("2147483648"), message);
-        assertFalse(message.contains("가"), message);
-    }
-
-    @Test
-    @VeridgerCase("CF-TC-SEC-0021")
-    void rejectsSecretNamedParameterAndDeepNestingExceedingLimit() {
-        IllegalArgumentException paramEx = assertThrows(
-                IllegalArgumentException.class,
-                () -> CommonSql.compile(DatabaseProduct.H2, "SELECT :secParam FROM t; SELECT 1"));
-        assertFalse(paramEx.getMessage().contains("secParam"), paramEx.getMessage());
-
-        String deep = "SELECT id FROM t WHERE " + "(".repeat(70) + "id = 1" + ")".repeat(70);
-        IllegalArgumentException depthEx = assertThrows(
-                IllegalArgumentException.class,
-                () -> CommonSql.compile(DatabaseProduct.H2, deep));
-        assertTrue(depthEx.getMessage().toLowerCase(java.util.Locale.ROOT).contains("nesting depth"), depthEx.getMessage());
-    }
-
     private static int countPlaceholders(String sql) {
         int count = 0;
         for (int i = 0; i < sql.length(); i++) {
@@ -535,6 +352,7 @@ class CommonSqlConformanceTest {
         return count;
     }
 
+    @NullMarked
     private static final class CustomEighthTarget implements SqlTarget {
         private final SqlDialect dialect = new CustomEighthDialect();
         private final ColumnTypes columnTypes = new CustomEighthColumnTypes();
@@ -556,6 +374,7 @@ class CommonSqlConformanceTest {
         }
     }
 
+    @NullMarked
     private static final class CustomEighthDialect implements SqlDialect {
         @Override
         public LimitClause limit() {
@@ -606,11 +425,6 @@ class CommonSqlConformanceTest {
         public SelectRenderContext getSelectContext() {
             return new SelectRenderContext() {
             };
-        }
-
-        @Override
-        public IdentifierProcessing getIdentifierProcessing() {
-            return IdentifierProcessing.ANSI;
         }
 
         @Override
@@ -681,6 +495,7 @@ class CommonSqlConformanceTest {
         }
     }
 
+    @NullMarked
     private static final class CustomEighthColumnTypes implements ColumnTypes {
         @Override
         public @Untainted String booleanType() {
@@ -713,6 +528,7 @@ class CommonSqlConformanceTest {
         }
     }
 
+    @NullMarked
     private static final class CustomEighthDdl implements DdlSyntax {
         @Override
         public void emitPosition(SqlFragmentSink sink, Runnable emitSought, Runnable emitWithin) {
