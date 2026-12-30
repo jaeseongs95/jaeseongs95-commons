@@ -4,6 +4,7 @@
 package io.github.jaeseongs95.commons.migration;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -543,5 +544,19 @@ class HistoryMigratorTest {
                 """);
         assertEquals(1, run(List.of(unqualified), _ -> { }));
         assertEquals(List.of("1 ok"), texts("SELECT id || ' ' || note FROM plain_unqualified"));
+    }
+
+    @Test
+    @VeridgerCase("CF-TC-MIG-0006")
+    void ambiguousCreateIndexQualificationFailsWithoutEchoingRawSql() {
+        MigrationScript ambiguous = script("CREATE TABLE app.t (id INTEGER); CREATE INDEX s1.ix ON t (id);");
+        MigrationException failure = assertThrows(MigrationException.class, () -> run(List.of(ambiguous), _ -> { }));
+        assertEquals(MigrationCode.FAILED, failure.code());
+        String message = failure.getMessage();
+        assertTrue(message.contains(ambiguous.file()), message);
+        assertFalse(message.contains("s1.ix"), message);
+        assertFalse(message.contains("CREATE INDEX"), message);
+        assertEquals(List.of(), attempts());
+        assertEquals(List.of(), madeTables());
     }
 }

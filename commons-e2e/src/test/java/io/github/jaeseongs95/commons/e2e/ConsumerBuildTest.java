@@ -85,6 +85,14 @@ class ConsumerBuildTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-E2E-0008")
+    void indexDdlAndCommonSqlWorkFromThePublishedModules() throws IOException, URISyntaxException {
+        List<String> output = lines(build("database-migration", "run"));
+
+        assertThat(output).contains("e2e.index.created=true", "e2e.index.dropped=true", "e2e.commonSql.body=migrated");
+    }
+
+    @Test
     @VeridgerCase("CF-TC-E2E-0005")
     void aSpringBootApplicationSendsSecurityHeadersAndRefusesALargeBody() throws IOException, URISyntaxException {
         List<String> output = lines(build("spring-server", "run"));

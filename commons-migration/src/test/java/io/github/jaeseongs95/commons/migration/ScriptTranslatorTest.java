@@ -4,6 +4,7 @@
 package io.github.jaeseongs95.commons.migration;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import java.util.List;
 import java.util.Set;
@@ -13,6 +14,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import io.github.jaeseongs95.commons.database.DatabaseProduct;
 import io.github.jaeseongs95.commons.test.VeridgerCase;
@@ -206,5 +208,50 @@ class ScriptTranslatorTest {
                 translator(DatabaseProduct.ORACLE).translate("SELECT POSITION('''' IN col) FROM t;"));
         assertEquals("SELECT CHARINDEX('it''s', col) FROM t;",
                 translator(DatabaseProduct.SQLSERVER).translate("SELECT POSITION('it''s' IN col) FROM t;"));
+    }
+
+    @ParameterizedTest
+    @EnumSource(names = {"POSTGRESQL", "MYSQL", "MARIADB", "SQLSERVER"})
+    @VeridgerCase("CF-TC-MIG-0006")
+    void createIndexDropsIndexSchemaPrefixForProductsThatScopeIndexesToTables(DatabaseProduct product) {
+        ScriptTranslator t = translator(product);
+        assertEquals("CREATE INDEX ix ON app.t (a);", t.translate("CREATE INDEX app.ix ON app.t (a);"));
+        assertEquals("CREATE INDEX ix ON app.t (a, b DESC);", t.translate("CREATE INDEX ix ON app.t (a ASC, b DESC);"));
+        assertEquals("CREATE UNIQUE INDEX ux ON app.t (a, b DESC);", t.translate("CREATE UNIQUE INDEX APP.ux ON app.t (a ASC, b DESC);"));
+        assertEquals("CREATE INDEX ix ON t (a, b DESC);", t.translate("CREATE INDEX ix ON t (a, b DESC);"));
+    }
+
+    @ParameterizedTest
+    @EnumSource(names = {"ORACLE", "DB2", "H2"})
+    @VeridgerCase("CF-TC-MIG-0006")
+    void createIndexKeepsIndexSchemaPrefixForProductsThatQualifyIndexes(DatabaseProduct product) {
+        ScriptTranslator t = translator(product);
+        assertEquals("CREATE INDEX app.ix ON app.t (a);", t.translate("CREATE INDEX ix ON app.t (a);"));
+        assertEquals("CREATE INDEX app.ix ON app.t (a, b DESC);", t.translate("CREATE INDEX app.ix ON app.t (a ASC, b DESC);"));
+        assertEquals("CREATE UNIQUE INDEX app.ux ON app.t (a, b DESC);", t.translate("CREATE UNIQUE INDEX APP.ux ON app.t (a ASC, b DESC);"));
+        assertEquals("CREATE INDEX ix ON t (a, b DESC);", t.translate("CREATE INDEX ix ON t (a, b DESC);"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "CREATE INDEX s1.ix ON s2.t (a);",
+            "CREATE INDEX s1.ix ON t (a);"})
+    @VeridgerCase("CF-TC-MIG-0006")
+    void createIndexRejectsMismatchedOrIndexOnlySchemaQualification(@Untainted String sql) {
+        assertThrows(IllegalArgumentException.class, () -> translator(DatabaseProduct.POSTGRESQL).translate(sql));
+        assertThrows(IllegalArgumentException.class, () -> translator(DatabaseProduct.ORACLE).translate(sql));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "CREATE INDEX ix ON t (LOWER(name));",
+            "CREATE INDEX ix ON t (a) WHERE active = 1;",
+            "CREATE INDEX ix ON t (a) INCLUDE (b);",
+            "CREATE INDEX \"ix\" ON t (a);"})
+    @VeridgerCase("CF-TC-MIG-0006")
+    void vendorAndExpressionCreateIndexStatementsAreLeftUntouched(@Untainted String sql) {
+        assertEquals(sql, translator(DatabaseProduct.POSTGRESQL).translate(sql));
+        assertEquals(sql, translator(DatabaseProduct.ORACLE).translate(sql));
+        assertEquals(sql, translator(DatabaseProduct.SQLSERVER).translate(sql));
     }
 }

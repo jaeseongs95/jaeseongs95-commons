@@ -5,15 +5,23 @@ package e2e;
 
 import java.sql.Connection;
 import java.sql.DriverManager;
+import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
 import java.time.Clock;
+import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
+import io.github.jaeseongs95.commons.database.DatabaseProduct;
+import io.github.jaeseongs95.commons.database.query.CommonSql;
+import io.github.jaeseongs95.commons.database.query.CompiledQuery;
+import io.github.jaeseongs95.commons.database.syntax.DdlSyntax;
 import io.github.jaeseongs95.commons.migration.HistoryMigrator;
 import io.github.jaeseongs95.commons.migration.MigrationScript;
 import io.github.jaeseongs95.commons.migration.MigrationTarget;
+import io.github.jaeseongs95.commons.migration.SchemaMetadata;
 
 public final class Main {
     public static void main(String[] args) throws SQLException {
@@ -33,6 +41,33 @@ public final class Main {
                     note.next();
                     System.out.println("e2e.note=" + note.getString(1));
                 }
+
+                DdlSyntax ddl = DatabaseProduct.H2.ddl();
+                DdlSyntax.IndexDefinition index = new DdlSyntax.IndexDefinition(
+                        "app", "note", "note_body_ix",
+                        List.of(new DdlSyntax.IndexColumn("body", DdlSyntax.SortDirection.DESC)),
+                        false);
+                statement.execute(ddl.createIndex(index));
+                SchemaMetadata metadata = new SchemaMetadata(connection, "app", ddl);
+                boolean created = metadata.hasIndex("note", "note_body_ix");
+                System.out.println("e2e.index.created=" + created);
+
+                CompiledQuery query = CommonSql.compile(DatabaseProduct.H2,
+                        "SELECT id, body FROM app.note WHERE id = :id ORDER BY id ASC");
+                Object[] parameters = query.bind(Map.of("id", 1L));
+                try (PreparedStatement prepared = connection.prepareStatement(query.sql())) {
+                    for (int i = 0; i < parameters.length; i++) {
+                        prepared.setObject(i + 1, parameters[i]);
+                    }
+                    try (ResultSet found = prepared.executeQuery()) {
+                        found.next();
+                        System.out.println("e2e.commonSql.body=" + found.getString(2));
+                    }
+                }
+
+                statement.execute(ddl.dropIndex(new DdlSyntax.IndexRef("app", "note", "note_body_ix")));
+                boolean dropped = !metadata.hasIndex("note", "note_body_ix");
+                System.out.println("e2e.index.dropped=" + dropped);
             }
         }
     }

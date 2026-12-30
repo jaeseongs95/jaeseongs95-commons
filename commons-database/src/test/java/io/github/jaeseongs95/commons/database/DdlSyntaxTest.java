@@ -170,7 +170,7 @@ class DdlSyntaxTest {
             "H2|OCTET_LENGTH(x)|SUBSTRING(x FROM 2 FOR 3)|POSITION('/' IN x)",
             "POSTGRESQL|OCTET_LENGTH(x)|SUBSTRING(x FROM 2 FOR 3)|POSITION('/' IN x)",
             "ORACLE|LENGTHB(x)|SUBSTR(x, 2, 3)|INSTR(x, '/')",
-            "DB2|OCTET_LENGTH(x)|SUBSTRING(x FROM 2 FOR 3)|POSITION('/' IN x)",
+            "DB2|OCTET_LENGTH(x)|SUBSTRING(x, 2, 3, CODEUNITS32)|POSITION('/' IN x USING CODEUNITS32)",
             "SQLSERVER|DATALENGTH(x)|SUBSTRING(x, 2, 3)|CHARINDEX('/', x)",
             "MARIADB|OCTET_LENGTH(x)|SUBSTRING(x FROM 2 FOR 3)|POSITION('/' IN x)",
             "MYSQL|OCTET_LENGTH(x)|SUBSTRING(x FROM 2 FOR 3)|POSITION('/' IN x)"})
@@ -318,5 +318,189 @@ class DdlSyntaxTest {
         boolean expectedMeta = product == DatabaseProduct.DB2 || product == DatabaseProduct.SQLSERVER
                 || product == DatabaseProduct.MARIADB || product == DatabaseProduct.MYSQL || product == DatabaseProduct.ORACLE;
         assertEquals(expectedMeta, product.ddl().needsColumnMetadataForSetNotNull());
+    }
+
+    @ParameterizedTest
+    @VeridgerCase("CF-TC-UNIT-0026")
+    @EnumSource
+    void createsIndexesFollowingEachProductsSchemaQualificationRule(DatabaseProduct product) {
+        boolean qualifiesIndex = product == DatabaseProduct.H2
+                || product == DatabaseProduct.ORACLE
+                || product == DatabaseProduct.DB2;
+        List<DdlSyntax.IndexColumn> columns = List.of(
+                new DdlSyntax.IndexColumn("col_a"),
+                new DdlSyntax.IndexColumn("col_b", DdlSyntax.SortDirection.DESC));
+
+        DdlSyntax.IndexDefinition qualifiedPlain = new DdlSyntax.IndexDefinition("app", "orders", "ix_orders", columns, false);
+        DdlSyntax.IndexDefinition qualifiedUnique = new DdlSyntax.IndexDefinition("app", "orders", "uq_orders", columns, true);
+        DdlSyntax.IndexDefinition unqualifiedPlain = new DdlSyntax.IndexDefinition(null, "orders", "ix_orders", columns, false);
+        DdlSyntax.IndexDefinition unqualifiedUnique = new DdlSyntax.IndexDefinition(null, "orders", "uq_orders", List.of(new DdlSyntax.IndexColumn("col_a")), true);
+
+        String expectedQualifiedPlain = qualifiesIndex
+                ? "CREATE INDEX app.ix_orders ON app.orders (col_a, col_b DESC)"
+                : "CREATE INDEX ix_orders ON app.orders (col_a, col_b DESC)";
+        String expectedQualifiedUnique = qualifiesIndex
+                ? "CREATE UNIQUE INDEX app.uq_orders ON app.orders (col_a, col_b DESC)"
+                : "CREATE UNIQUE INDEX uq_orders ON app.orders (col_a, col_b DESC)";
+        String expectedUnqualifiedPlain = "CREATE INDEX ix_orders ON orders (col_a, col_b DESC)";
+        String expectedUnqualifiedUnique = "CREATE UNIQUE INDEX uq_orders ON orders (col_a)";
+
+        DdlSyntax ddl = product.ddl();
+        List<String> emitted = List.of(
+                ddl.createIndex(qualifiedPlain),
+                ddl.createIndex(qualifiedUnique),
+                ddl.createIndex(unqualifiedPlain),
+                ddl.createIndex(unqualifiedUnique));
+        assertEquals(List.of(expectedQualifiedPlain, expectedQualifiedUnique, expectedUnqualifiedPlain, expectedUnqualifiedUnique), emitted);
+        for (String sql : emitted) {
+            assertFalse(sql.contains("NULLS"), sql);
+            assertFalse(sql.contains("INCLUDE"), sql);
+            assertFalse(sql.contains("WHERE"), sql);
+            assertFalse(sql.contains("IF EXISTS"), sql);
+            assertFalse(sql.contains("IF NOT EXISTS"), sql);
+        }
+    }
+
+    @Test
+    @VeridgerCase("CF-TC-UNIT-0026")
+    void customEighthDdlSyntaxUsesDefaultCreateIndexAndDropIndex() {
+        DdlSyntax custom = new CustomDdlSyntax();
+        DdlSyntax.IndexDefinition def = new DdlSyntax.IndexDefinition(
+                "custom_schema",
+                "custom_tbl",
+                "ix_custom",
+                List.of(new DdlSyntax.IndexColumn("a", DdlSyntax.SortDirection.ASC), new DdlSyntax.IndexColumn("b", DdlSyntax.SortDirection.DESC)),
+                true);
+        assertEquals("CREATE UNIQUE INDEX custom_schema.ix_custom ON custom_schema.custom_tbl (a, b DESC)", custom.createIndex(def));
+        assertEquals("DROP INDEX custom_schema.ix_custom", custom.dropIndex(new DdlSyntax.IndexRef("custom_schema", "custom_tbl", "ix_custom")));
+        assertEquals("DROP INDEX ix_custom", custom.dropIndex(new DdlSyntax.IndexRef(null, "custom_tbl", "ix_custom")));
+        assertFalse(custom.escapesBackslashInStringLiterals());
+    }
+
+    @ParameterizedTest
+    @VeridgerCase("CF-TC-UNIT-0026")
+    @CsvSource(delimiter = '|', value = {
+            "H2 | DROP INDEX s.i | DROP INDEX i | DROP INDEX s.i",
+            "POSTGRESQL | DROP INDEX s.i | DROP INDEX i | DROP INDEX s.i",
+            "ORACLE | DROP INDEX s.i | DROP INDEX i | DROP INDEX s.i",
+            "DB2 | DROP INDEX s.i | DROP INDEX i | DROP INDEX s.i",
+            "SQLSERVER | DROP INDEX i ON s.t | DROP INDEX i ON t | DROP INDEX i ON s.t",
+            "MARIADB | DROP INDEX i ON s.t | DROP INDEX i ON t | DROP INDEX i ON s.t",
+            "MYSQL | DROP INDEX i ON s.t | DROP INDEX i ON t | DROP INDEX i ON s.t"})
+    void dropsIndexWithStructuredRefAndPreservesThreeArgCompatibility(
+            DatabaseProduct product,
+            String expectedWithSchema,
+            String expectedWithoutSchema,
+            String expectedThreeArg) {
+        DdlSyntax ddl = product.ddl();
+        assertEquals(expectedWithSchema, ddl.dropIndex(new DdlSyntax.IndexRef("s", "t", "i")));
+        assertEquals(expectedWithoutSchema, ddl.dropIndex(new DdlSyntax.IndexRef(null, "t", "i")));
+        assertEquals(expectedThreeArg, ddl.dropIndex("s", "t", "i"));
+    }
+
+    @Test
+    @VeridgerCase("CF-TC-UNIT-0026")
+    void validatesIndexRecordsWithoutEchoingRawInvalidIdentifiers() {
+        List<String> invalidIdentifiers = List.of("", " ", "1bad", "SYS_NC00004$", "bad-name", "bad.name", "\"quoted\"", "bad;drop", "한글");
+        List<DdlSyntax.IndexColumn> validColumns = List.of(new DdlSyntax.IndexColumn("col_a"));
+
+        for (String bad : invalidIdentifiers) {
+            IllegalArgumentException colEx = assertThrows(IllegalArgumentException.class, () -> new DdlSyntax.IndexColumn(bad));
+            IllegalArgumentException tblEx = assertThrows(IllegalArgumentException.class, () -> new DdlSyntax.IndexDefinition(null, bad, "ix_ok", validColumns, false));
+            IllegalArgumentException idxEx = assertThrows(IllegalArgumentException.class, () -> new DdlSyntax.IndexDefinition(null, "tbl_ok", bad, validColumns, false));
+            IllegalArgumentException schemaEx = assertThrows(IllegalArgumentException.class, () -> new DdlSyntax.IndexDefinition(bad, "tbl_ok", "ix_ok", validColumns, false));
+            IllegalArgumentException refSchemaEx = assertThrows(IllegalArgumentException.class, () -> new DdlSyntax.IndexRef(bad, "tbl_ok", "ix_ok"));
+            IllegalArgumentException refTableEx = assertThrows(IllegalArgumentException.class, () -> new DdlSyntax.IndexRef(null, bad, "ix_ok"));
+            IllegalArgumentException refNameEx = assertThrows(IllegalArgumentException.class, () -> new DdlSyntax.IndexRef(null, "tbl_ok", bad));
+
+            if (!bad.isBlank()) {
+                assertFalse(colEx.getMessage().contains(bad), colEx.getMessage());
+                assertFalse(tblEx.getMessage().contains(bad), tblEx.getMessage());
+                assertFalse(idxEx.getMessage().contains(bad), idxEx.getMessage());
+                assertFalse(schemaEx.getMessage().contains(bad), schemaEx.getMessage());
+                assertFalse(refSchemaEx.getMessage().contains(bad), refSchemaEx.getMessage());
+                assertFalse(refTableEx.getMessage().contains(bad), refTableEx.getMessage());
+                assertFalse(refNameEx.getMessage().contains(bad), refNameEx.getMessage());
+            }
+        }
+
+        assertThrows(IllegalArgumentException.class, () -> new DdlSyntax.IndexColumn(null));
+        assertThrows(IllegalArgumentException.class, () -> new DdlSyntax.IndexDefinition(null, null, "ix_ok", validColumns, false));
+        assertThrows(IllegalArgumentException.class, () -> new DdlSyntax.IndexDefinition(null, "tbl_ok", null, validColumns, false));
+        assertThrows(IllegalArgumentException.class, () -> new DdlSyntax.IndexRef(null, null, "ix_ok"));
+        assertThrows(IllegalArgumentException.class, () -> new DdlSyntax.IndexRef(null, "tbl_ok", null));
+        assertThrows(IllegalArgumentException.class, () -> new DdlSyntax.IndexDefinition(null, "tbl_ok", "ix_ok", List.of(), false));
+
+        IllegalArgumentException dupEx = assertThrows(IllegalArgumentException.class, () -> new DdlSyntax.IndexDefinition(
+                null,
+                "tbl_ok",
+                "ix_ok",
+                List.of(new DdlSyntax.IndexColumn("SecretCol"), new DdlSyntax.IndexColumn("secretcol", DdlSyntax.SortDirection.DESC)),
+                false));
+        assertFalse(dupEx.getMessage().toLowerCase(java.util.Locale.ROOT).contains("secretcol"), dupEx.getMessage());
+    }
+
+    @ParameterizedTest
+    @VeridgerCase("CF-TC-UNIT-0026")
+    @EnumSource
+    void reportsBackslashEscapingOnlyForMySqlAndMariaDb(DatabaseProduct product) {
+        boolean expected = product == DatabaseProduct.MYSQL || product == DatabaseProduct.MARIADB;
+        assertEquals(expected, product.ddl().escapesBackslashInStringLiterals());
+    }
+
+    @ParameterizedTest
+    @VeridgerCase("CF-TC-UNIT-0026")
+    @CsvSource(delimiter = '|', quoteCharacter = '"', value = {
+            "H2|OCTET_LENGTH(x)|POSITION(s IN w)|SUBSTRING(e FROM f FOR l)",
+            "POSTGRESQL|OCTET_LENGTH(CAST(x AS TEXT))|POSITION(s IN w)|SUBSTRING(e FROM f FOR l)",
+            "ORACLE|LENGTHB(x)|INSTR(w, s)|SUBSTR(e, f, l)",
+            "DB2|OCTET_LENGTH(CAST(x AS VARCHAR(32672)))|POSITION(s IN w USING CODEUNITS32)|SUBSTRING(e, f, l, CODEUNITS32)",
+            "SQLSERVER|DATALENGTH(CAST(x AS VARCHAR(MAX)))|CHARINDEX(s, w)|SUBSTRING(e, f, l)",
+            "MARIADB|OCTET_LENGTH(x)|POSITION(s IN w)|SUBSTRING(e FROM f FOR l)",
+            "MYSQL|OCTET_LENGTH(x)|POSITION(s IN w)|SUBSTRING(e FROM f FOR l)"})
+    void emitsTextFunctionsThroughSqlFragmentSink(
+            DatabaseProduct product,
+            String expectedOctetLength,
+            String expectedPosition,
+            String expectedSubstring) {
+        DdlSyntax ddl = product.ddl();
+
+        StringBuilder octetBuf = new StringBuilder();
+        ddl.emitOctetLength(fragment -> appendFragment(octetBuf, fragment), () -> octetBuf.append('x'));
+        assertEquals(expectedOctetLength, octetBuf.toString());
+
+        StringBuilder posBuf = new StringBuilder();
+        ddl.emitPosition(fragment -> appendFragment(posBuf, fragment), () -> posBuf.append('s'), () -> posBuf.append('w'));
+        assertEquals(expectedPosition, posBuf.toString());
+
+        StringBuilder subBuf = new StringBuilder();
+        ddl.emitSubstring(
+                fragment -> appendFragment(subBuf, fragment),
+                () -> subBuf.append('e'),
+                () -> subBuf.append('f'),
+                () -> subBuf.append('l'));
+        assertEquals(expectedSubstring, subBuf.toString());
+    }
+
+    private static io.github.jaeseongs95.commons.database.syntax.SqlFragmentSink appendFragment(StringBuilder buffer, String fragment) {
+        buffer.append(fragment);
+        return next -> appendFragment(buffer, next);
+    }
+
+    private static final class CustomDdlSyntax implements DdlSyntax {
+        @Override
+        public boolean ddlCommitsImmediately() {
+            return false;
+        }
+
+        @Override
+        public String checksQuery(String schema) {
+            return "SELECT 1 WHERE '" + schema + "' = ''";
+        }
+
+        @Override
+        public Optional<String> identityRestart(String table, String column, long next) {
+            return Optional.empty();
+        }
     }
 }
