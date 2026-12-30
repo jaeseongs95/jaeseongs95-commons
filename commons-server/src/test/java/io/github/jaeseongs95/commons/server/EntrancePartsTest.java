@@ -10,12 +10,14 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.Serial;
+import java.lang.reflect.Field;
 import java.lang.reflect.Proxy;
 import java.math.BigInteger;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.security.SecureRandom;
 import java.time.Clock;
+import java.time.DateTimeException;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneId;
@@ -24,6 +26,7 @@ import java.util.Arrays;
 import java.util.Base64;
 import java.util.HexFormat;
 import java.util.List;
+import java.util.Map;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -150,9 +153,15 @@ class EntrancePartsTest {
         assertTrue(limiter.tryAcquire("one-too-many"), "ended windows make room");
     }
 
+    private static int trackedKeys(AttemptLimiter limiter) throws ReflectiveOperationException {
+        Field field = AttemptLimiter.class.getDeclaredField("windows");
+        field.setAccessible(true);
+        return ((Map<?, ?>) field.get(limiter)).size();
+    }
+
     @Test
     @VeridgerCase("CF-TC-SEC-0017")
-    void saturatedLimiterEvictsInInsertionOrderAndRejectsUnknownKeyFloodInConstantTime() {
+    void saturatedLimiterEvictsInInsertionOrderAndRejectsUnknownKeyFloodInConstantTime() throws ReflectiveOperationException {
         Hands clock = new Hands();
         AttemptLimiter ordered = new AttemptLimiter(clock, 2, Duration.ofSeconds(10), 2);
         assertTrue(ordered.tryAcquire("first"));
@@ -172,8 +181,28 @@ class EntrancePartsTest {
         assertTrue(ntpSafe.tryAcquire("k1"));
         backward.now = START.minusSeconds(5);
         assertTrue(ntpSafe.tryAcquire("k2"));
+        backward.now = START.plusSeconds(6);
+        assertTrue(ntpSafe.isExhausted("k2"), "k2 window must be anchored to clamped high-water START, not stepped-back START-5s");
+        assertFalse(ntpSafe.tryAcquire("k2"), "k2 must still be rate-limited at START+6s");
+        assertFalse(ntpSafe.tryAcquire("k3"), "neither k1 nor k2 has expired at START+6s");
         backward.now = START.plusSeconds(10);
+        assertFalse(ntpSafe.isExhausted("k1"));
+        assertFalse(ntpSafe.isExhausted("k2"));
         assertTrue(ntpSafe.tryAcquire("k3"), "head must expire at clamped high-water + window despite prior backward clock step");
+
+        // Boundary check for maxKeys == 1.
+        Hands singleClock = new Hands();
+        AttemptLimiter single = new AttemptLimiter(singleClock, 1, Duration.ofSeconds(10), 1);
+        assertTrue(single.tryAcquire("only-1"));
+        assertTrue(single.isExhausted("only-1"));
+        assertFalse(single.tryAcquire("only-2"));
+        assertEquals(1, trackedKeys(single));
+        singleClock.now = START.plusSeconds(10);
+        assertTrue(single.tryAcquire("only-2"));
+        assertFalse(single.isExhausted("only-1"));
+        assertFalse(single.tryAcquire("only-1"));
+        assertTrue(single.isExhausted("only-2"));
+        assertEquals(1, trackedKeys(single));
 
         int saturatedKeys = 20_000;
         AttemptLimiter saturated = new AttemptLimiter(clock, 1, Duration.ofMinutes(5), saturatedKeys);
@@ -189,7 +218,36 @@ class EntrancePartsTest {
 
         // Mass expiry of all saturated keys must evict in O(1) per call (one head entry per admitted key), not sweep the full table at once.
         clock.now = clock.now.plus(Duration.ofMinutes(6));
-        assertTrue(saturated.tryAcquire("after-mass-expiry"));
+        assertTrue(saturated.tryAcquire("after-mass-expiry-0"));
+        assertTrue(saturated.isExhausted("after-mass-expiry-0"));
+        assertFalse(saturated.tryAcquire("after-mass-expiry-0"));
+        assertEquals(saturatedKeys, trackedKeys(saturated),
+                "mass expiry must evict at most one expired head per admitted key, not sweep the entire table");
+
+        for (int i = 1; i <= 5; i++) {
+            String key = "after-mass-expiry-" + i;
+            assertTrue(saturated.tryAcquire(key));
+            assertTrue(saturated.isExhausted(key));
+            assertFalse(saturated.tryAcquire(key));
+            assertEquals(saturatedKeys, trackedKeys(saturated));
+        }
+        for (String expiredKey : List.of("active-10", "active-100")) {
+            assertTrue(saturated.tryAcquire(expiredKey));
+            assertTrue(saturated.isExhausted(expiredKey));
+            assertFalse(saturated.tryAcquire(expiredKey));
+            assertEquals(saturatedKeys, trackedKeys(saturated));
+        }
+
+        // Extreme Instant/Duration overflow must leave tracked state untouched (strong exception safety).
+        Hands overflowClock = new Hands();
+        AttemptLimiter overflowSafe = new AttemptLimiter(overflowClock, 1, Duration.ofDays(3650), 1);
+        assertTrue(overflowSafe.tryAcquire("keep"));
+        assertEquals(1, trackedKeys(overflowSafe));
+        overflowClock.now = Instant.MAX.minusSeconds(1);
+        assertThrows(DateTimeException.class, () -> overflowSafe.tryAcquire("keep"));
+        assertEquals(1, trackedKeys(overflowSafe), "overflow while resetting an existing key must leave tracked entries untouched");
+        assertThrows(DateTimeException.class, () -> overflowSafe.tryAcquire("other"));
+        assertEquals(1, trackedKeys(overflowSafe), "overflow while admitting a new key must not evict the existing head");
 
         assertThrows(NullPointerException.class, () -> LoopbackBinding.check(null, "in test"));
         assertThrows(NullPointerException.class, () -> LoopbackBinding.check(new org.springframework.mock.env.MockEnvironment(), null));

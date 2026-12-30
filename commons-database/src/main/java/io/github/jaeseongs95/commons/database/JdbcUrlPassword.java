@@ -10,32 +10,44 @@ import java.util.regex.Pattern;
 import org.jspecify.annotations.Nullable;
 
 /**
- * The one judgment of whether a JDBC URL carries a password. A password belongs in a file the settings point at and not in the URL, so every place that takes
- * a user's URL asks this class and they cannot disagree.
+ * The one judgment of whether a JDBC URL carries a password or other direct authentication secret. Credentials belong in a file the settings point at and not in the URL, so every
+ * place that takes a user's URL asks this class and they cannot disagree.
  *
  * <p>The URL grammar differs per product, so no list of separators decides; the forms of the products {@link DatabaseProduct} names are what the patterns follow:
  * <ul>
- *   <li>a property named {@code password}, {@code passwd}, {@code pwd} (or {@code passfile}, the file a driver reads it from) followed by {@code =}, wherever a name can start: after
- *       {@code ?}, {@code &}, {@code ;} (SQL Server, H2, MySQL, MariaDB, PostgreSQL) or {@code :} (Db2: {@code jdbc:db2://h:50000/db:password=x;}) or any other character that
- *       cannot be part of a name. Case and blanks around the name do not matter;</li>
+ *   <li>a property naming a direct database authentication password, token, API key, secret, credentials, or client key/wallet password ({@code password}, {@code password1}–{@code password3},
+ *       {@code newPassword}, {@code radius_password}, {@code sslpassword}, {@code wallet_password}, {@code seps_wallet_password}, {@code walletPassword}, {@code keyPassword},
+ *       {@code keyStorePassword}, {@code clientKeyPassword}, {@code clientCertificatePassword}, {@code clientCertificateKeyStorePassword}, {@code sslKeyStorePassword},
+ *       {@code ssl-keystore-password}, {@code websocketPassword}, {@code passwd}, {@code pwd}, {@code passfile}, {@code clientSecret}, {@code AADSecurePrincipalSecret},
+ *       {@code keyStoreSecret}, {@code accessToken}, {@code apiKey}, {@code azureCredentials}, {@code credentials}, {@code keyVaultProviderClientKey}, {@code idTokenFile},
+ *       with optional dotted driver prefixes such as {@code oracle.jdbc.*} or {@code oracle.net.*}) followed by {@code =}, wherever a name can start: after {@code ?}, {@code &},
+ *       {@code ;} (SQL Server, H2, MySQL, MariaDB, PostgreSQL) or {@code :} (Db2: {@code jdbc:db2://h:50000/db:password=x;}) or any other character that cannot be part of a name.
+ *       Case and blanks around {@code =} do not matter; a truststore integrity property ({@code trustStorePassword}) is not judged here;</li>
  *   <li>URI user information {@code //user:secret@host} (PostgreSQL, MySQL, MariaDB);</li>
  *   <li>Oracle's {@code jdbc:oracle:<driver>:user/secret@...}.</li>
  * </ul>
- * A name that only ends in one of those words ({@code trustStorePassword}) is another property and is not judged here.
  */
 public final class JdbcUrlPassword {
     private static final Pattern PROPERTY = Pattern.compile(
-            "(?i)(?<![\\p{L}\\p{N}_])(?:password[1-3]?|newpassword|radius_password|clientsecret|passwd|pwd|passfile)\\s*=");
-    private static final Pattern ORACLE_USER_SLASH_PASSWORD = Pattern.compile("(?i)^jdbc:oracle:[a-z0-9]+:(?:\"[^\"]+\"|[^/@\\s:]+)/[^@]+@");
+            "(?i)(?<![\\p{L}\\p{N}_.-])(?:[\\p{L}\\p{N}_-]+\\.)*(?:"
+                    + "password[1-3]?"
+                    + "|newpassword|radius_password|sslpassword|wallet_password|seps_wallet_password|walletpassword"
+                    + "|keypassword|keystorepassword|clientkeypassword|clientcertificatepassword|clientcertificatekeystorepassword"
+                    + "|sslkeystorepassword|ssl-keystore-password|websocketpassword"
+                    + "|passwd|pwd|passfile"
+                    + "|clientsecret|aadsecureprincipalsecret|keystoresecret"
+                    + "|accesstoken|apikey|azurecredentials|credentials|keyvaultproviderclientkey|idtokenfile"
+                    + ")\\s*=");
+    private static final Pattern ORACLE_USER_SLASH_PASSWORD = Pattern.compile("(?i)^jdbc:oracle:[a-z0-9]+:\\s*(?:\"[^\"]+\"|[^/@\\s:]+)/[^@]+@");
 
     private JdbcUrlPassword() {
     }
 
     /**
-     * True when the URL holds a password in any of the forms above, including percent-encoded forms.
+     * True when the URL holds a password or direct authentication secret in any of the forms above, including percent-encoded and control-character obfuscated forms.
      *
      * @param jdbcUrl the JDBC URL to inspect, or {@code null}
-     * @return {@code true} if the URL contains a password
+     * @return {@code true} if the URL contains a password or direct authentication secret
      */
     public static boolean carriedBy(@Nullable String jdbcUrl) {
         if (jdbcUrl == null) {
@@ -45,11 +57,39 @@ public final class JdbcUrlPassword {
             return true;
         }
         String decoded = percentDecode(jdbcUrl);
-        return !decoded.equals(jdbcUrl) && matches(decoded);
+        if (!decoded.equals(jdbcUrl) && matches(decoded)) {
+            return true;
+        }
+        String stripped = stripIsoControl(decoded);
+        return !stripped.equals(decoded) && matches(stripped);
     }
 
     private static boolean matches(String jdbcUrl) {
         return PROPERTY.matcher(jdbcUrl).find() || hasUserInformation(jdbcUrl) || ORACLE_USER_SLASH_PASSWORD.matcher(jdbcUrl).find();
+    }
+
+    private static String stripIsoControl(String text) {
+        boolean found = false;
+        for (int i = 0; i < text.length(); ) {
+            int cp = text.codePointAt(i);
+            if (Character.isISOControl(cp)) {
+                found = true;
+                break;
+            }
+            i += Character.charCount(cp);
+        }
+        if (!found) {
+            return text;
+        }
+        StringBuilder out = new StringBuilder(text.length());
+        for (int i = 0; i < text.length(); ) {
+            int cp = text.codePointAt(i);
+            if (!Character.isISOControl(cp)) {
+                out.appendCodePoint(cp);
+            }
+            i += Character.charCount(cp);
+        }
+        return out.toString();
     }
 
     private static String percentDecode(String raw) {

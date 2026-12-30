@@ -6,6 +6,22 @@ All notable changes to this repository are documented here. The format follows [
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-12-30
+
+### Security
+
+- `commons-database`: Tightened JDBC URL option value validation across all supported database products (local file paths and `file:` URLs for certificate/keystore/wallet options, modern TLS 1.2/1.3 protocol and strong cipher enforcement, strict certificate hostname verification, and control-character/percent-encoded path checks), and expanded direct authentication secret detection in `JdbcUrlPassword`.
+- `commons-migration`: Replaced metadata column default checks with a dialect-aware allowlist validator and normalized single-quoted defaults safely, while hardening SQL type-name validation against injected clauses.
+- `commons-gradle`: Pinned the child `jarsigner` JVM locale and cleared conflicting JVM/locale environment overrides during JAR signing and verification, tightened reserved device-name validation in isolated test folder paths, and restricted the release workflow's staged publication filename pattern to valid Maven artifact combinations.
+- Users on `0.2.0` or earlier are recommended to upgrade to `0.2.1` or later.
+
+### Fixed
+
+- `commons-database`: Removed unrecognized driver options and duplicate database-name aliases from `DatabaseConnectionConfig`; added symmetric support for `CallableStatement` named parameters (`String parameterName`) in `EmptyTextAsNullDataSource`.
+- `commons-migration`: Expanded `SchemaMetadata` SQL type validation to accept multi-clause interval/timestamp types, PostgreSQL underscore/array types, and MySQL/MariaDB `ENUM`/`SET` definitions.
+- `commons-gradle`: Prevented `SignJarTask` from overwriting or deleting the input unsigned JAR when `outputDirectory` resolves to the same file, and allowed decomposed Unicode combining marks (such as macOS NFD paths) in JAR signing and verification file paths.
+- `commons-spring` and `commons-server`: Avoided duplicate cold-start catalog loads in `CatalogMessageSource` via `computeIfAbsent`, and computed `AttemptLimiter` window end timestamps before mutating tracked state for exception safety on extreme `Instant`/`Duration` inputs.
+
 ## [0.2.0] - 2026-12-30
 
 ### Security
@@ -104,6 +120,8 @@ All notable changes to this repository are documented here. The format follows [
 - `dev/test-db`: a Docker Compose file with pinned images of the six test database servers, bound to the loopback address.
 - Repository rules: GitFlow branching, signed commits, Apache-2.0 license and the release procedure in `docs/RELEASING.md`.
 
+[Unreleased]: https://github.com/jaeseongs95/jaeseongs95-commons/compare/v0.2.1...HEAD
+[0.2.1]: https://github.com/jaeseongs95/jaeseongs95-commons/releases/tag/v0.2.1
 [0.2.0]: https://github.com/jaeseongs95/jaeseongs95-commons/releases/tag/v0.2.0
 [0.1.2]: https://github.com/jaeseongs95/jaeseongs95-commons/releases/tag/v0.1.2
 [0.1.1]: https://github.com/jaeseongs95/jaeseongs95-commons/releases/tag/v0.1.1

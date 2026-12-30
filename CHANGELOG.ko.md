@@ -6,6 +6,22 @@
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-12-30
+
+### 보안 강화
+
+- `commons-database`: 지원하는 모든 DB 제품에서 JDBC URL 옵션 값 검증(인증서·키스토어·지갑 옵션의 로컬 경로 및 `file:` URL 제한, TLS 1.2/1.3 프로토콜 및 안전 암호 스위트 강제, 엄격한 인증서 호스트명 검증, 제어문자·퍼센트 인코딩 경로 검사)을 강화하고 `JdbcUrlPassword`의 직접 인증 시크릿 탐지 범위를 넓혔습니다.
+- `commons-migration`: 메타데이터 열 기본값 검사를 방언 인식 허용 목록 검증기와 안전한 단일 인용 정규화로 전환하고, SQL 자료형 이름 검증을 강화했습니다.
+- `commons-gradle`: JAR 서명 및 검증 시 자식 `jarsigner` JVM 로캘을 고정하고 충돌하는 JVM·로캘 환경변수를 정리했으며, 격리 테스트 폴더 경로의 예약 장치명 차단을 추가하고 릴리즈 워크플로의 스테이징 산출물 파일명 패턴을 유효한 Maven 산출물 조합으로 엄밀화했습니다.
+- `0.2.0` 이하 버전 사용자는 `0.2.1` 이상 버전으로 업그레이드할 것을 권장합니다.
+
+### 고침
+
+- `commons-database`: `DatabaseConnectionConfig`에서 드라이버 미지원 옵션과 중복 데이터베이스 이름 별칭을 정리했으며, `EmptyTextAsNullDataSource`가 `CallableStatement`의 이름 기반 매개변수(`String parameterName`)도 위치 기반과 대칭으로 처리하도록 수정했습니다.
+- `commons-migration`: `SchemaMetadata` SQL 자료형 검증이 다중 괄호 구간/타임스탬프 자료형, PostgreSQL 밑줄·배열 자료형, MySQL/MariaDB `ENUM`/`SET` 정의를 정상 수용하도록 보완했습니다.
+- `commons-gradle`: `SignJarTask`의 `outputDirectory`가 입력 미서명 JAR와 같은 파일을 가리킬 때 원본 입력 JAR가 삭제·덮어쓰기되지 않도록 차단했고, JAR 서명·검증 파일 경로에서 분해형 유니코드 결합 문자(macOS NFD 경로 등)를 허용하도록 수정했습니다.
+- `commons-spring` 및 `commons-server`: `CatalogMessageSource`의 초기 동시 로딩 중복을 `computeIfAbsent`로 제거했고, `AttemptLimiter`가 극단 `Instant`/`Duration` 입력에서도 내부 상태를 변경하기 전에 윈도우 만료 시각을 먼저 계산하도록 예외 안전성을 보강했습니다.
+
 ## [0.2.0] - 2026-12-30
 
 ### 보안 강화
@@ -104,6 +120,8 @@
 - `dev/test-db`: 시험 DB 서버 여섯 종의 이미지를 고정하고 loopback 주소에만 여는 Docker Compose 파일.
 - 저장소 규칙: GitFlow 가지 전략, 서명 커밋, Apache-2.0 라이선스, `docs/RELEASING.ko.md`의 발행 절차.
 
+[Unreleased]: https://github.com/jaeseongs95/jaeseongs95-commons/compare/v0.2.1...HEAD
+[0.2.1]: https://github.com/jaeseongs95/jaeseongs95-commons/releases/tag/v0.2.1
 [0.2.0]: https://github.com/jaeseongs95/jaeseongs95-commons/releases/tag/v0.2.0
 [0.1.2]: https://github.com/jaeseongs95/jaeseongs95-commons/releases/tag/v0.1.2
 [0.1.1]: https://github.com/jaeseongs95/jaeseongs95-commons/releases/tag/v0.1.1

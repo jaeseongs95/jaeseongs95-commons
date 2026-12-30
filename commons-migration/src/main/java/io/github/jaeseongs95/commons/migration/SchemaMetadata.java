@@ -13,7 +13,9 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.TreeMap;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 import org.checkerframework.checker.tainting.qual.Untainted;
@@ -32,7 +34,39 @@ public final class SchemaMetadata {
     }
 
     private static final Pattern IDENTIFIER = Pattern.compile("^[A-Za-z_][A-Za-z0-9_$]*$");
-    private static final Pattern SAFE_TYPE_NAME = Pattern.compile("^[A-Za-z][A-Za-z0-9_ ]*(?:\\([A-Za-z0-9_, ]*\\)[A-Za-z0-9_ ]*)?$");
+    private static final Set<String> FORBIDDEN_TYPE_KEYWORDS = Set.of(
+            "DROP", "SELECT", "UNION", "ALTER", "INSERT", "UPDATE", "DELETE", "CREATE", "EXEC", "EXECUTE", "INTO", "FROM", "WHERE", "TABLE");
+    private static final Pattern SAFE_TYPE_ARG_ATOM = Pattern.compile("^(?:[+-]?[0-9]+(?:\\s+[A-Za-z_][A-Za-z0-9_]*)?|[A-Za-z_][A-Za-z0-9_]*)$");
+    private static final Pattern NUMERIC_LITERAL = Pattern.compile("^[+-]?(?:[0-9]+(?:\\.[0-9]*)?|\\.[0-9]+)(?:[eE][+-]?[0-9]+)?$");
+    private static final Set<String> SAFE_DEFAULT_CONSTANTS = Set.of("TRUE", "FALSE", "UNKNOWN", "NULL");
+    private static final Pattern SAFE_DEFAULT_FUNCTION = Pattern.compile(
+            "(?i)^(?:"
+                    + "CURRENT[_ ]TIMESTAMP(?:\\(\\s*[0-9]{0,2}\\s*\\))?"
+                    + "|CURRENT[_ ]DATE(?:\\(\\s*\\))?"
+                    + "|CURRENT[_ ]TIME(?:\\(\\s*[0-9]{0,2}\\s*\\))?"
+                    + "|LOCALTIMESTAMP(?:\\(\\s*[0-9]{0,2}\\s*\\))?"
+                    + "|LOCALTIME(?:\\(\\s*[0-9]{0,2}\\s*\\))?"
+                    + "|SYSDATE"
+                    + "|SYSTIMESTAMP"
+                    + "|CURRENT[_ ]USER"
+                    + "|SESSION_USER"
+                    + "|USER"
+                    + "|NOW\\(\\s*[0-9]{0,2}\\s*\\)"
+                    + "|GETDATE\\(\\s*\\)"
+                    + "|GETUTCDATE\\(\\s*\\)"
+                    + "|SYSUTCDATETIME\\(\\s*\\)"
+                    + "|SYSDATETIME\\(\\s*\\)"
+                    + "|SYSDATETIMEOFFSET\\(\\s*\\)"
+                    + "|UTC_TIMESTAMP(?:\\(\\s*[0-9]{0,2}\\s*\\))?"
+                    + "|NEWID\\(\\s*\\)"
+                    + "|NEWSEQUENTIALID\\(\\s*\\)"
+                    + "|GEN_RANDOM_UUID\\(\\s*\\)"
+                    + "|UUID\\(\\s*\\)"
+                    + "|SYS_GUID\\(\\s*\\)"
+                    + "|RANDOM_UUID\\(\\s*\\)"
+                    + ")$");
+    private static final Pattern TYPED_TEMPORAL_PREFIX = Pattern.compile("(?i)^(DATE|TIME|TIMESTAMP)\\s+(?=')");
+    private static final Pattern POSTGRES_NEXTVAL = Pattern.compile("(?i)^nextval\\('[A-Za-z0-9_.$\"]+'(?:::(?:regclass|text))?\\)$");
 
     private final DatabaseMetaData metadata;
     private final @Nullable String catalog;
@@ -40,6 +74,8 @@ public final class SchemaMetadata {
     private final @Nullable String schema;
     /** The validated schema (or catalog, for catalog-based products) identifier in the product's stored case. */
     private final String resolvedName;
+    /** Whether the connected product treats backslash as an escape inside single-quoted default literals (MySQL and MariaDB only). */
+    private final boolean backslashEscapes;
 
     /**
      * Inspects metadata for the named schema.
@@ -57,6 +93,9 @@ public final class SchemaMetadata {
         catalog = schemas ? connection.getCatalog() : storedName;
         schema = schemas ? storedName : null;
         resolvedName = storedName;
+        String productName = metadata.getDatabaseProductName();
+        String lowerProduct = productName == null ? "" : productName.toLowerCase(Locale.ROOT);
+        backslashEscapes = lowerProduct.contains("mysql") || lowerProduct.contains("mariadb");
     }
 
     /** Resolves metadata for the connection's current schema (or current catalog where schemas are catalogs). */
@@ -85,23 +124,191 @@ public final class SchemaMetadata {
     }
 
     private static void checkSafeTypeName(@Nullable String value) {
-        if (value == null || !SAFE_TYPE_NAME.matcher(value).matches()) {
+        if (value == null || value.isBlank()) {
+            throw new IllegalArgumentException("Invalid SQL type name in database metadata: " + value);
+        }
+        String text = value.strip();
+        if (containsIsoControl(text)) {
+            throw new IllegalArgumentException("Invalid SQL type name in database metadata: " + value);
+        }
+        int length = text.length();
+        int i = 0;
+        boolean seenWord = false;
+        boolean seenArrayBracket = false;
+        while (i < length) {
+            char c = text.charAt(i);
+            if (c == ' ') {
+                i++;
+                continue;
+            }
+            if (isTypeWordStart(c)) {
+                if (seenArrayBracket) {
+                    throw new IllegalArgumentException("Invalid SQL type name in database metadata: " + value);
+                }
+                int start = i++;
+                while (i < length && isTypeWordPart(text.charAt(i))) {
+                    i++;
+                }
+                String word = text.substring(start, i);
+                if (FORBIDDEN_TYPE_KEYWORDS.contains(word.toUpperCase(Locale.ROOT))) {
+                    throw new IllegalArgumentException("Invalid SQL type name in database metadata: " + value);
+                }
+                seenWord = true;
+            } else if (c == '(') {
+                if (!seenWord || seenArrayBracket) {
+                    throw new IllegalArgumentException("Invalid SQL type name in database metadata: " + value);
+                }
+                i = parseTypeArguments(text, i, value);
+            } else if (c == '[') {
+                if (!seenWord || i + 1 >= length || text.charAt(i + 1) != ']') {
+                    throw new IllegalArgumentException("Invalid SQL type name in database metadata: " + value);
+                }
+                seenArrayBracket = true;
+                i += 2;
+            } else {
+                throw new IllegalArgumentException("Invalid SQL type name in database metadata: " + value);
+            }
+        }
+        if (!seenWord) {
             throw new IllegalArgumentException("Invalid SQL type name in database metadata: " + value);
         }
     }
 
-    private static void checkSafeDefaultExpression(String expression) {
-        boolean inLiteral = false;
-        for (int i = 0; i < expression.length(); i++) {
-            char c = expression.charAt(i);
-            if (Character.isISOControl(c)) {
-                throw new IllegalArgumentException("Invalid control character in column default expression.");
+    private static int parseTypeArguments(String text, int openParen, String original) {
+        int length = text.length();
+        int i = openParen + 1;
+        while (i < length && text.charAt(i) == ' ') {
+            i++;
+        }
+        if (i < length && text.charAt(i) == ')') {
+            return i + 1;
+        }
+        while (i < length) {
+            while (i < length && text.charAt(i) == ' ') {
+                i++;
             }
+            if (i >= length) {
+                throw new IllegalArgumentException("Invalid SQL type name in database metadata: " + original);
+            }
+            if (text.charAt(i) == '\'') {
+                i = consumeAnsiLiteral(text, i, original);
+            } else {
+                int start = i;
+                while (i < length && text.charAt(i) != ',' && text.charAt(i) != ')') {
+                    char ch = text.charAt(i);
+                    if (ch == '(' || ch == '\'' || ch == '\\' || ch == ';' || ch == '#') {
+                        throw new IllegalArgumentException("Invalid SQL type name in database metadata: " + original);
+                    }
+                    i++;
+                }
+                String atom = text.substring(start, i).strip();
+                if (!SAFE_TYPE_ARG_ATOM.matcher(atom).matches()) {
+                    throw new IllegalArgumentException("Invalid SQL type name in database metadata: " + original);
+                }
+                for (String token : atom.split("\\s+")) {
+                    if (FORBIDDEN_TYPE_KEYWORDS.contains(token.toUpperCase(Locale.ROOT))) {
+                        throw new IllegalArgumentException("Invalid SQL type name in database metadata: " + original);
+                    }
+                }
+            }
+            while (i < length && text.charAt(i) == ' ') {
+                i++;
+            }
+            if (i >= length) {
+                throw new IllegalArgumentException("Invalid SQL type name in database metadata: " + original);
+            }
+            char next = text.charAt(i);
+            if (next == ')') {
+                return i + 1;
+            }
+            if (next == ',') {
+                i++;
+                while (i < length && text.charAt(i) == ' ') {
+                    i++;
+                }
+                if (i >= length || text.charAt(i) == ')') {
+                    throw new IllegalArgumentException("Invalid SQL type name in database metadata: " + original);
+                }
+            } else {
+                throw new IllegalArgumentException("Invalid SQL type name in database metadata: " + original);
+            }
+        }
+        throw new IllegalArgumentException("Invalid SQL type name in database metadata: " + original);
+    }
+
+    private static int consumeAnsiLiteral(String text, int quoteStart, String original) {
+        int i = quoteStart + 1;
+        int length = text.length();
+        while (i < length) {
+            char ch = text.charAt(i);
+            if (ch == '\\') {
+                throw new IllegalArgumentException("Invalid SQL type name in database metadata: " + original);
+            }
+            if (ch == '\'') {
+                if (i + 1 < length && text.charAt(i + 1) == '\'') {
+                    i += 2;
+                    continue;
+                }
+                return i + 1;
+            }
+            i++;
+        }
+        throw new IllegalArgumentException("Invalid SQL type name in database metadata: " + original);
+    }
+
+    private static boolean isTypeWordStart(char c) {
+        return (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || c == '_';
+    }
+
+    private static boolean isTypeWordPart(char c) {
+        return isTypeWordStart(c) || (c >= '0' && c <= '9');
+    }
+
+    private static boolean containsIsoControl(String text) {
+        for (int i = 0; i < text.length(); ) {
+            int cp = text.codePointAt(i);
+            if (Character.isISOControl(cp)) {
+                return true;
+            }
+            i += Character.charCount(cp);
+        }
+        return false;
+    }
+
+    private static String normalizeSafeDefaultExpression(String expression, boolean backslashEscapes) {
+        if (expression.isEmpty() || containsIsoControl(expression)) {
+            throw new IllegalArgumentException("Invalid column default expression.");
+        }
+        verifyParenthesisBalance(expression, backslashEscapes);
+        String inner = expression;
+        int wrapped = 0;
+        while (hasEnclosingParentheses(inner, backslashEscapes)) {
+            inner = inner.substring(1, inner.length() - 1).strip();
+            wrapped++;
+        }
+        if (inner.isEmpty()) {
+            throw new IllegalArgumentException("Unsafe column default expression: " + expression);
+        }
+        String normalizedInner = validateInnerDefault(inner, expression, backslashEscapes);
+        if (normalizedInner.equals(inner)) {
+            return expression;
+        }
+        return "(".repeat(wrapped) + normalizedInner + ")".repeat(wrapped);
+    }
+
+    private static void verifyParenthesisBalance(String text, boolean backslashEscapes) {
+        int depth = 0;
+        boolean inLiteral = false;
+        for (int i = 0; i < text.length(); i++) {
+            char c = text.charAt(i);
             if (inLiteral) {
-                if (c == '\\' && i + 1 < expression.length()) {
+                if (backslashEscapes && c == '\\') {
+                    if (i + 1 >= text.length()) {
+                        throw new IllegalArgumentException("Unterminated string literal in column default expression: " + text);
+                    }
                     i++;
                 } else if (c == '\'') {
-                    if (i + 1 < expression.length() && expression.charAt(i + 1) == '\'') {
+                    if (i + 1 < text.length() && text.charAt(i + 1) == '\'') {
                         i++;
                     } else {
                         inLiteral = false;
@@ -109,16 +316,179 @@ public final class SchemaMetadata {
                 }
             } else if (c == '\'') {
                 inLiteral = true;
-            } else if (c == ';'
-                    || (c == '-' && i + 1 < expression.length() && expression.charAt(i + 1) == '-')
-                    || (c == '/' && i + 1 < expression.length() && expression.charAt(i + 1) == '*')
-                    || (c == '*' && i + 1 < expression.length() && expression.charAt(i + 1) == '/')) {
-                throw new IllegalArgumentException("Unsafe SQL token in column default expression: " + expression);
+            } else if (c == '(') {
+                depth++;
+            } else if (c == ')') {
+                depth--;
+                if (depth < 0) {
+                    throw new IllegalArgumentException("Unbalanced parentheses in column default expression: " + text);
+                }
             }
         }
-        if (inLiteral) {
-            throw new IllegalArgumentException("Unterminated string literal in column default expression: " + expression);
+        if (inLiteral || depth != 0) {
+            throw new IllegalArgumentException("Malformed column default expression: " + text);
         }
+    }
+
+    private static boolean hasEnclosingParentheses(String text, boolean backslashEscapes) {
+        if (text.length() < 2 || text.charAt(0) != '(' || text.charAt(text.length() - 1) != ')') {
+            return false;
+        }
+        int depth = 0;
+        for (int i = 0; i < text.length(); i++) {
+            char c = text.charAt(i);
+            if (c == '\'') {
+                i = endOfLiteral(text, i, backslashEscapes);
+            } else if (c == '(') {
+                depth++;
+            } else if (c == ')') {
+                depth--;
+                if (depth == 0) {
+                    return i == text.length() - 1;
+                }
+            }
+        }
+        return false;
+    }
+
+    private static String validateInnerDefault(String inner, String original, boolean backslashEscapes) {
+        if (startsWithStringLiteral(inner)) {
+            int quoteStart = inner.charAt(0) == '\'' ? 0 : 1;
+            return parseLiteralWithOptionalCast(inner, quoteStart, original, backslashEscapes);
+        }
+        Matcher temporal = TYPED_TEMPORAL_PREFIX.matcher(inner);
+        if (temporal.find()) {
+            return parseLiteralWithOptionalCast(inner, temporal.end(), original, backslashEscapes);
+        }
+        if (POSTGRES_NEXTVAL.matcher(inner).matches()) {
+            return inner;
+        }
+        int castAt = findCastOutsideLiteral(inner, backslashEscapes);
+        String base = inner;
+        int baseWrapped = 0;
+        if (castAt >= 0) {
+            base = inner.substring(0, castAt).strip();
+            String castType = inner.substring(castAt + 2).strip();
+            checkSafeTypeName(castType);
+            while (hasEnclosingParentheses(base, backslashEscapes)) {
+                base = base.substring(1, base.length() - 1).strip();
+                baseWrapped++;
+            }
+            if (base.isEmpty()) {
+                throw new IllegalArgumentException("Unsafe column default expression: " + original);
+            }
+            if (startsWithStringLiteral(base)) {
+                int quoteStart = base.charAt(0) == '\'' ? 0 : 1;
+                String normalizedBase = parseLiteralOnly(base, quoteStart, original, backslashEscapes);
+                if (normalizedBase.equals(base)) {
+                    return inner;
+                }
+                return "(".repeat(baseWrapped) + normalizedBase + ")".repeat(baseWrapped) + "::" + castType;
+            }
+        }
+        if (NUMERIC_LITERAL.matcher(base).matches()
+                || SAFE_DEFAULT_CONSTANTS.contains(base.toUpperCase(Locale.ROOT))
+                || SAFE_DEFAULT_FUNCTION.matcher(base).matches()) {
+            return inner;
+        }
+        throw new IllegalArgumentException("Unsafe column default expression: " + original);
+    }
+
+    private static int findCastOutsideLiteral(String text, boolean backslashEscapes) {
+        int depth = 0;
+        for (int i = 0; i < text.length(); i++) {
+            char c = text.charAt(i);
+            if (c == '\'') {
+                i = endOfLiteral(text, i, backslashEscapes);
+            } else if (c == '(') {
+                depth++;
+            } else if (c == ')') {
+                depth--;
+            } else if (depth == 0 && c == ':' && i + 1 < text.length() && text.charAt(i + 1) == ':') {
+                return i;
+            }
+        }
+        return -1;
+    }
+
+    private static int endOfLiteral(String text, int quoteStart, boolean backslashEscapes) {
+        for (int i = quoteStart + 1; i < text.length(); i++) {
+            char c = text.charAt(i);
+            if (backslashEscapes && c == '\\') {
+                i++;
+            } else if (c == '\'') {
+                if (i + 1 < text.length() && text.charAt(i + 1) == '\'') {
+                    i++;
+                } else {
+                    return i;
+                }
+            }
+        }
+        return text.length() - 1;
+    }
+
+    private static String parseLiteralOnly(String inner, int quoteStart, String original, boolean backslashEscapes) {
+        String normalized = parseLiteralWithOptionalCast(inner, quoteStart, original, backslashEscapes);
+        if (findCastOutsideLiteral(normalized, false) >= 0) {
+            throw new IllegalArgumentException("Unsafe SQL token in column default expression: " + original);
+        }
+        return normalized;
+    }
+
+    private static boolean startsWithStringLiteral(String text) {
+        if (text.charAt(0) == '\'') {
+            return true;
+        }
+        if (text.length() >= 2 && text.charAt(1) == '\'') {
+            char prefix = Character.toUpperCase(text.charAt(0));
+            return prefix == 'N' || prefix == 'E' || prefix == 'X' || prefix == 'B';
+        }
+        return false;
+    }
+
+    private static String parseLiteralWithOptionalCast(String inner, int quoteStart, String original, boolean backslashEscapes) {
+        StringBuilder normalized = new StringBuilder(inner.length());
+        normalized.append(inner, 0, quoteStart + 1);
+        int closing = -1;
+        for (int i = quoteStart + 1; i < inner.length(); i++) {
+            char c = inner.charAt(i);
+            if (backslashEscapes && c == '\\') {
+                if (i + 1 >= inner.length()) {
+                    throw new IllegalArgumentException("Unterminated string literal in column default expression: " + original);
+                }
+                char next = inner.charAt(i + 1);
+                if (next == '\'') {
+                    normalized.append("''");
+                } else {
+                    normalized.append('\\').append(next);
+                }
+                i++;
+            } else if (c == '\'') {
+                if (i + 1 < inner.length() && inner.charAt(i + 1) == '\'') {
+                    normalized.append("''");
+                    i++;
+                } else {
+                    normalized.append('\'');
+                    closing = i;
+                    break;
+                }
+            } else {
+                normalized.append(c);
+            }
+        }
+        if (closing < 0) {
+            throw new IllegalArgumentException("Unterminated string literal in column default expression: " + original);
+        }
+        String rest = inner.substring(closing + 1).strip();
+        if (rest.isEmpty()) {
+            return normalized.toString();
+        }
+        if (rest.startsWith("::")) {
+            String castType = rest.substring(2).strip();
+            checkSafeTypeName(castType);
+            return normalized.append("::").append(castType).toString();
+        }
+        throw new IllegalArgumentException("Unsafe SQL token in column default expression: " + original);
     }
 
     /**
@@ -251,9 +621,8 @@ public final class SchemaMetadata {
                 if (identity) {
                     definition.append(' ').append(types.identityClause());
                 } else if (hasDefault(defaultValue)) {
-                    String trimmed = defaultValue.strip();
-                    checkSafeDefaultExpression(trimmed);
-                    definition.append(" DEFAULT ").append(trimmed);
+                    String normalized = normalizeSafeDefaultExpression(defaultValue.strip(), backslashEscapes);
+                    definition.append(" DEFAULT ").append(normalized);
                 }
                 if (noNulls) {
                     definition.append(" NOT NULL");

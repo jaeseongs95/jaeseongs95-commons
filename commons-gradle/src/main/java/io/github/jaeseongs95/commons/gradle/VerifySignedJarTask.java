@@ -85,10 +85,15 @@ public abstract class VerifySignedJarTask extends DefaultTask {
         Throwable failure = null;
         try {
             snapshot = Files.createTempFile("verify-signed-", ".jar").toAbsolutePath().normalize();
-            SignJarTask.requireSafeArgument("verification snapshot path", snapshot.toString(), true);
+            SignJarTask.requireSafeFilePath("verification snapshot path", snapshot.toString());
             Files.copy(signed, snapshot, StandardCopyOption.REPLACE_EXISTING);
             Path verifyTarget = snapshot;
-            getExecOperations().exec(spec -> spec.commandLine(SignJarTask.jarsigner(), "-verify", verifyTarget.toString()));
+            getExecOperations().exec(spec -> {
+                spec.commandLine(SignJarTask.jarsigner(),
+                        "-J-Duser.language=en", "-J-Duser.country=US", "-J-Duser.script=", "-J-Duser.variant=",
+                        "-verify", verifyTarget.toString());
+                SignJarTask.clearConflictingJvmEnvironment(spec);
+            });
             SignedJars.Signature signature = SignedJars.verifySameContent(unsigned, snapshot);
             String expected = expectedCertificate(getExpectedCertificateSha256(), getProviders());
             if (!expected.isEmpty() && !expected.equals(signature.certificateSha256())) {

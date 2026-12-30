@@ -23,6 +23,7 @@ import java.util.ArrayList;
 import java.util.EnumSet;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.regex.Pattern;
@@ -129,7 +130,13 @@ final class TestIsolation {
         return new String[] {entry.substring(0, at), entry.substring(at + 1)};
     }
 
-    /** Resolves a configured isolated folder strictly beneath {@code taskRoot}, refusing blank, absolute, drive-qualified, or escaping paths. */
+    /** Reserved DOS/Windows device names rejected OS-neutrally in isolated folder segments. */
+    private static final Set<String> RESERVED_DEVICE_NAMES = Set.of(
+            "CON", "PRN", "AUX", "NUL",
+            "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8", "COM9",
+            "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9");
+
+    /** Resolves a configured isolated folder strictly beneath {@code taskRoot}, refusing blank, absolute, drive-qualified, reserved device name, or escaping paths. */
     static File resolveIsolatedFolder(String property, File taskRoot, String relative) {
         if (relative.isBlank()) {
             throw new GradleException(property + " folder must not be blank");
@@ -145,6 +152,19 @@ final class TestIsolation {
         }
         if (relativePath.isAbsolute()) {
             throw new GradleException(property + " folder must be a relative path inside the task's isolated directory, not '" + relative + "'");
+        }
+        for (Path segment : relativePath) {
+            String segmentName = segment.toString();
+            int end = segmentName.length();
+            while (end > 0 && (segmentName.charAt(end - 1) == '.' || segmentName.charAt(end - 1) == ' ')) {
+                end--;
+            }
+            String trimmed = segmentName.substring(0, end);
+            int dot = trimmed.indexOf('.');
+            String baseName = dot >= 0 ? trimmed.substring(0, dot) : trimmed;
+            if (RESERVED_DEVICE_NAMES.contains(baseName.toUpperCase(Locale.ROOT))) {
+                throw new GradleException(property + " folder contains a reserved device name: '" + relative + "'");
+            }
         }
         Path base = taskRoot.toPath().toAbsolutePath().normalize();
         Path resolved = base.resolve(relativePath).normalize();

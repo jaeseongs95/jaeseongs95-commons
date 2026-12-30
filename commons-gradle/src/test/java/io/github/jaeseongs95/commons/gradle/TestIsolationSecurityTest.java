@@ -3,11 +3,15 @@
 
 package io.github.jaeseongs95.commons.gradle;
 
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.nio.file.Path;
+import java.nio.file.attribute.BasicFileAttributes;
 
 import org.gradle.api.GradleException;
 import org.gradle.api.Project;
@@ -47,37 +51,32 @@ class TestIsolationSecurityTest {
 
         // 1. <projectDir>/build ancestor link -> outside
         LinkFixtures.directoryLink(buildDir, outside);
-        assertThrows(GradleException.class, () -> task.getActions().getFirst().execute(task));
-        assertTrue(Files.exists(sentinel), "outside target must not be deleted when build directory is a link");
+        assertRefusedAsLink(() -> task.getActions().getFirst().execute(task), buildDir, sentinel);
         Files.delete(buildDir);
 
         // 2. <projectDir>/build/isolated (isolatedRoot) link -> outside
         Files.createDirectories(buildDir);
         LinkFixtures.directoryLink(isolatedRoot, outside);
-        assertThrows(GradleException.class, () -> task.getActions().getFirst().execute(task));
-        assertTrue(Files.exists(sentinel), "outside target must not be deleted when isolatedRoot is a link");
+        assertRefusedAsLink(() -> task.getActions().getFirst().execute(task), isolatedRoot, sentinel);
         Files.delete(isolatedRoot);
 
         // 3. taskRoot link -> outside
         Files.createDirectories(isolatedRoot);
         LinkFixtures.directoryLink(taskRoot, outside);
-        assertThrows(GradleException.class, () -> task.getActions().getFirst().execute(task));
-        assertTrue(Files.exists(sentinel), "outside target must not be deleted when taskRoot is a link");
+        assertRefusedAsLink(() -> task.getActions().getFirst().execute(task), taskRoot, sentinel);
         Files.delete(taskRoot);
 
         // 4. Intermediate segment (nested/state -> nested is a link to outside)
         Files.createDirectories(taskRoot);
         Path nestedLink = taskRoot.resolve("nested");
         LinkFixtures.directoryLink(nestedLink, outside);
-        assertThrows(GradleException.class, () -> task.getActions().getFirst().execute(task));
-        assertTrue(Files.exists(sentinel), "outside target must not be deleted when intermediate segment is a link");
+        assertRefusedAsLink(() -> task.getActions().getFirst().execute(task), nestedLink, sentinel);
         Files.delete(nestedLink);
 
         // 5. Leaf folder link -> outside
         Path tmpLink = taskRoot.resolve("tmp");
         LinkFixtures.directoryLink(tmpLink, outside);
-        assertThrows(GradleException.class, () -> task.getActions().getFirst().execute(task));
-        assertTrue(Files.exists(sentinel), "outside target must not be deleted when leaf isolated folder is a link");
+        assertRefusedAsLink(() -> task.getActions().getFirst().execute(task), tmpLink, sentinel);
         Files.delete(tmpLink);
 
         // 6. Dangling directory link/junction (target deleted after link creation)
@@ -85,7 +84,15 @@ class TestIsolationSecurityTest {
         Files.createDirectories(vanishedTarget);
         LinkFixtures.directoryLink(tmpLink, vanishedTarget);
         Files.delete(vanishedTarget);
-        assertThrows(GradleException.class, () -> task.getActions().getFirst().execute(task));
-        assertTrue(Files.exists(sentinel), "sentinel remains intact when dangling link is rejected");
+        assertRefusedAsLink(() -> task.getActions().getFirst().execute(task), tmpLink, sentinel);
+    }
+
+    private static void assertRefusedAsLink(Runnable action, Path linkPath, Path sentinel) {
+        GradleException thrown = assertThrows(GradleException.class, action::run);
+        assertTrue(thrown.getMessage().contains("must not be a symbolic link or reparse point"), thrown.getMessage());
+        assertNull(thrown.getCause(), "must be rejected directly as a link, not via an IOException fallback");
+        assertTrue(Files.exists(sentinel), "outside target must not be deleted");
+        assertDoesNotThrow(() -> Files.readAttributes(linkPath, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS),
+                "the link itself must remain intact when rejected");
     }
 }
