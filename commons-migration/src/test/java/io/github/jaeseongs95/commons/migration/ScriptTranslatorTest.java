@@ -17,8 +17,8 @@ import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 import io.github.jaeseongs95.commons.database.DatabaseProduct;
-import io.github.jaeseongs95.commons.test.VeridgerCase;
-import io.github.jaeseongs95.commons.test.VeridgerKind;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /** The phrases of the scripts that a product refuses reach it in its own spelling. */
 @VeridgerKind("MIG")
@@ -244,10 +244,28 @@ class ScriptTranslatorTest {
             "CREATE INDEX ix ON t (LOWER(name));",
             "CREATE INDEX ix ON t (a) WHERE active = 1;",
             "CREATE INDEX ix ON t (a) INCLUDE (b);",
-            "CREATE INDEX \"ix\" ON t (a);"})
+            "CREATE INDEX \"ix\" ON t (a);",
+            "CREATE INDEX ix ON t (a NULLS FIRST);",
+            "CREATE INDEX ix ON t USING btree (a);",
+            "CREATE INDEX IF NOT EXISTS ix ON t (a);"})
     void vendorAndExpressionCreateIndexStatementsAreLeftUntouched(@Untainted String sql) {
         assertEquals(sql, translator(DatabaseProduct.POSTGRESQL).translate(sql));
         assertEquals(sql, translator(DatabaseProduct.ORACLE).translate(sql));
         assertEquals(sql, translator(DatabaseProduct.SQLSERVER).translate(sql));
+    }
+
+    @Test
+    void createIndexCommentsAndLiteralsArePreservedAndDuplicatesRejected() {
+        String sql = """
+                -- CREATE INDEX app.ix ON app.t (a);
+                INSERT INTO t VALUES ('CREATE INDEX app.ix ON app.t (a)');
+                CREATE INDEX app.ix ON app.t (a, b DESC);""";
+        assertEquals("""
+                -- CREATE INDEX app.ix ON app.t (a);
+                INSERT INTO t VALUES ('CREATE INDEX app.ix ON app.t (a)');
+                CREATE INDEX ix ON app.t (a, b DESC);""",
+                translator(DatabaseProduct.POSTGRESQL).translate(sql));
+        assertThrows(IllegalArgumentException.class,
+                () -> translator(DatabaseProduct.POSTGRESQL).translate("CREATE INDEX ix ON t (a, A);"));
     }
 }
