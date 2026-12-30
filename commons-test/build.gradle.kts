@@ -14,6 +14,5 @@ dependencies {
     api(project(":commons-database"))
     api(project(":commons-migration"))
     api("org.junit.jupiter:junit-jupiter-api")
-    implementation("org.junit.platform:junit-platform-launcher")
     implementation("com.zaxxer:HikariCP")
 }

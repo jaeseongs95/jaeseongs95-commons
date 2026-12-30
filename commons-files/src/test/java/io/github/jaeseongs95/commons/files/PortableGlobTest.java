@@ -98,9 +98,16 @@ class PortableGlobTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"a\\", "[abc", "{a,b", "{a,{b}}", "[a/b]", "[.-/]", "[z-a]", "[a-"})
+    @ValueSource(strings = {"a\\", "[abc", "{a,b", "{a,{b}}", "[a/b]", "[.-/]", "[/-/]", "[z-a]", "[a-"})
     void aMalformedGlobIsRefusedLikeTheJdkDoes(String glob) {
         assertThrows(PatternSyntaxException.class, () -> PortableGlob.compile(glob));
+    }
+
+    @Test
+    void rangeSpanningSlashNeverMatchesSlash() {
+        assertTrue(matches("[.-0]", "."));
+        assertTrue(matches("[.-0]", "0"));
+        assertFalse(matches("[.-0]", "/"));
     }
 
     @Test

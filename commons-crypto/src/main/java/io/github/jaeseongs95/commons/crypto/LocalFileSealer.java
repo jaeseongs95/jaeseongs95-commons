@@ -4,8 +4,13 @@
 package io.github.jaeseongs95.commons.crypto;
 
 import java.io.IOException;
+import java.nio.ByteBuffer;
+import java.nio.CharBuffer;
+import java.nio.charset.CharacterCodingException;
+import java.nio.charset.CodingErrorAction;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
@@ -158,7 +163,21 @@ public final class LocalFileSealer implements SecretSealer {
         for (Map.Entry<String, String> entry : sorted.entrySet()) {
             text.append('\u0000').append(entry.getKey()).append('\u0000').append(entry.getValue());
         }
-        return text.toString().getBytes(StandardCharsets.UTF_8);
+        return strictUtf8(text.toString());
+    }
+
+    private static byte[] strictUtf8(String value) {
+        try {
+            ByteBuffer encoded = StandardCharsets.UTF_8.newEncoder()
+                    .onMalformedInput(CodingErrorAction.REPORT)
+                    .onUnmappableCharacter(CodingErrorAction.REPORT)
+                    .encode(CharBuffer.wrap(value));
+            byte[] out = new byte[encoded.remaining()];
+            encoded.get(out);
+            return out;
+        } catch (CharacterCodingException invalid) {
+            throw new IllegalArgumentException("AAD text must be valid UTF-16 without unpaired surrogates", invalid);
+        }
     }
 
     /**
@@ -230,7 +249,7 @@ public final class LocalFileSealer implements SecretSealer {
                 key.destroy(); // the value read from the file is an intermediate; the caller clears the copy it is given
             }
         } catch (NoSuchFileException missing) {
-            if (Files.isSymbolicLink(keyFile)) {
+            if (Files.exists(keyFile, LinkOption.NOFOLLOW_LINKS)) {
                 throw new SecretSealException(SecretSealFailure.SECRET_KEY_UNAVAILABLE, missing);
             }
             return null;

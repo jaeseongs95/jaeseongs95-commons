@@ -189,18 +189,20 @@ class LocalFileSealerTest {
 
         Map<String, String> nulInKey = Map.of("a\u0000b", "1");
         Map<String, String> nulInValue = Map.of("a", "1\u0000b\u00002");
+        Map<String, String> unpairedSurrogateKey = Map.of("bad\uD800", "1");
+        Map<String, String> unpairedSurrogateValue = Map.of("a", "bad\uDC00");
         Map<String, String> nullKey = new HashMap<>();
         nullKey.put(null, "1");
         Map<String, String> nullValue = new HashMap<>();
         nullValue.put("a", null);
 
-        for (Map<String, String> invalid : List.of(nulInKey, nulInValue, nullKey, nullValue)) {
+        for (Map<String, String> invalid : List.of(nulInKey, nulInValue, unpairedSurrogateKey, unpairedSurrogateValue, nullKey, nullValue)) {
             assertThrows(IllegalArgumentException.class, () -> sealer.seal(NAME, new byte[] {1}, invalid));
             assertFalse(Files.exists(file), "invalid seal must not create a key file");
         }
 
         SealedValue valid = sealer.seal(NAME, "payload".getBytes(StandardCharsets.UTF_8), Map.of("a", "1", "b", "2"));
-        for (Map<String, String> invalid : List.of(nulInKey, nulInValue, nullKey, nullValue)) {
+        for (Map<String, String> invalid : List.of(nulInKey, nulInValue, unpairedSurrogateKey, unpairedSurrogateValue, nullKey, nullValue)) {
             assertThrows(IllegalArgumentException.class, () -> sealer.open(valid, NAME, invalid));
         }
     }
