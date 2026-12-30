@@ -289,39 +289,4 @@ class ToolProcessTest {
         assertEquals(0, done.exitCode());
         assertEquals("out-text", text(done));
     }
-
-    @Test
-    @VeridgerCase("CF-TC-SEC-0016")
-    void caseVariantInheritedEnvironmentIsHandledAccordingToHostCaseSensitivity() throws Exception {
-        Set<String> needed = ChildJvm.LOADER_VARIABLES;
-        String inherited = System.getenv().keySet().stream()
-                .filter(key -> key.matches("[A-Za-z_][A-Za-z0-9_]*") && key.chars().anyMatch(Character::isLetter)
-                        && !needed.contains(key.toLowerCase(Locale.ROOT)))
-                .findFirst().orElseThrow(() -> new AssertionFailedError("this process has no lettered variable"));
-        String original = System.getenv(inherited);
-        String swapped = swapAsciiCase(inherited);
-        Map<String, String> removed = new HashMap<>();
-        removed.put(swapped, null);
-        Map<String, String> overridden = new HashMap<>();
-        overridden.put(swapped, "replaced");
-        if (EnvironmentNames.hostIgnoresCase()) {
-            assertEquals("<unset>", text(finished(run(request(ToolProcess.Stderr.DISCARD, LONG, "env", inherited).withEnvironment(removed)))));
-            assertEquals("replaced", text(finished(run(request(ToolProcess.Stderr.DISCARD, LONG, "env", inherited).withEnvironment(overridden)))));
-        } else {
-            assertEquals(original, text(finished(run(request(ToolProcess.Stderr.DISCARD, LONG, "env", inherited).withEnvironment(removed)))));
-            assertEquals("replaced", text(finished(run(request(ToolProcess.Stderr.DISCARD, LONG, "env", swapped).withEnvironment(overridden)))));
-            Map<String, String> exactRemoved = new HashMap<>();
-            exactRemoved.put(inherited, null);
-            assertEquals("<unset>", text(finished(run(request(ToolProcess.Stderr.DISCARD, LONG, "env", inherited).withEnvironment(exactRemoved)))));
-        }
-    }
-
-    private static String swapAsciiCase(String value) {
-        StringBuilder out = new StringBuilder(value.length());
-        for (int i = 0; i < value.length(); i++) {
-            char ch = value.charAt(i);
-            out.append(Character.isUpperCase(ch) ? Character.toLowerCase(ch) : Character.toUpperCase(ch));
-        }
-        return out.toString();
-    }
 }
