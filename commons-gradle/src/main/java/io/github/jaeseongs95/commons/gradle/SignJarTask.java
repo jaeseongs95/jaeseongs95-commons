@@ -167,6 +167,9 @@ public abstract class SignJarTask extends DefaultTask {
         Path folder = getOutputDirectory().get().getAsFile().toPath().toAbsolutePath().normalize();
         Path signed = folder.resolve(unsigned.getFileName().toString()).toAbsolutePath().normalize();
         Path checksum = folder.resolve(unsigned.getFileName() + ".sha256");
+        requireNoLeadingDash("keystore path", keystorePath.toString());
+        requireNoLeadingDash("unsigned jar path", unsigned.toString());
+        requireNoLeadingDash("signed jar path", signed.toString());
         try {
             Files.createDirectories(folder);
             // What an earlier run made is not left to be taken for the result of this one.
@@ -192,10 +195,24 @@ public abstract class SignJarTask extends DefaultTask {
         }
     }
 
-    /** Rejects values starting with {@code -} so they cannot be parsed as {@code jarsigner} flags. */
+    /**
+     * Rejects control, format, or ignorable Unicode characters (which JDK {@code jarsigner}'s {@code Collator.PRIMARY} option matcher ignores, allowing {@code \u0001-conf} to match
+     * {@code -conf}) and rejects values whose leading graphic character is a dash.
+     */
     static void requireNoLeadingDash(String name, String value) {
-        if (value.startsWith("-")) {
-            throw new GradleException(name + " must not start with '-': '" + value + "'");
+        for (int index = 0; index < value.length(); ) {
+            int codePoint = value.codePointAt(index);
+            if (Character.isISOControl(codePoint) || Character.getType(codePoint) == Character.FORMAT || Character.isIdentifierIgnorable(codePoint)) {
+                throw new GradleException(name + " must not contain control, format, or ignorable characters");
+            }
+            index += Character.charCount(codePoint);
+        }
+        String stripped = value.stripLeading();
+        if (!stripped.isEmpty()) {
+            int first = stripped.codePointAt(0);
+            if (first == '-' || Character.getType(first) == Character.DASH_PUNCTUATION) {
+                throw new GradleException(name + " must not start with '-': '" + value + "'");
+            }
         }
     }
 

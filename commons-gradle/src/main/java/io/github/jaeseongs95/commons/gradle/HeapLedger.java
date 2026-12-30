@@ -441,6 +441,10 @@ public final class HeapLedger {
             }
             try {
                 Files.deleteIfExists(lockFile);
+            } catch (IOException cleanup) {
+                failure.addSuppressed(cleanup);
+            }
+            try {
                 Files.deleteIfExists(data);
             } catch (IOException cleanup) {
                 failure.addSuppressed(cleanup);

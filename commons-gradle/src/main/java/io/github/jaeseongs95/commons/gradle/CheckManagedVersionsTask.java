@@ -123,8 +123,16 @@ public abstract class CheckManagedVersionsTask extends DefaultTask {
 
     private static void put(Map<String, String> declared, @Nullable String group, String name, @Nullable String version, @Nullable String reason) {
         if (version != null && !version.isEmpty()) {
-            // A version that one configuration gives a reason for and another does not is without one: the empty text sorts first.
-            declared.merge(group + ":" + name + ":" + version, reason == null ? "" : reason, (one, other) -> one.compareTo(other) < 0 ? one : other);
+            String normalized = reason == null ? "" : reason;
+            // A version that any configuration declares without a CVE reason must still be reported as a problem.
+            declared.merge(group + ":" + name + ":" + version, normalized, (one, other) -> {
+                boolean oneCve = CVE_REASON.matcher(one).lookingAt();
+                boolean otherCve = CVE_REASON.matcher(other).lookingAt();
+                if (oneCve != otherCve) {
+                    return oneCve ? other : one;
+                }
+                return one.compareTo(other) < 0 ? one : other;
+            });
         }
     }
 

@@ -33,10 +33,14 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+import io.github.jaeseongs95.commons.test.VeridgerCase;
+import io.github.jaeseongs95.commons.test.VeridgerKind;
+
 /**
  * The signing of a jar with the JDK's own programs: a key made here by {@code keytool}, the jar signed by {@link SignJarTask} and judged by the task that verifies.
  * Nothing of a real release key is used.
  */
+@VeridgerKind("SEC")
 class JarSigningTest {
     private static final String PASSWORD = "throwaway-test-password";
 
@@ -262,14 +266,36 @@ class JarSigningTest {
     }
 
     @Test
-    void unsignedMetaInfSigClassEntryIsNotTreatedAsSignatureData() throws IOException {
+    void unsignedMetaInfSigAndForgedSignatureEntriesAreRefused() throws IOException {
         sign();
-        try (FileSystem zip = FileSystems.newFileSystem(signed)) {
-            Files.write(zip.getPath("META-INF", "SIG-EVIL.class"), new byte[] {9, 9, 9});
+        String[] injectedEntries = {
+                "SIG-EVIL.class",
+                "SIG-payload",
+                "SIG-payload.jar",
+                "SIG-payload.txt",
+                "SIG-FOO.BAR.TXT",
+                "EVIL.RSA",
+                "EVIL.SF"
+        };
+        for (int index = 0; index < injectedEntries.length; index++) {
+            String injected = injectedEntries[index];
+            Path tampered = folder.resolve("tampered-" + index + ".jar");
+            Files.copy(signed, tampered);
+            try (FileSystem zip = FileSystems.newFileSystem(tampered)) {
+                Files.write(zip.getPath("META-INF", injected), new byte[] {9, 9, 9});
+            }
+            assertThrows(GradleException.class, () -> SignedJars.signature(tampered), "signature() must reject META-INF/" + injected);
+            assertThrows(GradleException.class, () -> SignedJars.verifySameContent(unsigned, tampered), "verifySameContent() must reject META-INF/" + injected);
         }
 
-        GradleException refused = assertThrows(GradleException.class, () -> SignedJars.signature(signed));
-        assertTrue(refused.getMessage().contains("SIG-EVIL.class"), refused.getMessage());
+        Path forgedPair = folder.resolve("forged-pair.jar");
+        Files.copy(signed, forgedPair);
+        try (FileSystem zip = FileSystems.newFileSystem(forgedPair)) {
+            Files.write(zip.getPath("META-INF", "EVIL.SF"), new byte[] {1, 2});
+            Files.write(zip.getPath("META-INF", "EVIL.RSA"), new byte[] {3, 4});
+        }
+        assertThrows(GradleException.class, () -> SignedJars.signature(forgedPair), "forged signature pair must be rejected");
+        assertThrows(GradleException.class, () -> SignedJars.verifySameContent(unsigned, forgedPair), "forged signature pair must be rejected");
     }
 
     @Test
@@ -294,17 +320,20 @@ class JarSigningTest {
     }
 
     @Test
-    void signJarTaskRejectsLeadingDashArgumentsAndInvalidTimestampAuthorityScheme() {
+    @VeridgerCase("CF-TC-SEC-0018")
+    void signJarTaskRejectsLeadingDashControlFormatBypassAndSignedJarsRejectsForgedMetadata() throws IOException {
         SignJarTask badKeystore = signTask("badKeystore", "-evil");
         assertThrows(GradleException.class, badKeystore::sign);
 
-        SignJarTask badAlias = signTask("badAlias", folder.resolve("test.p12").toString());
-        badAlias.getAlias().set("-evil");
-        assertThrows(GradleException.class, badAlias::sign);
+        for (String bypass : new String[] {"-evil", "\u0001-conf", "\u0001-debug", "\u0001-verify", "\u200B-conf", "\uFEFF-verify", " -conf"}) {
+            SignJarTask badAlias = signTask("badAlias_" + Math.abs(bypass.hashCode()), folder.resolve("test.p12").toString());
+            badAlias.getAlias().set(bypass);
+            assertThrows(GradleException.class, badAlias::sign, "alias must reject: " + bypass);
 
-        SignJarTask badStoreType = signTask("badStoreType", folder.resolve("test.p12").toString());
-        badStoreType.getStoreType().set("-evil");
-        assertThrows(GradleException.class, badStoreType::sign);
+            SignJarTask badStoreType = signTask("badStoreType_" + Math.abs(bypass.hashCode()), folder.resolve("test.p12").toString());
+            badStoreType.getStoreType().set(bypass);
+            assertThrows(GradleException.class, badStoreType::sign, "storeType must reject: " + bypass);
+        }
 
         SignJarTask badTsaDash = signTask("badTsaDash", folder.resolve("test.p12").toString());
         badTsaDash.getTimestampAuthority().set("-evil");
@@ -313,5 +342,7 @@ class JarSigningTest {
         SignJarTask badTsaScheme = signTask("badTsaScheme", folder.resolve("test.p12").toString());
         badTsaScheme.getTimestampAuthority().set("file:///tmp/tsa");
         assertThrows(GradleException.class, badTsaScheme::sign);
+
+        unsignedMetaInfSigAndForgedSignatureEntriesAreRefused();
     }
 }

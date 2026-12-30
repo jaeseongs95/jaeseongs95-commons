@@ -124,7 +124,7 @@ jobs:
             sha256sum -c ../staging-repository.sha256
           )
           escaped_version="${VERSION//./\\.}"
-          path_pattern="^io/github/jaeseongs95/commons/[^/]+/${escaped_version}/[^/]+$"
+          path_pattern="^io/github/jaeseongs95/commons/(commons-[a-z0-9-]+|[a-z0-9-]+/io\.github\.jaeseongs95\.commons\.[a-z0-9-]+\.gradle\.plugin)/${escaped_version}/[^/]+$"
           mapfile -t manifest_files < <(awk '{print $2}' staged/staging-repository.sha256 | LC_ALL=C sort)
           mapfile -t actual_files < <(
             cd staged/staging-repository
@@ -151,8 +151,8 @@ jobs:
           upload_file() {
             local rel="$1"
             local file="staged/staging-repository/${rel}"
-            curl --fail-with-body --silent --show-error --retry 3 \
-              -u "${GITHUB_ACTOR}:${GITHUB_TOKEN}" \
+            printf 'user = "%s:%s"\n' "${GITHUB_ACTOR}" "${GITHUB_TOKEN}" | curl --fail-with-body --silent --show-error --retry 3 \
+              --config - \
               -X PUT --data-binary "@${file}" \
               "https://maven.pkg.github.com/${GITHUB_REPOSITORY}/${rel}"
           }

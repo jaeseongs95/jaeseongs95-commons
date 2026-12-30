@@ -47,7 +47,7 @@ import org.gradle.testing.jacoco.tasks.JacocoReportBase;
  * <li>{@code <prefix>.java.compileOnly}: libraries read only when compiling, by default {@code checker-qual}.</li>
  * <li>{@code <prefix>.java.constraints}: constraints as {@code configuration:alias} entries, none by default; {@code <prefix>.java.because.<alias>} states the reason of one.</li>
  * <li>{@code <prefix>.test.measurementTasks}: Test tasks that measure and so keep the processors of the machine, none by default.</li>
- * <li>{@code <prefix>.coverage.modules}: comma-separated project paths whose coverage data is aggregated into each module's JaCoCo report; when unset, all subprojects are queried.</li>
+ * <li>{@code <prefix>.coverage.modules}: comma-separated project paths whose coverage data is aggregated into each module's JaCoCo report; when unset, only this project's own coverage data is used.</li>
  * <li>{@code <prefix>.coverage.excludedModules}: comma-separated project paths excluded from coverage aggregation.</li>
  * </ul>
  */
@@ -225,7 +225,7 @@ public abstract class JavaConventionsPlugin implements Plugin<Project> {
         ConsumerSettings settings = new ConsumerSettings(project.getProviders());
         List<String> candidates = settings.property("coverage.modules").isPresent()
                 ? settings.list("coverage.modules", List.of())
-                : project.getRootProject().getSubprojects().stream().map(Project::getPath).toList();
+                : List.of(project.getPath());
         Set<String> excluded = Set.copyOf(settings.list("coverage.excludedModules", List.of()));
         List<String> modules = candidates.stream().filter(path -> !excluded.contains(path)).toList();
 

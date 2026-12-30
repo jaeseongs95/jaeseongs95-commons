@@ -15,6 +15,9 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+import io.github.jaeseongs95.commons.test.VeridgerCase;
+import io.github.jaeseongs95.commons.test.VeridgerKind;
+
 /**
  * When a module's test JVM has the JaCoCo agent, in a real build of two modules under <a href="https://docs.gradle.org/current/userguide/isolated_projects.html">isolated projects</a>, with the
  * heap ledger on: a build in which a project reads the tasks of another fails there, so every case that succeeds also shows that none does.
@@ -28,6 +31,7 @@ import org.junit.jupiter.api.io.TempDir;
  *
  * <p>The same holds in a build without isolated projects.
  */
+@VeridgerKind("CLI")
 class CoverageMeasurementBuildTest {
     @TempDir
     static Path project;
@@ -52,7 +56,7 @@ class CoverageMeasurementBuildTest {
                 rootProject.name = "coverage-fixture"
                 include("a", "b", "plain")
                 """);
-        build.write("gradle.properties", "group=example\n");
+        build.write("gradle.properties", "group=example\ncommons.coverage.modules=:a,:b\n");
         build.write("build.gradle.kts", """
                 plugins {
                     id("io.github.jaeseongs95.commons.heap-ledger")
@@ -120,6 +124,47 @@ class CoverageMeasurementBuildTest {
     @Test
     void explicitCoverageModulesAndExclusionsWorkInHeterogeneousBuilds() throws IOException {
         assertTrue(agentOfB(":b:test", ":a:jacocoTestReport", "-Pcommons.coverage.modules=:a,:b"));
-        assertTrue(agentOfB(":b:test", ":a:jacocoTestReport", "-Pcommons.coverage.excludedModules=:plain"));
+        assertTrue(agentOfB(":b:test", ":a:jacocoTestReport", "-Pcommons.coverage.modules=:a,:b,:plain", "-Pcommons.coverage.excludedModules=:plain"));
+    }
+
+    @Test
+    @VeridgerCase("CF-TC-CLI-0003")
+    void singleProjectBuildWithoutCoverageModulesTurnsJacocoAgentOn(@TempDir Path singleDir) throws IOException {
+        GradleFixture single = new GradleFixture(singleDir);
+        single.write("settings.gradle.kts", """
+                plugins {
+                    id("io.github.jaeseongs95.commons.heap-ledger-guard")
+                }
+                dependencyResolutionManagement {
+                    repositories {
+                        mavenCentral()
+                    }
+                }
+                rootProject.name = "single-coverage-fixture"
+                """);
+        single.write("gradle.properties", "group=example\n");
+        single.write("build.gradle.kts", """
+                plugins {
+                    java
+                    id("io.github.jaeseongs95.commons.java-conventions")
+                }
+                """);
+        single.write("src/test/java/SinglePlainTest.java", """
+                import java.lang.management.ManagementFactory;
+                import org.junit.jupiter.api.Test;
+
+                class SinglePlainTest {
+                    @Test
+                    void runs() {
+                        System.out.println("jvm arguments " + ManagementFactory.getRuntimeMXBean().getInputArguments());
+                    }
+                }
+                """);
+
+        single.succeeds(":test", ":jacocoTestReport", "--rerun-tasks", "-Dorg.gradle.isolated-projects=true",
+                "-Pcommons.heap.ledger=true", "-Pcommons.build.heapLimitMiB=4096", "-Pcommons.heap.ledgerDir=" + ledgerFolder);
+        String arguments = Files.readString(single.resolve("build/test-results/test/TEST-SinglePlainTest.xml"))
+                .lines().filter(line -> line.contains("jvm arguments")).findFirst().orElseThrow();
+        assertTrue(arguments.contains("jacocoagent"), "single-project build must activate JaCoCo agent when jacocoTestReport is requested: " + arguments);
     }
 }

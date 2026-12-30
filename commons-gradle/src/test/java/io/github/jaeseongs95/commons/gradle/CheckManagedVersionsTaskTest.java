@@ -95,6 +95,16 @@ class CheckManagedVersionsTaskTest {
                 CheckManagedVersionsTask.problems(declared, Set.of("example:library", "other:deep", "example:rejected")));
     }
 
+    @Test
+    void nonCveReasonWinsOverCveReasonWhenSameDependencyIsDeclaredInMultipleConfigurations() {
+        project.getDependencies().getConstraints().add("implementation", "other:deep:2", constraint -> constraint.because("CVE-2026-1234"));
+        project.getDependencies().getConstraints().add("runtimeOnly", "other:deep:2", constraint -> constraint.because("temporary bump"));
+
+        Map<String, String> declared = CheckManagedVersionsTask.declaredVersions(project.getConfigurations());
+        assertEquals("temporary bump", declared.get("other:deep:2"));
+        assertEquals(List.of("other:deep:2"), CheckManagedVersionsTask.problems(declared, Set.of("other:deep")));
+    }
+
     private void pom(String group, String name, String content) throws IOException {
         Path file = folder.resolve("repository").resolve(group).resolve(name).resolve("1").resolve(name + "-1.pom");
         Files.createDirectories(file.getParent());

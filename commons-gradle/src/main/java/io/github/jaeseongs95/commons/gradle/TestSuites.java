@@ -134,7 +134,8 @@ public abstract class TestSuites {
         });
         project.getTasks().named(suite, Test.class, test -> {
             test.dependsOn(registered);
-            test.onlyIf("its parts run its tests (-P" + settings.name("test.parts") + "=true)", _ -> false);
+            // Its parts run its tests (-P<prefix>.test.parts=true).
+            test.onlyIf(_ -> false);
         });
     }
 

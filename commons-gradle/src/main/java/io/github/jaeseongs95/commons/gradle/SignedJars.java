@@ -26,16 +26,15 @@ import java.util.TreeMap;
 import java.util.jar.JarEntry;
 import java.util.jar.JarFile;
 import java.util.jar.Manifest;
-import java.util.regex.Pattern;
 import org.gradle.api.GradleException;
+import org.jspecify.annotations.Nullable;
 
 /**
  * What a signed jar holds, read with the JDK's jar verifier. {@code jarsigner -verify} ends with 0 for a jar that is not signed or that has unsigned entries, so its exit code alone says
  * nothing about them (<a href="https://docs.oracle.com/en/java/javase/25/docs/specs/man/jarsigner.html">jarsigner reference</a>, exit codes and warnings): every entry is read and asked for its signer here.
  */
 public final class SignedJars {
-    /** The files a signature adds, directly in META-INF: <a href="https://docs.oracle.com/en/java/javase/25/docs/specs/jar/jar.html#signed-jar-file">JAR file specification, signed JAR file</a> */
-    private static final Pattern SIGNATURE_FILE = Pattern.compile("META-INF/([^/]*\\.(SF|DSA|RSA|EC)|SIG-[^/.]*(\\.[A-Z0-9]{1,3})?)");
+    private static final String META_INF = "META-INF/";
     private static final int COMPARE_BUFFER_SIZE = 8192;
 
     private SignedJars() {
@@ -51,21 +50,23 @@ public final class SignedJars {
     }
 
     /**
-     * Verifies that every content entry in {@code jar} is signed by the same single certificate and rejects duplicate entries and non-empty directory entries.
+     * Verifies that every content entry in {@code jar} is signed by the same single certificate and rejects duplicate entries, non-empty directory entries,
+     * and unverified or unmatched signature metadata.
      *
      * @param jar path to the signed JAR file
      * @return the single signer of the JAR
-     * @throws GradleException if the JAR is unsigned, has duplicate or malformed entries, is signed by multiple signers, or fails verification
+     * @throws GradleException if the JAR is unsigned, has duplicate or malformed entries, has unmatched signature metadata, is signed by multiple signers, or fails verification
      */
     public static Signature signature(Path jar) {
         Set<Signature> signers = new LinkedHashSet<>();
+        MetadataCounts metadata = new MetadataCounts();
         try (JarFile file = new JarFile(jar.toFile(), true)) {
             for (JarEntry entry : uniqueEntries(file, jar)) {
                 if (entry.isDirectory()) {
                     requireEmptyDirectory(file, entry, jar);
                     continue;
                 }
-                if (isSignatureData(entry.getName())) {
+                if (metadata.consumeIfSignatureMetadata(entry.getName(), jar)) {
                     continue;
                 }
                 // The signers of an entry are known when it has been read to its end, which is also when a changed entry fails.
@@ -79,12 +80,14 @@ public final class SignedJars {
         } catch (IOException | CertificateEncodingException unreadable) {
             throw new GradleException("cannot read " + jar, unreadable);
         }
-        return singleSigner(jar, signers);
+        Signature signer = singleSigner(jar, signers);
+        metadata.requireSingleMatchedPair(jar);
+        return signer;
     }
 
     /**
      * Opens {@code signed} once in verification mode, verifies that every content entry is signed by a single certificate and matches {@code unsigned} byte-for-byte with identical main
-     * manifest attributes, and rejects duplicate entries and non-empty directory entries.
+     * manifest attributes, and rejects duplicate entries, non-empty directory entries, and unverified or unmatched signature metadata.
      *
      * @param unsigned path to the reproducible unsigned JAR
      * @param signed path to the signed JAR
@@ -93,8 +96,9 @@ public final class SignedJars {
      */
     public static Signature verifySameContent(Path unsigned, Path signed) {
         Set<Signature> signers = new LinkedHashSet<>();
+        MetadataCounts metadata = new MetadataCounts();
         try (JarFile before = new JarFile(unsigned.toFile(), false); JarFile after = new JarFile(signed.toFile(), true)) {
-            Map<String, JarEntry> expected = contentEntries(before, unsigned);
+            Map<String, JarEntry> expected = contentEntries(before, unsigned, false);
             Set<String> actual = new LinkedHashSet<>();
             String firstDiff = null;
             for (JarEntry entry : uniqueEntries(after, signed)) {
@@ -103,7 +107,7 @@ public final class SignedJars {
                     requireEmptyDirectory(after, entry, signed);
                     continue;
                 }
-                if (isSignatureData(name)) {
+                if (metadata.consumeIfSignatureMetadata(name, signed)) {
                     continue;
                 }
                 actual.add(name);
@@ -126,6 +130,7 @@ public final class SignedJars {
                 recordSigners(signed, entry, signers);
             }
             Signature signer = singleSigner(signed, signers);
+            metadata.requireSingleMatchedPair(signed);
             if (!expected.keySet().equals(actual)) {
                 throw new GradleException(signed.getFileName() + " does not hold the entries of the unsigned jar");
             }
@@ -151,8 +156,8 @@ public final class SignedJars {
      */
     public static void requireSameContent(Path unsigned, Path signed) {
         try (JarFile before = new JarFile(unsigned.toFile(), false); JarFile after = new JarFile(signed.toFile(), true)) {
-            Map<String, JarEntry> expected = contentEntries(before, unsigned);
-            Map<String, JarEntry> actual = contentEntries(after, signed);
+            Map<String, JarEntry> expected = contentEntries(before, unsigned, false);
+            Map<String, JarEntry> actual = contentEntries(after, signed, true);
             if (!expected.keySet().equals(actual.keySet())) {
                 throw new GradleException(signed.getFileName() + " does not hold the entries of the unsigned jar");
             }
@@ -199,9 +204,11 @@ public final class SignedJars {
         if (found == null) {
             throw new GradleException(jar.getFileName() + " is not signed: entry " + entry.getName() + " has no signer");
         }
-        for (CodeSigner signer : found) {
-            signers.add(new Signature(sha256(signer.getSignerCertPath().getCertificates().getFirst().getEncoded()), signer.getTimestamp() != null));
+        if (found.length != 1) {
+            throw new GradleException(jar.getFileName() + " is signed by more than one signer on entry " + entry.getName());
         }
+        CodeSigner signer = found[0];
+        signers.add(new Signature(sha256(signer.getSignerCertPath().getCertificates().getFirst().getEncoded()), signer.getTimestamp() != null));
     }
 
     private static Signature singleSigner(Path jar, Set<Signature> signers) {
@@ -266,9 +273,66 @@ public final class SignedJars {
         }
     }
 
-    private static boolean isSignatureData(String name) {
-        String upper = name.toUpperCase(Locale.ROOT);
-        return upper.equals(JarFile.MANIFEST_NAME) || SIGNATURE_FILE.matcher(upper).matches();
+    private static final class MetadataCounts {
+        private int manifestCount;
+        private final List<String> sfStems = new ArrayList<>();
+        private final List<String> blockStems = new ArrayList<>();
+
+        boolean consumeIfSignatureMetadata(String entryName, Path jar) {
+            String metaChild = directMetaInfChild(entryName);
+            if (metaChild == null) {
+                return false;
+            }
+            if (metaChild.equals("MANIFEST.MF")) {
+                manifestCount++;
+                if (manifestCount > 1) {
+                    throw new GradleException(jar.getFileName() + " has multiple manifest entries");
+                }
+                return true;
+            }
+            String sfStem = signatureFileStem(metaChild);
+            if (sfStem != null) {
+                sfStems.add(sfStem);
+                return true;
+            }
+            String blockStem = signatureBlockStem(metaChild);
+            if (blockStem != null) {
+                blockStems.add(blockStem);
+                return true;
+            }
+            return false;
+        }
+
+        void requireSingleMatchedPair(Path jar) {
+            if (manifestCount != 1 || sfStems.size() != 1 || blockStems.size() != 1
+                    || !sfStems.getFirst().equals(blockStems.getFirst())) {
+                throw new GradleException(jar.getFileName() + " has unverified or unmatched signature metadata");
+            }
+        }
+    }
+
+    private static @Nullable String directMetaInfChild(String entryName) {
+        String upper = entryName.toUpperCase(Locale.ROOT);
+        if (!upper.startsWith(META_INF)) {
+            return null;
+        }
+        String rest = upper.substring(META_INF.length());
+        return rest.indexOf('/') >= 0 ? null : rest;
+    }
+
+    private static @Nullable String signatureFileStem(String upperMetaChild) {
+        return upperMetaChild.endsWith(".SF") && upperMetaChild.length() > 3
+                ? upperMetaChild.substring(0, upperMetaChild.length() - 3) : null;
+    }
+
+    private static @Nullable String signatureBlockStem(String upperMetaChild) {
+        if (upperMetaChild.endsWith(".RSA") || upperMetaChild.endsWith(".DSA")) {
+            return upperMetaChild.length() > 4 ? upperMetaChild.substring(0, upperMetaChild.length() - 4) : null;
+        }
+        if (upperMetaChild.endsWith(".EC")) {
+            return upperMetaChild.length() > 3 ? upperMetaChild.substring(0, upperMetaChild.length() - 3) : null;
+        }
+        return null;
     }
 
     private static List<JarEntry> uniqueEntries(JarFile file, Path jar) {
@@ -285,17 +349,26 @@ public final class SignedJars {
         return collected;
     }
 
-    private static Map<String, JarEntry> contentEntries(JarFile jar, Path path) throws IOException {
+    private static Map<String, JarEntry> contentEntries(JarFile jar, Path path, boolean signed) throws IOException {
         Map<String, JarEntry> content = new TreeMap<>();
+        MetadataCounts metadata = new MetadataCounts();
         for (JarEntry entry : uniqueEntries(jar, path)) {
             if (entry.isDirectory()) {
                 requireEmptyDirectory(jar, entry, path);
                 continue;
             }
             String name = entry.getName();
-            if (!isSignatureData(name)) {
-                content.put(name, entry);
+            if (signed) {
+                if (metadata.consumeIfSignatureMetadata(name, path)) {
+                    continue;
+                }
+            } else if (JarFile.MANIFEST_NAME.equalsIgnoreCase(name)) {
+                continue;
             }
+            content.put(name, entry);
+        }
+        if (signed && (!metadata.sfStems.isEmpty() || !metadata.blockStems.isEmpty())) {
+            metadata.requireSingleMatchedPair(path);
         }
         return content;
     }

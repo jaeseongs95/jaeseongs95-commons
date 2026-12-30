@@ -25,6 +25,7 @@ import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
+import io.github.jaeseongs95.commons.test.LinkFixtures;
 import io.github.jaeseongs95.commons.test.VeridgerCase;
 import io.github.jaeseongs95.commons.test.VeridgerKind;
 
@@ -88,5 +89,39 @@ class TestIsolationTest {
         File taskRoot = folder.resolve("isolated/probe").toFile();
         File resolved = TestIsolation.resolveIsolatedFolder("commons.test.isolation.folders", taskRoot, "nested/state");
         assertEquals(taskRoot.toPath().toAbsolutePath().normalize().resolve("nested/state").toFile(), resolved);
+    }
+
+    @Test
+    @VeridgerCase("CF-TC-SEC-0019")
+    void prepareFoldersRefusesSymlinkOrJunctionAtTaskRootOrIntermediateOrLeafAndPreservesOutsideTarget() throws Exception {
+        Path projectDir = folder.resolve("proj");
+        Files.createDirectories(projectDir);
+        Path outside = folder.resolve("outside-secret");
+        Files.createDirectories(outside);
+        Path sentinel = Files.writeString(outside.resolve("keep.txt"), "must-not-be-deleted");
+
+        Project project = ProjectBuilder.builder().withProjectDir(projectDir.toFile()).build();
+        JavaExec task = project.getTasks().register("probe", JavaExec.class).get();
+        TestIsolation.isolate(project, task, project.getProviders().provider(() -> false));
+
+        Path isolatedRoot = project.getLayout().getBuildDirectory().dir("isolated").get().getAsFile().toPath();
+        Files.createDirectories(isolatedRoot);
+        Path taskRoot = isolatedRoot.resolve("probe");
+        createDirectoryLink(taskRoot, outside);
+
+        assertThrows(GradleException.class, () -> task.getActions().getFirst().execute(task));
+        assertTrue(Files.exists(sentinel), "outside target must not be deleted when taskRoot is a link");
+
+        Files.delete(taskRoot);
+        Files.createDirectories(taskRoot);
+        Path tmpLink = taskRoot.resolve("tmp");
+        createDirectoryLink(tmpLink, outside);
+
+        assertThrows(GradleException.class, () -> task.getActions().getFirst().execute(task));
+        assertTrue(Files.exists(sentinel), "outside target must not be deleted when leaf isolated folder is a link");
+    }
+
+    private static void createDirectoryLink(Path link, Path target) throws IOException {
+        LinkFixtures.directoryLink(link, target);
     }
 }

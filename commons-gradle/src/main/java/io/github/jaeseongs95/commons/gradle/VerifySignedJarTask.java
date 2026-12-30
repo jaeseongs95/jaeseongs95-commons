@@ -85,6 +85,7 @@ public abstract class VerifySignedJarTask extends DefaultTask {
         Throwable failure = null;
         try {
             snapshot = Files.createTempFile("verify-signed-", ".jar").toAbsolutePath().normalize();
+            SignJarTask.requireNoLeadingDash("verification snapshot path", snapshot.toString());
             Files.copy(signed, snapshot, StandardCopyOption.REPLACE_EXISTING);
             Path verifyTarget = snapshot;
             getExecOperations().exec(spec -> spec.commandLine(SignJarTask.jarsigner(), "-verify", verifyTarget.toString()));
