@@ -27,6 +27,7 @@ import org.gradle.api.tasks.PathSensitive;
 import org.gradle.api.tasks.PathSensitivity;
 import org.gradle.api.tasks.TaskAction;
 import org.gradle.process.ExecOperations;
+import org.gradle.process.ExecSpec;
 import org.gradle.work.DisableCachingByDefault;
 
 /**
@@ -152,16 +153,16 @@ public abstract class SignJarTask extends DefaultTask {
         if (!missing.isEmpty()) {
             throw new GradleException("Signing needs these Gradle properties or environment variables: " + String.join(", ", missing));
         }
-        requireSafeArgument(settings.name("sign.keystore"), keystore, true);
-        requireSafeArgument(settings.name("sign.alias"), alias, false);
+        requireSafeFilePath(settings.name("sign.keystore"), keystore);
+        requireSafeOptionValue(settings.name("sign.alias"), alias);
         if (!storeType.isBlank()) {
-            requireSafeArgument(settings.name("sign.storetype"), storeType, false);
+            requireSafeOptionValue(settings.name("sign.storetype"), storeType);
             if (!STORE_TYPE_NAME.matcher(storeType).matches()) {
                 throw new GradleException(settings.name("sign.storetype") + " is not a valid keystore type name: '" + storeType + "'");
             }
         }
         if (!timestampAuthority.isBlank()) {
-            requireSafeArgument(settings.name("sign.tsa"), timestampAuthority, false);
+            requireSafeOptionValue(settings.name("sign.tsa"), timestampAuthority);
             String lowerTsa = timestampAuthority.toLowerCase(Locale.ROOT);
             if (!lowerTsa.startsWith("https://") && !lowerTsa.startsWith("http://")) {
                 throw new GradleException(settings.name("sign.tsa") + " must start with https:// or http://, not '" + timestampAuthority + "'");
@@ -172,15 +173,19 @@ public abstract class SignJarTask extends DefaultTask {
         Path folder = getOutputDirectory().get().getAsFile().toPath().toAbsolutePath().normalize();
         Path signed = folder.resolve(unsigned.getFileName().toString()).toAbsolutePath().normalize();
         Path checksum = folder.resolve(unsigned.getFileName() + ".sha256");
-        requireSafeArgument("keystore path", keystorePath.toString(), true);
-        requireSafeArgument("unsigned jar path", unsigned.toString(), true);
-        requireSafeArgument("signed jar path", signed.toString(), true);
+        requireSafeFilePath("keystore path", keystorePath.toString());
+        requireSafeFilePath("unsigned jar path", unsigned.toString());
+        requireSafeFilePath("signed jar path", signed.toString());
         try {
             Files.createDirectories(folder);
+            if (signed.equals(unsigned) || (Files.exists(signed) && Files.isSameFile(unsigned, signed))) {
+                throw new GradleException("Output directory must not overwrite the unsigned jar: " + unsigned);
+            }
             // What an earlier run made is not left to be taken for the result of this one.
             Files.deleteIfExists(signed);
             Files.deleteIfExists(checksum);
-            List<String> command = new ArrayList<>(List.of(jarsigner(), "-keystore", keystorePath.toString(),
+            List<String> command = new ArrayList<>(List.of(jarsigner(), "-J-Duser.language=en", "-J-Duser.country=US",
+                    "-keystore", keystorePath.toString(),
                     "-storepass:env", storePasswordVariable, "-keypass:env", keyPasswordVariable));
             if (!storeType.isBlank()) {
                 command.addAll(List.of("-storetype", storeType));
@@ -191,6 +196,8 @@ public abstract class SignJarTask extends DefaultTask {
             command.addAll(List.of("-signedjar", signed.toString(), unsigned.toString(), alias));
             getExecOperations().exec(spec -> {
                 spec.commandLine(command);
+                clearConflictingJvmEnvironment(spec);
+                clearEnvironmentVariables(spec, List.of(storePasswordVariable, keyPasswordVariable));
                 spec.environment(storePasswordVariable, storePassword);
                 spec.environment(keyPasswordVariable, keyPassword.isEmpty() ? storePassword : keyPassword);
             });
@@ -200,8 +207,12 @@ public abstract class SignJarTask extends DefaultTask {
         }
     }
 
-    /** JCA keystore type names (such as {@code PKCS12}, {@code JKS}, {@code Windows-MY}). */
+    /** JCA keystore type names (such as {@code PKCS12}, {@code JKS}, {@code DKS}). */
     private static final Pattern STORE_TYPE_NAME = Pattern.compile("^[A-Za-z][A-Za-z0-9._-]*$");
+
+    /** Environment variables that could alter the child {@code jarsigner} JVM options or locale collation. */
+    private static final List<String> CONFLICTING_JVM_ENV_VARS = List.of(
+            "JAVA_TOOL_OPTIONS", "_JAVA_OPTIONS", "JDK_JAVA_OPTIONS", "LC_ALL", "LC_COLLATE", "LANG");
 
     /**
      * Every CLI option string compared via {@link Collator#PRIMARY} in JDK {@code sun.security.tools.jarsigner.Main#parseArgs}. Because {@code Collator.PRIMARY} assigns zero
@@ -216,11 +227,41 @@ public abstract class SignJarTask extends DefaultTask {
             "-version", "-verbose", "-sigalg", "-digestalg", "-certs", "-strict",
             "-?", "-h", "-help", "--help", "-revCheck");
 
+    /** Removes JVM option and locale environment overrides case-insensitively before invoking child {@code jarsigner}. */
+    static void clearConflictingJvmEnvironment(ExecSpec spec) {
+        clearEnvironmentVariables(spec, CONFLICTING_JVM_ENV_VARS);
+    }
+
+    private static void clearEnvironmentVariables(ExecSpec spec, List<String> names) {
+        spec.getEnvironment().keySet().removeIf(key -> matchesAnyIgnoreCase(key, names));
+    }
+
+    private static boolean matchesAnyIgnoreCase(String candidate, List<String> names) {
+        for (String name : names) {
+            if (name.equalsIgnoreCase(candidate)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     /**
-     * Rejects control, format, ignorable, combining-mark, or non-ASCII space characters, leading dashes/whitespace, and any value that {@code jarsigner}'s
-     * {@link Collator#PRIMARY} matcher would treat as a {@code jarsigner} option (including modifier prefixes before {@code ':'}).
+     * Validates a file path passed to {@code jarsigner}. Allows internal ASCII spaces and Unicode combining marks (such as decomposed NFD paths), while rejecting empty values,
+     * leading/trailing whitespace, control/format/ignorable characters, non-ASCII spaces, leading dashes, and any value matching a {@code jarsigner} option under primary collation.
      */
-    static void requireSafeArgument(String name, String value, boolean allowInternalAsciiSpace) {
+    static void requireSafeFilePath(String name, String value) {
+        requireSafeArgument(name, value, true);
+    }
+
+    /**
+     * Validates a non-path option value (such as key alias, store type, or timestamp authority URL) passed to {@code jarsigner}. Rejects empty values, whitespace, control, format,
+     * combining marks, ignorable characters, leading dashes or punctuation, and any value matching a {@code jarsigner} option under primary collation.
+     */
+    static void requireSafeOptionValue(String name, String value) {
+        requireSafeArgument(name, value, false);
+    }
+
+    private static void requireSafeArgument(String name, String value, boolean filePath) {
         if (value.isEmpty()) {
             throw new GradleException(name + " must not be empty");
         }
@@ -230,13 +271,14 @@ public abstract class SignJarTask extends DefaultTask {
         for (int index = 0; index < value.length(); ) {
             int codePoint = value.codePointAt(index);
             int type = Character.getType(codePoint);
+            boolean combiningMark = type == Character.NON_SPACING_MARK
+                    || type == Character.ENCLOSING_MARK
+                    || type == Character.COMBINING_SPACING_MARK;
             boolean forbiddenSpace = (type == Character.SPACE_SEPARATOR || type == Character.LINE_SEPARATOR || type == Character.PARAGRAPH_SEPARATOR)
-                    && !(allowInternalAsciiSpace && codePoint == ' ');
+                    && !(filePath && codePoint == ' ');
             if (Character.isISOControl(codePoint)
                     || type == Character.FORMAT
-                    || type == Character.NON_SPACING_MARK
-                    || type == Character.ENCLOSING_MARK
-                    || type == Character.COMBINING_SPACING_MARK
+                    || (!filePath && combiningMark)
                     || Character.isIdentifierIgnorable(codePoint)
                     || forbiddenSpace) {
                 throw new GradleException(name + " contains a disallowed control, combining, format, or whitespace character");
@@ -244,8 +286,12 @@ public abstract class SignJarTask extends DefaultTask {
             index += Character.charCount(codePoint);
         }
         int first = value.codePointAt(0);
-        if (first == '-' || Character.getType(first) == Character.DASH_PUNCTUATION) {
+        int firstType = Character.getType(first);
+        if (first == '-' || firstType == Character.DASH_PUNCTUATION) {
             throw new GradleException(name + " must not start with '-': '" + value + "'");
+        }
+        if (!filePath && isLeadingPunctuation(firstType)) {
+            throw new GradleException(name + " must not start with punctuation: '" + value + "'");
         }
         int colon = value.indexOf(':');
         List<String> candidates = colon > 0 ? List.of(value, value.substring(0, colon)) : List.of(value);
@@ -260,9 +306,19 @@ public abstract class SignJarTask extends DefaultTask {
         }
     }
 
+    private static boolean isLeadingPunctuation(int type) {
+        return type == Character.DASH_PUNCTUATION
+                || type == Character.CONNECTOR_PUNCTUATION
+                || type == Character.START_PUNCTUATION
+                || type == Character.END_PUNCTUATION
+                || type == Character.INITIAL_QUOTE_PUNCTUATION
+                || type == Character.FINAL_QUOTE_PUNCTUATION
+                || type == Character.OTHER_PUNCTUATION;
+    }
+
     private static List<Collator> primaryCollators() {
-        List<Collator> collators = new ArrayList<>(3);
-        for (Locale locale : new Locale[] {Locale.getDefault(), Locale.ROOT, Locale.US}) {
+        List<Collator> collators = new ArrayList<>(2);
+        for (Locale locale : new Locale[] {Locale.US, Locale.ROOT}) {
             Collator collator = Collator.getInstance(locale);
             collator.setStrength(Collator.PRIMARY);
             collators.add(collator);

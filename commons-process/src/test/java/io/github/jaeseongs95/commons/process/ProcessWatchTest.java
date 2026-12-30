@@ -123,8 +123,10 @@ class ProcessWatchTest {
     void closingAWatchOfALiveHostReportsNoEnd() throws Exception {
         process = HostProcessFixture.start();
         AtomicBoolean called = new AtomicBoolean();
-        ProcessWatch watch = ProcessWatch.bind(process.pid(), now() + 60_000, () -> called.set(true));
-        watch.close();
+        ProcessWatch watch;
+        try (ProcessWatch active = ProcessWatch.bind(process.pid(), now() + 60_000, () -> called.set(true))) {
+            watch = active;
+        }
         watch.close();
         process.destroyForcibly();
         process.waitFor();
@@ -137,12 +139,13 @@ class ProcessWatchTest {
     void closingAWatchAfterProcessExitReturnsEmptyEndReason() throws Exception {
         process = HostProcessFixture.start();
         CountDownLatch woken = new CountDownLatch(1);
-        ProcessWatch watch = ProcessWatch.bind(process.pid(), now() + 60_000, woken::countDown);
-        process.destroyForcibly();
-        assertTrue(woken.await(WAIT.toSeconds(), TimeUnit.SECONDS));
-        assertEquals(Optional.of(ProcessWatch.EndReason.PROCESS_ENDED), watch.endReason());
-
-        watch.close();
+        ProcessWatch watch;
+        try (ProcessWatch active = ProcessWatch.bind(process.pid(), now() + 60_000, woken::countDown)) {
+            watch = active;
+            process.destroyForcibly();
+            assertTrue(woken.await(WAIT.toSeconds(), TimeUnit.SECONDS));
+            assertEquals(Optional.of(ProcessWatch.EndReason.PROCESS_ENDED), active.endReason());
+        }
         assertEquals(Optional.empty(), watch.endReason(), "endReason() must be empty after close() even if the process already exited");
     }
 }
