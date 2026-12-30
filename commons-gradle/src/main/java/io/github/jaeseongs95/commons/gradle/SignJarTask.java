@@ -184,7 +184,8 @@ public abstract class SignJarTask extends DefaultTask {
             // What an earlier run made is not left to be taken for the result of this one.
             Files.deleteIfExists(signed);
             Files.deleteIfExists(checksum);
-            List<String> command = new ArrayList<>(List.of(jarsigner(), "-J-Duser.language=en", "-J-Duser.country=US",
+            List<String> command = new ArrayList<>(List.of(jarsigner(),
+                    "-J-Duser.language=en", "-J-Duser.country=US", "-J-Duser.script=", "-J-Duser.variant=",
                     "-keystore", keystorePath.toString(),
                     "-storepass:env", storePasswordVariable, "-keypass:env", keyPasswordVariable));
             if (!storeType.isBlank()) {
@@ -210,9 +211,9 @@ public abstract class SignJarTask extends DefaultTask {
     /** JCA keystore type names (such as {@code PKCS12}, {@code JKS}, {@code DKS}). */
     private static final Pattern STORE_TYPE_NAME = Pattern.compile("^[A-Za-z][A-Za-z0-9._-]*$");
 
-    /** Environment variables that could alter the child {@code jarsigner} JVM options or locale collation. */
+    /** Environment variables that could inject JVM options (including locale overrides) into the child {@code jarsigner} JVM without stripping OS charset variables such as {@code LANG}. */
     private static final List<String> CONFLICTING_JVM_ENV_VARS = List.of(
-            "JAVA_TOOL_OPTIONS", "_JAVA_OPTIONS", "JDK_JAVA_OPTIONS", "LC_ALL", "LC_COLLATE", "LANG");
+            "JAVA_TOOL_OPTIONS", "_JAVA_OPTIONS", "JDK_JAVA_OPTIONS");
 
     /**
      * Every CLI option string compared via {@link Collator#PRIMARY} in JDK {@code sun.security.tools.jarsigner.Main#parseArgs}. Because {@code Collator.PRIMARY} assigns zero

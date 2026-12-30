@@ -89,7 +89,9 @@ public abstract class VerifySignedJarTask extends DefaultTask {
             Files.copy(signed, snapshot, StandardCopyOption.REPLACE_EXISTING);
             Path verifyTarget = snapshot;
             getExecOperations().exec(spec -> {
-                spec.commandLine(SignJarTask.jarsigner(), "-J-Duser.language=en", "-J-Duser.country=US", "-verify", verifyTarget.toString());
+                spec.commandLine(SignJarTask.jarsigner(),
+                        "-J-Duser.language=en", "-J-Duser.country=US", "-J-Duser.script=", "-J-Duser.variant=",
+                        "-verify", verifyTarget.toString());
                 SignJarTask.clearConflictingJvmEnvironment(spec);
             });
             SignedJars.Signature signature = SignedJars.verifySameContent(unsigned, snapshot);
