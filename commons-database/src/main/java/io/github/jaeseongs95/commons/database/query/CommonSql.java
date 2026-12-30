@@ -17,13 +17,12 @@ import io.github.jaeseongs95.commons.database.syntax.SqlTarget;
  * input, literals, or parameter names in exception messages.
  *
  * <p>Character-unit contract: {@code OCTET_LENGTH} returns identical UTF-8 byte lengths for
- * non-LOB character expressions across all seven supported engines. {@code SUBSTRING} and
- * {@code POSITION} match across all seven engines for Basic Multilingual Plane characters; for
- * supplementary characters, all six server engines count Unicode code points on
- * {@code textType(...)} ({@code VARCHAR} with a UTF-8 collation on SQL Server), while H2 and SQL
- * Server {@code personTextType(...)} ({@code NVARCHAR}) under non-{@code _SC} collations count
- * UTF-16 code units (slice or locate supplementary characters in Java via
- * {@link String#codePoints()}).
+ * non-LOB character expressions across all seven supported engines (including non-UTF-8 SQL Server
+ * collations). {@code SUBSTRING} and {@code POSITION} match across all seven engines for Basic
+ * Multilingual Plane characters; for supplementary characters, all six server engines count Unicode
+ * code points across {@code textType(...)}, {@code personTextType(...)}, literals, and bound
+ * {@code :named} parameters, while H2 counts UTF-16 code units (slice or locate supplementary
+ * characters in Java via {@link String#codePoints()} when targeting H2 as well).
  */
 public final class CommonSql {
     private CommonSql() {

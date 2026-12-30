@@ -18,6 +18,7 @@ import java.sql.Timestamp;
 import java.sql.Types;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -26,7 +27,6 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 
-import org.checkerframework.checker.tainting.qual.Untainted;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -40,8 +40,8 @@ import io.github.jaeseongs95.commons.database.syntax.ColumnTypes;
 import io.github.jaeseongs95.commons.database.syntax.DdlSyntax;
 import io.github.jaeseongs95.commons.database.transaction.SqlErrors;
 import io.github.jaeseongs95.commons.migration.SchemaMetadata;
-import io.github.jaeseongs95.commons.test.VeridgerCase;
-import io.github.jaeseongs95.commons.test.VeridgerKind;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import io.github.jaeseongs95.commons.test.database.DatabaseTest;
 import io.github.jaeseongs95.commons.test.database.TestDatabase;
 
@@ -64,7 +64,7 @@ class CommonSqlDatabaseTest {
     void createTable() throws SQLException {
         connection = TestDatabase.connect();
         ensureSchema(connection);
-        drop(connection, TABLE);
+        drop(connection);
         JdbcClient jdbc = jdbc(connection);
         jdbc.sql("CREATE TABLE " + QUALIFIED + " ("
                 + "id " + types.bigintType() + " NOT NULL PRIMARY KEY, "
@@ -82,7 +82,7 @@ class CommonSqlDatabaseTest {
             return;
         }
         try (Connection closed = connection) {
-            drop(closed, TABLE);
+            drop(closed);
         }
     }
 
@@ -98,7 +98,7 @@ class CommonSqlDatabaseTest {
         executeUpdate(createPlain, Map.of());
         executeUpdate(createUnique, Map.of());
 
-        Set<String> indexesAfterCreate = indexNames(connection, TABLE);
+        Set<String> indexesAfterCreate = indexNames(connection);
         assertTrue(indexesAfterCreate.contains(PLAIN_INDEX), indexesAfterCreate.toString());
         assertTrue(indexesAfterCreate.contains(UNIQUE_INDEX), indexesAfterCreate.toString());
 
@@ -112,7 +112,7 @@ class CommonSqlDatabaseTest {
         executeUpdate(dropPlain, Map.of());
         executeUpdate(dropUnique, Map.of());
 
-        Set<String> indexesAfterDrop = indexNames(connection, TABLE);
+        Set<String> indexesAfterDrop = indexNames(connection);
         assertFalse(indexesAfterDrop.contains(PLAIN_INDEX), indexesAfterDrop.toString());
         assertFalse(indexesAfterDrop.contains(UNIQUE_INDEX), indexesAfterDrop.toString());
     }
@@ -249,39 +249,56 @@ class CommonSqlDatabaseTest {
                 queryColumn(bmpSubPos, Map.of(), rs -> List.of(rs.getString(1), rs.getLong(2), rs.getLong(3))));
 
         if (product.dialect().countsCodePoints()) {
-            // All six server DBMSs count Unicode code points on textType(40), including SQL Server VARCHAR with UTF-8 collation.
+            // All six server DBMSs count Unicode code points on textType(40), personTextType(40), and :named parameters (including SQL Server NVARCHAR).
             CompiledQuery codeSuppQuery = CommonSql.compile(
                     product,
-                    "SELECT SUBSTRING(code FROM 3 FOR 1), POSITION('나' IN code) FROM " + QUALIFIED + " WHERE id = 3");
+                    "SELECT SUBSTRING(code FROM 3 FOR 1), POSITION('나' IN code), "
+                            + "SUBSTRING(title FROM 3 FOR 1), POSITION('나' IN title), "
+                            + "SUBSTRING(:txt FROM 3 FOR 1), POSITION(:sought IN :txt) FROM " + QUALIFIED + " WHERE id = 3");
             assertEquals(
-                    List.of(List.of("나", 3L)),
-                    queryColumn(codeSuppQuery, Map.of(), rs -> List.of(rs.getString(1), rs.getLong(2))));
+                    List.of(List.of("나", 3L, "나", 3L, "나", 3L)),
+                    queryColumn(codeSuppQuery, params("txt", "가😀나", "sought", "나"),
+                            rs -> List.of(rs.getString(1), rs.getLong(2), rs.getString(3), rs.getLong(4), rs.getString(5), rs.getLong(6))));
         } else {
             // H2 indexes Java UTF-16 code units: '가' (1), '😀' (2..3), '나' (4).
             CompiledQuery h2CodeSuppQuery = CommonSql.compile(
                     product,
-                    "SELECT SUBSTRING(code FROM 4 FOR 1), POSITION('나' IN code) FROM " + QUALIFIED + " WHERE id = 3");
+                    "SELECT SUBSTRING(code FROM 4 FOR 1), POSITION('나' IN code), "
+                            + "SUBSTRING(title FROM 4 FOR 1), POSITION('나' IN title) FROM " + QUALIFIED + " WHERE id = 3");
             assertEquals(
-                    List.of(List.of("나", 4L)),
-                    queryColumn(h2CodeSuppQuery, Map.of(), rs -> List.of(rs.getString(1), rs.getLong(2))));
+                    List.of(List.of("나", 4L, "나", 4L)),
+                    queryColumn(h2CodeSuppQuery, Map.of(),
+                            rs -> List.of(rs.getString(1), rs.getLong(2), rs.getString(3), rs.getLong(4))));
         }
 
-        if (product == DatabaseProduct.H2 || product == DatabaseProduct.SQLSERVER) {
-            // H2 uses Java UTF-16 code units, and SQL Server NVARCHAR uses UTF-16 under non-_SC Latin1_General_100_BIN2_UTF8 collation.
-            CompiledQuery utf16TitleSuppQuery = CommonSql.compile(
-                    product,
-                    "SELECT SUBSTRING(title FROM 4 FOR 1), POSITION('나' IN title) FROM " + QUALIFIED + " WHERE id = 3");
-            assertEquals(
-                    List.of(List.of("나", 4L)),
-                    queryColumn(utf16TitleSuppQuery, Map.of(), rs -> List.of(rs.getString(1), rs.getLong(2))));
-        } else {
-            // PostgreSQL, Oracle, Db2, MariaDB, and MySQL count Unicode code points on personTextType(40).
-            CompiledQuery titleSuppQuery = CommonSql.compile(
-                    product,
-                    "SELECT SUBSTRING(title FROM 3 FOR 1), POSITION('나' IN title) FROM " + QUALIFIED + " WHERE id = 3");
-            assertEquals(
-                    List.of(List.of("나", 3L)),
-                    queryColumn(titleSuppQuery, Map.of(), rs -> List.of(rs.getString(1), rs.getLong(2))));
+        // CAST('가나다라' AS VARCHAR(4)) must not silently truncate on any engine, including SQL Server.
+        CompiledQuery castKorean = CommonSql.compile(product, "SELECT CAST('가나다라' AS VARCHAR(4))");
+        assertEquals(List.of("가나다라"), queryColumn(castKorean, Map.of(), rs -> rs.getString(1)));
+
+        if (product == DatabaseProduct.SQLSERVER) {
+            // Non-UTF-8 column collations must still return exact UTF-8 byte lengths and code-point indexing.
+            String collTable = SCHEMA + ".common_sql_coll_test";
+            try (Statement stmt = connection.createStatement()) {
+                stmt.execute("IF OBJECT_ID(N'" + collTable + "', 'U') IS NOT NULL DROP TABLE " + collTable);
+                stmt.execute("CREATE TABLE " + collTable + " ("
+                        + "id BIGINT NOT NULL PRIMARY KEY, "
+                        + "ko VARCHAR(40) COLLATE Korean_Wansung_CI_AS, "
+                        + "cp1 VARCHAR(40) COLLATE SQL_Latin1_General_CP1_CI_AS)");
+                stmt.execute("INSERT INTO " + collTable + " (id, ko, cp1) VALUES (1, N'한글', N'abc')");
+            }
+            try {
+                CompiledQuery collQuery = CommonSql.compile(
+                        product,
+                        "SELECT OCTET_LENGTH(ko), OCTET_LENGTH(cp1), SUBSTRING(ko FROM 2 FOR 1), POSITION('글' IN ko) FROM " + collTable + " WHERE id = 1");
+                assertEquals(
+                        List.of(List.of(6L, 3L, "글", 2L)),
+                        queryColumn(collQuery, Map.of(),
+                                rs -> List.of(rs.getLong(1), rs.getLong(2), rs.getString(3), rs.getLong(4))));
+            } finally {
+                try (Statement stmt = connection.createStatement()) {
+                    stmt.execute("IF OBJECT_ID(N'" + collTable + "', 'U') IS NOT NULL DROP TABLE " + collTable);
+                }
+            }
         }
 
         CompiledQuery posParam = CommonSql.compile(product, "SELECT POSITION(:sought IN :within)");
@@ -289,13 +306,38 @@ class CommonSqlDatabaseTest {
         assertEquals(List.of(0L), queryLongs(posParam, params("sought", "zz", "within", "abcdef")));
 
         for (long id = 4; id <= 5; id++) {
-            executeUpdate(insert, params("id", id, "code", "row" + id, "title", "t" + id, "note", null, "flag", true, "madeAt", NullSentinel.TIMESTAMP));
+            executeUpdate(insert, params("id", id, "code", "row" + id, "title", "t" + id, "note", null, "flag", true, "madeAt", LocalDateTime.of(2026, 2, 16, 14, 25, 0)));
         }
         CompiledQuery paged = CommonSql.compile(
                 product,
                 "SELECT id FROM " + QUALIFIED + " ORDER BY id ASC OFFSET :off ROWS FETCH FIRST :lim ROWS ONLY");
         assertEquals(List.of(2L, 3L), queryLongs(paged, params("off", 1, "lim", 2)));
         assertEquals(List.of(4L, 5L), queryLongs(paged, params("off", 3, "lim", 2)));
+
+        CompiledQuery offsetOnly = CommonSql.compile(product, "SELECT id FROM " + QUALIFIED + " ORDER BY id ASC OFFSET 3 ROWS");
+        assertEquals(List.of(4L, 5L), queryLongs(offsetOnly, Map.of()));
+
+        CompiledQuery fetchOnly = CommonSql.compile(product, "SELECT id FROM " + QUALIFIED + " ORDER BY id ASC FETCH FIRST 2 ROWS ONLY");
+        assertEquals(List.of(1L, 2L), queryLongs(fetchOnly, Map.of()));
+
+        CompiledQuery clausesQuery = CommonSql.compile(
+                product,
+                "SELECT DISTINCT a.id, COALESCE(a.note, 'fb'), LOWER('AbC'), UPPER('aBc'), "
+                        + "CASE WHEN a.flag = TRUE THEN 1 ELSE 0 END, "
+                        + "EXTRACT(YEAR FROM a.made_at), EXTRACT(MONTH FROM a.made_at), EXTRACT(DAY FROM a.made_at), "
+                        + "EXTRACT(HOUR FROM a.made_at), EXTRACT(MINUTE FROM a.made_at), "
+                        + "b.code, SUBSTRING(a.code FROM :start FOR :len) "
+                        + "FROM " + QUALIFIED + " a LEFT JOIN " + QUALIFIED + " b ON a.id = b.id AND b.id = 999 "
+                        + "WHERE a.id IN (4, 5) AND a.id NOT IN (1, 2, 3) AND a.id BETWEEN 4 AND 5 AND a.id NOT BETWEEN 1 AND 2 "
+                        + "ORDER BY a.id ASC");
+        assertEquals(
+                List.of(
+                        Arrays.asList(4L, "fb", "abc", "ABC", 1L, 2026L, 2L, 16L, 14L, 25L, null, "ow4"),
+                        Arrays.asList(5L, "fb", "abc", "ABC", 1L, 2026L, 2L, 16L, 14L, 25L, null, "ow5")),
+                queryColumn(clausesQuery, params("start", 2, "len", 3), rs -> Arrays.asList(
+                        rs.getLong(1), rs.getString(2), rs.getString(3), rs.getString(4), rs.getLong(5),
+                        rs.getLong(6), rs.getLong(7), rs.getLong(8), rs.getLong(9), rs.getLong(10),
+                        rs.getString(11), rs.getString(12))));
     }
 
     @Test
@@ -415,12 +457,12 @@ class CommonSqlDatabaseTest {
         }
     }
 
-    private static void drop(Connection connection, @Untainted String table) throws SQLException {
-        if (!new SchemaMetadata(connection, SCHEMA).hasTable(table)) {
+    private static void drop(Connection connection) throws SQLException {
+        if (!new SchemaMetadata(connection, SCHEMA).hasTable(TABLE)) {
             return;
         }
         try (Statement statement = connection.createStatement()) {
-            statement.execute("DROP TABLE " + SCHEMA + "." + table + (TestDatabase.product() == DatabaseProduct.ORACLE ? " PURGE" : ""));
+            statement.execute("DROP TABLE " + SCHEMA + "." + TABLE + (TestDatabase.product() == DatabaseProduct.ORACLE ? " PURGE" : ""));
         }
     }
 
@@ -431,11 +473,11 @@ class CommonSqlDatabaseTest {
         return metadata.storesLowerCaseIdentifiers() ? name.toLowerCase(Locale.ROOT) : name;
     }
 
-    private static Set<String> indexNames(Connection connection, String table) throws SQLException {
+    private static Set<String> indexNames(Connection connection) throws SQLException {
         DatabaseMetaData metadata = connection.getMetaData();
         boolean schemas = metadata.supportsSchemasInTableDefinitions();
         String schema = stored(metadata, SCHEMA);
-        String name = stored(metadata, table);
+        String name = stored(metadata, TABLE);
         Set<String> names = new HashSet<>();
         try (ResultSet rows = metadata.getIndexInfo(schemas ? connection.getCatalog() : schema, schemas ? schema : null, name, false, false)) {
             while (rows.next()) {

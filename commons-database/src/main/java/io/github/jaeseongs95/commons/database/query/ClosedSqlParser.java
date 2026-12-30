@@ -6,6 +6,7 @@ package io.github.jaeseongs95.commons.database.query;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 
 import org.checkerframework.checker.tainting.qual.Untainted;
 import org.jspecify.annotations.Nullable;
@@ -13,8 +14,9 @@ import org.jspecify.annotations.Nullable;
 import io.github.jaeseongs95.commons.database.query.SqlAst.AggFunc;
 import io.github.jaeseongs95.commons.database.query.SqlAst.Aggregate;
 import io.github.jaeseongs95.commons.database.query.SqlAst.And;
+import io.github.jaeseongs95.commons.database.query.SqlAst.ArithChain;
 import io.github.jaeseongs95.commons.database.query.SqlAst.ArithOp;
-import io.github.jaeseongs95.commons.database.query.SqlAst.Arithmetic;
+import io.github.jaeseongs95.commons.database.query.SqlAst.ArithTerm;
 import io.github.jaeseongs95.commons.database.query.SqlAst.Assignment;
 import io.github.jaeseongs95.commons.database.query.SqlAst.Between;
 import io.github.jaeseongs95.commons.database.query.SqlAst.BigintType;
@@ -83,6 +85,14 @@ import io.github.jaeseongs95.commons.database.syntax.SqlDialect;
  */
 final class ClosedSqlParser {
     private static final int MAX_NESTING_DEPTH = 64;
+    private static final Set<String> DISALLOWED_IDENTIFIERS = Set.of(
+            "ROWNUM", "ROWID", "UROWID", "LEVEL",
+            "SYSDATE", "SYSTIMESTAMP",
+            "CURRENT_DATE", "CURRENT_TIME", "CURRENT_TIMESTAMP",
+            "LOCALTIME", "LOCALTIMESTAMP",
+            "CURRENT_USER", "SESSION_USER", "SYSTEM_USER", "USER",
+            "ORA_ROWSCN", "CONNECT_BY_ISLEAF", "CONNECT_BY_ISCYCLE", "CONNECT_BY_ROOT",
+            "NEXTVAL", "CURRVAL", "DUAL");
 
     private final List<SqlToken> tokens;
     private int pos;
@@ -341,16 +351,29 @@ final class ClosedSqlParser {
         if ((offset != null || limit != null) && orderBy.isEmpty()) {
             throw new IllegalArgumentException("OFFSET/FETCH requires ORDER BY.");
         }
+        if (limit instanceof IntLiteral(long value) && value < 1) {
+            throw new IllegalArgumentException("FETCH FIRST row count must be at least 1.");
+        }
         boolean isUnion = branches.size() > 1;
         if (isUnion) {
+            Integer expectedWidth = null;
             for (Select branch : branches) {
                 if (branch.from() == null) {
                     throw new IllegalArgumentException("UNION ALL branches require a FROM clause.");
                 }
+                boolean hasWildcard = branch.projection().stream().anyMatch(item -> !(item instanceof ExprItem));
+                if (!hasWildcard) {
+                    int width = branch.projection().size();
+                    if (expectedWidth == null) {
+                        expectedWidth = width;
+                    } else if (expectedWidth != width) {
+                        throw new IllegalArgumentException("UNION ALL branches must project the same number of columns.");
+                    }
+                }
             }
             for (OrderItem item : orderBy) {
-                if (containsQualifiedColumn(item.expr())) {
-                    throw new IllegalArgumentException("Qualified column references are not allowed in UNION ALL ORDER BY.");
+                if (!(item.expr() instanceof Column(ColumnRef ref)) || ref.qualifier() != null) {
+                    throw new IllegalArgumentException("UNION ALL ORDER BY allows only unqualified column names.");
                 }
                 if (item.nullOrder() != null) {
                     throw new IllegalArgumentException("NULLS ordering is not allowed with UNION ALL.");
@@ -364,25 +387,29 @@ final class ClosedSqlParser {
 
         Select single = branches.getFirst();
         if (single.from() == null) {
-            if (!single.joins().isEmpty()
-                    || single.where() != null
+            if (single.where() != null
                     || !single.groupBy().isEmpty()
                     || single.having() != null
                     || forUpdate
-                    || !orderBy.isEmpty()
-                    || offset != null
-                    || limit != null) {
+                    || !orderBy.isEmpty()) {
                 throw new IllegalArgumentException("Scalar SELECT without FROM cannot include table clauses.");
             }
             for (SelectItem item : single.projection()) {
-                if (!(item instanceof ExprItem)) {
+                if (!(item instanceof ExprItem exprItem)) {
                     throw new IllegalArgumentException("Wildcard projection requires a FROM clause.");
+                }
+                if (containsColumn(exprItem.expr())) {
+                    throw new IllegalArgumentException("Column references require a FROM clause.");
                 }
             }
         }
 
         if (forUpdate) {
+            boolean hasAggregate = single.projection().stream().anyMatch(item ->
+                    item instanceof ExprItem exprItem && containsAggregate(exprItem.expr()))
+                    || orderBy.stream().anyMatch(item -> containsAggregate(item.expr()));
             if (single.distinct()
+                    || hasAggregate
                     || !single.joins().isEmpty()
                     || !single.groupBy().isEmpty()
                     || single.having() != null
@@ -403,6 +430,9 @@ final class ClosedSqlParser {
                 throw new IllegalArgumentException("NULLS ordering requires a simple column reference.");
             }
             if (ref.qualifier() == null) {
+                if (!single.joins().isEmpty()) {
+                    throw new IllegalArgumentException("NULLS ordering on JOIN queries requires a table-qualified column reference.");
+                }
                 rejectAliasedNullsOrder(single.projection(), ref.column());
             }
         }
@@ -423,45 +453,82 @@ final class ClosedSqlParser {
         }
     }
 
-    private static boolean containsQualifiedColumn(ScalarExpr expr) {
+    private static boolean containsColumn(ScalarExpr expr) {
         return switch (expr) {
-            case Column(ColumnRef ref) -> ref.qualifier() != null;
+            case Column _ -> true;
             case Param _, StringLiteral _, NumberLiteral _, BooleanLiteral _, NullLiteral _, TimestampLiteral _ -> false;
-            case UnaryMinus(ScalarExpr operand) -> containsQualifiedColumn(operand);
-            case Arithmetic(_, ScalarExpr left, ScalarExpr right) ->
-                    containsQualifiedColumn(left) || containsQualifiedColumn(right);
-            case Aggregate(_, _, _, ScalarExpr arg) -> arg != null && containsQualifiedColumn(arg);
-            case Coalesce(List<ScalarExpr> args) -> args.stream().anyMatch(ClosedSqlParser::containsQualifiedColumn);
-            case CaseTransform(_, ScalarExpr arg) -> containsQualifiedColumn(arg);
-            case OctetLength(ScalarExpr arg) -> containsQualifiedColumn(arg);
+            case UnaryMinus(ScalarExpr operand) -> containsColumn(operand);
+            case ArithChain(ScalarExpr first, List<ArithTerm> rest) ->
+                    containsColumn(first) || rest.stream().anyMatch(term -> containsColumn(term.operand()));
+            case Aggregate(_, _, _, ScalarExpr arg) -> arg != null && containsColumn(arg);
+            case Coalesce(List<ScalarExpr> args) -> args.stream().anyMatch(ClosedSqlParser::containsColumn);
+            case CaseTransform(_, ScalarExpr arg) -> containsColumn(arg);
+            case OctetLength(ScalarExpr arg) -> containsColumn(arg);
             case Substring(ScalarExpr e, ScalarExpr from, ScalarExpr len) ->
-                    containsQualifiedColumn(e) || containsQualifiedColumn(from) || containsQualifiedColumn(len);
+                    containsColumn(e) || containsColumn(from) || containsColumn(len);
             case Position(ScalarExpr sought, ScalarExpr within) ->
-                    containsQualifiedColumn(sought) || containsQualifiedColumn(within);
-            case Extract(_, ScalarExpr arg) -> containsQualifiedColumn(arg);
-            case Cast(ScalarExpr e, _) -> containsQualifiedColumn(e);
+                    containsColumn(sought) || containsColumn(within);
+            case Extract(_, ScalarExpr arg) -> containsColumn(arg);
+            case Cast(ScalarExpr e, _) -> containsColumn(e);
             case CaseWhen(List<WhenClause> whens, ScalarExpr elseExpr) ->
-                    whens.stream().anyMatch(w -> containsQualifiedColumn(w.condition()) || containsQualifiedColumn(w.result()))
-                            || (elseExpr != null && containsQualifiedColumn(elseExpr));
-            case ParenScalar(ScalarExpr inner) -> containsQualifiedColumn(inner);
+                    whens.stream().anyMatch(w -> containsColumn(w.condition()) || containsColumn(w.result()))
+                            || (elseExpr != null && containsColumn(elseExpr));
+            case ParenScalar(ScalarExpr inner) -> containsColumn(inner);
         };
     }
 
-    private static boolean containsQualifiedColumn(Predicate pred) {
+    private static boolean containsColumn(Predicate pred) {
         return switch (pred) {
-            case And(Predicate l, Predicate r) -> containsQualifiedColumn(l) || containsQualifiedColumn(r);
-            case Or(Predicate l, Predicate r) -> containsQualifiedColumn(l) || containsQualifiedColumn(r);
-            case Not(Predicate op) -> containsQualifiedColumn(op);
-            case Comparison(ScalarExpr l, _, ScalarExpr r) ->
-                    containsQualifiedColumn(l) || containsQualifiedColumn(r);
-            case IsNull(ScalarExpr e, _) -> containsQualifiedColumn(e);
+            case And(List<Predicate> terms) -> terms.stream().anyMatch(ClosedSqlParser::containsColumn);
+            case Or(List<Predicate> terms) -> terms.stream().anyMatch(ClosedSqlParser::containsColumn);
+            case Not(Predicate op) -> containsColumn(op);
+            case Comparison(ScalarExpr l, _, ScalarExpr r) -> containsColumn(l) || containsColumn(r);
+            case IsNull(ScalarExpr e, _) -> containsColumn(e);
             case In(ScalarExpr e, List<ScalarExpr> vals, _) ->
-                    containsQualifiedColumn(e) || vals.stream().anyMatch(ClosedSqlParser::containsQualifiedColumn);
+                    containsColumn(e) || vals.stream().anyMatch(ClosedSqlParser::containsColumn);
             case Between(ScalarExpr e, ScalarExpr low, ScalarExpr high, _) ->
-                    containsQualifiedColumn(e) || containsQualifiedColumn(low) || containsQualifiedColumn(high);
-            case Like(ScalarExpr e, ScalarExpr pat, _, _) ->
-                    containsQualifiedColumn(e) || containsQualifiedColumn(pat);
-            case ParenPredicate(Predicate inner) -> containsQualifiedColumn(inner);
+                    containsColumn(e) || containsColumn(low) || containsColumn(high);
+            case Like(ScalarExpr e, ScalarExpr pat, _, _) -> containsColumn(e) || containsColumn(pat);
+            case ParenPredicate(Predicate inner) -> containsColumn(inner);
+        };
+    }
+
+    private static boolean containsAggregate(ScalarExpr expr) {
+        return switch (expr) {
+            case Aggregate _ -> true;
+            case Column _, Param _, StringLiteral _, NumberLiteral _, BooleanLiteral _, NullLiteral _, TimestampLiteral _ -> false;
+            case UnaryMinus(ScalarExpr operand) -> containsAggregate(operand);
+            case ArithChain(ScalarExpr first, List<ArithTerm> rest) ->
+                    containsAggregate(first) || rest.stream().anyMatch(term -> containsAggregate(term.operand()));
+            case Coalesce(List<ScalarExpr> args) -> args.stream().anyMatch(ClosedSqlParser::containsAggregate);
+            case CaseTransform(_, ScalarExpr arg) -> containsAggregate(arg);
+            case OctetLength(ScalarExpr arg) -> containsAggregate(arg);
+            case Substring(ScalarExpr e, ScalarExpr from, ScalarExpr len) ->
+                    containsAggregate(e) || containsAggregate(from) || containsAggregate(len);
+            case Position(ScalarExpr sought, ScalarExpr within) ->
+                    containsAggregate(sought) || containsAggregate(within);
+            case Extract(_, ScalarExpr arg) -> containsAggregate(arg);
+            case Cast(ScalarExpr e, _) -> containsAggregate(e);
+            case CaseWhen(List<WhenClause> whens, ScalarExpr elseExpr) ->
+                    whens.stream().anyMatch(w -> containsAggregate(w.condition()) || containsAggregate(w.result()))
+                            || (elseExpr != null && containsAggregate(elseExpr));
+            case ParenScalar(ScalarExpr inner) -> containsAggregate(inner);
+        };
+    }
+
+    private static boolean containsAggregate(Predicate pred) {
+        return switch (pred) {
+            case And(List<Predicate> terms) -> terms.stream().anyMatch(ClosedSqlParser::containsAggregate);
+            case Or(List<Predicate> terms) -> terms.stream().anyMatch(ClosedSqlParser::containsAggregate);
+            case Not(Predicate op) -> containsAggregate(op);
+            case Comparison(ScalarExpr l, _, ScalarExpr r) -> containsAggregate(l) || containsAggregate(r);
+            case IsNull(ScalarExpr e, _) -> containsAggregate(e);
+            case In(ScalarExpr e, List<ScalarExpr> vals, _) ->
+                    containsAggregate(e) || vals.stream().anyMatch(ClosedSqlParser::containsAggregate);
+            case Between(ScalarExpr e, ScalarExpr low, ScalarExpr high, _) ->
+                    containsAggregate(e) || containsAggregate(low) || containsAggregate(high);
+            case Like(ScalarExpr e, ScalarExpr pat, _, _) -> containsAggregate(e) || containsAggregate(pat);
+            case ParenPredicate(Predicate inner) -> containsAggregate(inner);
         };
     }
 
@@ -492,7 +559,7 @@ final class ClosedSqlParser {
 
     private Update parseUpdate() {
         expect(Kind.UPDATE, "Expected UPDATE");
-        TableRef table = parseTableRef(true);
+        TableRef table = parseTableRef(false);
         expect(Kind.SET, "Expected SET");
         List<Assignment> assignments = new ArrayList<>();
         do {
@@ -511,7 +578,7 @@ final class ClosedSqlParser {
     private Delete parseDelete() {
         expect(Kind.DELETE, "Expected DELETE");
         expect(Kind.FROM, "Expected FROM after DELETE");
-        TableRef table = parseTableRef(true);
+        TableRef table = parseTableRef(false);
         Predicate where = null;
         if (match(Kind.WHERE)) {
             where = parsePredicate();
@@ -571,23 +638,29 @@ final class ClosedSqlParser {
     }
 
     private Object parseOrNode() {
-        Object left = parseAndNode();
-        while (match(Kind.OR)) {
-            Predicate leftPred = requirePredicate(left);
-            Predicate rightPred = requirePredicate(parseAndNode());
-            left = new Or(leftPred, rightPred);
+        Object first = parseAndNode();
+        if (!match(Kind.OR)) {
+            return first;
         }
-        return left;
+        List<Predicate> terms = new ArrayList<>();
+        terms.add(requirePredicate(first));
+        do {
+            terms.add(requirePredicate(parseAndNode()));
+        } while (match(Kind.OR));
+        return new Or(terms);
     }
 
     private Object parseAndNode() {
-        Object left = parseNotNode();
-        while (match(Kind.AND)) {
-            Predicate leftPred = requirePredicate(left);
-            Predicate rightPred = requirePredicate(parseNotNode());
-            left = new And(leftPred, rightPred);
+        Object first = parseNotNode();
+        if (!match(Kind.AND)) {
+            return first;
         }
-        return left;
+        List<Predicate> terms = new ArrayList<>();
+        terms.add(requirePredicate(first));
+        do {
+            terms.add(requirePredicate(parseNotNode()));
+        } while (match(Kind.AND));
+        return new And(terms);
     }
 
     private Object parseNotNode() {
@@ -633,7 +706,7 @@ final class ClosedSqlParser {
         CompOp compOp = matchCompOp();
         if (compOp != null) {
             ScalarExpr rhs = parseScalarExpr();
-            return validatedComparison(lhs, compOp, rhs);
+            return new Comparison(lhs, compOp, rhs);
         }
         if (match(Kind.IS)) {
             boolean negated = match(Kind.NOT);
@@ -687,13 +760,6 @@ final class ClosedSqlParser {
         return op;
     }
 
-    private static Comparison validatedComparison(ScalarExpr left, CompOp op, ScalarExpr right) {
-        if ((op == CompOp.EQ || op == CompOp.NEQ) && (isEmptyStringLiteral(left) || isEmptyStringLiteral(right))) {
-            throw new IllegalArgumentException("Empty string literal comparison is not allowed.");
-        }
-        return new Comparison(left, op, right);
-    }
-
     private In parseInPredicate(ScalarExpr lhs, boolean negated) {
         expect(Kind.LPAREN, "Expected '(' after IN");
         if (peek().kind() == Kind.RPAREN) {
@@ -743,13 +809,17 @@ final class ClosedSqlParser {
     }
 
     private ScalarExpr finishAdditive(ScalarExpr left) {
+        if (peek().kind() != Kind.PLUS && peek().kind() != Kind.MINUS) {
+            return left;
+        }
+        List<ArithTerm> terms = new ArrayList<>();
         while (peek().kind() == Kind.PLUS || peek().kind() == Kind.MINUS) {
             ArithOp op = advance().kind() == Kind.PLUS ? ArithOp.ADD : ArithOp.SUB;
             ScalarExpr right = parseMultiplicative();
             validateArithmeticOperands(left, right);
-            left = new Arithmetic(op, left, right);
+            terms.add(new ArithTerm(op, right));
         }
-        return left;
+        return new ArithChain(left, terms);
     }
 
     private ScalarExpr parseMultiplicative() {
@@ -758,17 +828,24 @@ final class ClosedSqlParser {
     }
 
     private ScalarExpr finishMultiplicative(ScalarExpr left) {
+        if (peek().kind() != Kind.STAR && peek().kind() != Kind.SLASH) {
+            return left;
+        }
+        List<ArithTerm> terms = new ArrayList<>();
         while (peek().kind() == Kind.STAR || peek().kind() == Kind.SLASH) {
             ArithOp op = advance().kind() == Kind.STAR ? ArithOp.MUL : ArithOp.DIV;
             ScalarExpr right = parseUnary();
             validateArithmeticOperands(left, right);
-            left = new Arithmetic(op, left, right);
+            terms.add(new ArithTerm(op, right));
         }
-        return left;
+        return new ArithChain(left, terms);
     }
 
     private ScalarExpr parseUnary() {
         if (match(Kind.MINUS)) {
+            if (peek().kind() == Kind.MINUS) {
+                throw new IllegalArgumentException("Chained unary minus is not allowed.");
+            }
             enterDepth();
             try {
                 ScalarExpr operand = parseUnary();
@@ -792,6 +869,9 @@ final class ClosedSqlParser {
             }
             case STRING -> {
                 advance();
+                if (token.text().isEmpty()) {
+                    throw new IllegalArgumentException("Empty string literal is not allowed.");
+                }
                 yield new StringLiteral(token.text());
             }
             case NUMBER -> {
@@ -830,7 +910,7 @@ final class ClosedSqlParser {
             case POSITION -> parsePosition();
             case EXTRACT -> parseExtract();
             case CAST -> parseCast();
-            case IDENT, YEAR, MONTH, DAY, HOUR, MINUTE, FIRST, LAST, ONLY, ROWS -> {
+            case IDENT, YEAR, MONTH, DAY, HOUR, MINUTE, FIRST, LAST -> {
                 if (peekAt(1).kind() == Kind.LPAREN) {
                     throw new IllegalArgumentException("Unsupported SQL function at offset " + token.offset() + ".");
                 }
@@ -938,7 +1018,7 @@ final class ClosedSqlParser {
 
     private static void validatePositiveSubstringBound(ScalarExpr expr, String label) {
         ScalarExpr unwrapped = unwrapParens(expr);
-        if (unwrapped instanceof UnaryMinus) {
+        if (unwrapped instanceof UnaryMinus || isNonNumericLiteral(unwrapped) || isStaticStringResult(unwrapped)) {
             throw new IllegalArgumentException(label + " must be a positive integer.");
         }
         if (unwrapped instanceof NumberLiteral(String raw)) {
@@ -983,8 +1063,8 @@ final class ClosedSqlParser {
         expect(Kind.AS, "Expected AS in CAST");
         CastType targetType = parseCastType();
         expect(Kind.RPAREN, "Expected ')'");
-        if (targetType instanceof TimestampType && unwrapParens(expr) instanceof StringLiteral) {
-            throw new IllegalArgumentException("CAST of string literal to TIMESTAMP is not allowed.");
+        if (targetType instanceof TimestampType && isStaticStringResult(expr)) {
+            throw new IllegalArgumentException("CAST of string expression to TIMESTAMP is not allowed.");
         }
         return new Cast(expr, targetType);
     }
@@ -1022,8 +1102,16 @@ final class ClosedSqlParser {
         }
     }
 
-    private static boolean isEmptyStringLiteral(ScalarExpr expr) {
-        return unwrapParens(expr) instanceof StringLiteral(String value) && value.isEmpty();
+    private static boolean isStaticStringResult(ScalarExpr expr) {
+        return switch (unwrapParens(expr)) {
+            case StringLiteral _, CaseTransform _, Substring _ -> true;
+            case Cast(_, CastType targetType) -> targetType instanceof VarcharType;
+            case Coalesce(List<ScalarExpr> args) -> args.stream().anyMatch(ClosedSqlParser::isStaticStringResult);
+            case CaseWhen(List<WhenClause> whens, ScalarExpr elseExpr) ->
+                    whens.stream().anyMatch(w -> isStaticStringResult(w.result()))
+                            || (elseExpr != null && isStaticStringResult(elseExpr));
+            default -> false;
+        };
     }
 
     private static boolean isNonNumericLiteral(ScalarExpr expr) {
@@ -1035,8 +1123,8 @@ final class ClosedSqlParser {
 
     private static ScalarExpr unwrapParens(ScalarExpr expr) {
         ScalarExpr current = expr;
-        while (current instanceof ParenScalar paren) {
-            current = paren.inner();
+        while (current instanceof ParenScalar(ScalarExpr inner)) {
+            current = inner;
         }
         return current;
     }
@@ -1060,7 +1148,7 @@ final class ClosedSqlParser {
     }
 
     private static boolean isDisallowedIdentifier(String text) {
-        return "ROWNUM".equals(text.toUpperCase(Locale.ROOT));
+        return DISALLOWED_IDENTIFIERS.contains(text.toUpperCase(Locale.ROOT));
     }
 
     // ---- Token cursor ----
@@ -1114,13 +1202,16 @@ final class ClosedSqlParser {
         if (!isIdentifierToken(current.kind())) {
             throw new IllegalArgumentException("Expected identifier at offset " + current.offset() + ".");
         }
+        if (isDisallowedIdentifier(current.text())) {
+            throw new IllegalArgumentException("Disallowed SQL identifier at offset " + current.offset() + ".");
+        }
         advance();
         return current.text();
     }
 
     private static boolean isIdentifierToken(Kind kind) {
         return switch (kind) {
-            case IDENT, YEAR, MONTH, DAY, HOUR, MINUTE, FIRST, LAST, ONLY, ROWS -> true;
+            case IDENT, YEAR, MONTH, DAY, HOUR, MINUTE, FIRST, LAST -> true;
             default -> false;
         };
     }

@@ -217,7 +217,7 @@ public class ConnectedDialect implements RowLocks, SqlTarget {
      * @return the restart statement, or empty when the product advances automatically
      */
     public Optional<@Untainted String> identityRestart(@Untainted String table, @Untainted String column, long next) {
-        return product().ddl().identityRestart(table, column, next);
+        return ddl().identityRestart(table, column, next);
     }
 
     /**
@@ -228,6 +228,6 @@ public class ConnectedDialect implements RowLocks, SqlTarget {
      * @return the toggle statement, or empty when the product needs none
      */
     public Optional<@Untainted String> identityInsert(@Untainted String table, boolean on) {
-        return product().ddl().identityInsert(table, on);
+        return ddl().identityInsert(table, on);
     }
 }

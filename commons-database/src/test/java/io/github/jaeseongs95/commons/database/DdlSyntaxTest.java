@@ -21,8 +21,8 @@ import org.junit.jupiter.params.provider.EnumSource;
 
 import io.github.jaeseongs95.commons.database.syntax.DdlSyntax.Column;
 import io.github.jaeseongs95.commons.database.syntax.DdlSyntax;
-import io.github.jaeseongs95.commons.test.VeridgerCase;
-import io.github.jaeseongs95.commons.test.VeridgerKind;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /** Cases: what each of the seven products' DDL syntax writes, method by method. */
 @VeridgerKind("UNIT")
@@ -438,6 +438,17 @@ class DdlSyntaxTest {
                 List.of(new DdlSyntax.IndexColumn("SecretCol"), new DdlSyntax.IndexColumn("secretcol", DdlSyntax.SortDirection.DESC)),
                 false));
         assertFalse(dupEx.getMessage().toLowerCase(java.util.Locale.ROOT).contains("secretcol"), dupEx.getMessage());
+
+        // Defensive copy immutability and null rejection.
+        java.util.ArrayList<DdlSyntax.IndexColumn> mutable = new java.util.ArrayList<>(validColumns);
+        DdlSyntax.IndexDefinition copied = new DdlSyntax.IndexDefinition("app", "tbl_ok", "ix_ok", mutable, false);
+        mutable.add(new DdlSyntax.IndexColumn("extra_col"));
+        assertEquals(1, copied.columns().size());
+        assertThrows(UnsupportedOperationException.class, () -> copied.columns().add(new DdlSyntax.IndexColumn("x")));
+        assertThrows(NullPointerException.class, () -> new DdlSyntax.IndexDefinition("app", "tbl_ok", "ix_ok", nullValue(), false));
+        assertThrows(NullPointerException.class, () -> new DdlSyntax.IndexColumn("col_a", nullValue()));
+        assertThrows(NullPointerException.class, () -> DdlSyntax.emitSubstringCall(f -> appendFragment(new StringBuilder(), f), nullValue(), () -> { }, () -> { }, () -> { }, ")"));
+        assertThrows(NullPointerException.class, () -> DdlSyntax.emitSubstringCall(f -> appendFragment(new StringBuilder(), f), "SUBSTR", () -> { }, () -> { }, () -> { }, nullValue()));
     }
 
     @ParameterizedTest
@@ -453,7 +464,7 @@ class DdlSyntaxTest {
             "POSTGRESQL|OCTET_LENGTH(CAST(x AS TEXT))|POSITION(s IN w)|SUBSTRING(e FROM f FOR l)",
             "ORACLE|LENGTHB(x)|INSTR(w, s)|SUBSTR(e, f, l)",
             "DB2|OCTET_LENGTH(CAST(x AS VARCHAR(32672)))|POSITION(s IN w USING CODEUNITS32)|SUBSTRING(e, f, l, CODEUNITS32)",
-            "SQLSERVER|DATALENGTH(CAST(x AS VARCHAR(MAX)))|CHARINDEX(s, w)|SUBSTRING(e, f, l)",
+            "SQLSERVER|DATALENGTH(CAST(CAST(x AS NVARCHAR(MAX)) COLLATE Latin1_General_100_BIN2_UTF8 AS VARCHAR(MAX)))|CHARINDEX(CAST(CAST(s AS NVARCHAR(MAX)) COLLATE Latin1_General_100_BIN2_UTF8 AS VARCHAR(MAX)), CAST(CAST(w AS NVARCHAR(MAX)) COLLATE Latin1_General_100_BIN2_UTF8 AS VARCHAR(MAX)))|SUBSTRING(CAST(CAST(e AS NVARCHAR(MAX)) COLLATE Latin1_General_100_BIN2_UTF8 AS VARCHAR(MAX)), f, l)",
             "MARIADB|OCTET_LENGTH(x)|POSITION(s IN w)|SUBSTRING(e FROM f FOR l)",
             "MYSQL|OCTET_LENGTH(x)|POSITION(s IN w)|SUBSTRING(e FROM f FOR l)"})
     void emitsTextFunctionsThroughSqlFragmentSink(

@@ -35,19 +35,27 @@ import io.github.jaeseongs95.commons.database.syntax.DdlSyntax;
 import io.github.jaeseongs95.commons.database.syntax.SqlDialect;
 import io.github.jaeseongs95.commons.database.syntax.SqlFragmentSink;
 import io.github.jaeseongs95.commons.database.syntax.SqlTarget;
-import io.github.jaeseongs95.commons.test.VeridgerCase;
-import io.github.jaeseongs95.commons.test.VeridgerKind;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /** Conformance and fail-closed security tests for {@link CommonSql} and {@link CompiledQuery}. */
 @VeridgerKind("UNIT")
 class CommonSqlConformanceTest {
     private static final SqlTarget CUSTOM_TARGET = new CustomEighthTarget();
 
+    private static String expectedDummy(DatabaseProduct product) {
+        return switch (product) {
+            case ORACLE -> " FROM DUAL";
+            case DB2 -> " FROM SYSIBM.SYSDUMMY1";
+            case H2, POSTGRESQL, MARIADB, MYSQL, SQLSERVER -> "";
+        };
+    }
+
     @ParameterizedTest
     @VeridgerCase("CF-TC-UNIT-0027")
     @EnumSource
     void compilesPortableSelectDmlAndIndexStatementsAcrossAllSevenProducts(DatabaseProduct product) {
-        String dummy = product.dialect().dummyFromTable().map(t -> " FROM " + t).orElse("");
+        String dummy = expectedDummy(product);
         assertEquals("SELECT 1" + dummy, CommonSql.compile(product, "SELECT 1").sql());
 
         CompiledQuery selectAll = CommonSql.compile(
@@ -95,7 +103,12 @@ class CommonSqlConformanceTest {
     @EnumSource
     void compilesNullsOrderingAndForUpdatePerProductCapability(DatabaseProduct product) {
         CompiledQuery nullsQuery = CommonSql.compile(product, "SELECT id, note FROM t ORDER BY note ASC NULLS FIRST, id DESC NULLS LAST");
-        if (product.dialect().supportsOrderByNullsOrdering()) {
+        boolean supportsNulls = switch (product) {
+            case H2, POSTGRESQL, ORACLE, DB2 -> true;
+            case MARIADB, MYSQL, SQLSERVER -> false;
+        };
+        assertEquals(supportsNulls, product.dialect().supportsOrderByNullsOrdering());
+        if (supportsNulls) {
             assertEquals("SELECT id, note FROM t ORDER BY note ASC NULLS FIRST, id DESC NULLS LAST", nullsQuery.sql());
         } else {
             assertEquals("SELECT id, note FROM t ORDER BY CASE WHEN note IS NULL THEN 0 ELSE 1 END, note ASC, CASE WHEN id IS NULL THEN 1 ELSE 0 END, id DESC", nullsQuery.sql());
@@ -114,12 +127,14 @@ class CommonSqlConformanceTest {
     @ParameterizedTest
     @EnumSource
     void tracksExactBindOrderForPositionAndPaginationAcrossAllSevenProducts(DatabaseProduct product) {
-        String dummy = product.dialect().dummyFromTable().map(t -> " FROM " + t).orElse("");
+        String dummy = expectedDummy(product);
 
         CompiledQuery position = CommonSql.compile(product, "SELECT POSITION(:sought IN :within)");
         String expectedPos = switch (product) {
             case ORACLE -> "SELECT INSTR(?, ?)" + dummy;
-            case SQLSERVER -> "SELECT CHARINDEX(?, ?)" + dummy;
+            case SQLSERVER -> "SELECT CHARINDEX("
+                    + "CAST(CAST(? AS NVARCHAR(MAX)) COLLATE Latin1_General_100_BIN2_UTF8 AS VARCHAR(MAX)), "
+                    + "CAST(CAST(? AS NVARCHAR(MAX)) COLLATE Latin1_General_100_BIN2_UTF8 AS VARCHAR(MAX)))" + dummy;
             case DB2 -> "SELECT POSITION(? IN ? USING CODEUNITS32)" + dummy;
             case H2, POSTGRESQL, MARIADB, MYSQL -> "SELECT POSITION(? IN ?)" + dummy;
         };
@@ -182,28 +197,62 @@ class CommonSqlConformanceTest {
 
         CompiledQuery casts = CommonSql.compile(
                 CUSTOM_TARGET,
-                "SELECT CAST(a AS BIGINT), CAST(b AS VARCHAR(20)), CAST(:ts AS TIMESTAMP), TIMESTAMP '2026-01-15 10:20:30.123'");
-        assertEquals("SELECT CAST(a AS INT64_CUSTOM), CAST(b AS STR_CUSTOM(20)), CAST(? AS DT_CUSTOM), TS_CUSTOM '2026-01-15 10:20:30.123' FROM SYNTH_DUAL", casts.sql());
+                "SELECT CAST(1 AS BIGINT), CAST('x' AS VARCHAR(20)), CAST(:ts AS TIMESTAMP), TIMESTAMP '2026-01-15 10:20:30.123'");
+        assertEquals("SELECT CAST(1 AS INT64_CUSTOM), CAST('x' AS STR_CUSTOM(20)), CAST(? AS DT_CUSTOM), TS_CUSTOM '2026-01-15 10:20:30.123' FROM SYNTH_DUAL", casts.sql());
         assertEquals(List.of("ts"), casts.bindOrder());
     }
 
     @ParameterizedTest
     @EnumSource
     void compilesPortableScalarFunctionsPredicatesAndCasts(DatabaseProduct product) {
-        String dummy = product.dialect().dummyFromTable().map(t -> " FROM " + t).orElse("");
-        String expectedBigint = product.dialect().castBigintType();
-        String expectedVarchar = product.dialect().castVarcharType(40);
-        String expectedTs = product.dialect().castTimestampType();
-        String expectedTsLit = product.dialect().timestampLiteral("2026-01-15 10:20:30");
-        String expectedTsMsLit = product.dialect().timestampLiteral("2026-01-15 10:20:30.123");
-        String boolTrue = product.columnTypes().booleanLiteral(true);
-        String boolFalse = product.columnTypes().booleanLiteral(false);
+        String dummy = expectedDummy(product);
+        String expectedBigint = switch (product) {
+            case ORACLE -> "NUMBER(19)";
+            case MYSQL, MARIADB -> "SIGNED";
+            case H2, POSTGRESQL, DB2, SQLSERVER -> "BIGINT";
+        };
+        String expectedVarchar = switch (product) {
+            case ORACLE -> "VARCHAR2(40 CHAR)";
+            case DB2 -> "VARCHAR(40 CODEUNITS32)";
+            case MYSQL, MARIADB -> "CHAR(40)";
+            case SQLSERVER -> "NVARCHAR(40)";
+            case H2, POSTGRESQL -> "VARCHAR(40)";
+        };
+        String expectedTs = switch (product) {
+            case MYSQL, MARIADB, SQLSERVER -> product == DatabaseProduct.SQLSERVER ? "DATETIME2(3)" : "DATETIME(3)";
+            case H2, POSTGRESQL, ORACLE, DB2 -> "TIMESTAMP";
+        };
+        String expectedTsLit = product == DatabaseProduct.SQLSERVER
+                ? "CAST('2026-01-15T10:20:30' AS DATETIME2(3))"
+                : "TIMESTAMP '2026-01-15 10:20:30'";
+        String expectedTsMsLit = product == DatabaseProduct.SQLSERVER
+                ? "CAST('2026-01-15T10:20:30.123' AS DATETIME2(3))"
+                : "TIMESTAMP '2026-01-15 10:20:30.123'";
+        String boolTrue = switch (product) {
+            case ORACLE, SQLSERVER -> "1";
+            case H2, POSTGRESQL, DB2, MYSQL, MARIADB -> "TRUE";
+        };
+        String boolFalse = switch (product) {
+            case ORACLE, SQLSERVER -> "0";
+            case H2, POSTGRESQL, DB2, MYSQL, MARIADB -> "FALSE";
+        };
+        assertEquals(expectedBigint, product.dialect().castBigintType());
+        assertEquals(expectedVarchar, product.dialect().castVarcharType(40));
+        assertEquals(expectedTs, product.dialect().castTimestampType());
+        assertEquals(expectedTsLit, product.dialect().timestampLiteral("2026-01-15 10:20:30"));
+        assertEquals(expectedTsMsLit, product.dialect().timestampLiteral("2026-01-15 10:20:30.123"));
+        assertThrows(IllegalArgumentException.class, () -> product.dialect().castVarcharType(0));
+        assertThrows(IllegalArgumentException.class, () -> product.dialect().castVarcharType(-1));
+        assertEquals(
+                product == DatabaseProduct.ORACLE ? Optional.of("DUAL")
+                        : product == DatabaseProduct.DB2 ? Optional.of("SYSIBM.SYSDUMMY1") : Optional.empty(),
+                product.dialect().dummyFromTable());
 
         CompiledQuery casts = CommonSql.compile(
                 product,
-                "SELECT CAST(a AS BIGINT), CAST(b AS VARCHAR(40)), CAST(:ts AS TIMESTAMP), TIMESTAMP '2026-01-15 10:20:30', TIMESTAMP '2026-01-15 10:20:30.123', TRUE, FALSE, NULL");
+                "SELECT CAST(1 AS BIGINT), CAST('x' AS VARCHAR(40)), CAST(:ts AS TIMESTAMP), TIMESTAMP '2026-01-15 10:20:30', TIMESTAMP '2026-01-15 10:20:30.123', TRUE, FALSE, NULL");
         assertEquals(
-                "SELECT CAST(a AS " + expectedBigint + "), CAST(b AS " + expectedVarchar + "), CAST(? AS " + expectedTs + "), "
+                "SELECT CAST(1 AS " + expectedBigint + "), CAST('x' AS " + expectedVarchar + "), CAST(? AS " + expectedTs + "), "
                         + expectedTsLit + ", " + expectedTsMsLit + ", " + boolTrue + ", " + boolFalse + ", NULL" + dummy,
                 casts.sql());
         assertEquals(List.of("ts"), casts.bindOrder());
@@ -228,7 +277,7 @@ class CommonSqlConformanceTest {
         String octetPrefix = switch (product) {
             case POSTGRESQL -> "OCTET_LENGTH(CAST(a AS TEXT))";
             case DB2 -> "OCTET_LENGTH(CAST(a AS VARCHAR(32672)))";
-            case SQLSERVER -> "DATALENGTH(CAST(a AS VARCHAR(MAX)))";
+            case SQLSERVER -> "DATALENGTH(CAST(CAST(a AS NVARCHAR(MAX)) COLLATE Latin1_General_100_BIN2_UTF8 AS VARCHAR(MAX)))";
             case ORACLE -> "LENGTHB(a)";
             case H2, MARIADB, MYSQL -> "OCTET_LENGTH(a)";
         };
@@ -236,7 +285,7 @@ class CommonSqlConformanceTest {
         String subPrefix = switch (product) {
             case ORACLE -> "SUBSTR(a, 2, 3)";
             case DB2 -> "SUBSTRING(a, 2, 3, CODEUNITS32)";
-            case SQLSERVER -> "SUBSTRING(a, 2, 3)";
+            case SQLSERVER -> "SUBSTRING(CAST(CAST(a AS NVARCHAR(MAX)) COLLATE Latin1_General_100_BIN2_UTF8 AS VARCHAR(MAX)), 2, 3)";
             case H2, POSTGRESQL, MARIADB, MYSQL -> "SUBSTRING(a FROM 2 FOR 3)";
         };
         assertTrue(funcs.sql().contains(subPrefix), funcs.sql());
@@ -258,12 +307,12 @@ class CommonSqlConformanceTest {
                 "SELECT a AS a FROM t ORDER BY a ASC NULLS FIRST",
                 CommonSql.compile(DatabaseProduct.H2, "SELECT a AS a FROM t ORDER BY a NULLS FIRST").sql());
 
-        CompiledQuery updateNoWhere = CommonSql.compile(DatabaseProduct.H2, "UPDATE app.items i SET note = :note");
-        assertEquals("UPDATE app.items i SET note = ?", updateNoWhere.sql());
+        CompiledQuery updateNoWhere = CommonSql.compile(DatabaseProduct.H2, "UPDATE app.items SET note = :note");
+        assertEquals("UPDATE app.items SET note = ?", updateNoWhere.sql());
         assertEquals(List.of("note"), updateNoWhere.bindOrder());
 
-        CompiledQuery deleteNoWhere = CommonSql.compile(DatabaseProduct.H2, "DELETE FROM app.items i");
-        assertEquals("DELETE FROM app.items i", deleteNoWhere.sql());
+        CompiledQuery deleteNoWhere = CommonSql.compile(DatabaseProduct.H2, "DELETE FROM app.items");
+        assertEquals("DELETE FROM app.items", deleteNoWhere.sql());
         assertEquals(List.of(), deleteNoWhere.bindOrder());
 
         assertEquals(
@@ -316,6 +365,11 @@ class CommonSqlConformanceTest {
         ds.setPassword("");
 
         ConnectedDialect dialect = new ConnectedDialect(ds);
+        assertEquals(DatabaseProduct.H2.dialect().getClass(), dialect.dialect().getClass());
+        assertEquals("VARCHAR(20)", dialect.columnTypes().textType(20));
+        assertEquals("OCTET_LENGTH(x)", dialect.ddl().octetLength("x"));
+        assertEquals(Optional.of("ALTER TABLE t ALTER COLUMN id RESTART WITH 5"), dialect.identityRestart("t", "id", 5));
+        assertEquals(Optional.empty(), dialect.identityInsert("t", true));
         CompiledQuery compiled = dialect.compile("SELECT id FROM t WHERE id = :id ORDER BY id ASC OFFSET :off ROWS FETCH FIRST :lim ROWS ONLY");
         assertEquals("SELECT id FROM t WHERE id = ? ORDER BY id ASC OFFSET ? ROWS FETCH FIRST ? ROWS ONLY", compiled.sql());
         assertEquals(List.of("id", "off", "lim"), compiled.bindOrder());
@@ -323,11 +377,38 @@ class CommonSqlConformanceTest {
     }
 
     @Test
-    void validatesIsoTimestampIncludingLeapDayAndRejectsInvalidDates() {
+    @VeridgerCase("CF-TC-UNIT-0028")
+    void handlesLargeFlatLeftAssociativeChainsWithoutStackOverflow() {
+        String addChain = "SELECT 1" + " + 1".repeat(20_000);
+        CompiledQuery compiledAdd = CommonSql.compile(DatabaseProduct.H2, addChain);
+        assertEquals(addChain, compiledAdd.sql());
+
+        String mulChain = "SELECT 1" + " * 1".repeat(20_000);
+        CompiledQuery compiledMul = CommonSql.compile(DatabaseProduct.H2, mulChain);
+        assertEquals(mulChain, compiledMul.sql());
+
+        String andChain = "SELECT id FROM t WHERE a = 1" + " AND a = 1".repeat(20_000);
+        CompiledQuery compiledAnd = CommonSql.compile(DatabaseProduct.H2, andChain);
+        assertEquals(andChain, compiledAnd.sql());
+
+        String orChain = "SELECT id FROM t WHERE a = 1" + " OR a = 1".repeat(20_000);
+        CompiledQuery compiledOr = CommonSql.compile(DatabaseProduct.H2, orChain);
+        assertEquals(orChain, compiledOr.sql());
+
+        String unionOrderChain = "SELECT x FROM a UNION ALL SELECT x FROM b ORDER BY x" + " + 1".repeat(20_000);
+        assertThrows(IllegalArgumentException.class, () -> CommonSql.compile(DatabaseProduct.H2, unionOrderChain));
+    }
+
+    @Test
+    void validatesIsoTimestampIncludingLeapDayAndRejectsYearZeroAndInvalidDates() {
+        assertEquals("0001-01-01 00:00:00", SqlDialect.validateIsoTimestamp("0001-01-01 00:00:00"));
+        assertEquals("9999-12-31 23:59:59.999", SqlDialect.validateIsoTimestamp("9999-12-31 23:59:59.999"));
         assertEquals("2024-02-29 23:59:59.999", SqlDialect.validateIsoTimestamp("2024-02-29 23:59:59.999"));
         assertEquals("2024-02-29 23:59:59", SqlDialect.validateIsoTimestamp("2024-02-29 23:59:59"));
 
         List<String> invalid = List.of(
+                "0000-01-01 00:00:00",
+                "0000-02-29 00:00:00.000",
                 "2026-02-29 00:00:00",
                 "2026-02-30 00:00:00",
                 "2026-13-01 00:00:00",

@@ -19,10 +19,14 @@ import io.github.jaeseongs95.commons.database.syntax.SqlFragmentSink;
  * SQL Server's query dialect. A row limit is part of the
  * <a href="https://learn.microsoft.com/en-us/sql/t-sql/queries/select-order-by-clause-transact-sql">ORDER BY clause</a> and has an {@code OFFSET} before it, so a limit alone skips no rows.
  *
- * <p>Probes: there is no {@code CHAR_LENGTH}; {@code LEN} counts a supplementary character as one when the collation is supplementary-character aware, and UTF-8 collations ({@code _UTF8}, available only for
- * such Windows collations) are (<a href="https://learn.microsoft.com/en-us/sql/relational-databases/collations/collation-and-unicode-support">collation and Unicode support</a>, Supplementary characters). The
- * cast is to {@code VARCHAR}, not {@code NVARCHAR}: {@code NVARCHAR} is UTF-16 whatever the collation and would always pass, while the schema's {@code VARCHAR} holds the text whole only with a UTF-8 collation
- * (SQL Server 2019 or later); a Korean (code page 949) collation holds the Korean syllables but not the emoji, which comes back as {@code ?}
+ * <p>Probes: there is no {@code CHAR_LENGTH}; {@code LEN} counts a supplementary character as one when the collation is supplementary-character aware ({@code _SC} or {@code _UTF8} on {@code VARCHAR},
+ * whereas {@code _UTF8} does not apply {@code _SC} semantics to {@code NVARCHAR} under {@code Latin1_General_100_BIN2_UTF8})
+ * (<a href="https://learn.microsoft.com/en-us/sql/relational-databases/collations/collation-and-unicode-support">collation and Unicode support</a>, Supplementary characters). Accordingly,
+ * {@link SqlServerDdl#emitOctetLength}, {@link SqlServerDdl#emitSubstring}, and {@link SqlServerDdl#emitPosition} convert inputs via
+ * {@code CAST(CAST(... AS NVARCHAR(MAX)) COLLATE Latin1_General_100_BIN2_UTF8 AS VARCHAR(MAX))} so {@code VARCHAR}, {@code NVARCHAR}, and bound {@code :named} parameters all use UTF-8 bytes and
+ * Unicode code points regardless of the column or database collation. The probe cast is to {@code VARCHAR}, not {@code NVARCHAR}: {@code NVARCHAR} is UTF-16 whatever the collation and would always
+ * pass, while the schema's {@code VARCHAR} holds the text whole only with a UTF-8 collation (SQL Server 2019 or later); a Korean (code page 949) collation holds the Korean syllables but not the
+ * emoji, which comes back as {@code ?}
  * (<a href="https://learn.microsoft.com/en-us/sql/t-sql/data-types/char-and-varchar-transact-sql">char and varchar</a>); <a href="https://learn.microsoft.com/en-us/sql/t-sql/functions/len-transact-sql">LEN</a>
  * drops trailing spaces. <a href="https://learn.microsoft.com/en-us/sql/t-sql/functions/sysdatetime-transact-sql">SYSDATETIME</a> is the clock of the computer of the instance.
  */
@@ -68,6 +72,14 @@ public class SqlServerDialect extends JdbcSqlServerDialect implements SqlDialect
             case MINUTE -> "MINUTE";
         };
         return "DATEPART(" + part + ", " + column + ")";
+    }
+
+    @Override
+    public @Untainted String castVarcharType(int length) {
+        if (length < 1) {
+            throw new IllegalArgumentException("length must be at least 1.");
+        }
+        return "NVARCHAR(" + length + ")";
     }
 
     @Override

@@ -4,10 +4,7 @@
 package io.github.jaeseongs95.commons.database.syntax;
 
 import java.time.LocalDateTime;
-import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
-import java.time.format.ResolverStyle;
-import java.util.Locale;
 import java.util.Objects;
 import java.util.Optional;
 
@@ -169,22 +166,28 @@ public interface SqlDialect extends JdbcDialect {
 
     /**
      * Validates that {@code isoTimestamp} strictly matches {@code YYYY-MM-DD HH:MM:SS} or
-     * {@code YYYY-MM-DD HH:MM:SS.SSS} and represents a real calendar date and time. The raw input
-     * is never echoed in the exception message or attached as a cause.
+     * {@code YYYY-MM-DD HH:MM:SS.SSS} and represents a real calendar date and time in years
+     * {@code 0001} through {@code 9999} (year {@code 0000} is rejected). Note that MySQL and
+     * MariaDB document {@code DATETIME} minimum year {@code 1000}; callers targeting those
+     * engines should keep literal timestamps in {@code 1000..9999} for cross-engine execution.
+     * The raw input is never echoed in the exception message or attached as a cause.
      *
      * @param isoTimestamp the candidate timestamp text
      * @return the validated timestamp text
-     * @throws IllegalArgumentException if {@code isoTimestamp} is {@code null}, malformed, or
-     *     invalid on the calendar
+     * @throws IllegalArgumentException if {@code isoTimestamp} is {@code null}, malformed,
+     *     uses year {@code 0000}, or is invalid on the calendar
      */
     static @Untainted String validateIsoTimestamp(@Nullable @Untainted String isoTimestamp) {
         if (isoTimestamp == null || !matchesIsoTimestampFormat(isoTimestamp)) {
             throw new IllegalArgumentException("Invalid ANSI timestamp literal.");
         }
-        String pattern = isoTimestamp.length() == 19 ? "uuuu-MM-dd HH:mm:ss" : "uuuu-MM-dd HH:mm:ss.SSS";
-        DateTimeFormatter formatter = DateTimeFormatter.ofPattern(pattern, Locale.ROOT).withResolverStyle(ResolverStyle.STRICT);
         try {
-            LocalDateTime.parse(isoTimestamp, formatter);
+            LocalDateTime parsed = LocalDateTime.parse(
+                    isoTimestamp,
+                    isoTimestamp.length() == 19 ? IsoTimestamps.SECONDS : IsoTimestamps.MILLIS);
+            if (parsed.getYear() < 1) {
+                throw new IllegalArgumentException("Invalid ANSI timestamp literal.");
+            }
         } catch (DateTimeParseException _) {
             throw new IllegalArgumentException("Invalid ANSI timestamp literal.");
         }

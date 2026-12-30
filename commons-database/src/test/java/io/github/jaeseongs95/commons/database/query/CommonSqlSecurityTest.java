@@ -13,8 +13,8 @@ import java.util.Locale;
 import org.junit.jupiter.api.Test;
 
 import io.github.jaeseongs95.commons.database.DatabaseProduct;
-import io.github.jaeseongs95.commons.test.VeridgerCase;
-import io.github.jaeseongs95.commons.test.VeridgerKind;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /** Fail-closed security tests for {@link CommonSql}. */
 @VeridgerKind("SEC")
@@ -154,7 +154,40 @@ class CommonSqlSecurityTest {
             "SELECT x FROM t WHERE NOT 1",
             "SELECT x FROM t WHERE x IS TRUE",
             "WHERE 1 = 1",
-            "SELECT x FROM t WHERE a NOT = 1");
+            "SELECT x FROM t WHERE a NOT = 1",
+            "UPDATE t a SET x = 1",
+            "DELETE FROM t a WHERE x = 1",
+            "SELECT COUNT(*) FROM t FOR UPDATE",
+            "SELECT a FROM t ORDER BY COUNT(*) FOR UPDATE",
+            "SELECT x FROM a UNION ALL SELECT x FROM b ORDER BY x + 1",
+            "SELECT x FROM a UNION ALL SELECT x FROM b ORDER BY (x)",
+            "SELECT x, y FROM a UNION ALL SELECT x FROM b",
+            "SELECT a FROM t ORDER BY a FETCH FIRST 0 ROWS ONLY",
+            "SELECT only FROM t",
+            "SELECT rows FROM t",
+            "SELECT a.note AS note FROM t a INNER JOIN u b ON a.id = b.id ORDER BY note ASC NULLS FIRST",
+            "SELECT id FROM t WHERE a > ''",
+            "SELECT id FROM t WHERE a NOT IN ('', 'x')",
+            "SELECT id FROM t WHERE a BETWEEN '' AND 'z'",
+            "SELECT id FROM t WHERE a LIKE '' ESCAPE '!'",
+            "SELECT OCTET_LENGTH('') FROM t",
+            "INSERT INTO t (a) VALUES ('')",
+            "UPDATE t SET a = ''",
+            "SELECT SYSDATE",
+            "SELECT SYSTIMESTAMP",
+            "SELECT CURRENT_TIMESTAMP",
+            "SELECT col",
+            "SELECT ROWID FROM t",
+            "SELECT a FROM t GROUP BY ROWNUM",
+            "SELECT a AS ROWNUM FROM t",
+            "SELECT SUBSTRING(SECRET_TOK FROM '0' FOR 1) FROM t",
+            "SELECT SUBSTRING(SECRET_TOK FROM TRUE FOR 1) FROM t",
+            "SELECT CAST(COALESCE('2026-01-01', x) AS TIMESTAMP) FROM t",
+            "SELECT CAST(COALESCE(x, '2026-01-01') AS TIMESTAMP) FROM t",
+            "SELECT CAST(LOWER(x) AS TIMESTAMP) FROM t",
+            "SELECT CAST(CAST(x AS VARCHAR(20)) AS TIMESTAMP) FROM t",
+            "SELECT TIMESTAMP '0000-01-01 00:00:00' FROM t",
+            "SELECT TIMESTAMP '0000-02-29 00:00:00.000' FROM t");
 
     @Test
     @VeridgerCase("CF-TC-SEC-0021")
@@ -189,5 +222,36 @@ class CommonSqlSecurityTest {
                 IllegalArgumentException.class,
                 () -> CommonSql.compile(DatabaseProduct.H2, deep));
         assertTrue(depthEx.getMessage().toLowerCase(Locale.ROOT).contains("nesting depth"), depthEx.getMessage());
+    }
+
+    @Test
+    @VeridgerCase("CF-TC-SEC-0022")
+    void rejectsDoubleUnaryMinusAndControlCharactersInStringLiterals() {
+        List<String> payloads = List.of(
+                "SELECT id FROM t WHERE id = - - 1 AND secret = '\n1 OR 1 = 1 --'",
+                "SELECT id FROM t WHERE id = - - 1",
+                "SELECT id FROM t WHERE id = - - a",
+                "SELECT id FROM t WHERE id = - - (1)",
+                "SELECT id FROM t WHERE id = - - :p",
+                "SELECT 'line1\nline2' FROM t",
+                "SELECT 'line1\rline2' FROM t",
+                "SELECT 'col1\tcol2' FROM t");
+        for (String payload : payloads) {
+            IllegalArgumentException ex = assertThrows(
+                    IllegalArgumentException.class,
+                    () -> CommonSql.compile(DatabaseProduct.H2, payload));
+            assertFalse(ex.getMessage().contains("line1"), ex.getMessage());
+            assertFalse(ex.getMessage().contains("OR 1"), ex.getMessage());
+        }
+        // Subtraction followed by unary minus never synthesizes "--".
+        for (String safeExpr : List.of(
+                "SELECT 1 - (-2) FROM t",
+                "SELECT 1 - -1 FROM t",
+                "SELECT id FROM t WHERE id = -(-1) - -1")) {
+            CompiledQuery safeSub = CommonSql.compile(DatabaseProduct.H2, safeExpr);
+            assertFalse(safeSub.sql().contains("--"), safeSub.sql());
+            assertFalse(safeSub.sql().contains("/*"), safeSub.sql());
+            assertFalse(safeSub.sql().contains("*/"), safeSub.sql());
+        }
     }
 }

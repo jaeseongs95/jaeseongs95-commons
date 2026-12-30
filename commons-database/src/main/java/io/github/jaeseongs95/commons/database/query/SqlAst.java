@@ -103,10 +103,10 @@ final class SqlAst {
     sealed interface Predicate permits And, Or, Not, Comparison, IsNull, In, Between, Like, ParenPredicate {
     }
 
-    record And(Predicate left, Predicate right) implements Predicate {
+    record And(List<Predicate> terms) implements Predicate {
     }
 
-    record Or(Predicate left, Predicate right) implements Predicate {
+    record Or(List<Predicate> terms) implements Predicate {
     }
 
     record Not(Predicate operand) implements Predicate {
@@ -140,7 +140,7 @@ final class SqlAst {
     }
 
     sealed interface ScalarExpr permits Column, Param, StringLiteral, NumberLiteral, BooleanLiteral, NullLiteral,
-            TimestampLiteral, UnaryMinus, Arithmetic, Aggregate, Coalesce, CaseTransform, OctetLength,
+            TimestampLiteral, UnaryMinus, ArithChain, Aggregate, Coalesce, CaseTransform, OctetLength,
             Substring, Position, Extract, Cast, CaseWhen, ParenScalar {
     }
 
@@ -175,7 +175,10 @@ final class SqlAst {
         DIV
     }
 
-    record Arithmetic(ArithOp op, ScalarExpr left, ScalarExpr right) implements ScalarExpr {
+    record ArithTerm(ArithOp op, ScalarExpr operand) {
+    }
+
+    record ArithChain(ScalarExpr first, List<ArithTerm> rest) implements ScalarExpr {
     }
 
     enum AggFunc {

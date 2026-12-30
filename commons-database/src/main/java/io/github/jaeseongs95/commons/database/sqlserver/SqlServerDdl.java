@@ -103,13 +103,21 @@ public final class SqlServerDdl implements DdlSyntax {
         return "DATALENGTH(" + expression + ")";
     }
 
+    private static void emitUtf8Text(SqlFragmentSink sink, Runnable emitExpr) {
+        // Convert through NVARCHAR(MAX) -> Latin1_General_100_BIN2_UTF8 -> VARCHAR(MAX) so non-UTF-8 column/DB collations,
+        // NVARCHAR columns, and unicode-encoded JDBC parameters all produce identical UTF-8 bytes and code-point indexing.
+        sink.text("CAST(CAST(");
+        emitExpr.run();
+        sink.text(" AS NVARCHAR(MAX)) COLLATE Latin1_General_100_BIN2_UTF8 AS VARCHAR(MAX))");
+    }
+
     @Override
     public void emitOctetLength(SqlFragmentSink sink, Runnable emitExpr) {
         Objects.requireNonNull(sink, "sink");
         Objects.requireNonNull(emitExpr, "emitExpr");
-        sink.text("DATALENGTH(CAST(");
-        emitExpr.run();
-        sink.text(" AS VARCHAR(MAX)))");
+        sink.text("DATALENGTH(");
+        emitUtf8Text(sink, emitExpr);
+        sink.text(")");
     }
 
     @Override
@@ -119,7 +127,17 @@ public final class SqlServerDdl implements DdlSyntax {
 
     @Override
     public void emitSubstring(SqlFragmentSink sink, Runnable emitExpr, Runnable emitFrom, Runnable emitLength) {
-        DdlSyntax.emitSubstringCall(sink, "SUBSTRING", emitExpr, emitFrom, emitLength, ")");
+        Objects.requireNonNull(sink, "sink");
+        Objects.requireNonNull(emitExpr, "emitExpr");
+        Objects.requireNonNull(emitFrom, "emitFrom");
+        Objects.requireNonNull(emitLength, "emitLength");
+        sink.text("SUBSTRING(");
+        emitUtf8Text(sink, emitExpr);
+        sink.text(", ");
+        emitFrom.run();
+        sink.text(", ");
+        emitLength.run();
+        sink.text(")");
     }
 
     @Override
@@ -133,9 +151,9 @@ public final class SqlServerDdl implements DdlSyntax {
         Objects.requireNonNull(emitSought, "emitSought");
         Objects.requireNonNull(emitWithin, "emitWithin");
         sink.text("CHARINDEX(");
-        emitSought.run();
+        emitUtf8Text(sink, emitSought);
         sink.text(", ");
-        emitWithin.run();
+        emitUtf8Text(sink, emitWithin);
         sink.text(")");
     }
 

@@ -280,7 +280,7 @@ final class SqlLexer {
             if (c == '\\') {
                 throw new IllegalArgumentException("Backslash escape is not allowed in string literal at offset " + pos + ".");
             }
-            if (Character.isISOControl(c) && !isAllowedWhitespace(c)) {
+            if (Character.isISOControl(c)) {
                 throw new IllegalArgumentException("Disallowed control character in string literal at offset " + pos + ".");
             }
             if (c == '\'') {

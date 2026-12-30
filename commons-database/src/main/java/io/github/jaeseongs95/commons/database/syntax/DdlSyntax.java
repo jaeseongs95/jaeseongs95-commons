@@ -149,11 +149,10 @@ public interface DdlSyntax {
      *
      * @param value the candidate SQL identifier
      * @param kind the identifier role name used in the error message (for example {@code "table"})
-     * @return the validated identifier
      * @throws IllegalArgumentException if {@code value} is {@code null}, blank, or contains
      *     disallowed characters
      */
-    static @Untainted String requireSimpleIdentifier(@Nullable @Untainted String value, String kind) {
+    static void requireSimpleIdentifier(@Nullable @Untainted String value, String kind) {
         if (value == null || value.isEmpty() || !isSimpleIdentifierStart(value.charAt(0))) {
             throw new IllegalArgumentException("Invalid SQL " + kind + " identifier.");
         }
@@ -162,7 +161,6 @@ public interface DdlSyntax {
                 throw new IllegalArgumentException("Invalid SQL " + kind + " identifier.");
             }
         }
-        return value;
     }
 
     private static boolean isSimpleIdentifierStart(char c) {
@@ -260,9 +258,11 @@ public interface DdlSyntax {
             Runnable emitLength,
             @Untainted String suffix) {
         Objects.requireNonNull(sink, "sink");
+        Objects.requireNonNull(functionName, "functionName");
         Objects.requireNonNull(emitExpr, "emitExpr");
         Objects.requireNonNull(emitFrom, "emitFrom");
         Objects.requireNonNull(emitLength, "emitLength");
+        Objects.requireNonNull(suffix, "suffix");
         sink.text(functionName);
         sink.text("(");
         emitExpr.run();
@@ -497,12 +497,11 @@ public interface DdlSyntax {
      * {@code emitSought} and {@code emitWithin} in the target product's argument order.
      *
      * <p>Matches across all seven supported DBMSs for Basic Multilingual Plane
-     * ({@code U+0000..U+FFFF}) characters. For supplementary characters (such as emoji), the six
-     * server DBMSs count Unicode code points on {@code textType(...)} ({@code VARCHAR} with a UTF-8
-     * collation on SQL Server), whereas H2 and SQL Server {@code personTextType(...)}
-     * ({@code NVARCHAR}) under non-{@code _SC} collations (such as
-     * {@code Latin1_General_100_BIN2_UTF8}) count UTF-16 code units. Locate supplementary characters
-     * in the application layer using Java {@link String#codePoints()} instead.
+     * ({@code U+0000..U+FFFF}) characters. For supplementary characters (such as emoji), all six
+     * server DBMSs count Unicode code points across {@code textType(...)}, {@code personTextType(...)},
+     * literals, and bound {@code :named} parameters; H2 counts UTF-16 code units. Slice or locate
+     * supplementary characters in the application layer using Java {@link String#codePoints()} when
+     * targeting H2 as well.
      *
      * @param sink the SQL fragment sink
      * @param emitSought callback that emits the searched substring expression
@@ -524,12 +523,11 @@ public interface DdlSyntax {
      * Emits a 1-based substring expression to {@code sink}.
      *
      * <p>Matches across all seven supported DBMSs for Basic Multilingual Plane
-     * ({@code U+0000..U+FFFF}) characters. For supplementary characters (such as emoji), the six
-     * server DBMSs count Unicode code points on {@code textType(...)} ({@code VARCHAR} with a UTF-8
-     * collation on SQL Server), whereas H2 and SQL Server {@code personTextType(...)}
-     * ({@code NVARCHAR}) under non-{@code _SC} collations (such as
-     * {@code Latin1_General_100_BIN2_UTF8}) count UTF-16 code units. Slice supplementary characters
-     * in the application layer using Java {@link String#codePoints()} instead.
+     * ({@code U+0000..U+FFFF}) characters. For supplementary characters (such as emoji), all six
+     * server DBMSs count Unicode code points across {@code textType(...)}, {@code personTextType(...)},
+     * literals, and bound {@code :named} parameters; H2 counts UTF-16 code units. Slice or locate
+     * supplementary characters in the application layer using Java {@link String#codePoints()} when
+     * targeting H2 as well.
      *
      * @param sink the SQL fragment sink
      * @param emitExpr callback that emits the source string expression

@@ -11,8 +11,9 @@ import org.checkerframework.checker.tainting.qual.Untainted;
 import io.github.jaeseongs95.commons.database.query.SqlAst.AggFunc;
 import io.github.jaeseongs95.commons.database.query.SqlAst.Aggregate;
 import io.github.jaeseongs95.commons.database.query.SqlAst.And;
+import io.github.jaeseongs95.commons.database.query.SqlAst.ArithChain;
 import io.github.jaeseongs95.commons.database.query.SqlAst.ArithOp;
-import io.github.jaeseongs95.commons.database.query.SqlAst.Arithmetic;
+import io.github.jaeseongs95.commons.database.query.SqlAst.ArithTerm;
 import io.github.jaeseongs95.commons.database.query.SqlAst.Assignment;
 import io.github.jaeseongs95.commons.database.query.SqlAst.Between;
 import io.github.jaeseongs95.commons.database.query.SqlAst.BigintType;
@@ -302,15 +303,21 @@ final class SqlEmitter implements SqlFragmentSink {
 
     private void emitPredicate(Predicate predicate) {
         switch (predicate) {
-            case And(Predicate left, Predicate right) -> {
-                emitPredicate(left);
-                sql.append(" AND ");
-                emitPredicate(right);
+            case And(List<Predicate> terms) -> {
+                for (int i = 0; i < terms.size(); i++) {
+                    if (i > 0) {
+                        sql.append(" AND ");
+                    }
+                    emitPredicate(terms.get(i));
+                }
             }
-            case Or(Predicate left, Predicate right) -> {
-                emitPredicate(left);
-                sql.append(" OR ");
-                emitPredicate(right);
+            case Or(List<Predicate> terms) -> {
+                for (int i = 0; i < terms.size(); i++) {
+                    if (i > 0) {
+                        sql.append(" OR ");
+                    }
+                    emitPredicate(terms.get(i));
+                }
             }
             case Not(Predicate operand) -> {
                 sql.append("NOT ");
@@ -383,18 +390,34 @@ final class SqlEmitter implements SqlFragmentSink {
             case NullLiteral _ -> sql.append("NULL");
             case TimestampLiteral literal -> sql.append(target.dialect().timestampLiteral(literal.iso()));
             case UnaryMinus(ScalarExpr operand) -> {
-                sql.append('-');
-                emitScalar(operand);
+                if (operand instanceof NumberLiteral(String raw)) {
+                    sql.append('-').append(raw);
+                } else if (operand instanceof ParenScalar) {
+                    sql.append('-');
+                    emitScalar(operand);
+                } else {
+                    sql.append("-(");
+                    emitScalar(operand);
+                    sql.append(')');
+                }
             }
-            case Arithmetic(ArithOp op, ScalarExpr left, ScalarExpr right) -> {
-                emitScalar(left);
-                sql.append(switch (op) {
-                    case ADD -> " + ";
-                    case SUB -> " - ";
-                    case MUL -> " * ";
-                    case DIV -> " / ";
-                });
-                emitScalar(right);
+            case ArithChain(ScalarExpr first, List<ArithTerm> rest) -> {
+                emitScalar(first);
+                for (ArithTerm term : rest) {
+                    sql.append(switch (term.op()) {
+                        case ADD -> " + ";
+                        case SUB -> " - ";
+                        case MUL -> " * ";
+                        case DIV -> " / ";
+                    });
+                    if (term.op() == ArithOp.SUB && term.operand() instanceof UnaryMinus) {
+                        sql.append('(');
+                        emitScalar(term.operand());
+                        sql.append(')');
+                    } else {
+                        emitScalar(term.operand());
+                    }
+                }
             }
             case Aggregate(AggFunc func, boolean distinct, boolean star, ScalarExpr arg) -> {
                 sql.append(switch (func) {
