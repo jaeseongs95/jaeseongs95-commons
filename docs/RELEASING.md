@@ -1,6 +1,6 @@
 # Releasing
 
-[한국어](RELEASING.ko.md)
+[한국어](RELEASING.ko.md) · [Documentation](README.md)
 
 All modules of this repository are released **together under one version**. Versions follow [Semantic Versioning 2.0.0](https://semver.org/).
 

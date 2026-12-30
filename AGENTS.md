@@ -94,7 +94,7 @@ docs/                       # 발행 절차 등 사람용 문서(영·한)
 
 모듈은 **GitHub Packages**(이 저장소의 Maven 레지스트리 `https://maven.pkg.github.com/jaeseongs95/jaeseongs95-commons`)로 제공한다. 다른 곳(Maven Central, 사내 저장소)에 따로 올리지 않는다. 사내 미러가 필요하면 그 미러가 GitHub Packages를 프록시한다.
 
-- 발행은 GitHub Release를 발행하면 워크플로 `.github/workflows/publish.yml`이 한다: 태그 `vX.Y.Z` 형식, 태그가 `main`의 커밋인지, `gradle.properties`의 `version`과 태그가 같은지 확인 → `./gradlew build`(시험 포함) → `./gradlew publish`. 자격은 워크플로의 `GITHUB_TOKEN`(`packages: write`)이다.
+- 발행은 GitHub Release를 발행하면 워크플로 `.github/workflows/publish.yml`이 두 잡으로 나누어 처리한다: `build` 잡(`contents: read`)에서 태그 `vX.Y.Z` 형식, 태그가 `main`의 커밋인지, `gradle.properties`의 `version`과 태그가 같은지 확인 → `./gradlew --no-daemon build publishAllPublicationsToStagingRepository` 및 SHA-256 매니페스트 생성·업로드 → `publish` 잡(`packages: write`)에서 체크섬과 허용 좌표를 검증한 뒤 검증된 산출물만 GitHub Packages에 올린다. 자격은 `publish` 잡의 `GITHUB_TOKEN`(`packages: write`)이다.
 - 손으로 발행하지 않는다. 꼭 필요하면 `write:packages` 토큰을 자기 컴퓨터의 Gradle 사용자 홈 `gradle.properties`에 `GitHubPackagesUsername`·`GitHubPackagesPassword`로 두고 `./gradlew publish`한다. 토큰은 저장소에 넣지 않는다.
 - 한 번 올린 버전은 다시 올리지 않는다(GitHub Packages는 같은 버전을 덮어쓰지 않는다). 고칠 것이 있으면 다음 버전을 낸다.
 - 쓰는 쪽은 공개 패키지라도 로그인이 필요하다(GitHub Packages의 제약). `read:packages` 권한 토큰을 쓰고, GitHub Actions에서는 `GITHUB_TOKEN`을 쓴다. 받는 설정은 README에 있다.

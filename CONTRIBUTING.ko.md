@@ -1,5 +1,7 @@
 # 기여 정책
 
+[English](CONTRIBUTING.md) · [문서 목록](docs/README.ko.md)
+
 **이 저장소는 외부 기여를 받지 않는다.** 코드는 저장소 주인만 쓴다.
 
 - **Pull Request는 받지 않는다.** 보내더라도 내용을 보지 않고 닫는다.

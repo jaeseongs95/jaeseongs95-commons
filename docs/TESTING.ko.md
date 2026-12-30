@@ -1,6 +1,6 @@
 # 시험
 
-[English](TESTING.md)
+[English](TESTING.md) · [문서 목록](README.ko.md)
 
 모든 명령은 저장소 최상위에서 실행한다. Windows에서는 `./gradlew` 대신 `.\gradlew.bat`을 쓴다.
 

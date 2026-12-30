@@ -1,6 +1,6 @@
 # 발행 절차
 
-[English](RELEASING.md)
+[English](RELEASING.md) · [문서 목록](README.ko.md)
 
 이 저장소의 모든 모듈은 **한 버전으로 함께** 발행한다. 버전은 [SemVer(Semantic Versioning 2.0.0)](https://semver.org/)를 따른다.
 
