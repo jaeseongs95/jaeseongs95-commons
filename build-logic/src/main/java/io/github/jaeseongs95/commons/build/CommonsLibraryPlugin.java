@@ -115,6 +115,26 @@ public final class CommonsLibraryPlugin implements Plugin<Project> {
     @Override
     public void apply(Project project) {
         project.getRepositories().mavenCentral();
+        ProviderFactory providers = project.getProviders();
+        String veridgerUser = providers.gradleProperty("GitHubPackagesUsername")
+                .orElse(providers.gradleProperty("githubUser"))
+                .orElse(providers.environmentVariable("GITHUB_ACTOR"))
+                .getOrNull();
+        String veridgerPass = providers.gradleProperty("GitHubPackagesPassword")
+                .orElse(providers.gradleProperty("githubToken"))
+                .orElse(providers.environmentVariable("GITHUB_TOKEN"))
+                .getOrNull();
+        if (veridgerUser != null && !veridgerUser.isBlank() && veridgerPass != null && !veridgerPass.isBlank()) {
+            project.getRepositories().maven(repository -> {
+                repository.setName("VeridgerPackages");
+                repository.setUrl("https://maven.pkg.github.com/jaeseongs95/veridger");
+                repository.credentials(credentials -> {
+                    credentials.setUsername(veridgerUser);
+                    credentials.setPassword(veridgerPass);
+                });
+                repository.content(content -> content.includeGroup("org.veridger"));
+            });
+        }
         project.getPluginManager().apply(JavaLibraryPlugin.class);
         project.getPluginManager().apply(MavenPublishPlugin.class);
         java(project);
@@ -156,6 +176,7 @@ public final class CommonsLibraryPlugin implements Plugin<Project> {
         }
         dependencies.add(JavaPlugin.TEST_IMPLEMENTATION_CONFIGURATION_NAME, "org.junit.jupiter:junit-jupiter");
         dependencies.add(JavaPlugin.TEST_IMPLEMENTATION_CONFIGURATION_NAME, "org.assertj:assertj-core");
+        dependencies.add(JavaPlugin.TEST_IMPLEMENTATION_CONFIGURATION_NAME, library(libs, "veridger-test-adapter"));
         dependencies.add(JavaPlugin.TEST_RUNTIME_ONLY_CONFIGURATION_NAME, "org.junit.platform:junit-platform-launcher");
     }
 

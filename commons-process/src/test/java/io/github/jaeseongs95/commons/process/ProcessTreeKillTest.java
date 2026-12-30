@@ -33,8 +33,8 @@ import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
-import io.github.jaeseongs95.commons.test.VeridgerCase;
-import io.github.jaeseongs95.commons.test.VeridgerKind;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
  * The rounds of {@link ProcessTree#kill(Duration)} with the listing of the processes beneath one process given by the test (the constructor takes it; the product's is

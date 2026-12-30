@@ -8,6 +8,25 @@ plugins {
 
 repositories {
     mavenCentral()
+    val veridgerUser = providers.gradleProperty("GitHubPackagesUsername")
+        .orElse(providers.gradleProperty("githubUser"))
+        .orElse(providers.environmentVariable("GITHUB_ACTOR"))
+        .orNull
+    val veridgerPass = providers.gradleProperty("GitHubPackagesPassword")
+        .orElse(providers.gradleProperty("githubToken"))
+        .orElse(providers.environmentVariable("GITHUB_TOKEN"))
+        .orNull
+    if (!veridgerUser.isNullOrBlank() && !veridgerPass.isNullOrBlank()) {
+        maven {
+            name = "VeridgerPackages"
+            url = uri("https://maven.pkg.github.com/jaeseongs95/veridger")
+            credentials {
+                username = veridgerUser
+                password = veridgerPass
+            }
+            content { includeGroup("org.veridger") }
+        }
+    }
 }
 
 java {
@@ -22,8 +41,8 @@ dependencies {
     testImplementation("org.junit.jupiter:junit-jupiter")
     testImplementation("org.assertj:assertj-core")
     testImplementation(gradleTestKit())
-    // For the test case annotations only; the builds under test take commons-test from the repository, as every module.
-    testImplementation(project(":commons-test"))
+    // Veridger JUnit 5 test adapter (test-only); the builds under test take commons-test from the repository.
+    testImplementation(libs.veridger.test.adapter)
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")
 }
 

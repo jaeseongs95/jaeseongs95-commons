@@ -24,8 +24,8 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import io.github.jaeseongs95.commons.database.syntax.ColumnTypes;
 import io.github.jaeseongs95.commons.test.database.DatabaseTest;
 import io.github.jaeseongs95.commons.test.database.TestDatabase;
-import io.github.jaeseongs95.commons.test.VeridgerCase;
-import io.github.jaeseongs95.commons.test.VeridgerKind;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /** Every column type of {@link ColumnTypes} on the database of the run: what is written is what is read back, and what is past a bound is refused. */
 @VeridgerKind("INT")

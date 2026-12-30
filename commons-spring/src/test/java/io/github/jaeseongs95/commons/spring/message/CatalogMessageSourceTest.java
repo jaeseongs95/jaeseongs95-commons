@@ -28,8 +28,8 @@ import org.springframework.core.io.support.ResourcePatternResolver;
 
 import tools.jackson.databind.json.JsonMapper;
 
-import io.github.jaeseongs95.commons.test.VeridgerCase;
-import io.github.jaeseongs95.commons.test.VeridgerKind;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /** Where the source looks its catalogs up, the language it answers in when it has none, and the keys it leaves out. */
 @NullMarked

@@ -37,8 +37,8 @@ import org.opentest4j.AssertionFailedError;
 
 import io.github.jaeseongs95.commons.test.Awaiting;
 import io.github.jaeseongs95.commons.test.ChildJvm;
-import io.github.jaeseongs95.commons.test.VeridgerCase;
-import io.github.jaeseongs95.commons.test.VeridgerKind;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
  * {@link ToolProcess} with real child JVMs ({@link ToolProcessProbe}); nothing here needs a shell or an OS tool.

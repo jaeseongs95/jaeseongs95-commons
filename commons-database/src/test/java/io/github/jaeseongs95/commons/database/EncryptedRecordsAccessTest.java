@@ -16,8 +16,8 @@ import io.github.jaeseongs95.commons.database.content.ContentColumnCodec;
 import io.github.jaeseongs95.commons.database.content.Encrypted;
 import io.github.jaeseongs95.commons.database.content.EncryptedRecords;
 import io.github.jaeseongs95.commons.test.database.TestSealer;
-import io.github.jaeseongs95.commons.test.VeridgerCase;
-import io.github.jaeseongs95.commons.test.VeridgerKind;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /** A store's row records are its own: {@link EncryptedRecords}, in another package, takes a record that is not public, as Spring's row mappers do. */
 @VeridgerKind("UNIT")

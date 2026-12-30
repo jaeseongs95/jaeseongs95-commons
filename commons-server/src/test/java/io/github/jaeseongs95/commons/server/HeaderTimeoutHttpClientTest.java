@@ -35,8 +35,8 @@ import org.junit.jupiter.api.Test;
 import org.springframework.boot.http.client.HttpRedirects;
 import org.springframework.web.client.RestClient;
 
-import io.github.jaeseongs95.commons.test.VeridgerCase;
-import io.github.jaeseongs95.commons.test.VeridgerKind;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 @VeridgerKind("SEC")
 class HeaderTimeoutHttpClientTest {

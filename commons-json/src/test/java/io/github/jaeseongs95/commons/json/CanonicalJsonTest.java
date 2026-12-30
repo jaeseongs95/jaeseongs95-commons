@@ -21,8 +21,8 @@ import tools.jackson.databind.node.ObjectNode;
 
 import io.github.jaeseongs95.commons.base.Digests;
 import io.github.jaeseongs95.commons.base.SecretValue;
-import io.github.jaeseongs95.commons.test.VeridgerCase;
-import io.github.jaeseongs95.commons.test.VeridgerKind;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /** The text the signatures and digests cover: one value has one text, the same bytes on every system and in every locale, whatever order its members came in. */
 @VeridgerKind("UNIT")

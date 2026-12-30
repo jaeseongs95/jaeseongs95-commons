@@ -36,8 +36,8 @@ import io.github.jaeseongs95.commons.crypto.SealedValue;
 import io.github.jaeseongs95.commons.crypto.SecretName;
 import io.github.jaeseongs95.commons.crypto.SecretSealException;
 import io.github.jaeseongs95.commons.crypto.SecretSealFailure;
-import io.github.jaeseongs95.commons.test.VeridgerCase;
-import io.github.jaeseongs95.commons.test.VeridgerKind;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /** Unit tests for database test helpers that need no live database server. */
 @VeridgerKind("UNIT")
