@@ -717,7 +717,7 @@ public final class HistoryMigrator {
     private static void alter(Connection connection, JdbcClient jdbc, ScriptTranslator.TableChange change, DatabaseProduct product) throws SQLException {
         @Untainted String qualifiedTable = change.table();
         int dot = qualifiedTable.indexOf('.');
-        @Untainted String schema;
+        String schema;
         @Untainted String name;
         SchemaMetadata table;
         if (dot > 0) {
@@ -735,9 +735,11 @@ public final class HistoryMigrator {
         List<DdlSyntax.Column> current = List.of();
         boolean alreadyNotNull = false;
         if (needColumns) {
-            Optional<Map<String, String>> defaults = ddl.columnDefaultsQuery(table.stored(schema), table.stored(name)).map(query -> {
+            String storedSchema = table.storedName(schema);
+            String storedTable = table.storedName(name);
+            Optional<Map<String, String>> defaults = ddl.columnDefaultsQuery().map(query -> {
                 Map<String, String> found = new HashMap<>();
-                jdbc.sql(query).query((RowCallbackHandler) row -> found.put(row.getString(1), row.getString(2)));
+                jdbc.sql(query).params(storedSchema, storedTable).query((RowCallbackHandler) row -> found.put(row.getString(1), row.getString(2)));
                 return found;
             });
             List<SchemaMetadata.TableColumn> metadataColumns = table.tableColumnsOf(name, product.columnTypes(), defaults.orElse(null));
@@ -785,10 +787,10 @@ public final class HistoryMigrator {
      * The value a rebuilt identity column is to give out next: one past the highest value the table holds, or the value the database's catalog says it would give out, whichever is
      * larger, so that the number of a removed last row is not given out a second time.
      */
-    private static long nextIdentityValue(JdbcClient jdbc, DdlSyntax ddl, @Untainted String schema, @Untainted String table, @Untainted String qualifiedTable, @Untainted String column) {
+    private static long nextIdentityValue(JdbcClient jdbc, DdlSyntax ddl, String schema, String table, @Untainted String qualifiedTable, @Untainted String column) {
         long past = jdbc.sql("SELECT COALESCE(MAX(" + column + "), 0) FROM " + qualifiedTable).query(Long.class).single() + 1;
-        return ddl.identityNextValueQuery(schema, table, column)
-                .flatMap(query -> jdbc.sql(query).query(Long.class).list().stream().filter(Objects::nonNull).findFirst())
+        return ddl.identityNextValueQuery()
+                .flatMap(query -> jdbc.sql(query).params(schema, table, column).query(Long.class).list().stream().filter(Objects::nonNull).findFirst())
                 .map(catalog -> Math.max(catalog, past))
                 .orElse(past);
     }

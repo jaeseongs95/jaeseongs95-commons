@@ -48,6 +48,15 @@ public final class MySqlDdl implements DdlSyntax {
                 + " ELSE QUOTE(COLUMN_DEFAULT) END FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = '" + schema + "' AND TABLE_NAME = '" + table + "'");
     }
 
+    @Override
+    public Optional<@Untainted String> columnDefaultsQuery() {
+        return Optional.of("SELECT COLUMN_NAME, CASE WHEN COLUMN_DEFAULT IS NULL THEN NULL"
+                + " WHEN EXTRA LIKE '%DEFAULT_GENERATED%' THEN CONCAT('(', COLUMN_DEFAULT, ')')"
+                + " WHEN DATA_TYPE = 'bit' THEN COLUMN_DEFAULT"
+                + " WHEN @@SESSION.sql_mode LIKE '%NO_BACKSLASH_ESCAPES%' THEN CONCAT('''', REPLACE(COLUMN_DEFAULT, '''', ''''''), '''')"
+                + " ELSE QUOTE(COLUMN_DEFAULT) END FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = ? AND TABLE_NAME = ?");
+    }
+
     /**
      * Restates the column definition with {@code NOT NULL} using {@code MODIFY COLUMN}; returns an empty list when the column is already {@code NOT NULL}.
      */

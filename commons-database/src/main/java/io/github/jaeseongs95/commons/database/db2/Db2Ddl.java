@@ -190,6 +190,11 @@ public final class Db2Ddl implements DdlSyntax {
     }
 
     @Override
+    public Optional<@Untainted String> identityNextValueQuery() {
+        return Optional.of("SELECT NEXTCACHEFIRSTVALUE FROM SYSCAT.COLIDENTATTRIBUTES WHERE TABSCHEMA = UPPER(?) AND TABNAME = UPPER(?) AND COLNAME = UPPER(?)");
+    }
+
+    @Override
     public Optional<@Untainted String> identityRestart(@Untainted String table, @Untainted String column, long next) {
         return Optional.of(new StringBuilder("ALTER TABLE ").append(table).append(" ALTER COLUMN ").append(column).append(" RESTART WITH ").append(next).toString());
     }

@@ -9,6 +9,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -18,6 +19,7 @@ import static org.mockito.Mockito.when;
 import java.io.IOException;
 import java.io.Reader;
 import java.io.StringReader;
+import java.sql.CallableStatement;
 import java.sql.Clob;
 import java.sql.Connection;
 import java.sql.JDBCType;
@@ -33,6 +35,7 @@ import javax.sql.DataSource;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.jdbc.datasource.SingleConnectionDataSource;
@@ -147,6 +150,57 @@ class EmptyTextAsNullDataSourceTest {
 
         verify(rawStmt).setNull(1, Types.CLOB);
         verify(rawStmt).setNull(2, Types.NVARCHAR);
+    }
+
+    @Test
+    void partialLengthReaderNegativeLengthReaderCallableStatementAndNonOracleEmptyReaderWorkConsistently() throws SQLException, IOException {
+        DataSource rawSource = mock(DataSource.class);
+        Connection rawConnection = mock(Connection.class);
+        PreparedStatement rawStmt = mock(PreparedStatement.class);
+        CallableStatement rawCall = mock(CallableStatement.class);
+        Clob partialClob = mock(Clob.class);
+        Clob callClob = mock(Clob.class);
+        when(rawSource.getConnection()).thenReturn(rawConnection);
+        when(rawConnection.prepareStatement(anyString())).thenReturn(rawStmt);
+        when(rawConnection.prepareCall(anyString())).thenReturn(rawCall);
+        when(rawConnection.createClob()).thenReturn(partialClob, callClob);
+
+        EmptyTextAsNullDataSource oracleDs = new EmptyTextAsNullDataSource(rawSource, true);
+        Reader negativeReader = new StringReader("ignored");
+        String overLimit = "z".repeat(EmptyTextAsNullDataSource.ORACLE_DIRECT_BIND_CHARACTERS + 1);
+        try (Connection conn = oracleDs.getConnection();
+                PreparedStatement ps = conn.prepareStatement("INSERT INTO t VALUES (?, ?)");
+                CallableStatement cs = conn.prepareCall("{call demo(?, ?)}")) {
+            ps.setCharacterStream(1, new StringReader("abcdef"), 3);
+            ps.setCharacterStream(2, negativeReader, -1L);
+            cs.setString(1, "");
+            cs.setString(2, overLimit);
+        }
+        verify(partialClob).setString(1, "abc");
+        verify(rawStmt).setClob(1, partialClob);
+        verify(rawStmt).setCharacterStream(2, negativeReader, -1L);
+        verify(rawCall).setNull(1, Types.VARCHAR);
+        verify(callClob).setString(1, overLimit);
+        verify(rawCall).setClob(2, callClob);
+        verify(partialClob).free();
+        verify(callClob).free();
+
+        PreparedStatement nonOracleStmt = mock(PreparedStatement.class);
+        when(rawConnection.prepareStatement("INSERT INTO u VALUES (?, ?, ?)")).thenReturn(nonOracleStmt);
+        EmptyTextAsNullDataSource standardDs = new EmptyTextAsNullDataSource(rawSource, false);
+        try (Connection conn = standardDs.getConnection();
+                PreparedStatement ps = conn.prepareStatement("INSERT INTO u VALUES (?, ?, ?)")) {
+            ps.setClob(1, new StringReader(""));
+            ps.setCharacterStream(2, new StringReader("non-empty"), 0);
+            ps.setCharacterStream(3, new StringReader("hello"), 5);
+        }
+        verify(nonOracleStmt).setNull(1, Types.CLOB);
+        verify(nonOracleStmt).setNull(2, Types.LONGVARCHAR);
+        ArgumentCaptor<Reader> readerCaptor = ArgumentCaptor.forClass(Reader.class);
+        verify(nonOracleStmt).setCharacterStream(eq(3), readerCaptor.capture(), eq(5));
+        char[] buf = new char[5];
+        assertEquals(5, readerCaptor.getValue().read(buf));
+        assertEquals("hello", new String(buf));
     }
 
     @Test

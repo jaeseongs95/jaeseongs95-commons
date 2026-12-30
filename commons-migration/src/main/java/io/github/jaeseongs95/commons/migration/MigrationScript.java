@@ -5,8 +5,6 @@ package io.github.jaeseongs95.commons.migration;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
-import java.nio.ByteBuffer;
-import java.nio.CharBuffer;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -39,7 +37,7 @@ import io.github.jaeseongs95.commons.crypto.TextDigests;
  * @param digest SHA-256 hex digest of the normalized script text
  * @param source external URL string of the classpath resource
  */
-public record MigrationScript(long version, String file, byte[] bytes, String digest, String source) {
+public record MigrationScript(long version, String file, byte @Untainted [] bytes, String digest, String source) {
     /**
      * Validates and defensively copies a migration script record.
      *
@@ -68,7 +66,7 @@ public record MigrationScript(long version, String file, byte[] bytes, String di
      * @return a copy of the script bytes
      */
     @Override
-    public byte[] bytes() {
+    public byte @Untainted [] bytes() {
         return bytes.clone();
     }
 
@@ -124,17 +122,7 @@ public record MigrationScript(long version, String file, byte[] bytes, String di
 
     /** The text of the script as the database takes it: its placeholders filled and the phrases the product spells otherwise written its way ({@link ScriptTranslator}). */
     @Untainted String text(ScriptTranslator translator) {
-        return translator.translate(decodeTrustedSql(bytes));
-    }
-
-    /** Decodes trusted classpath SQL bytes into an {@link Untainted} string for dialect translation. */
-    private static @Untainted String decodeTrustedSql(byte[] raw) {
-        CharBuffer chars = StandardCharsets.UTF_8.decode(ByteBuffer.wrap(raw));
-        StringBuilder text = new StringBuilder(chars.remaining());
-        while (chars.hasRemaining()) {
-            text.append(chars.get());
-        }
-        return text.toString();
+        return translator.translate(new String(bytes, StandardCharsets.UTF_8));
     }
 
     /**

@@ -3,9 +3,6 @@
 
 package io.github.jaeseongs95.commons.migration;
 
-import java.nio.ByteBuffer;
-import java.nio.CharBuffer;
-import java.nio.charset.StandardCharsets;
 import java.sql.Connection;
 import java.sql.DatabaseMetaData;
 import java.sql.ResultSet;
@@ -17,6 +14,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.TreeMap;
+import java.util.regex.Pattern;
 
 import org.checkerframework.checker.tainting.qual.Untainted;
 import org.jspecify.annotations.Nullable;
@@ -33,10 +31,15 @@ public final class SchemaMetadata {
     record TableColumn(DdlSyntax.Column column, boolean identity) {
     }
 
+    private static final Pattern IDENTIFIER = Pattern.compile("^[A-Za-z_][A-Za-z0-9_$]*$");
+    private static final Pattern SAFE_TYPE_NAME = Pattern.compile("^[A-Za-z][A-Za-z0-9_ ]*(?:\\([A-Za-z0-9_, ]*\\)[A-Za-z0-9_ ]*)?$");
+
     private final DatabaseMetaData metadata;
     private final @Nullable String catalog;
     /** Null when the product's schema is a catalog. */
     private final @Nullable String schema;
+    /** The validated schema (or catalog, for catalog-based products) identifier in the product's stored case. */
+    private final String resolvedName;
 
     /**
      * Inspects metadata for the named schema.
@@ -44,12 +47,16 @@ public final class SchemaMetadata {
      * @param connection the open JDBC connection
      * @param name the schema as the scripts write it, without quotes
      * @throws SQLException if reading JDBC metadata fails
+     * @throws IllegalArgumentException if {@code name} is not a valid unquoted SQL identifier
      */
     public SchemaMetadata(Connection connection, String name) throws SQLException {
+        checkIdentifier(name, "schema");
         metadata = connection.getMetaData();
         boolean schemas = metadata.supportsSchemasInTableDefinitions();
-        catalog = schemas ? connection.getCatalog() : storedName(name);
-        schema = schemas ? storedName(name) : null;
+        String storedName = storedName(name);
+        catalog = schemas ? connection.getCatalog() : storedName;
+        schema = schemas ? storedName : null;
+        resolvedName = storedName;
     }
 
     /** Resolves metadata for the connection's current schema (or current catalog where schemas are catalogs). */
@@ -62,24 +69,56 @@ public final class SchemaMetadata {
         if (current == null || current.isBlank()) {
             throw new SQLException("The connection has no current schema.");
         }
+        checkIdentifier(current, "schema");
         return new SchemaMetadata(connection, current);
     }
 
     /** The resolved schema name in the product's stored identifier case. */
-    @Untainted String resolvedSchema() {
-        String raw = schema != null ? schema : (catalog != null ? catalog : "");
-        for (int i = 0; i < raw.length(); i++) {
-            char c = raw.charAt(i);
-            if (!(Character.isLetterOrDigit(c) || c == '_' || c == '$' || c == '-')) {
-                throw new IllegalArgumentException("Invalid resolved schema identifier: " + raw);
+    String resolvedSchema() {
+        return resolvedName;
+    }
+
+    private static void checkIdentifier(@Nullable String value, String kind) {
+        if (value == null || !IDENTIFIER.matcher(value).matches()) {
+            throw new IllegalArgumentException("Invalid SQL " + kind + " identifier: " + value);
+        }
+    }
+
+    private static void checkSafeTypeName(@Nullable String value) {
+        if (value == null || !SAFE_TYPE_NAME.matcher(value).matches()) {
+            throw new IllegalArgumentException("Invalid SQL type name in database metadata: " + value);
+        }
+    }
+
+    private static void checkSafeDefaultExpression(String expression) {
+        boolean inLiteral = false;
+        for (int i = 0; i < expression.length(); i++) {
+            char c = expression.charAt(i);
+            if (Character.isISOControl(c)) {
+                throw new IllegalArgumentException("Invalid control character in column default expression.");
+            }
+            if (inLiteral) {
+                if (c == '\\' && i + 1 < expression.length()) {
+                    i++;
+                } else if (c == '\'') {
+                    if (i + 1 < expression.length() && expression.charAt(i + 1) == '\'') {
+                        i++;
+                    } else {
+                        inLiteral = false;
+                    }
+                }
+            } else if (c == '\'') {
+                inLiteral = true;
+            } else if (c == ';'
+                    || (c == '-' && i + 1 < expression.length() && expression.charAt(i + 1) == '-')
+                    || (c == '/' && i + 1 < expression.length() && expression.charAt(i + 1) == '*')
+                    || (c == '*' && i + 1 < expression.length() && expression.charAt(i + 1) == '/')) {
+                throw new IllegalArgumentException("Unsafe SQL token in column default expression: " + expression);
             }
         }
-        CharBuffer chars = StandardCharsets.UTF_8.decode(ByteBuffer.wrap(raw.getBytes(StandardCharsets.UTF_8)));
-        StringBuilder safe = new StringBuilder(chars.remaining());
-        while (chars.hasRemaining()) {
-            safe.append(chars.get());
+        if (inLiteral) {
+            throw new IllegalArgumentException("Unterminated string literal in column default expression: " + expression);
         }
-        return safe.toString();
     }
 
     /**
@@ -202,7 +241,8 @@ public final class SchemaMetadata {
                 if (name == null) {
                     continue;
                 }
-                @Untainted String type = typeOf(rows, types);
+                checkIdentifier(name, "column");
+                String type = typeOf(rows, types);
                 StringBuilder definition = new StringBuilder(type);
                 boolean noNulls = rows.getInt("NULLABLE") == DatabaseMetaData.columnNoNulls;
                 String catalogDefault = rows.getString("COLUMN_DEF");
@@ -211,7 +251,9 @@ public final class SchemaMetadata {
                 if (identity) {
                     definition.append(' ').append(types.identityClause());
                 } else if (hasDefault(defaultValue)) {
-                    definition.append(" DEFAULT ").append(defaultValue.strip());
+                    String trimmed = defaultValue.strip();
+                    checkSafeDefaultExpression(trimmed);
+                    definition.append(" DEFAULT ").append(trimmed);
                 }
                 if (noNulls) {
                     definition.append(" NOT NULL");
@@ -252,8 +294,13 @@ public final class SchemaMetadata {
                 if (columnName == null) {
                     continue;
                 }
+                checkIdentifier(columnName, "column");
                 key.put(rows.getShort("KEY_SEQ"), columnName);
-                keyName = rows.getString("PK_NAME");
+                String pkName = rows.getString("PK_NAME");
+                if (pkName != null) {
+                    checkIdentifier(pkName, "primary key");
+                }
+                keyName = pkName;
             }
         }
         if (!key.isEmpty() && key.values().stream().noneMatch(dropped::contains)) {
@@ -269,8 +316,11 @@ public final class SchemaMetadata {
                 if (index == null || columnName == null || rows.getShort("TYPE") == DatabaseMetaData.tableIndexStatistic) {
                     continue;
                 }
+                checkIdentifier(index, "index");
+                checkIdentifier(columnName, "column");
+                String direction = "D".equals(rows.getString("ASC_OR_DESC")) ? "D" : "A";
                 indexes.computeIfAbsent(index, _ -> new TreeMap<>())
-                        .put(rows.getShort("ORDINAL_POSITION"), new String[] {columnName, rows.getString("ASC_OR_DESC")});
+                        .put(rows.getShort("ORDINAL_POSITION"), new String[] {columnName, direction});
                 unique.put(index, !rows.getBoolean("NON_UNIQUE"));
             }
         }
@@ -288,7 +338,7 @@ public final class SchemaMetadata {
         return statements;
     }
 
-    private static @Untainted String typeOf(ResultSet rows, ColumnTypes types) throws SQLException {
+    private static String typeOf(ResultSet rows, ColumnTypes types) throws SQLException {
         int type = rows.getInt("DATA_TYPE");
         String name = rows.getString("TYPE_NAME");
         int size = rows.getInt("COLUMN_SIZE");
@@ -298,35 +348,48 @@ public final class SchemaMetadata {
             case Types.CLOB, Types.NCLOB, Types.LONGVARCHAR, Types.LONGNVARCHAR -> types.longTextType();
             case Types.CHAR -> size > 0 ? "CHAR(" + size + ')' : "CHAR";
             case Types.NCHAR -> size > 0 ? "NCHAR(" + size + ')' : "NCHAR";
-            case Types.BINARY -> {
-                if ("bytea".equalsIgnoreCase(name)) {
-                    yield name;
+            case Types.BINARY -> binaryType(name, size, "BINARY", false);
+            case Types.VARBINARY -> binaryType(name, size, "VARBINARY", true);
+            case Types.DECIMAL, Types.NUMERIC -> {
+                if (name != null) {
+                    checkSafeTypeName(name);
+                    yield name + '(' + size + ", " + rows.getInt("DECIMAL_DIGITS") + ')';
                 }
-                if (name != null && name.contains("()") && size > 0) {
-                    yield name.replace("()", "(" + size + ')');
-                }
-                if (size > 0 && size < Integer.MAX_VALUE / 2) {
-                    yield ("RAW".equalsIgnoreCase(name) ? name : "BINARY") + '(' + size + ')';
-                }
-                yield name != null ? name : "BINARY";
+                yield "DECIMAL(" + size + ", " + rows.getInt("DECIMAL_DIGITS") + ')';
             }
-            case Types.VARBINARY -> {
-                if ("bytea".equalsIgnoreCase(name)) {
-                    yield name;
-                }
-                if (name != null && name.contains("()") && size > 0) {
-                    yield name.replace("()", "(" + size + ')');
-                }
-                if (size <= 0 || size >= Integer.MAX_VALUE / 2) {
-                    yield "VARBINARY(MAX)";
-                }
-                yield ("RAW".equalsIgnoreCase(name) ? name : "VARBINARY") + '(' + size + ')';
-            }
-            case Types.DECIMAL, Types.NUMERIC -> (name != null ? name : "DECIMAL") + '(' + size + ", " + rows.getInt("DECIMAL_DIGITS") + ')';
             case Types.TIMESTAMP -> types.timestampType();
             case Types.BOOLEAN -> types.booleanType();
-            default -> name != null ? name : "";
+            default -> {
+                checkSafeTypeName(name);
+                yield name;
+            }
         };
+    }
+
+    private static String binaryType(@Nullable String name, int size, String fallback, boolean allowMax) {
+        if ("bytea".equalsIgnoreCase(name)) {
+            checkSafeTypeName(name);
+            return name;
+        }
+        if (name != null && name.contains("()") && size > 0) {
+            checkSafeTypeName(name);
+            return name.replace("()", "(" + size + ')');
+        }
+        if (allowMax && (size <= 0 || size >= Integer.MAX_VALUE / 2)) {
+            return "VARBINARY(MAX)";
+        }
+        if (size > 0 && size < Integer.MAX_VALUE / 2) {
+            if ("RAW".equalsIgnoreCase(name)) {
+                checkSafeTypeName(name);
+                return name + '(' + size + ')';
+            }
+            return fallback + '(' + size + ')';
+        }
+        if (name != null) {
+            checkSafeTypeName(name);
+            return name;
+        }
+        return fallback;
     }
 
     private static List<String> namesOf(ResultSet rows, String column) throws SQLException {
@@ -348,7 +411,7 @@ public final class SchemaMetadata {
         return metadata.storesLowerCaseIdentifiers() ? name.toLowerCase(Locale.ROOT) : name;
     }
 
-    private String storedName(String name) throws SQLException {
+    String storedName(String name) throws SQLException {
         if (metadata.storesUpperCaseIdentifiers()) {
             return name.toUpperCase(Locale.ROOT);
         }

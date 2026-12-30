@@ -5,6 +5,7 @@ package io.github.jaeseongs95.commons.migration;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
@@ -182,14 +183,98 @@ class SchemaMetadataTest {
         when(idx.getShort("ORDINAL_POSITION")).thenReturn((short) 1);
 
         when(pks.next()).thenReturn(true, false);
-        when(pks.getString("COLUMN_NAME")).thenReturn((String) null);
+        when(pks.getString("COLUMN_NAME")).thenReturn(null);
 
         SchemaMetadata schema = new SchemaMetadata(mockConn, "app");
         assertEquals(Map.of("fk1", List.of("c2")), schema.foreignKeyColumnsOf("t"));
         assertEquals(Map.of("ix1", List.of("name")), schema.plainIndexesOf("t"));
         when(idx.next()).thenReturn(true, false);
         when(idx.getString("INDEX_NAME")).thenReturn("ix1");
-        when(idx.getString("COLUMN_NAME")).thenReturn((String) null);
+        when(idx.getString("COLUMN_NAME")).thenReturn(null);
         assertEquals(List.of(), schema.indexStatements("t", "app.t", List.of()));
+    }
+
+    @Test
+    void rejectsBlankCommentAndUnsafeSqlIdentifiersOrMetadata() throws SQLException {
+        assertThrows(IllegalArgumentException.class, () -> new SchemaMetadata(connection, ""));
+        assertThrows(IllegalArgumentException.class, () -> new SchemaMetadata(connection, "-"));
+        assertThrows(IllegalArgumentException.class, () -> new SchemaMetadata(connection, "--comment"));
+        assertThrows(IllegalArgumentException.class, () -> new SchemaMetadata(connection, "app; DROP TABLE x"));
+
+        try (Connection badSchemaConn = mock(Connection.class)) {
+            DatabaseMetaData badMeta = mock(DatabaseMetaData.class);
+            when(badSchemaConn.getMetaData()).thenReturn(badMeta);
+            when(badMeta.supportsSchemasInTableDefinitions()).thenReturn(true);
+            when(badSchemaConn.getSchema()).thenReturn("--");
+            assertThrows(IllegalArgumentException.class, () -> SchemaMetadata.forCurrentSchema(badSchemaConn));
+        }
+
+        try (Connection unsafeColConn = mock(Connection.class)) {
+            DatabaseMetaData unsafeMeta = mock(DatabaseMetaData.class);
+            ResultSet cols = mock(ResultSet.class);
+            when(unsafeColConn.getMetaData()).thenReturn(unsafeMeta);
+            when(unsafeMeta.supportsSchemasInTableDefinitions()).thenReturn(true);
+            when(unsafeMeta.getSearchStringEscape()).thenReturn("\\");
+            when(unsafeColConn.getCatalog()).thenReturn("db");
+            when(unsafeMeta.getColumns(any(), any(), anyString(), anyString())).thenReturn(cols);
+            when(cols.next()).thenReturn(true, false);
+            when(cols.getString("TABLE_NAME")).thenReturn("t");
+            when(cols.getString("COLUMN_NAME")).thenReturn("col; DROP TABLE x");
+            SchemaMetadata metadata = new SchemaMetadata(unsafeColConn, "app");
+            assertThrows(IllegalArgumentException.class, () -> metadata.tableColumnsOf("t", DatabaseProduct.POSTGRESQL.columnTypes(), null));
+
+            ResultSet unsafeDefCols = mock(ResultSet.class);
+            when(unsafeMeta.getColumns(any(), any(), anyString(), anyString())).thenReturn(unsafeDefCols);
+            when(unsafeDefCols.next()).thenReturn(true, false);
+            when(unsafeDefCols.getString("TABLE_NAME")).thenReturn("t");
+            when(unsafeDefCols.getString("COLUMN_NAME")).thenReturn("c");
+            when(unsafeDefCols.getInt("DATA_TYPE")).thenReturn(Types.INTEGER);
+            when(unsafeDefCols.getString("TYPE_NAME")).thenReturn("INTEGER");
+            when(unsafeDefCols.getInt("NULLABLE")).thenReturn(DatabaseMetaData.columnNullable);
+            when(unsafeDefCols.getString("COLUMN_DEF")).thenReturn("0; DROP TABLE t");
+            when(unsafeDefCols.getString("IS_AUTOINCREMENT")).thenReturn("NO");
+            assertThrows(IllegalArgumentException.class, () -> metadata.tableColumnsOf("t", DatabaseProduct.POSTGRESQL.columnTypes(), null));
+
+            ResultSet db2BitDataCols = mock(ResultSet.class);
+            when(unsafeMeta.getColumns(any(), any(), anyString(), anyString())).thenReturn(db2BitDataCols);
+            when(db2BitDataCols.next()).thenReturn(true, false);
+            when(db2BitDataCols.getString("TABLE_NAME")).thenReturn("t");
+            when(db2BitDataCols.getString("COLUMN_NAME")).thenReturn("bin_col");
+            when(db2BitDataCols.getInt("DATA_TYPE")).thenReturn(Types.VARBINARY);
+            when(db2BitDataCols.getString("TYPE_NAME")).thenReturn("VARCHAR () FOR BIT DATA");
+            when(db2BitDataCols.getInt("COLUMN_SIZE")).thenReturn(32);
+            when(db2BitDataCols.getInt("NULLABLE")).thenReturn(DatabaseMetaData.columnNullable);
+            when(db2BitDataCols.getString("COLUMN_DEF")).thenReturn(null);
+            when(db2BitDataCols.getString("IS_AUTOINCREMENT")).thenReturn("NO");
+            assertEquals("VARCHAR (32) FOR BIT DATA",
+                    metadata.tableColumnsOf("t", DatabaseProduct.DB2.columnTypes(), null).getFirst().column().type());
+
+            ResultSet mysqlQuotedDef = mock(ResultSet.class);
+            when(unsafeMeta.getColumns(any(), any(), anyString(), anyString())).thenReturn(mysqlQuotedDef);
+            when(mysqlQuotedDef.next()).thenReturn(true, false);
+            when(mysqlQuotedDef.getString("TABLE_NAME")).thenReturn("t");
+            when(mysqlQuotedDef.getString("COLUMN_NAME")).thenReturn("note");
+            when(mysqlQuotedDef.getInt("DATA_TYPE")).thenReturn(Types.VARCHAR);
+            when(mysqlQuotedDef.getString("TYPE_NAME")).thenReturn("VARCHAR");
+            when(mysqlQuotedDef.getInt("COLUMN_SIZE")).thenReturn(32);
+            when(mysqlQuotedDef.getInt("NULLABLE")).thenReturn(DatabaseMetaData.columnNullable);
+            when(mysqlQuotedDef.getString("COLUMN_DEF")).thenReturn("'it\\'s'");
+            when(mysqlQuotedDef.getString("IS_AUTOINCREMENT")).thenReturn("NO");
+            assertEquals("VARCHAR(32) DEFAULT 'it\\'s'",
+                    metadata.tableColumnsOf("t", DatabaseProduct.MYSQL.columnTypes(), null).getFirst().column().definition());
+
+            ResultSet escapedBreakout = mock(ResultSet.class);
+            when(unsafeMeta.getColumns(any(), any(), anyString(), anyString())).thenReturn(escapedBreakout);
+            when(escapedBreakout.next()).thenReturn(true, false);
+            when(escapedBreakout.getString("TABLE_NAME")).thenReturn("t");
+            when(escapedBreakout.getString("COLUMN_NAME")).thenReturn("note");
+            when(escapedBreakout.getInt("DATA_TYPE")).thenReturn(Types.VARCHAR);
+            when(escapedBreakout.getString("TYPE_NAME")).thenReturn("VARCHAR");
+            when(escapedBreakout.getInt("COLUMN_SIZE")).thenReturn(32);
+            when(escapedBreakout.getInt("NULLABLE")).thenReturn(DatabaseMetaData.columnNullable);
+            when(escapedBreakout.getString("COLUMN_DEF")).thenReturn("'a\\\\'; DROP TABLE t");
+            when(escapedBreakout.getString("IS_AUTOINCREMENT")).thenReturn("NO");
+            assertThrows(IllegalArgumentException.class, () -> metadata.tableColumnsOf("t", DatabaseProduct.MYSQL.columnTypes(), null));
+        }
     }
 }

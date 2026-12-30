@@ -331,6 +331,16 @@ public interface DdlSyntax {
     }
 
     /**
+     * Parameterized form of {@link #identityNextValueQuery(String, String, String)} with three positional {@code ?} bind parameters ({@code schema}, {@code table},
+     * {@code column}), avoiding SQL literal interpolation for runtime catalog lookups.
+     *
+     * @return the parameterized catalog query, or empty where no table is rebuilt
+     */
+    default Optional<@Untainted String> identityNextValueQuery() {
+        return Optional.empty();
+    }
+
+    /**
      * A query of the columns of a table, each a row of its name and its default as SQL text (NULL for none), for a product whose driver does not answer the default as JDBC says:
      * {@link java.sql.DatabaseMetaData#getColumns} gives {@code COLUMN_DEF} as SQL text, a text value in single quotes. Empty: that catalog answer is read. The names are the stored ones.
      *
@@ -339,6 +349,16 @@ public interface DdlSyntax {
      * @return the defaults query, or empty
      */
     default Optional<@Untainted String> columnDefaultsQuery(@Untainted String schema, @Untainted String table) {
+        return Optional.empty();
+    }
+
+    /**
+     * Parameterized form of {@link #columnDefaultsQuery(String, String)} with two positional {@code ?} bind parameters ({@code schema}, {@code table}), avoiding SQL literal
+     * interpolation for runtime catalog lookups.
+     *
+     * @return the parameterized defaults query, or empty
+     */
+    default Optional<@Untainted String> columnDefaultsQuery() {
         return Optional.empty();
     }
 

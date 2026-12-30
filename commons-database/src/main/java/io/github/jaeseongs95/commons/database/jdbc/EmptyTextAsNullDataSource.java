@@ -4,6 +4,7 @@
 package io.github.jaeseongs95.commons.database.jdbc;
 
 import java.io.IOException;
+import java.io.PushbackReader;
 import java.io.Reader;
 import java.lang.reflect.InvocationHandler;
 import java.lang.reflect.InvocationTargetException;
@@ -130,13 +131,21 @@ public final class EmptyTextAsNullDataSource extends DelegatingDataSource {
                 return result;
             }
             // The setters that take a parameter's position first and a value second; the callable form that takes a name keeps the driver's behavior (no caller).
-            if (arguments != null && arguments.length >= 2 && arguments[0] instanceof Integer position
-                    && arguments[1] instanceof CharSequence text && text.isEmpty()) {
-                Integer nullType = NULL_TYPE_OF_TEXT_SETTER.get(method.getName());
-                if (nullType != null) {
-                    Integer explicitType = "setObject".equals(method.getName()) && arguments.length >= 3 ? sqlTypeOf(arguments[2]) : null;
-                    target.setNull(position, explicitType != null ? explicitType : nullType);
-                    return null;
+            if (arguments != null && arguments.length >= 2 && arguments[0] instanceof Integer position) {
+                if (arguments[1] instanceof CharSequence text && text.isEmpty()) {
+                    Integer nullType = NULL_TYPE_OF_TEXT_SETTER.get(method.getName());
+                    if (nullType != null) {
+                        Integer explicitType = "setObject".equals(method.getName()) && arguments.length >= 3 ? sqlTypeOf(arguments[2]) : null;
+                        target.setNull(position, explicitType != null ? explicitType : nullType);
+                        return null;
+                    }
+                } else if (!longTextAsClob && arguments[1] instanceof Reader reader
+                        && isReaderTextSetter(method.getName())) {
+                    @Nullable Object[] rewritten = interceptEmptyReader(method.getName(), arguments, position, reader, target);
+                    if (rewritten == null) {
+                        return null;
+                    }
+                    return forward(target, self, method, rewritten);
                 }
             }
             return forward(target, self, method, arguments);
@@ -184,10 +193,60 @@ public final class EmptyTextAsNullDataSource extends DelegatingDataSource {
         return false;
     }
 
+    private static boolean isReaderTextSetter(String methodName) {
+        return "setClob".equals(methodName) || "setNClob".equals(methodName)
+                || "setCharacterStream".equals(methodName) || "setNCharacterStream".equals(methodName);
+    }
+
+    private static int readerNullType(String methodName) {
+        return switch (methodName) {
+            case "setClob" -> Types.CLOB;
+            case "setNClob" -> Types.NCLOB;
+            case "setNCharacterStream" -> Types.LONGNVARCHAR;
+            default -> Types.LONGVARCHAR;
+        };
+    }
+
+    /**
+     * Peeks at most one character from a non-Oracle character stream without buffering the whole payload: binds SQL NULL when empty (matching {@code longTextAsClob=true}), or
+     * returns a replacement argument array with the peeked character pushed back so the driver reads the complete stream unchanged.
+     */
+    private static @Nullable Object @Nullable [] interceptEmptyReader(String methodName, @Nullable Object[] arguments, int position, Reader reader,
+            PreparedStatement target) throws SQLException {
+        if (arguments.length == 3) {
+            if (!(arguments[2] instanceof Number number)) {
+                return arguments;
+            }
+            long limit = number.longValue();
+            if (limit < 0L) {
+                return arguments;
+            }
+            if (limit == 0L) {
+                target.setNull(position, readerNullType(methodName));
+                return null;
+            }
+        } else if (arguments.length != 2) {
+            return arguments;
+        }
+        try {
+            int first = reader.read();
+            if (first < 0) {
+                target.setNull(position, readerNullType(methodName));
+                return null;
+            }
+            PushbackReader restored = new PushbackReader(reader, 1);
+            restored.unread(first);
+            @Nullable Object[] copy = arguments.clone();
+            copy[1] = restored;
+            return copy;
+        } catch (IOException failure) {
+            throw new SQLException("Failed to read character stream for parameter " + position, failure);
+        }
+    }
+
     private static boolean bindReader(String methodName, @Nullable Object[] arguments, int position, Reader reader, PreparedStatement target,
             Connection connection, List<Clob> made) throws SQLException {
-        if (!"setClob".equals(methodName) && !"setNClob".equals(methodName)
-                && !"setCharacterStream".equals(methodName) && !"setNCharacterStream".equals(methodName)) {
+        if (!isReaderTextSetter(methodName)) {
             return false;
         }
         boolean national = "setNClob".equals(methodName) || "setNCharacterStream".equals(methodName);
@@ -205,13 +264,7 @@ public final class EmptyTextAsNullDataSource extends DelegatingDataSource {
         }
         String text = readAll(reader, limit, position);
         if (text.isEmpty()) {
-            int nullType = switch (methodName) {
-                case "setClob" -> Types.CLOB;
-                case "setNClob" -> Types.NCLOB;
-                case "setNCharacterStream" -> Types.LONGNVARCHAR;
-                default -> Types.LONGVARCHAR;
-            };
-            target.setNull(position, nullType);
+            target.setNull(position, readerNullType(methodName));
             return true;
         }
         if (national) {

@@ -108,16 +108,28 @@ final class ScriptTranslator {
             return i < kind.length && kind[i] == STRING;
         }
 
+        boolean isFollowedByOpenParen(String sql, int from) {
+            int i = skipSpaceAndComments(sql, from);
+            return i < kind.length && kind[i] == CODE && sql.charAt(i) == '(';
+        }
+
         boolean isFollowedByTimeZone(String sql, int from) {
             int i = skipSpaceAndComments(sql, from);
             int next = matchKeyword(sql, i, "WITH");
-            if (next < 0) {
+            boolean isWith = next >= 0;
+            if (!isWith) {
                 next = matchKeyword(sql, i, "WITHOUT");
             }
             if (next < 0) {
                 return false;
             }
             next = skipSpaceAndComments(sql, next);
+            if (isWith) {
+                int afterLocal = matchKeyword(sql, next, "LOCAL");
+                if (afterLocal >= 0) {
+                    next = skipSpaceAndComments(sql, afterLocal);
+                }
+            }
             next = matchKeyword(sql, next, "TIME");
             if (next < 0) {
                 return false;
@@ -177,8 +189,8 @@ final class ScriptTranslator {
     private static final Pattern NOT_NULL_DEFAULT = Pattern.compile("\\bNOT\\s+NULL\\s+DEFAULT\\s+('(?:[^']|'')*'|\\$\\{\\w+}|-?[\\w.]+)");
     private static final Pattern BIGINT_TYPE = Pattern.compile("\\bBIGINT\\b");
     private static final Pattern IDENTITY = Pattern.compile("\\bGENERATED\\s+BY\\s+DEFAULT\\s+AS\\s+IDENTITY\\b");
-    /** The word TIMESTAMP alone: not CURRENT_TIMESTAMP, not TIMESTAMP(3), not TIMESTAMP WITH/WITHOUT TIME ZONE. */
-    private static final Pattern TIMESTAMP_TYPE = Pattern.compile("\\bTIMESTAMP\\b(?!\\s*\\(|(?i:\\s+WITH(?:OUT)?\\s+TIME\\s+ZONE\\b))");
+    /** The word TIMESTAMP alone; {@link #timestamps} skips precision parentheses, string literals, and WITH [LOCAL] / WITHOUT TIME ZONE clauses past whitespace and comments. */
+    private static final Pattern TIMESTAMP_TYPE = Pattern.compile("\\bTIMESTAMP\\b");
     private static final Pattern CASCADE = Pattern.compile("\\s+ON\\s+DELETE\\s+CASCADE\\b");
     private static final Pattern BOOLEAN_TYPE = Pattern.compile("\\bBOOLEAN\\b");
     private static final Pattern DEFAULT_BOOLEAN = Pattern.compile("\\bDEFAULT\\s+(TRUE|FALSE)\\b");
@@ -283,7 +295,9 @@ final class ScriptTranslator {
     private @Untainted String timestamps(@Untainted String script) {
         SqlSpans spans = SqlSpans.of(script);
         return replaceInCode(TIMESTAMP_TYPE, script, spans,
-                found -> !spans.isFollowedByStringLiteral(script, found.end()) && !spans.isFollowedByTimeZone(script, found.end()),
+                found -> !spans.isFollowedByStringLiteral(script, found.end())
+                        && !spans.isFollowedByOpenParen(script, found.end())
+                        && !spans.isFollowedByTimeZone(script, found.end()),
                 (_, _) -> types.timestampType());
     }
 

@@ -178,13 +178,21 @@ class ScriptTranslatorTest {
     }
 
     @Test
-    void timestampWithAndWithoutTimeZoneAreNeverCorrupted() {
-        String sql = "CREATE TABLE t (a TIMESTAMP, b TIMESTAMP WITH TIME ZONE, c TIMESTAMP WITHOUT TIME ZONE, d TIMESTAMP /* tz */ WITH TIME ZONE);";
-        assertEquals("CREATE TABLE t (a DATETIME2(3), b TIMESTAMP WITH TIME ZONE, c TIMESTAMP WITHOUT TIME ZONE, d TIMESTAMP /* tz */ WITH TIME ZONE);",
+    void timestampWithAndWithoutTimeZoneAndCommentedPrecisionAreNeverCorrupted() {
+        String sql = "CREATE TABLE t (a TIMESTAMP, b TIMESTAMP WITH TIME ZONE, c TIMESTAMP WITHOUT TIME ZONE, "
+                + "d TIMESTAMP /* tz */ WITH TIME ZONE, e TIMESTAMP WITH LOCAL TIME ZONE, "
+                + "f TIMESTAMP /* c */ WITH /* c */ LOCAL /* c */ TIME /* c */ ZONE, g TIMESTAMP /* c */ (3));";
+        assertEquals("CREATE TABLE t (a DATETIME2(3), b TIMESTAMP WITH TIME ZONE, c TIMESTAMP WITHOUT TIME ZONE, "
+                + "d TIMESTAMP /* tz */ WITH TIME ZONE, e TIMESTAMP WITH LOCAL TIME ZONE, "
+                + "f TIMESTAMP /* c */ WITH /* c */ LOCAL /* c */ TIME /* c */ ZONE, g TIMESTAMP /* c */ (3));",
                 translator(DatabaseProduct.SQLSERVER).translate(sql));
-        assertEquals("CREATE TABLE t (a DATETIME(3), b TIMESTAMP WITH TIME ZONE, c TIMESTAMP WITHOUT TIME ZONE, d TIMESTAMP /* tz */ WITH TIME ZONE);",
+        assertEquals("CREATE TABLE t (a DATETIME(3), b TIMESTAMP WITH TIME ZONE, c TIMESTAMP WITHOUT TIME ZONE, "
+                + "d TIMESTAMP /* tz */ WITH TIME ZONE, e TIMESTAMP WITH LOCAL TIME ZONE, "
+                + "f TIMESTAMP /* c */ WITH /* c */ LOCAL /* c */ TIME /* c */ ZONE, g TIMESTAMP /* c */ (3));",
                 translator(DatabaseProduct.MYSQL).translate(sql));
-        assertEquals("CREATE TABLE t (a DATETIME(3), b TIMESTAMP WITH TIME ZONE, c TIMESTAMP WITHOUT TIME ZONE, d TIMESTAMP /* tz */ WITH TIME ZONE);",
+        assertEquals("CREATE TABLE t (a DATETIME(3), b TIMESTAMP WITH TIME ZONE, c TIMESTAMP WITHOUT TIME ZONE, "
+                + "d TIMESTAMP /* tz */ WITH TIME ZONE, e TIMESTAMP WITH LOCAL TIME ZONE, "
+                + "f TIMESTAMP /* c */ WITH /* c */ LOCAL /* c */ TIME /* c */ ZONE, g TIMESTAMP /* c */ (3));",
                 translator(DatabaseProduct.MARIADB).translate(sql));
     }
 

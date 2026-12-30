@@ -24,7 +24,8 @@ import org.jspecify.annotations.Nullable;
  * A name that only ends in one of those words ({@code trustStorePassword}) is another property and is not judged here.
  */
 public final class JdbcUrlPassword {
-    private static final Pattern PROPERTY = Pattern.compile("(?i)(?<![\\p{L}\\p{N}_])(?:password|passwd|pwd|passfile)\\s*=");
+    private static final Pattern PROPERTY = Pattern.compile(
+            "(?i)(?<![\\p{L}\\p{N}_])(?:password[1-3]?|newpassword|radius_password|clientsecret|passwd|pwd|passfile)\\s*=");
     private static final Pattern ORACLE_USER_SLASH_PASSWORD = Pattern.compile("(?i)^jdbc:oracle:[a-z0-9]+:(?:\"[^\"]+\"|[^/@\\s:]+)/[^@]+@");
 
     private JdbcUrlPassword() {

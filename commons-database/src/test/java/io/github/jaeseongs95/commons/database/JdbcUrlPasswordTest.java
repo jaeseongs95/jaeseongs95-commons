@@ -40,7 +40,8 @@ class JdbcUrlPasswordTest {
                 "jdbc:postgresql://127.0.0.1:5432/app", "jdbc:postgresql://[::1]:5432/app?x=a@b", "jdbc:postgresql://h/app?user=u&sslmode=verify-full&sslrootcert=/etc/app/root.crt",
                 "jdbc:postgresql://h/passwords", "jdbc:postgresql://h/app?ApplicationName=password-check", "jdbc:postgresql://h/app?passwordless=true"));
         CARRYING.put(DatabaseProduct.MYSQL, List.of(
-                "jdbc:mysql://h:3306/db?user=u&password=secret", "jdbc:mysql://u:secret@h:3306/db", "jdbc:mysql://h/db?user=u&Password=secret"));
+                "jdbc:mysql://h:3306/db?user=u&password=secret", "jdbc:mysql://u:secret@h:3306/db", "jdbc:mysql://h/db?user=u&Password=secret",
+                "jdbc:mysql://h:3306/db?password1=secret", "jdbc:mysql://h:3306/db?password2=secret", "jdbc:mysql://h:3306/db?password3=secret"));
         CLEAN.put(DatabaseProduct.MYSQL, List.of("jdbc:mysql://h:3306/app?sslMode=VERIFY_IDENTITY", "jdbc:mysql://h/app?user=u"));
         CARRYING.put(DatabaseProduct.MARIADB, List.of(
                 "jdbc:mariadb://h:3306/db?user=u&password=secret", "jdbc:mariadb://u:secret@h:3306/db", "jdbc:mariadb://h/db?user=u&pwd=secret"));
@@ -52,6 +53,9 @@ class JdbcUrlPasswordTest {
         CARRYING.put(DatabaseProduct.ORACLE, List.of(
                 "jdbc:oracle:thin:scott/tiger@//h:1521/svc", "jdbc:oracle:thin:scott/tiger@h:1521:sid", "jdbc:oracle:oci:scott/tiger@db",
                 "jdbc:oracle:thin:@//h:1521/svc?password=secret",
+                "jdbc:oracle:thin:@//h:1521/svc?newPassword=secret",
+                "jdbc:oracle:thin:@//h:1521/svc?oracle.net.radius_password=secret",
+                "jdbc:oracle:thin:@//h:1521/svc?clientSecret=secret",
                 "jdbc:oracle:thin:@(DESCRIPTION=(ADDRESS=(PROTOCOL=tcp)(HOST=h)(PORT=1521))(CONNECT_DATA=(SERVICE_NAME=svc)))?oracle.jdbc.password=secret"));
         CLEAN.put(DatabaseProduct.ORACLE, List.of(
                 "jdbc:oracle:thin:@//h:1521/svc", "jdbc:oracle:thin:@h:1521:sid", "jdbc:oracle:thin:/@//h:1521/svc",

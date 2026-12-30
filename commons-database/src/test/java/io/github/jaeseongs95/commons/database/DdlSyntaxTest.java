@@ -233,12 +233,24 @@ class DdlSyntaxTest {
     void asksTheCatalogForTheNextIdentityValueOnDb2() {
         assertEquals(Optional.of("SELECT NEXTCACHEFIRSTVALUE FROM SYSCAT.COLIDENTATTRIBUTES WHERE TABSCHEMA = UPPER('s') AND TABNAME = UPPER('t') AND COLNAME = UPPER('id')"),
                 DatabaseProduct.DB2.ddl().identityNextValueQuery("s", "t", "id"));
+        assertEquals(Optional.of("SELECT NEXTCACHEFIRSTVALUE FROM SYSCAT.COLIDENTATTRIBUTES WHERE TABSCHEMA = UPPER(?) AND TABNAME = UPPER(?) AND COLNAME = UPPER(?)"),
+                DatabaseProduct.DB2.ddl().identityNextValueQuery());
+        assertTrue(DatabaseProduct.MYSQL.ddl().columnDefaultsQuery("s", "t").orElseThrow().contains("WHERE TABLE_SCHEMA = 's' AND TABLE_NAME = 't'"));
+        assertTrue(DatabaseProduct.MYSQL.ddl().columnDefaultsQuery().orElseThrow().contains("WHERE TABLE_SCHEMA = ? AND TABLE_NAME = ?"));
     }
 
     @ParameterizedTest
     @EnumSource(mode = EnumSource.Mode.EXCLUDE, names = "DB2")
     void asksNoCatalogForTheNextIdentityValueWhereNoTableIsRebuilt(DatabaseProduct product) {
         assertEquals(Optional.empty(), product.ddl().identityNextValueQuery("s", "t", "id"));
+        assertEquals(Optional.empty(), product.ddl().identityNextValueQuery());
+    }
+
+    @ParameterizedTest
+    @EnumSource(mode = EnumSource.Mode.EXCLUDE, names = "MYSQL")
+    void asksNoColumnDefaultsQueryWhereJdbcMetadataSuffices(DatabaseProduct product) {
+        assertEquals(Optional.empty(), product.ddl().columnDefaultsQuery("s", "t"));
+        assertEquals(Optional.empty(), product.ddl().columnDefaultsQuery());
     }
 
     @ParameterizedTest
