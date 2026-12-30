@@ -124,7 +124,20 @@ jobs:
             sha256sum -c ../staging-repository.sha256
           )
           escaped_version="${VERSION//./\\.}"
-          path_pattern="^io/github/jaeseongs95/commons/(commons-[a-z0-9-]+|[a-z0-9-]+/io\.github\.jaeseongs95\.commons\.[a-z0-9-]+\.gradle\.plugin)/${escaped_version}/[^/]+$"
+          lib_pattern="^io/github/jaeseongs95/commons/(commons-[a-z0-9-]+)/${escaped_version}/(commons-[a-z0-9-]+)-${escaped_version}(-sources|-javadoc)?\.(jar|pom|module)(\.(md5|sha1|sha256|sha512))?$"
+          marker_pattern="^io/github/jaeseongs95/commons/([a-z0-9-]+)/(io\.github\.jaeseongs95\.commons\.[a-z0-9-]+\.gradle\.plugin)/${escaped_version}/(io\.github\.jaeseongs95\.commons\.[a-z0-9-]+\.gradle\.plugin)-${escaped_version}\.pom(\.(md5|sha1|sha256|sha512))?$"
+          is_allowed_path() {
+            local rel="$1"
+            if [[ "$rel" =~ $lib_pattern ]]; then
+              [[ "${BASH_REMATCH[1]}" == "${BASH_REMATCH[2]}" ]]
+              return $?
+            fi
+            if [[ "$rel" =~ $marker_pattern ]]; then
+              [[ "${BASH_REMATCH[2]}" == "io.github.jaeseongs95.commons.${BASH_REMATCH[1]}.gradle.plugin" && "${BASH_REMATCH[2]}" == "${BASH_REMATCH[3]}" ]]
+              return $?
+            fi
+            return 1
+          }
           mapfile -t manifest_files < <(awk '{print $2}' staged/staging-repository.sha256 | LC_ALL=C sort)
           mapfile -t actual_files < <(
             cd staged/staging-repository
@@ -143,15 +156,26 @@ jobs:
               echo "Staged file list does not match checksum manifest."
               exit 1
             fi
-            if [[ ! "${actual_files[$i]}" =~ $path_pattern ]]; then
+            if ! is_allowed_path "${actual_files[$i]}"; then
               echo "Unexpected staged file path: ${actual_files[$i]}"
               exit 1
             fi
           done
+          if [[ "$GITHUB_ACTOR" =~ [[:cntrl:]] || "$GITHUB_TOKEN" =~ [[:cntrl:]] ]]; then
+            echo "Publish credentials contain invalid control characters."
+            exit 1
+          fi
+          escape_curl_config() {
+            local value="$1"
+            value="${value//\\/\\\\}"
+            value="${value//\"/\\\"}"
+            printf '%s' "$value"
+          }
+          escaped_user="$(escape_curl_config "${GITHUB_ACTOR}:${GITHUB_TOKEN}")"
           upload_file() {
             local rel="$1"
             local file="staged/staging-repository/${rel}"
-            printf 'user = "%s:%s"\n' "${GITHUB_ACTOR}" "${GITHUB_TOKEN}" | curl --fail-with-body --silent --show-error --retry 3 \
+            printf 'user = "%s"\n' "${escaped_user}" | curl --globoff --fail-with-body --silent --show-error --retry 3 \
               --config - \
               -X PUT --data-binary "@${file}" \
               "https://maven.pkg.github.com/${GITHUB_REPOSITORY}/${rel}"
