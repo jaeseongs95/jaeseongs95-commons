@@ -12,6 +12,18 @@ Run every command from the repository root. On Windows use `.\gradlew.bat` inste
 
 `build` runs the unit tests, which use the embedded H2 where they need a database. It leaves out the tests tagged `business-db`.
 
+## Supported database versions
+
+| DBMS | Minimum Supported Version | Test Server (`dev/test-db/compose.yaml`) |
+|---|---|---|
+| PostgreSQL | 15+ | PostgreSQL 18 |
+| Oracle | 12.2+ (Oracle 12.2 syntax contract; verified against 23ai Free + 12.2 grammar isolation tests) | Oracle Database 23ai Free |
+| MySQL | 8.0+ | MySQL 8.4 LTS |
+| MariaDB | 10.11 LTS+ | MariaDB 11.8 LTS |
+| SQL Server | 2019+ (UTF-8 collation required) | SQL Server 2022 |
+| IBM Db2 (LUW) | 11.5+ | Db2 12.1 Community |
+| H2 | 2.2+ | H2 2.x (Spring Boot BOM) |
+
 ## Database tests
 
 The tests tagged `business-db` run in the `databaseTest` task, on one of six database products. The test servers are in [`dev/test-db/compose.yaml`](../dev/test-db/compose.yaml); Docker with Compose 2.30 or later is needed. They listen on `127.0.0.1` only, and the passwords in `dev/test-db/*.pw` are public test values.

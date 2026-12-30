@@ -13,7 +13,7 @@
 | `commons-crypto` | 저장 비밀 봉인(키 파일 기반 AES-GCM), 비밀 저장소, 조각 암호화 |
 | `commons-process` | 기한·출력 상한이 있는 OS 도구 실행, 프로세스 트리, 프로세스 식별, 실행 파일 찾기 |
 | `commons-json` | Jackson 3 매퍼: 공용, 엄격, 해시가 있는 정규 JSON, 불변 JSON |
-| `commons-database` | Spring Data JDBC 위의 PostgreSQL·Oracle·MySQL·MariaDB·SQL Server·Db2·H2 방언, 문장 조립, 연결 설정, 트랜잭션, 오류 번역, 암호화 열 |
+| `commons-database` | Spring Data JDBC 위의 PostgreSQL·Oracle·MySQL·MariaDB·SQL Server·Db2·H2 SQL 방언 및 `SqlTarget` 추상화, 닫힌 ANSI SQL 컴파일러(`CommonSql`), 교차 DBMS 인덱스 DDL, 문장 조립, 연결 설정, 트랜잭션, 오류 번역, 암호화 열 |
 | `commons-migration` | 연결된 DB 제품의 방언으로 번역하는 이력 기반 SQL 스크립트 마이그레이션 |
 | `commons-spring` | UTC 시간 변환기, insert 전용 저장소 조각, 보호 쓰기, 카탈로그 메시지, 검증 제약 |
 | `commons-server` | 서버 진입 부품: 시도 제한, 저장 없는 challenge, Ed25519 키, JWT 해석, 보안 헤더, 본문 제한, 서명 jar 검사, loopback 바인딩 |
@@ -48,6 +48,25 @@ dependencies {
 ```
 
 버전은 정확히 고정합니다. `-SNAPSHOT`이나 범위 버전은 쓰지 않습니다. 이 저장소는 `./gradlew build`로 빌드합니다(JDK 25가 없으면 Gradle이 내려받습니다).
+
+## 지원 데이터베이스
+
+| DBMS | 최소 지원 버전 | 시험 서버 (`dev/test-db/compose.yaml`) |
+|---|---|---|
+| PostgreSQL | 15+ | PostgreSQL 18 |
+| Oracle | 12.2+ (Oracle 12.2 문법 계약; 23ai Free 및 12.2 문법 격리 시험으로 검증) | Oracle Database 23ai Free |
+| MySQL | 8.0+ | MySQL 8.4 LTS |
+| MariaDB | 10.11 LTS+ | MariaDB 11.8 LTS |
+| SQL Server | 2019+ (UTF-8 콜레이션 필수) | SQL Server 2022 |
+| IBM Db2 (LUW) | 11.5+ | Db2 12.1 Community |
+| H2 | 2.2+ | H2 2.x (Spring Boot BOM) |
+
+`commons-database` 주요 계약:
+
+- **`SqlTarget` 확장성**: `SqlTarget`(`dialect()`, `columnTypes()`, `ddl()`)으로 향후 데이터베이스 대상을 컴파일러·이미터 핵심 코드 수정 없이 쿼리 컴파일러(`CommonSql`), 인덱스 DDL(`DdlSyntax`), `SchemaMetadata(Connection, String, DdlSyntax)` / `forCurrentSchema(Connection, DdlSyntax)`, 적합성 시험에 연결할 수 있습니다. 내장 연결 자동 판별과 `HistoryMigrator`는 기존 `DatabaseProduct`를 계속 사용합니다.
+- **닫힌 ANSI SQL 컴파일러**: `CommonSql.compile` / `ConnectedDialect.compile`(`CompiledQuery`)은 닫힌 ANSI SQL 부분집합만 수용하며 벤더 전용 함수·힌트·문법을 제외합니다. 비-ANSI 변환은 애플리케이션 계층(Java)에서 수행합니다.
+- **교차 DBMS 인덱스 DDL**: `DdlSyntax`가 `IndexDefinition`, `IndexColumn`, `SortDirection`, `IndexRef`, `createIndex`, `dropIndex(IndexRef)`를 제공합니다. `UNIQUE` 인덱스는 `NOT NULL` 열에만 약속합니다.
+- **문자 단위 계약**: `OCTET_LENGTH`는 비-LOB 문자 식(`CLOB`/`longTextType` 제외 — `Utf8Size` 사용)에서 7개 엔진 모두 동일한 UTF-8 바이트 길이를 보장합니다. `SUBSTRING`/`POSITION`은 BMP 문자에서 7개 엔진 모두 일치합니다. 보충 문자(예: 이모지)는 `textType(...)`(SQL Server의 UTF-8 콜레이션 `VARCHAR` 포함)에서 서버 엔진 6종이 모두 유니코드 코드 포인트 단위로 동작하지만, H2와 비-`_SC` 콜레이션(예: `Latin1_General_100_BIN2_UTF8`)의 SQL Server `personTextType(...)`(`NVARCHAR`)는 UTF-16 코드 단위로 동작하므로 보충 문자 자르기·위치 탐색은 Java의 `String.codePoints()`로 처리합니다.
 
 ## 문서
 

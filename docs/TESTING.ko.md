@@ -12,6 +12,18 @@
 
 `build`는 단위 시험을 돌린다. 데이터베이스가 필요한 단위 시험은 내장 H2를 쓴다. `business-db` 태그가 붙은 시험은 빠진다.
 
+## 지원 데이터베이스 버전
+
+| DBMS | 최소 지원 버전 | 시험 서버 (`dev/test-db/compose.yaml`) |
+|---|---|---|
+| PostgreSQL | 15+ | PostgreSQL 18 |
+| Oracle | 12.2+ (Oracle 12.2 문법 계약; 23ai Free 및 12.2 문법 격리 시험으로 검증) | Oracle Database 23ai Free |
+| MySQL | 8.0+ | MySQL 8.4 LTS |
+| MariaDB | 10.11 LTS+ | MariaDB 11.8 LTS |
+| SQL Server | 2019+ (UTF-8 콜레이션 필수) | SQL Server 2022 |
+| IBM Db2 (LUW) | 11.5+ | Db2 12.1 Community |
+| H2 | 2.2+ | H2 2.x (Spring Boot BOM) |
+
 ## 데이터베이스 시험
 
 `business-db` 태그가 붙은 시험은 `databaseTest` 작업에서 여섯 데이터베이스 제품 가운데 하나에 대해 돈다. 시험 서버는 [`dev/test-db/compose.yaml`](../dev/test-db/compose.yaml)에 있으며 Compose 2.30 이상의 Docker가 필요하다. 서버는 `127.0.0.1`에만 열리고, `dev/test-db/*.pw`의 비밀번호는 공개 시험용 값이다.

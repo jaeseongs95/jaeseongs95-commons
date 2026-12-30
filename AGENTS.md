@@ -39,6 +39,23 @@ docs/                       # 발행 절차 등 사람용 문서(영·한)
 - 모든 소스 파일 머리에 두 줄 머리말 `// SPDX-License-Identifier: Apache-2.0`, `// Copyright (C) 2026 Jaeseong Song`을 둔다(해가 바뀌면 그 해).
 - 예외는 이 저장소의 예외 타입(모듈마다 `…Exception`)이나 JDK·Spring 표준 예외로 던진다. 쓰는 쪽의 오류 체계로 바꾸는 일은 쓰는 쪽이 한다.
 - 데이터베이스 SQL은 ANSI SQL과 각 DBMS 방언 클래스로만 만든다. DB 전용 문법과 인덱스 힌트를 공통 코드에 쓰지 않는다. Oracle 문법은 12.2에 맞춘다.
+- 공식 지원 최소 버전과 시험 서버는 아래와 같다. 이 표는 `README.md`/`README.ko.md`, `docs/TESTING.md`/`docs/TESTING.ko.md`와 항상 일치시킨다.
+
+| DBMS | 최소 지원 버전 | 시험 서버 (`dev/test-db/compose.yaml`) |
+|---|---|---|
+| PostgreSQL | 15+ | PostgreSQL 18 |
+| Oracle | 12.2+ (Oracle 12.2 문법 계약; 23ai Free 및 12.2 문법 격리 시험으로 검증) | Oracle Database 23ai Free |
+| MySQL | 8.0+ | MySQL 8.4 LTS |
+| MariaDB | 10.11 LTS+ | MariaDB 11.8 LTS |
+| SQL Server | 2019+ (UTF-8 콜레이션 필수) | SQL Server 2022 |
+| IBM Db2 (LUW) | 11.5+ | Db2 12.1 Community |
+| H2 | 2.2+ | H2 2.x (Spring Boot BOM) |
+
+- `SqlTarget` 확장성 및 닫힌 ANSI SQL 범위:
+  - `SqlTarget`(`dialect()`, `columnTypes()`, `ddl()`)으로 향후 데이터베이스 대상을 컴파일러·이미터 핵심 코드 수정 없이 쿼리 컴파일러(`CommonSql`), 인덱스 DDL(`DdlSyntax`), `SchemaMetadata(Connection, String, DdlSyntax)`/`forCurrentSchema(Connection, DdlSyntax)`, 적합성 시험에 연결할 수 있다(내장 연결 자동 판별과 `HistoryMigrator`는 기존 `DatabaseProduct`를 계속 사용한다).
+  - 닫힌 ANSI SQL 컴파일러(`CommonSql.compile`/`ConnectedDialect.compile` → `CompiledQuery`)는 벤더 전용 함수·힌트·문법을 제외한다. 비-ANSI 변환은 애플리케이션 계층(Java)에서 수행한다.
+  - `DdlSyntax`의 교차 DBMS 인덱스 DDL(`IndexDefinition`, `IndexColumn`, `SortDirection`, `IndexRef`, `createIndex`, `dropIndex(IndexRef)`)에서 `UNIQUE` 인덱스는 `NOT NULL` 열에만 약속한다.
+  - 문자 단위 계약: `OCTET_LENGTH`는 비-LOB 문자 식(`CLOB`/`longTextType` 제외 — `Utf8Size` 사용)에서 7개 엔진 모두 동일한 UTF-8 바이트 길이를 보장한다. `SUBSTRING`/`POSITION`은 BMP 문자에서 7개 엔진 모두, 보충 문자(supplementary character)에서 서버 엔진 6종이 일치한다(H2는 UTF-16 `char` 단위이므로 보충 문자 자르기·위치 탐색은 Java에서 처리한다).
 
 ## API 호환과 버전(SemVer)
 

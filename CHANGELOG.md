@@ -6,6 +6,20 @@ All notable changes to this repository are documented here. The format follows [
 
 ## [Unreleased]
 
+### Added
+
+- `commons-database`: Added `SqlTarget` and `SqlFragmentSink` interfaces (`DatabaseProduct` and `ConnectedDialect` implement `SqlTarget`).
+- `commons-database`: Added cross-DBMS index DDL and string-function hooks on `DdlSyntax` (`SortDirection`, `IndexColumn`, `IndexDefinition`, `IndexRef`, `createIndex`, `dropIndex(IndexRef)`, `escapesBackslashInStringLiterals`, `emitPosition`, `emitSubstring`, `emitOctetLength`).
+- `commons-database`: Added `SqlDialect` dialect emission hooks (`castBigintType`, `castVarcharType`, `castTimestampType`, `timestampLiteral`, `emitPagination`, `fromTableLockHint`, `trailingRowLockClause`, `supportsOrderByNullsOrdering`, `dummyFromTable`).
+- `commons-database`: Added the closed ANSI SQL compiler (`CommonSql`, `CompiledQuery` with strict `:named` parameter binding via `bind(Map)`, and `ConnectedDialect.compile`) supporting `CREATE/DROP INDEX`, `SELECT`, `INSERT`, `UPDATE`, `DELETE`, and ANSI expressions/functions, while rejecting vendor-specific syntax, comments, hints, stacked statements, positional `?`, and backslash string literals.
+- `commons-migration`: Added `SchemaMetadata(Connection, String, DdlSyntax)`, `SchemaMetadata.forCurrentSchema(Connection, DdlSyntax)`, and `SchemaMetadata.hasIndex(String, String)`.
+
+### Changed
+
+- `commons-database`: `Db2Ddl.position` and `Db2Ddl.substring` now emit `CODEUNITS32` string-unit clauses for character-unit parity with the other server engines.
+- `commons-migration`: `SchemaMetadata.indexStatements` now delegates index DDL generation to `DdlSyntax.createIndex` and fails closed on filtered catalog indexes; `ScriptTranslator` translates plain `CREATE [UNIQUE] INDEX` statements via `DdlSyntax.createIndex`; `HistoryMigrator` wraps script translation `IllegalArgumentException` failures as `MigrationException(MigrationCode.FAILED)` and passes `DdlSyntax` to `SchemaMetadata`.
+- Documentation: Published minimum supported versions for all 7 database products.
+
 ## [0.2.1] - 2026-12-30
 
 ### Security

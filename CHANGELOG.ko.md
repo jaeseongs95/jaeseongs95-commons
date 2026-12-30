@@ -6,6 +6,20 @@
 
 ## [Unreleased]
 
+### 추가
+
+- `commons-database`: `SqlTarget` 및 `SqlFragmentSink` 인터페이스를 추가했습니다(`DatabaseProduct`와 `ConnectedDialect`가 `SqlTarget`을 구현합니다).
+- `commons-database`: `DdlSyntax`에 교차 DBMS 인덱스 DDL 및 문자열 함수 훅(`SortDirection`, `IndexColumn`, `IndexDefinition`, `IndexRef`, `createIndex`, `dropIndex(IndexRef)`, `escapesBackslashInStringLiterals`, `emitPosition`, `emitSubstring`, `emitOctetLength`)을 추가했습니다.
+- `commons-database`: `SqlDialect`에 방언 방출 훅(`castBigintType`, `castVarcharType`, `castTimestampType`, `timestampLiteral`, `emitPagination`, `fromTableLockHint`, `trailingRowLockClause`, `supportsOrderByNullsOrdering`, `dummyFromTable`)을 추가했습니다.
+- `commons-database`: `CREATE/DROP INDEX`, `SELECT`, `INSERT`, `UPDATE`, `DELETE`, ANSI 식·함수를 지원하고 벤더 전용 문법, 주석, 힌트, 다중 구문, 위치 매개변수(`?`), 백슬래시 문자열 리터럴을 거부하는 닫힌 ANSI SQL 컴파일러(`CommonSql`, `bind(Map)` 기반 엄격한 `:named` 매개변수 바인딩을 제공하는 `CompiledQuery`, `ConnectedDialect.compile`)를 추가했습니다.
+- `commons-migration`: `SchemaMetadata(Connection, String, DdlSyntax)`, `SchemaMetadata.forCurrentSchema(Connection, DdlSyntax)`, `SchemaMetadata.hasIndex(String, String)`을 추가했습니다.
+
+### 바뀜
+
+- `commons-database`: `Db2Ddl.position`과 `Db2Ddl.substring`이 다른 서버 엔진과의 문자 단위 일치를 위해 `CODEUNITS32` 문자열 단위 절을 방출하도록 변경했습니다.
+- `commons-migration`: `SchemaMetadata.indexStatements`가 인덱스 DDL 생성을 `DdlSyntax.createIndex`에 위임하고 필터링된 카탈로그 인덱스에 대해 안전 실패(fail closed)하도록 변경했습니다. `ScriptTranslator`는 단순 `CREATE [UNIQUE] INDEX` 구문을 `DdlSyntax.createIndex`로 번역하며, `HistoryMigrator`는 스크립트 번역의 `IllegalArgumentException` 실패를 `MigrationException(MigrationCode.FAILED)`로 감싸고 `DdlSyntax`를 `SchemaMetadata`에 전달합니다.
+- 문서: 지원하는 7개 데이터베이스 제품의 최소 지원 버전을 공개했습니다.
+
 ## [0.2.1] - 2026-12-30
 
 ### 보안 강화
