@@ -6,7 +6,6 @@ package io.github.jaeseongs95.commons.database.mysql;
 import java.util.Optional;
 
 import org.checkerframework.checker.tainting.qual.Untainted;
-import org.jspecify.annotations.NonNull;
 import org.springframework.data.jdbc.core.dialect.JdbcMySqlDialect;
 import org.springframework.data.relational.core.dialect.LimitClause;
 import org.springframework.data.relational.core.sql.IdentifierProcessing;
@@ -37,14 +36,18 @@ public class MySqlDialect extends JdbcMySqlDialect implements SqlDialect {
     /** With the quoting Spring Data's dialect of the product has when none is read from a connection: backticks, lower case. */
     public static final MySqlDialect INSTANCE = new MySqlDialect(IdentifierProcessing.create(new IdentifierProcessing.Quoting("`"), IdentifierProcessing.LetterCasing.LOWER_CASE));
 
-    /** With the quoting of identifiers of a connected database. */
+    /**
+     * Creates a MySQL dialect with the quoting of identifiers of a connected database.
+     *
+     * @param identifierProcessing the identifier quoting and letter casing of the connected server
+     */
     public MySqlDialect(IdentifierProcessing identifierProcessing) {
         super(identifierProcessing);
     }
 
 
     @Override
-    public @NonNull LimitClause limit() {
+    public LimitClause limit() {
         return new RowLimitClause(this, super.limit().getClausePosition());
     }
 
@@ -61,6 +64,7 @@ public class MySqlDialect extends JdbcMySqlDialect implements SqlDialect {
 
     @Override
     public @Untainted String rowLimitOffset(@Untainted String limit, @Untainted String offset) {
+        SqlDialect.rejectPositional(limit, offset);
         return rowLimit(limit) + " OFFSET " + offset;
     }
 

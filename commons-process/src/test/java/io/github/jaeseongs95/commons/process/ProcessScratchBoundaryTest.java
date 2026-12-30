@@ -28,7 +28,10 @@ import org.junit.jupiter.api.io.TempDir;
 
 import io.github.jaeseongs95.commons.files.OwnerOnly;
 import io.github.jaeseongs95.commons.process.VirtualScratch.NamedPrincipal;
+import io.github.jaeseongs95.commons.test.VeridgerCase;
+import io.github.jaeseongs95.commons.test.VeridgerKind;
 
+@VeridgerKind("SEC")
 class ProcessScratchBoundaryTest {
     @TempDir
     Path temporary;
@@ -153,6 +156,7 @@ class ProcessScratchBoundaryTest {
 
     /** The access list of the scratch is the owner's, by the owner the file system gives to a new file; what the folders above grant or who owns them is not judged. */
     @Test
+    @VeridgerCase("CF-TC-SEC-0010")
     void aclVirtualFileSystemChecksTheAccessListOfWhatItMakesAndNothingAboveIt() throws IOException {
         UserPrincipal me = new NamedPrincipal("COMPUTER\\me");
         UserPrincipal stranger = new NamedPrincipal("STRANGER\\evil");
@@ -219,5 +223,63 @@ class ProcessScratchBoundaryTest {
         try (var entries = Files.list(b6)) {
             assertEquals(0, entries.count(), "rejected scratch directory must be cleaned up");
         }
+
+        // 6. Mixed ACL on folder (owner + stranger ALLOW) is rejected and cleaned up
+        Path b7 = Files.createDirectory(temporary.resolve("virtual-acl-mixed-dir"));
+        VirtualScratch c7 = new VirtualScratch(b7, false, true);
+        c7.probeOwner = me;
+        c7.aclForCreated = List.of(fullMe, strangerDelete);
+        IOException mixedDirErr = assertThrows(IOException.class, () -> open(c7.virtualRoot()));
+        assertTrue(mixedDirErr.getMessage().contains("accessible by another user"), mixedDirErr.getMessage());
+        assertEquals(List.of(), entries(b7), "rejected mixed-ACL scratch directory must be cleaned up");
+
+        // 7. Mixed ACL on file (owner + stranger ALLOW) is rejected and cleaned up
+        Path b8 = Files.createDirectory(temporary.resolve("virtual-acl-mixed-file"));
+        VirtualScratch c8 = new VirtualScratch(b8, false, true);
+        c8.probeOwner = me;
+        c8.aclForCreated = List.of(fullMe);
+        ProcessScratch fileScratch = open(c8.virtualRoot());
+        c8.aclForCreated = List.of(fullMe, strangerDelete);
+        IOException mixedFileErr = assertThrows(IOException.class, () -> fileScratch.file(".tmp"));
+        assertTrue(mixedFileErr.getMessage().contains("accessible by another user"), mixedFileErr.getMessage());
+        assertEquals(List.of(), entries(b8.resolve(fileScratch.directory().getFileName().toString())),
+                "rejected mixed-ACL scratch file must be cleaned up");
+
+        // 8. Foreign INHERIT_ONLY ALLOW entry is also rejected
+        Path b9 = Files.createDirectory(temporary.resolve("virtual-acl-stranger-inherit"));
+        VirtualScratch c9 = new VirtualScratch(b9, false, true);
+        c9.probeOwner = me;
+        var strangerInheritOnly = AclEntry.newBuilder().setType(AclEntryType.ALLOW).setPrincipal(stranger)
+                .setPermissions(EnumSet.of(AclEntryPermission.READ_DATA)).setFlags(AclEntryFlag.INHERIT_ONLY).build();
+        c9.aclForCreated = List.of(fullMe, strangerInheritOnly);
+        IOException strangerInheritErr = assertThrows(IOException.class, () -> open(c9.virtualRoot()));
+        assertTrue(strangerInheritErr.getMessage().contains("accessible by another user"), strangerInheritErr.getMessage());
+        assertEquals(List.of(), entries(b9));
+    }
+
+    @Test
+    void rejectsSymlinkAndReparsePointScratchEntriesAndCleansUp() throws IOException {
+        Path backingSymlink = Files.createDirectory(temporary.resolve("symlink-dir"));
+        VirtualScratch symlinkDir = new VirtualScratch(backingSymlink, true, false);
+        symlinkDir.createdAsSymlink = true;
+        IOException symlinkErr = assertThrows(IOException.class, () -> open(symlinkDir.virtualRoot()));
+        assertTrue(symlinkErr.getMessage().contains("plain directory"), symlinkErr.getMessage());
+        assertEquals(List.of(), entries(backingSymlink));
+
+        Path backingOther = Files.createDirectory(temporary.resolve("reparse-file"));
+        VirtualScratch otherFile = new VirtualScratch(backingOther, true, false);
+        ProcessScratch scratch = open(otherFile.virtualRoot());
+        otherFile.createdAsOther = true;
+        IOException otherErr = assertThrows(IOException.class, () -> scratch.file(".out"));
+        assertTrue(otherErr.getMessage().contains("plain file"), otherErr.getMessage());
+        assertEquals(List.of(), entries(backingOther.resolve(scratch.directory().getFileName().toString())));
+    }
+
+    @Test
+    void rejectsInvalidPrefix() {
+        assertThrows(NullPointerException.class, () -> ProcessScratch.open(temporary, null));
+        assertThrows(IllegalArgumentException.class, () -> ProcessScratch.open(temporary, ""));
+        assertThrows(IllegalArgumentException.class, () -> ProcessScratch.open(temporary, "a/b"));
+        assertThrows(IllegalArgumentException.class, () -> ProcessScratch.open(temporary, "a\\b"));
     }
 }

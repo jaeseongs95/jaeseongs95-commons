@@ -1,5 +1,7 @@
 # Contribution policy
 
+[한국어](CONTRIBUTING.ko.md) · [Documentation](docs/README.md)
+
 **This repository does not accept outside contributions.** Only the owner writes its code.
 
 - **Pull requests are not accepted.** They are closed without review.

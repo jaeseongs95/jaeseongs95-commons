@@ -12,7 +12,14 @@ import tools.jackson.databind.json.JsonMapper;
 
 /** {@link JsonRecords} replaces one field and leaves the text of the others. */
 class JsonRecordsTest {
-    private enum State { DONE }
+    private enum State {
+        DONE;
+
+        @Override
+        public String toString() {
+            return "label:done";
+        }
+    }
 
     private final JsonRecords records = new JsonRecords(JsonMapper.builder().build());
     private static final String DOCUMENT = "{\"z\":1.500,\"state\":\"NEW\",\"a\":123456789012345678901234567890.1,\"revision\":1}";
@@ -27,6 +34,10 @@ class JsonRecordsTest {
     @Test
     void aTextThatIsNoJsonDocumentIsRefused() {
         assertThrows(JacksonException.class, () -> records.withRevision("{\"a\":", 1));
-        assertThrows(ClassCastException.class, () -> records.withRevision("[1]", 1));
+        assertThrows(IllegalArgumentException.class, () -> records.withRevision("[1]", 1));
+        assertThrows(IllegalArgumentException.class, () -> records.withText("\"plain\"", "a", "b"));
+        assertThrows(IllegalArgumentException.class, () -> records.withState("123", State.DONE));
+        assertThrows(IllegalArgumentException.class, () -> records.withRevision("null", 1));
+        assertThrows(IllegalArgumentException.class, () -> records.withRevision(null, 1));
     }
 }

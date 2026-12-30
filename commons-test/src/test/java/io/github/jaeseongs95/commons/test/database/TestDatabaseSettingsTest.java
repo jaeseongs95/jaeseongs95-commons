@@ -35,7 +35,7 @@ class TestDatabaseSettingsTest {
     @Test
     void aSettingThatIsNotGivenIsAnErrorThatNamesItAndTheTask() {
         IllegalStateException failure = assertThrows(IllegalStateException.class, () -> TestDatabase.setting("a.property", "A_VARIABLE", _ -> null, _ -> ""));
-        for (String named : new String[] {"a.property", "A_VARIABLE", "businessDbTest"}) {
+        for (String named : new String[] {"a.property", "A_VARIABLE", "databaseTest", "businessDbTest"}) {
             assertTrue(failure.getMessage().contains(named), failure.getMessage());
         }
     }

@@ -47,15 +47,11 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.concurrent.atomic.AtomicBoolean;
-import java.util.concurrent.atomic.AtomicInteger;
 
 import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.NonNull;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.CsvSource;
 
 import com.google.common.jimfs.Configuration;
 import com.google.common.jimfs.Jimfs;
@@ -103,105 +99,6 @@ class LocalPrivateStorageEdgeCaseTest {
             Path file = fs.getPath("/only-basic-file");
             SecretStorageException fileError = assertThrows(SecretStorageException.class, () -> storage.createFile(file));
             assertEquals(SecretStorageFailure.PRIVATE_STORAGE_UNSUPPORTED, fileError.failure());
-        }
-    }
-
-    /** The home is the user's: its group and others may write it, and another account may own it. */
-    @Test
-    void theAccessAndTheOwnerOfTheHomeAreNotJudged() throws Exception {
-        try (FileSystem fs = posixFs()) {
-            LocalPrivateStorage storage = new LocalPrivateStorage(PROBE);
-            Path home = Files.createDirectory(fs.getPath("/home"));
-            Files.setPosixFilePermissions(home, PosixFilePermissions.fromString("rwxrwx---"));
-            var objects = storage.lifecycleObjects(home, "ctrl", "lock");
-            Object[] made = objects.identities();
-
-            Files.setPosixFilePermissions(home, PosixFilePermissions.fromString("rwx----w-"));
-            Files.setOwner(home, fs.getUserPrincipalLookupService().lookupPrincipalByName("other-user"));
-            assertArrayEquals(made, objects.identities());
-            assertEquals(objects.file(), storage.lifecycleObjects(home, "ctrl", "lock").file());
-        }
-    }
-
-    /** What lies below the home is the product's: it was made private, so another mode means that someone changed it. */
-    @ParameterizedTest
-    @CsvSource({"/home/ctrl/lock, rw-r--r--", "/home/ctrl, rwxr-x---"})
-    void aControlObjectThatOthersMayUseIsRefusedAndNotRepaired(String changed, String mode) throws Exception {
-        try (FileSystem fs = posixFs()) {
-            LocalPrivateStorage storage = new LocalPrivateStorage(PROBE);
-            Path home = Files.createDirectory(fs.getPath("/home"));
-            var objects = storage.lifecycleObjects(home, "ctrl", "lock");
-            Files.setPosixFilePermissions(fs.getPath(changed), PosixFilePermissions.fromString(mode));
-            assertThrows(IOException.class, objects::identities);
-            assertThrows(IOException.class, () -> storage.lifecycleObjects(home, "ctrl", "lock"));
-            assertEquals(mode, PosixFilePermissions.toString(Files.getPosixFilePermissions(fs.getPath(changed))));
-        }
-    }
-
-    @Test
-    void aControlObjectThatIsGoneIsNoticed() throws Exception {
-        try (FileSystem fs = posixFs()) {
-            var objects = new LocalPrivateStorage(PROBE).lifecycleObjects(Files.createDirectory(fs.getPath("/home")), "ctrl", "lock");
-            Files.delete(objects.file());
-            assertThrows(IOException.class, objects::identities);
-        }
-    }
-
-    /** A file system that gives no file key (the Windows provider is one) is not a reason to refuse: no check depends on a key, so the same objects are accepted with and without one. */
-    @Test
-    void lifecycleObjectsAreAcceptedWhateverTheFileSystemGivesAsFileKey() throws Exception {
-        try (FileSystem base = posixFs()) {
-            Path home = Files.createDirectory(base.getPath("/home"), PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rwx------")));
-            SimulatedFs withoutKeys = new SimulatedFs(base) {
-                @Override
-                BasicFileAttributes wrapBasic(Path path, BasicFileAttributes delegate) {
-                    return withFileKey(delegate, null);
-                }
-            };
-            LocalPrivateStorage storage = new LocalPrivateStorage(PROBE);
-            var objects = storage.lifecycleObjects(withoutKeys.wrap(home), "ctrl", "lock");
-            assertArrayEquals(objects.identities(), objects.identities());
-            assertTrue(Files.isRegularFile(home.resolve("ctrl").resolve("lock")));
-
-            SimulatedFs changingKeys = new SimulatedFs(base) {
-                private final AtomicInteger reads = new AtomicInteger();
-
-                @Override
-                BasicFileAttributes wrapBasic(Path path, BasicFileAttributes delegate) {
-                    return withFileKey(delegate, "key-" + reads.incrementAndGet());
-                }
-            };
-            var again = storage.lifecycleObjects(changingKeys.wrap(home), "ctrl", "lock");
-            assertArrayEquals(again.identities(), again.identities(), "a key that is different at every reading does not matter");
-        }
-    }
-
-    @Test
-    void whereThereIsAnAccessListAHomeOfAnotherAccountIsUsed() throws Exception {
-        try (FileSystem base = windowsFs()) {
-            Path home = Files.createDirectory(base.getPath("C:\\home"));
-            Files.setOwner(home, base.getUserPrincipalLookupService().lookupPrincipalByName("bob"));
-            var objects = new LocalPrivateStorage(PROBE).lifecycleObjects(new SimulatedAclFs(base).wrap(home), "ctrl", "lock");
-            assertArrayEquals(objects.identities(), objects.identities());
-            assertTrue(Files.isRegularFile(home.resolve("ctrl").resolve("lock")));
-        }
-    }
-
-    @Test
-    void aControlObjectWhoseAccessListCanNoLongerBeReadIsRefused() throws Exception {
-        try (FileSystem base = windowsFs()) {
-            Path home = Files.createDirectory(base.getPath("C:\\home"));
-            AtomicBoolean hideAclView = new AtomicBoolean();
-            SimulatedAclFs files = new SimulatedAclFs(base) {
-                @Override
-                <V extends FileAttributeView> V onGetView(Path path, Class<V> type, V delegate) {
-                    return hideAclView.get() && type == AclFileAttributeView.class ? null : super.onGetView(path, type, delegate);
-                }
-            };
-            var objects = new LocalPrivateStorage(PROBE).lifecycleObjects(files.wrap(home), "ctrl", "lock");
-            objects.identities();
-            hideAclView.set(true);
-            assertThrows(IOException.class, objects::identities);
         }
     }
 
@@ -256,11 +153,47 @@ class LocalPrivateStorageEdgeCaseTest {
         }
     }
 
-    private static BasicFileAttributes withFileKey(BasicFileAttributes delegate, Object fileKey) {
-        return (BasicFileAttributes) Proxy.newProxyInstance(
-                BasicFileAttributes.class.getClassLoader(),
-                new Class<?>[] {BasicFileAttributes.class},
-                (_, m, a) -> m.getName().equals("fileKey") ? fileKey : m.invoke(delegate, a));
+    @Test
+    void aclOwnerResolutionIsCachedPerFileSystem() throws Exception {
+        try (FileSystem firstBase = windowsFs(); FileSystem secondBase = windowsFs()) {
+            Path firstRoot = Files.createDirectory(firstBase.getPath("C:\\fs1"));
+            Path secondRoot = Files.createDirectory(secondBase.getPath("C:\\fs2"));
+            UserPrincipal alice = firstBase.getUserPrincipalLookupService().lookupPrincipalByName("alice");
+            UserPrincipal bob = secondBase.getUserPrincipalLookupService().lookupPrincipalByName("bob");
+
+            Map<Path, List<?>> firstAccess = new HashMap<>();
+            Map<Path, List<?>> secondAccess = new HashMap<>();
+            SimulatedAclFs firstFs = new SimulatedAclFs(firstBase) {
+                @Override
+                void onCreate(Path path, boolean directory, FileAttribute<?>[] attrs) throws IOException {
+                    Arrays.stream(attrs).filter(attribute -> attribute.name().equals("acl:acl"))
+                            .forEach(attribute -> firstAccess.put(path, (List<?>) attribute.value()));
+                    super.onCreate(path, directory, attrs);
+                    Files.setOwner(path, alice);
+                }
+            };
+            SimulatedAclFs secondFs = new SimulatedAclFs(secondBase) {
+                @Override
+                void onCreate(Path path, boolean directory, FileAttribute<?>[] attrs) throws IOException {
+                    Arrays.stream(attrs).filter(attribute -> attribute.name().equals("acl:acl"))
+                            .forEach(attribute -> secondAccess.put(path, (List<?>) attribute.value()));
+                    super.onCreate(path, directory, attrs);
+                    Files.setOwner(path, bob);
+                }
+            };
+
+            LocalPrivateStorage shared = new LocalPrivateStorage(PROBE);
+            Path firstFile = firstRoot.resolve("first.key");
+            Path secondFile = secondRoot.resolve("second.key");
+            shared.createFile(firstFs.wrap(firstFile));
+            shared.createFile(secondFs.wrap(secondFile));
+
+            AclEntry firstEntry = assertInstanceOf(AclEntry.class, firstAccess.get(firstFile).getFirst());
+            AclEntry secondEntry = assertInstanceOf(AclEntry.class, secondAccess.get(secondFile).getFirst());
+            assertEquals(alice, firstEntry.principal());
+            assertEquals(bob, secondEntry.principal());
+            assertNotEquals(firstEntry.principal(), secondEntry.principal());
+        }
     }
 
     private static BasicFileAttributes asNoDirectory(BasicFileAttributes delegate) {

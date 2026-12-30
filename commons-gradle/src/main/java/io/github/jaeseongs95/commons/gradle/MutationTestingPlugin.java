@@ -16,7 +16,7 @@ import org.gradle.api.Plugin;
 import org.gradle.api.Project;
 import org.gradle.api.artifacts.VersionCatalog;
 import org.gradle.api.artifacts.component.ProjectComponentIdentifier;
-import org.gradle.api.attributes.VerificationType;
+import org.gradle.api.attributes.LibraryElements;
 import org.gradle.api.file.FileCollection;
 import org.gradle.api.provider.Provider;
 import org.gradle.api.provider.ProviderFactory;
@@ -46,6 +46,10 @@ public abstract class MutationTestingPlugin implements Plugin<Project> {
     /** A JVM writes a pipe in the native encoding (stdout.encoding, not UTF-8 on some Windows locales) and Gradle reads it as UTF-8, so the output of the PIT JVM and of the minions is UTF-8 on every system. */
     private static final List<String> UTF_8_OUTPUT = List.of("-Dstdout.encoding=UTF-8", "-Dstderr.encoding=UTF-8");
 
+    /** Creates the plugin; instantiated by Gradle. */
+    public MutationTestingPlugin() {
+    }
+
     @Override
     public void apply(Project project) {
         project.getPluginManager().apply(JavaConventionsPlugin.class);
@@ -63,7 +67,7 @@ public abstract class MutationTestingPlugin implements Plugin<Project> {
             FileCollection classes = ofTestedModules(project, ModuleOutputs.MAIN_CLASSES);
             task.getMutableCodePaths().from(classes);
             task.getAdditionalClasspath().from(classes);
-            task.getSourceDirs().from(ofTestedModules(project, VerificationType.MAIN_SOURCES));
+            task.getSourceDirs().from(ofTestedModules(project, ModuleOutputs.MAIN_SOURCES));
         });
         project.getPluginManager().withPlugin(BusinessDbPlugin.ID, _ -> {
             pitest.getThreads().set(1);
@@ -111,13 +115,13 @@ public abstract class MutationTestingPlugin implements Plugin<Project> {
         return providers.gradleProperty(property).map(value -> Stream.of(value.split(",")).map(String::strip).filter(name -> !name.isEmpty()).toList());
     }
 
-    /** An output of the other modules of this build that are on the test runtime class path of this one, selected anew by its kind instead of the jars the class path holds. */
+    /** An output of the other modules of this build that are on the test runtime class path of this one, selected from their {@code runtimeElements} secondary variants. */
     private static FileCollection ofTestedModules(Project project, String kind) {
         String own = project.getPath();
         return project.getConfigurations().getByName("testRuntimeClasspath").getIncoming().artifactView(view -> {
-            view.withVariantReselection();
+            view.lenient(true);
             view.componentFilter(component -> component instanceof ProjectComponentIdentifier module && !module.getProjectPath().equals(own));
-            view.attributes(attributes -> ModuleOutputs.ofKind(attributes, project.getObjects(), kind));
+            view.attributes(attributes -> attributes.attribute(LibraryElements.LIBRARY_ELEMENTS_ATTRIBUTE, project.getObjects().named(LibraryElements.class, kind)));
         }).getFiles();
     }
 

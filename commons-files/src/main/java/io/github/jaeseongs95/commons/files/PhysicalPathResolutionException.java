@@ -13,6 +13,11 @@ public final class PhysicalPathResolutionException extends RuntimeException {
     @Serial
     private static final long serialVersionUID = 1L;
 
+    /**
+     * Creates an exception explaining why the physical path could not be resolved.
+     *
+     * @param message the detail message
+     */
     public PhysicalPathResolutionException(String message) {
         super(message);
     }

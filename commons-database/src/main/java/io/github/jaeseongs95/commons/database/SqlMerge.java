@@ -4,13 +4,13 @@
 package io.github.jaeseongs95.commons.database;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 import java.util.function.UnaryOperator;
 
-import lombok.AccessLevel;
-import lombok.RequiredArgsConstructor;
 import org.checkerframework.checker.tainting.qual.Untainted;
+import org.jspecify.annotations.Nullable;
 import org.springframework.jdbc.core.simple.JdbcClient;
 
 /**
@@ -24,38 +24,72 @@ import org.springframework.jdbc.core.simple.JdbcClient;
  * constraint refuses it with a unique violation, which the store reports as {@code STORE_UNIQUE_VIOLATION}. That call ends with that failure: nothing runs it again, and nothing
  * catches the duplicate to go on. Two first writes of the same key at the same moment are rare, and the database keeps one row, which is what matters; this is a limit that is accepted.
  */
-@RequiredArgsConstructor(access = AccessLevel.PRIVATE)
 public final class SqlMerge {
     private final @Untainted String table;
     private final List<@Untainted String> keyColumns = new ArrayList<>();
     private final List<Object> keyValues = new ArrayList<>();
     private final List<@Untainted String> valueColumns = new ArrayList<>();
-    private final List<Object> values = new ArrayList<>();
+    private final List<@Nullable Object> values = new ArrayList<>();
     private final List<@Untainted String> insertColumns = new ArrayList<>();
-    private final List<Object> insertValues = new ArrayList<>();
+    private final List<@Nullable Object> insertValues = new ArrayList<>();
 
-    /** @param table the table, qualified by its schema */
-    public static SqlMerge into(@Untainted String table) {
-        return new SqlMerge(table);
+    private SqlMerge(@Untainted String table) {
+        this.table = table;
     }
 
-    /** A column of the key the row is found by. */
+    /**
+     * Starts a merge targeting {@code table}.
+     *
+     * @param table the table, qualified by its schema
+     * @return a new merge builder
+     * @throws IllegalArgumentException if {@code table} is {@code null} or blank
+     */
+    public static SqlMerge into(@Untainted String table) {
+        return new SqlMerge(requireIdentifier(table, "table"));
+    }
+
+    /**
+     * A column of the key the row is found by.
+     *
+     * @param column the key column name
+     * @param value the non-null key value
+     * @return this builder
+     * @throws IllegalArgumentException if {@code column} is {@code null} or blank, or {@code value} is {@code null}
+     */
     public SqlMerge key(@Untainted String column, Object value) {
-        keyColumns.add(column);
+        @Untainted String validColumn = requireIdentifier(column, "column");
+        if (value == null) {
+            throw new IllegalArgumentException("Key value for column " + validColumn + " must not be null.");
+        }
+        keyColumns.add(validColumn);
         keyValues.add(value);
         return this;
     }
 
-    /** A column that is written, whether the row exists or not. */
-    public SqlMerge set(@Untainted String column, Object value) {
-        valueColumns.add(column);
+    /**
+     * A column that is written, whether the row exists or not.
+     *
+     * @param column the column name
+     * @param value the column value, or {@code null}
+     * @return this builder
+     * @throws IllegalArgumentException if {@code column} is {@code null} or blank
+     */
+    public SqlMerge set(@Untainted String column, @Nullable Object value) {
+        valueColumns.add(requireIdentifier(column, "column"));
         values.add(value);
         return this;
     }
 
-    /** A column that is written when the row is inserted and left as it is when the row exists. */
-    public SqlMerge insertOnly(@Untainted String column, Object value) {
-        insertColumns.add(column);
+    /**
+     * A column that is written when the row is inserted and left as it is when the row exists.
+     *
+     * @param column the column name
+     * @param value the column value, or {@code null}
+     * @return this builder
+     * @throws IllegalArgumentException if {@code column} is {@code null} or blank
+     */
+    public SqlMerge insertOnly(@Untainted String column, @Nullable Object value) {
+        insertColumns.add(requireIdentifier(column, "column"));
         insertValues.add(value);
         return this;
     }
@@ -63,54 +97,118 @@ public final class SqlMerge {
     /**
      * The row is written: updated when its key exists, inserted when it does not; the changed rows (1 unless the row exists and there is nothing to update). {@code bind} makes the
      * parameters database values (a store converts its enums and times there).
+     *
+     * @param jdbc the JDBC client to execute against
+     * @param bind parameter binder applied to each parameter array
+     * @return the number of changed rows
+     * @throws IllegalStateException if no key columns have been configured
      */
-    public int upsert(JdbcClient jdbc, UnaryOperator<Object[]> bind) {
+    public int upsert(JdbcClient jdbc, UnaryOperator<@Nullable Object[]> bind) {
         if (!exists(jdbc, bind)) {
-            return jdbc.sql(insertSql()).params(bind.apply(insertParams())).update();
+            return jdbc.sql(insertSql()).params(Arrays.asList(bind.apply(insertParams()))).update();
         }
-        return valueColumns.isEmpty() ? 0 : jdbc.sql(updateSql()).params(bind.apply(updateParams())).update();
+        return valueColumns.isEmpty() ? 0 : jdbc.sql(updateSql()).params(Arrays.asList(bind.apply(updateParams()))).update();
     }
 
-    /** The row is inserted when its key does not exist; the changed rows are 1 for the caller that wrote it and 0 when it was there. {@code bind} as in {@link #upsert}. */
-    public int insertIfAbsent(JdbcClient jdbc, UnaryOperator<Object[]> bind) {
-        return exists(jdbc, bind) ? 0 : jdbc.sql(insertSql()).params(bind.apply(insertParams())).update();
+    /**
+     * The row is inserted when its key does not exist; the changed rows are 1 for the caller that wrote it and 0 when it was there. {@code bind} as in {@link #upsert}.
+     *
+     * @param jdbc the JDBC client to execute against
+     * @param bind parameter binder applied to each parameter array
+     * @return 1 if inserted, 0 if the key already existed
+     * @throws IllegalStateException if no key columns have been configured
+     */
+    public int insertIfAbsent(JdbcClient jdbc, UnaryOperator<@Nullable Object[]> bind) {
+        return exists(jdbc, bind) ? 0 : jdbc.sql(insertSql()).params(Arrays.asList(bind.apply(insertParams()))).update();
     }
 
-    private boolean exists(JdbcClient jdbc, UnaryOperator<Object[]> bind) {
-        return jdbc.sql(existsSql()).params(bind.apply(keyValues.toArray())).query(Long.class).single() > 0;
+    private boolean exists(JdbcClient jdbc, UnaryOperator<@Nullable Object[]> bind) {
+        @Nullable Object[] keys = keyValues.toArray(new @Nullable Object[0]);
+        return jdbc.sql(existsSql()).params(Arrays.asList(bind.apply(keys))).query(Long.class).single() > 0;
     }
 
-    /** Counts the rows of the key (0 or 1). Its parameters are the key's values. */
+    /**
+     * Counts the rows of the key (0 or 1). Its parameters are the key's values.
+     *
+     * @return the {@code SELECT COUNT(*)} SQL statement
+     * @throws IllegalStateException if no key columns have been configured
+     */
     public @Untainted String existsSql() {
+        requireKeys();
         return "SELECT COUNT(*) FROM " + table + " WHERE " + keyCondition();
     }
 
-    /** Sets the value columns of the row of the key. */
+    /**
+     * Sets the value columns of the row of the key.
+     *
+     * @return the {@code UPDATE} SQL statement
+     * @throws IllegalStateException if no key columns or no value columns have been configured
+     */
     public @Untainted String updateSql() {
+        requireKeys();
+        requireValues();
         return "UPDATE " + table + " SET " + joined(valueColumns, " = ?", ", ") + " WHERE " + keyCondition();
     }
 
-    /** The parameters of {@link #updateSql()}: the values, then the key. */
-    public Object[] updateParams() {
-        List<Object> params = new ArrayList<>(values);
+    /**
+     * The parameters of {@link #updateSql()}: the values, then the key.
+     *
+     * @return the parameter array for {@link #updateSql()}
+     * @throws IllegalStateException if no key columns or no value columns have been configured
+     */
+    public @Nullable Object[] updateParams() {
+        requireKeys();
+        requireValues();
+        List<@Nullable Object> params = new ArrayList<>(values);
         params.addAll(keyValues);
-        return params.toArray();
+        return params.toArray(new @Nullable Object[0]);
     }
 
-    /** Writes the row: the key, the values, then the columns of the insert alone. */
+    /**
+     * Writes the row: the key, the values, then the columns of the insert alone.
+     *
+     * @return the {@code INSERT} SQL statement
+     * @throws IllegalStateException if no key columns have been configured
+     */
     public @Untainted String insertSql() {
+        requireKeys();
         List<@Untainted String> columns = new ArrayList<>(keyColumns);
         columns.addAll(valueColumns);
         columns.addAll(insertColumns);
         return "INSERT INTO " + table + " (" + joined(columns, "", ", ") + ") VALUES (" + joined(Collections.nCopies(columns.size(), "?"), "", ", ") + ")";
     }
 
-    /** The parameters of {@link #insertSql()}. */
-    public Object[] insertParams() {
-        List<Object> params = new ArrayList<>(keyValues);
+    /**
+     * The parameters of {@link #insertSql()}.
+     *
+     * @return the parameter array for {@link #insertSql()}
+     * @throws IllegalStateException if no key columns have been configured
+     */
+    public @Nullable Object[] insertParams() {
+        requireKeys();
+        List<@Nullable Object> params = new ArrayList<>(keyValues);
         params.addAll(values);
         params.addAll(insertValues);
-        return params.toArray();
+        return params.toArray(new @Nullable Object[0]);
+    }
+
+    private void requireKeys() {
+        if (keyColumns.isEmpty()) {
+            throw new IllegalStateException("At least one key column is required.");
+        }
+    }
+
+    private void requireValues() {
+        if (valueColumns.isEmpty()) {
+            throw new IllegalStateException("At least one value column is required for UPDATE.");
+        }
+    }
+
+    private static @Untainted String requireIdentifier(@Nullable @Untainted String value, String kind) {
+        if (value == null || value.isBlank()) {
+            throw new IllegalArgumentException("The " + kind + " name must not be null or blank.");
+        }
+        return value;
     }
 
     private @Untainted String keyCondition() {

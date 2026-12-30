@@ -4,6 +4,7 @@
 package io.github.jaeseongs95.commons.server;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -25,6 +26,7 @@ import org.junit.jupiter.api.Timeout;
 import org.springframework.mock.web.MockFilterChain;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
+import org.springframework.security.oauth2.jose.jws.SignatureAlgorithm;
 import org.springframework.security.oauth2.jwt.BadJwtException;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
 
@@ -68,7 +70,7 @@ class EntranceRefusalTest {
 
             filter.doFilter(request, response, chain);
 
-            assertEquals(null, chain.getRequest(), "the request goes no further, chunked: " + chunked);
+            assertNull(chain.getRequest(), "the request goes no further, chunked: " + chunked);
             assertEquals("close", response.getHeader("Connection"));
         }
         assertEquals(List.of(BodyGuardFilter.Reason.BODY_TOO_LARGE, BodyGuardFilter.Reason.BODY_TOO_LARGE), refused);
@@ -85,7 +87,10 @@ class EntranceRefusalTest {
         }
 
         String server = "https://server.example.test";
-        JwtDecoder decoder = AccessTokens.decoder(new ImmutableJWKSet<>(new JWKSet(new ECKeyGenerator(Curve.P_256).keyID("k").generate().toPublicJWK())), server,
+        JwtDecoder decoder = AccessTokens.decoder(
+                new ImmutableJWKSet<>(new JWKSet(new ECKeyGenerator(Curve.P_256).keyID("k").generate().toPublicJWK())),
+                SignatureAlgorithm.ES256,
+                server,
                 Clock.fixed(Instant.parse("2026-01-01T00:00:00Z"), ZoneOffset.UTC));
         String unsigned = new PlainJWT(new JWTClaimsSet.Builder().issuer(server).audience(server).subject("p1").build()).serialize();
         assertThrows(BadJwtException.class, () -> decoder.decode(unsigned));

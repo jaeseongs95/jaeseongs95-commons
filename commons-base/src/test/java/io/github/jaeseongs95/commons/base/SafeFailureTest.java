@@ -6,6 +6,7 @@ package io.github.jaeseongs95.commons.base;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -53,10 +54,12 @@ class SafeFailureTest {
         SafeFailure safe = SafeFailure.capture(root);
         assertEquals(MessageTrap.class.getName(), safe.getMessage());
         assertArrayEquals(root.getStackTrace(), safe.getStackTrace());
-        assertArrayEquals(cause.getStackTrace(), safe.getCause().getStackTrace());
-        assertEquals(IllegalStateException.class.getName(), safe.getCause().getMessage());
-        assertSame(safe, safe.getCause().getCause(), "cause cycle keeps identity");
-        assertSame(safe.getCause(), safe.getSuppressed()[0], "shared nodes remain shared");
+        Throwable safeCause = safe.getCause();
+        assertNotNull(safeCause);
+        assertArrayEquals(cause.getStackTrace(), safeCause.getStackTrace());
+        assertEquals(IllegalStateException.class.getName(), safeCause.getMessage());
+        assertSame(safe, safeCause.getCause(), "cause cycle keeps identity");
+        assertSame(safeCause, safe.getSuppressed()[0], "shared nodes remain shared");
         assertSame(safe, safe.getSuppressed()[1].getSuppressed()[0]);
         String rendered = ThrowableProxyUtil.asString(new ThrowableProxy(safe));
         assertFalse(rendered.contains("secret-"));

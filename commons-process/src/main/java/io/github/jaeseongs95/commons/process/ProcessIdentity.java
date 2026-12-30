@@ -15,12 +15,21 @@ import org.jspecify.annotations.Nullable;
  *     another that has the same id
  */
 public record ProcessIdentity(long pid, @Nullable Instant startedAt) {
-    /** A process whose start time the system does not give. */
+    /**
+     * Creates an identity for a process whose start time the system does not give.
+     *
+     * @param pid the process id
+     * @return an identity with {@code startedAt == null}
+     */
     public static ProcessIdentity withoutStartTime(long pid) {
         return new ProcessIdentity(pid, null);
     }
 
-    /** Whether the identity can tell this process from another that has the same id. */
+    /**
+     * Whether the identity can tell this process from another that has the same id.
+     *
+     * @return {@code true} when {@code startedAt} is non-null
+     */
     public boolean verifiable() {
         return startedAt != null;
     }

@@ -3,7 +3,6 @@
 
 package io.github.jaeseongs95.commons.database.syntax;
 
-import org.jspecify.annotations.NonNull;
 import org.springframework.data.relational.core.dialect.LimitClause;
 
 /**
@@ -18,28 +17,34 @@ public class RowLimitClause implements LimitClause {
     private final SqlDialect dialect;
     private final Position position;
 
+    /**
+     * Creates a Spring Data {@link LimitClause} backed by {@code dialect}.
+     *
+     * @param dialect the SQL dialect providing row limit and offset syntax
+     * @param position where the limit clause is placed in the query
+     */
     public RowLimitClause(SqlDialect dialect, LimitClause.Position position) {
         this.dialect = dialect;
         this.position = position;
     }
 
     @Override
-    public @NonNull String getLimit(long limit) {
+    public String getLimit(long limit) {
         return dialect.rowLimit(LIMIT).replace(LIMIT, Long.toString(limit));
     }
 
     @Override
-    public @NonNull String getOffset(long offset) {
+    public String getOffset(long offset) {
         return dialect.rowOffset(OFFSET).replace(OFFSET, Long.toString(offset));
     }
 
     @Override
-    public @NonNull String getLimitOffset(long limit, long offset) {
+    public String getLimitOffset(long limit, long offset) {
         return dialect.rowLimitOffset(LIMIT, OFFSET).replace(LIMIT, Long.toString(limit)).replace(OFFSET, Long.toString(offset));
     }
 
     @Override
-    public @NonNull Position getClausePosition() {
+    public Position getClausePosition() {
         return position;
     }
 }

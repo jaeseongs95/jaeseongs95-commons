@@ -21,25 +21,58 @@ import io.github.jaeseongs95.commons.database.jdbc.JdbcDrivers;
  * constructor without arguments, and a class path has exactly one. A JVM that a test starts finds it the same way.
  */
 public interface TestDatabaseProfile {
-    /** The start of the system properties of the connection, without the last dot: {@code <prefix>.url}, {@code .user}, {@code .passwordFile}, {@code .driverPath}. */
+    /**
+     * The start of the system properties of the connection, without the last dot: {@code <prefix>.url}, {@code .user}, {@code .passwordFile}, {@code .driverPath}.
+     *
+     * @return system property prefix without a trailing dot
+     */
     String propertyPrefix();
 
-    /** The start of the environment variables of the connection, without the last underscore: {@code <prefix>_URL}, {@code _USER}, {@code _PASSWORD_FILE}, {@code _DRIVER_PATH}. */
+    /**
+     * The start of the environment variables of the connection, without the last underscore: {@code <prefix>_URL}, {@code _USER}, {@code _PASSWORD_FILE}, {@code _DRIVER_PATH}.
+     *
+     * @return environment variable prefix without a trailing underscore
+     */
     String environmentPrefix();
 
-    /** The schema of the product's tables, in lower case (letters, digits, underscores). A test may make more schemas named by this, {@code _} and a name. */
+    /**
+     * The schema of the product's tables, in lower case (letters, digits, underscores). A test may make more schemas named by this, {@code _} and a name.
+     *
+     * @return lower-case business schema name
+     */
     String schema();
 
-    /** The tables of the schema, in lower case, whose rows {@link TestDatabase#clearData()} keeps: the migration histories and the rows the migrations load. */
+    /**
+     * The tables of the schema, in lower case, whose rows {@link TestDatabase#clearData()} keeps: the migration histories and the rows the migrations load.
+     *
+     * @return set of lower-case table names preserved across test data clears
+     */
     Set<String> keptTables();
 
-    /** A new set of the JDBC drivers the user gives, which lives as long as the test JVM and is closed with it. */
+    /**
+     * A new set of the JDBC drivers the user gives, which lives as long as the test JVM and is closed with it.
+     *
+     * @return newly created {@link JdbcDrivers} instance
+     */
     JdbcDrivers newDrivers();
 
-    /** The product's way to a connection over {@code drivers}, with the isolation of its transactions and the storage its password file is read through. */
+    /**
+     * The product's way to a connection over {@code drivers}, with the isolation of its transactions and the storage its password file is read through.
+     *
+     * @param drivers shared JDBC driver loader
+     * @param isolation transaction isolation level for created pools
+     * @param storage private storage used to read password files
+     * @return configured {@link DataSourceFactory}
+     */
     DataSourceFactory dataSources(JdbcDrivers drivers, Isolation isolation, PrivateStorage storage);
 
-    /** Applies the product's pending migrations to the database of {@code config}. */
+    /**
+     * Applies the product's pending migrations to the database of {@code config}.
+     *
+     * @param dataSources factory used to connect to the database
+     * @param config target database connection configuration
+     * @throws SQLException if applying migrations fails
+     */
     void migrate(DataSourceFactory dataSources, DatabaseConnectionConfig config) throws SQLException;
 
     /**
@@ -48,6 +81,7 @@ public interface TestDatabaseProfile {
      *
      * @param connection a connection of the test pool with auto-commit on
      * @param emptied the tables that were emptied, as {@code <schema>.<name>}
+     * @throws SQLException if restoring required rows fails
      */
     default void afterClear(Connection connection, List<String> emptied) throws SQLException {
     }

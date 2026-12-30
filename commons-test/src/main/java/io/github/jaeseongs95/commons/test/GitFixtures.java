@@ -28,12 +28,23 @@ public final class GitFixtures {
 
     private final String authorName;
 
-    /** @param authorName the author and committer name of the commits and tags these calls make */
+    /**
+     * Creates a fixture runner using {@code authorName} for all commits and tags it creates.
+     *
+     * @param authorName the author and committer name of the commits and tags these calls make
+     */
     public GitFixtures(String authorName) {
         this.authorName = Objects.requireNonNull(authorName, "authorName");
     }
 
-    /** Runs {@code git -C folder arguments...}; fails the test, with git's output, when git ends with an error or runs past the deadline. */
+    /**
+     * Runs {@code git -C folder arguments...}; fails the test, with git's output, when git ends with an error or runs past the deadline.
+     *
+     * @param folder repository working directory passed to {@code git -C}
+     * @param arguments git subcommand and arguments
+     * @throws IOException if creating the output capture file or starting git fails
+     * @throws InterruptedException if interrupted while waiting for git to finish
+     */
     public void git(Path folder, String... arguments) throws IOException, InterruptedException {
         Path printed = Files.createTempFile("git-", ".out");
         try {
@@ -66,7 +77,13 @@ public final class GitFixtures {
         }
     }
 
-    /** Makes {@code folder} a repository. */
+    /**
+     * Makes {@code folder} a repository.
+     *
+     * @param folder directory to initialize with {@code git init -q}
+     * @throws IOException if creating the output capture file or starting git fails
+     * @throws InterruptedException if interrupted while waiting for git to finish
+     */
     public void init(Path folder) throws IOException, InterruptedException {
         git(folder, "init", "-q");
     }

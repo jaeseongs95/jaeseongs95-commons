@@ -34,6 +34,12 @@ public final class RemoteConfigProvider implements DatabaseConfigProvider {
      * The link the user gave: the protection is the one they chose, and {@link DatabaseConnectionConfig} holds the URL to it. With no choice ({@code null}) the URL
      * tells.
      *
+     * @param jdbcUrl the user's JDBC URL
+     * @param ownerUser the one account of the application
+     * @param ownerPasswordRef the file whose first line is that account's password
+     * @param driverPath the user's JDBC driver jar or folder of jars
+     * @param poolSize the fixed size of the connection pool, at least 1
+     * @param chosenPolicy the user's chosen TLS policy, or {@code null} to derive it from {@code jdbcUrl}
      * @param refused the products the application does not take as this database ({@link DatabaseConnectionConfig}); empty to refuse none
      */
     public RemoteConfigProvider(String jdbcUrl, String ownerUser, Path ownerPasswordRef, Path driverPath, int poolSize, @Nullable TlsPolicy chosenPolicy,
@@ -49,7 +55,6 @@ public final class RemoteConfigProvider implements DatabaseConfigProvider {
 
     @Override
     public DatabaseConnectionConfig provide() {
-        TlsPolicy policy = chosenPolicy != null ? chosenPolicy : DatabaseConnectionConfig.asksForTls(jdbcUrl) ? TlsPolicy.VERIFY_FULL : TlsPolicy.LOOPBACK_PLAINTEXT;
-        return new DatabaseConnectionConfig(jdbcUrl, ownerUser, ownerPasswordRef, driverPath, policy, poolSize, refused);
+        return DatabaseConnectionConfig.create(jdbcUrl, ownerUser, ownerPasswordRef, driverPath, chosenPolicy, poolSize, refused);
     }
 }

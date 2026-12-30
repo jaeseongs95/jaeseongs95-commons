@@ -27,8 +27,17 @@ public abstract class CheckCompilerWarningsTask extends DefaultTask {
     private static final String ALLOWED = "-processing";
     private static final String LINT = "-Xlint";
     private static final String WARNINGS_OFF = "options.isWarnings = false";
+    private static final String FAIL_ON_ERROR_OFF = "options.isFailOnError = false";
 
-    /** The compiler arguments of each compile task, by its path. */
+    /** Creates the task; instantiated by Gradle. */
+    public CheckCompilerWarningsTask() {
+    }
+
+    /**
+     * The compiler arguments of each compile task, by its path.
+     *
+     * @return map property from compile task path to its effective compiler arguments
+     */
     @Input
     public abstract MapProperty<String, List<String>> getCompilerArguments();
 
@@ -41,12 +50,16 @@ public abstract class CheckCompilerWarningsTask extends DefaultTask {
                 if (!task.getOptions().isWarnings()) {
                     stated.add(WARNINGS_OFF);
                 }
+                if (!task.getOptions().isFailOnError()) {
+                    stated.add(FAIL_ON_ERROR_OFF);
+                }
                 arguments.put(task.getPath(), stated);
             }
             return arguments;
         }));
     }
 
+    /** Verifies that no compile task disables compiler warnings or error reporting, failing the build otherwise. */
     @TaskAction
     public void check() {
         List<String> problems = new ArrayList<>();
@@ -72,6 +85,10 @@ public abstract class CheckCompilerWarningsTask extends DefaultTask {
                 }
             } else if (argument.equals("-nowarn") || argument.equals(WARNINGS_OFF)) {
                 problems.add(argument + " turns off the warnings");
+            } else if (argument.equals(FAIL_ON_ERROR_OFF)) {
+                problems.add(argument + " ignores compiler errors");
+            } else if (argument.startsWith("@")) {
+                problems.add(argument + " passes an uninspected javac argument file");
             }
         }
         if (!all) {

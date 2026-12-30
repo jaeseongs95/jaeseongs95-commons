@@ -12,8 +12,6 @@ import java.util.Locale;
 import java.util.Optional;
 import java.util.Set;
 
-import lombok.AccessLevel;
-import lombok.NoArgsConstructor;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -25,7 +23,6 @@ import org.jspecify.annotations.Nullable;
  * names that some file system of the three refuses (a reserved device name, a trailing dot or space, a colon, a backslash, a control character). So a name that passes is usable
  * on all of them.
  */
-@NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class FileNames {
     private static final System.Logger LOG = System.getLogger(FileNames.class.getName());
 
@@ -42,16 +39,28 @@ public final class FileNames {
             "LPT0", "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9",
             "LPT¹", "LPT²", "LPT³");
 
-    /** Whether the file system of the running program takes the text as the name of one entry. See {@link #acceptedByFileSystem(FileSystem, String)}. */
+    private FileNames() {
+    }
+
+    /**
+     * Returns whether the default file system accepts {@code name} as the name of one entry. See {@link #acceptedByFileSystem(FileSystem, String)}.
+     *
+     * @param name the candidate single entry name, or {@code null}
+     * @return {@code true} when the default file system parses {@code name} as a single entry name
+     */
     public static boolean acceptedByFileSystem(@Nullable String name) {
         return acceptedByFileSystem(FileSystems.getDefault(), name);
     }
 
     /**
-     * Whether the file system takes the text as the name of one entry: {@code FileSystem.getPath} does not refuse it ({@link InvalidPathException}), and what it makes of the
+     * Returns whether {@code fileSystem} takes {@code name} as the name of one entry: {@code FileSystem.getPath} does not refuse it ({@link InvalidPathException}), and what it makes of the
      * text is a single name that is the text itself (no root, no separator the file system reads, no {@code .} or {@code ..}). Nothing else is asked, so a name that this file
      * system takes is not refused for what another one would do with it. The entry may still not be creatable (a full disk, a name too long for the volume); that is the
      * creation's answer, not this one's.
+     *
+     * @param fileSystem the file system to test against
+     * @param name the candidate single entry name, or {@code null}
+     * @return {@code true} when {@code fileSystem} parses {@code name} as a single entry name
      */
     public static boolean acceptedByFileSystem(FileSystem fileSystem, @Nullable String name) {
         if (name == null || name.isEmpty()) {
@@ -69,9 +78,12 @@ public final class FileNames {
     }
 
     /**
-     * Whether the name, as a whole and ignoring ASCII case, is one of the names the Win32 API keeps for devices ({@code CON}, {@code NUL}, {@code COM1}, ...), with the extra
+     * Returns whether the name, as a whole and ignoring ASCII case, is one of the names the Win32 API keeps for devices ({@code CON}, {@code NUL}, {@code COM1}, ...), with the extra
      * names it keeps ({@code CONIN$}, {@code CONOUT$}, {@code COM0}, {@code LPT0} and the superscript port digits). The JDK does not tell the names a platform keeps, so the
      * list is kept here, once.
+     *
+     * @param name the candidate name, or {@code null}
+     * @return {@code true} when {@code name} is a reserved Win32 device name
      */
     public static boolean isReservedDeviceName(@Nullable String name) {
         if (name == null || name.isEmpty()) {
@@ -81,8 +93,11 @@ public final class FileNames {
     }
 
     /**
-     * Whether one path part names a reserved device after the trailing white space is cut and anything from the first dot on is dropped ({@code nul.txt}, {@code COM1 .log}):
+     * Returns whether one path part names a reserved device after trailing white space is cut and anything from the first dot on is dropped ({@code nul.txt}, {@code COM1 .log}):
      * the form in which Win32 reads a file name.
+     *
+     * @param segment the path segment to inspect, or {@code null}
+     * @return {@code true} when {@code segment} resolves to a reserved device name
      */
     public static boolean isReservedSegment(@Nullable String segment) {
         if (segment == null || segment.isEmpty()) {
@@ -113,15 +128,23 @@ public final class FileNames {
     }
 
     /**
-     * Whether the text is a relative path in the strict portable form: at most {@link #MAX_STRICT_PATH_LENGTH} characters, read by {@code /}, not starting with {@code /}, and every
+     * Returns whether the text is a relative path in the strict portable form: at most {@link #MAX_STRICT_PATH_LENGTH} characters, read by {@code /}, not starting with {@code /}, and every
      * part a strict name: not empty, {@code .} or {@code ..}, no backslash, colon or control character, no trailing dot or space, not a reserved device name.
      * It is a form a contract fixes for a path that another program writes, not a path of this file system, so it is decided on the text.
+     *
+     * @param text the path text to validate, or {@code null}
+     * @return {@code true} when {@code text} satisfies the strict portable relative path contract
      */
     public static boolean isStrictPortableRelative(@Nullable String text) {
         return strictPortableNames(text).isPresent();
     }
 
-    /** The parts of a path that {@link #isStrictPortableRelative(String)} accepts; empty when the text is not one. */
+    /**
+     * Returns the parts of a path that {@link #isStrictPortableRelative(String)} accepts, or empty when the text is not valid.
+     *
+     * @param text the path text to split and validate, or {@code null}
+     * @return an {@link Optional} holding the validated path components, or empty when invalid
+     */
     public static Optional<List<String>> strictPortableNames(@Nullable String text) {
         if (text == null || text.isEmpty() || text.length() > MAX_STRICT_PATH_LENGTH || text.charAt(0) == '/') {
             return Optional.empty();

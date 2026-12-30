@@ -4,7 +4,12 @@
 package io.github.jaeseongs95.commons.json;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.nio.charset.StandardCharsets;
+import java.util.Base64;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -12,7 +17,10 @@ import org.junit.jupiter.params.provider.CsvSource;
 
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.node.DoubleNode;
+import tools.jackson.databind.node.ObjectNode;
 
+import io.github.jaeseongs95.commons.base.Digests;
+import io.github.jaeseongs95.commons.base.SecretValue;
 import io.github.jaeseongs95.commons.test.VeridgerCase;
 import io.github.jaeseongs95.commons.test.VeridgerKind;
 
@@ -52,5 +60,70 @@ class CanonicalJsonTest {
         assertThrows(IllegalArgumentException.class, () -> CanonicalJson.of(DoubleNode.valueOf(Double.POSITIVE_INFINITY)));
         assertThrows(IllegalArgumentException.class, () -> CanonicalJson.of(DoubleNode.valueOf(Double.NaN)));
         assertThrows(IllegalArgumentException.class, () -> CanonicalJson.of(Json.MAPPER.readTree("1e400")));
+    }
+
+    @Test
+    void nullInputsAreRefused() {
+        assertThrows(NullPointerException.class, () -> CanonicalJson.of(null));
+        assertThrows(NullPointerException.class, () -> CanonicalJson.number(null));
+    }
+
+    @Test
+    void digestPrefixesTheCanonicalSha256() {
+        JsonNode first = Json.MAPPER.readTree("{\"b\":2,\"a\":1}");
+        JsonNode second = Json.MAPPER.readTree("{\"a\":1,\"b\":2}");
+        String expected = "sha256:" + Digests.sha256Hex("{\"a\":1,\"b\":2}");
+        assertEquals(expected, CanonicalJson.digest(first));
+        assertEquals(expected, CanonicalJson.digest(second));
+    }
+
+    @Test
+    @VeridgerCase("CF-TC-UNIT-0020")
+    void hmacSha256ExcludesRequestedFieldsWithoutMutatingCallerDocument() {
+        byte[] key = "signing-key-bytes-0123456789abcd".getBytes(StandardCharsets.UTF_8);
+        ObjectNode signed = (ObjectNode) Json.MAPPER.readTree("{\"b\":2,\"sig\":\"old\",\"meta\":\"ignore\",\"a\":1}");
+        ObjectNode reordered = (ObjectNode) Json.MAPPER.readTree("{\"a\":1,\"b\":2}");
+
+        String fullTag = CanonicalJson.hmacSha256(reordered, key);
+        String expectedFull = Base64.getUrlEncoder().withoutPadding()
+                .encodeToString(Digests.hmacSha256(key, "{\"a\":1,\"b\":2}".getBytes(StandardCharsets.UTF_8)));
+        assertEquals(expectedFull, fullTag);
+
+        String excludingOne = CanonicalJson.hmacSha256((ObjectNode) Json.MAPPER.readTree("{\"b\":2,\"sig\":\"old\",\"a\":1}"), key, "sig");
+        assertEquals(fullTag, excludingOne);
+
+        String excludingTwo = CanonicalJson.hmacSha256(signed, key, "sig", "meta");
+        assertEquals(fullTag, excludingTwo);
+        assertTrue(signed.has("sig"), "caller document is never mutated");
+        assertTrue(signed.has("meta"), "caller document is never mutated");
+        assertNotEquals(fullTag, CanonicalJson.hmacSha256(signed, key));
+
+        assertThrows(IllegalArgumentException.class, () -> CanonicalJson.hmacSha256(reordered, new byte[0]));
+        assertThrows(NullPointerException.class, () -> CanonicalJson.hmacSha256(null, key));
+        assertThrows(NullPointerException.class, () -> CanonicalJson.hmacSha256(reordered, (byte[]) null));
+        assertThrows(NullPointerException.class, () -> CanonicalJson.hmacSha256(reordered, key, (String[]) null));
+        assertThrows(NullPointerException.class, () -> CanonicalJson.hmacSha256(reordered, key, "sig", null));
+    }
+
+    @Test
+    void hmacSha256WithSecretValueMatchesRawKeyAndRemainsReusable() {
+        byte[] rawKey = "secret-signing-key-0123456789abc".getBytes(StandardCharsets.UTF_8);
+        String encoded = Base64.getUrlEncoder().withoutPadding().encodeToString(rawKey);
+        SecretValue secretKey = SecretValue.of(encoded);
+        ObjectNode document = (ObjectNode) Json.MAPPER.readTree("{\"b\":2,\"token\":\"t\",\"a\":1}");
+
+        String expected = CanonicalJson.hmacSha256(document, rawKey, "token");
+        assertEquals(expected, CanonicalJson.hmacSha256(document, secretKey, "token"));
+        assertEquals(expected, CanonicalJson.hmacSha256(document, secretKey, "token"), "secret value stays live for reuse");
+
+        SecretValue invalidBase64 = SecretValue.of("%%%not-base64%%%");
+        assertThrows(IllegalArgumentException.class, () -> CanonicalJson.hmacSha256(document, invalidBase64, "token"));
+
+        secretKey.destroy();
+        assertThrows(IllegalStateException.class, () -> CanonicalJson.hmacSha256(document, secretKey, "token"));
+        assertThrows(NullPointerException.class, () -> CanonicalJson.hmacSha256(null, invalidBase64));
+        assertThrows(NullPointerException.class, () -> CanonicalJson.hmacSha256(document, (SecretValue) null));
+        assertThrows(NullPointerException.class, () -> CanonicalJson.hmacSha256(document, invalidBase64, (String[]) null));
+        assertThrows(NullPointerException.class, () -> CanonicalJson.hmacSha256(document, invalidBase64, (String) null));
     }
 }

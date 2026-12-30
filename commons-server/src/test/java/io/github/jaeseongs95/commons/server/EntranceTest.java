@@ -17,6 +17,7 @@ import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.Base64;
 import java.util.List;
+import java.util.Optional;
 import java.util.function.Consumer;
 
 import com.nimbusds.jose.jwk.Curve;
@@ -42,12 +43,19 @@ class EntranceTest {
     private static final String SERVER = "https://server.example.test";
     private static final String INSTALLATION_CLAIM = "ins";
 
+    private record TestPrincipal(String subject, String installation) {
+    }
+
     private static Jwt token(Consumer<JwtClaimsSet.Builder> change, ECKey key) {
+        return token(change, key, SignatureAlgorithm.ES256);
+    }
+
+    private static Jwt token(Consumer<JwtClaimsSet.Builder> change, ECKey key, SignatureAlgorithm algorithm) {
         JwtClaimsSet.Builder claims = JwtClaimsSet.builder().issuer(SERVER).audience(List.of(SERVER)).subject("p1").claim(INSTALLATION_CLAIM, "i1")
                 .issuedAt(START).expiresAt(START.plusSeconds(60));
         change.accept(claims);
         return new NimbusJwtEncoder(new ImmutableJWKSet<>(new JWKSet(key)))
-                .encode(JwtEncoderParameters.from(JwsHeader.with(SignatureAlgorithm.ES256).keyId(key.getKeyID()).build(), claims.build()));
+                .encode(JwtEncoderParameters.from(JwsHeader.with(algorithm).keyId(key.getKeyID()).build(), claims.build()));
     }
 
     private static ECKey signingKey() throws Exception {
@@ -57,12 +65,16 @@ class EntranceTest {
     @Test
     void onlyATokenOfThisServerThatHasNotExpiredIsDecoded() throws Exception {
         ECKey key = signingKey();
-        JwtDecoder decoder = AccessTokens.decoder(new ImmutableJWKSet<>(new JWKSet(key.toPublicJWK())), SERVER, Clock.fixed(START, ZoneOffset.UTC));
+        JwtDecoder decoder = AccessTokens.decoder(new ImmutableJWKSet<>(new JWKSet(key.toPublicJWK())), SignatureAlgorithm.ES256, SERVER, Clock.fixed(START, ZoneOffset.UTC));
 
         assertEquals("p1", decoder.decode(token(_ -> {
         }, key).getTokenValue()).getSubject());
-        for (Jwt refused : new Jwt[] {token(claims -> claims.issuer("https://other.example.test"), key), token(claims -> claims.audience(List.of("https://other.example.test")), key),
-                token(claims -> claims.issuedAt(START.minusSeconds(120)).expiresAt(START.minusSeconds(1)), key), token(claims -> claims.claims(all -> all.remove("exp")), key),
+        for (Jwt refused : new Jwt[] {
+                token(claims -> claims.issuer("https://other.example.test"), key),
+                token(claims -> claims.audience(List.of("https://other.example.test")), key),
+                token(claims -> claims.claims(all -> all.remove("aud")), key),
+                token(claims -> claims.issuedAt(START.minusSeconds(120)).expiresAt(START.minusSeconds(1)), key),
+                token(claims -> claims.claims(all -> all.remove("exp")), key),
                 token(_ -> {
                 }, signingKey())}) {
             assertThrows(BadJwtException.class, () -> decoder.decode(refused.getTokenValue()));
@@ -70,14 +82,41 @@ class EntranceTest {
     }
 
     @Test
-    void onlyATokenOfAnActiveInstallationNamesAPrincipal() throws Exception {
+    void supportsDistinctIssuerAudienceAndNonEs256Algorithm() throws Exception {
+        ECKey es384Key = new ECKeyGenerator(Curve.P_384).keyID("k384").generate();
+        String issuer = "https://issuer.example.test";
+        String audience = "https://api.example.test";
+        JwtDecoder decoder = AccessTokens.decoder(
+                new ImmutableJWKSet<>(new JWKSet(es384Key.toPublicJWK())),
+                SignatureAlgorithm.ES384,
+                issuer,
+                audience,
+                Clock.fixed(START, ZoneOffset.UTC));
+
+        Jwt valid = token(claims -> claims.issuer(issuer).audience(List.of(audience)), es384Key, SignatureAlgorithm.ES384);
+        assertEquals("p1", decoder.decode(valid.getTokenValue()).getSubject());
+
+        Jwt wrongAudience = token(claims -> claims.issuer(issuer).audience(List.of(issuer)), es384Key, SignatureAlgorithm.ES384);
+        assertThrows(BadJwtException.class, () -> decoder.decode(wrongAudience.getTokenValue()));
+    }
+
+    @Test
+    void onlyATokenOfAnActivePrincipalIsAuthenticated() throws Exception {
         Jwt token = token(_ -> {
         }, signingKey());
 
-        Object principal = AccessTokens.authentication((person, installation) -> person.equals("p1") && installation.equals("i1"), INSTALLATION_CLAIM).convert(token).getPrincipal();
+        Object principal = AccessTokens.authentication(
+                INSTALLATION_CLAIM,
+                (person, installation) -> person.equals("p1") && installation.equals("i1"),
+                TestPrincipal::new).convert(token).getPrincipal();
 
-        assertEquals(new AuthenticatedPrincipal("p1", "i1", ViewScope.SELF), principal);
-        assertThrows(AuthenticationException.class, () -> AccessTokens.authentication((_, _) -> false, INSTALLATION_CLAIM).convert(token));
+        assertEquals(new TestPrincipal("p1", "i1"), principal);
+        assertThrows(AuthenticationException.class, () -> AccessTokens.authentication(INSTALLATION_CLAIM, (_, _) -> false, TestPrincipal::new).convert(token));
+
+        Object resolved = AccessTokens.authentication(jwt -> Optional.of(jwt.getSubject() + ":" + jwt.getClaimAsString(INSTALLATION_CLAIM)))
+                .convert(token).getPrincipal();
+        assertEquals("p1:i1", resolved);
+        assertThrows(AuthenticationException.class, () -> AccessTokens.authentication(_ -> Optional.empty()).convert(token));
     }
 
     @Test
@@ -104,11 +143,16 @@ class EntranceTest {
         assertTrue(InstallationKeys.verifies(publicKey, new byte[] {1}, signature));
         assertFalse(InstallationKeys.verifies(publicKey, new byte[] {2}, signature));
         assertFalse(InstallationKeys.verifies("not a key", new byte[] {1}, signature));
+        assertFalse(InstallationKeys.verifies(Base64.getEncoder().encodeToString(new byte[] {1, 2, 3}), new byte[] {1}, signature));
+        assertFalse(InstallationKeys.verifies(publicKey, new byte[] {1}, "not-base64!"));
+        assertThrows(NullPointerException.class, () -> InstallationKeys.verifies(null, new byte[] {1}, signature));
+        assertThrows(NullPointerException.class, () -> InstallationKeys.verifies(publicKey, null, signature));
+        assertThrows(NullPointerException.class, () -> InstallationKeys.verifies(publicKey, new byte[] {1}, null));
     }
 
     @Test
     void attemptsBeyondTheWindowAreRefused() {
-        AttemptLimiter limiter = new AttemptLimiter(Clock.fixed(START, ZoneOffset.UTC), 2, Duration.ofMinutes(1));
+        AttemptLimiter limiter = new AttemptLimiter(Clock.fixed(START, ZoneOffset.UTC), 2, Duration.ofMinutes(1), 100);
 
         assertTrue(limiter.tryAcquire("a"));
         assertTrue(limiter.tryAcquire("a"));

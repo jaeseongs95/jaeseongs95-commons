@@ -49,9 +49,17 @@ dependencies {
 
 Pin an exact version; do not use `-SNAPSHOT` or version ranges. Build this repository with `./gradlew build` (JDK 25 is downloaded by Gradle if missing).
 
+## Documentation
+
+See [docs/README.md](docs/README.md) for testing ([docs/TESTING.md](docs/TESTING.md)) and release procedures ([docs/RELEASING.md](docs/RELEASING.md)).
+
 ## Versioning
 
 All modules share one version and follow [Semantic Versioning](https://semver.org/). See [docs/RELEASING.md](docs/RELEASING.md).
+
+## Security
+
+To report a security vulnerability privately, see [SECURITY.md](SECURITY.md).
 
 ## Contributions
 

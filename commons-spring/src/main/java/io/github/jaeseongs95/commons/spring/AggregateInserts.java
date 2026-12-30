@@ -10,6 +10,10 @@ package io.github.jaeseongs95.commons.spring;
  * @param <T> the aggregate
  */
 public interface AggregateInserts<T> {
-    /** The INSERT of the row; a row with its key there already is a duplicate key. */
+    /**
+     * The INSERT of the row; a row with its key there already is a duplicate key.
+     *
+     * @param aggregate the new aggregate to insert
+     */
     void insertNew(T aggregate);
 }

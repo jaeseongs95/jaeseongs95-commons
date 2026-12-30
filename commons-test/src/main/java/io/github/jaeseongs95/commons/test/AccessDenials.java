@@ -19,8 +19,6 @@ import java.util.EnumSet;
 import java.util.List;
 import java.util.Set;
 
-import lombok.AccessLevel;
-import lombok.NoArgsConstructor;
 import org.junit.jupiter.api.Assumptions;
 
 /**
@@ -30,35 +28,68 @@ import org.junit.jupiter.api.Assumptions;
  * <p>Whether the denial holds is then asked of the file system itself: an account the denial does not stop (the superuser, an administrator with the backup right) reads on, and
  * the test ends with an assumption that says so instead of failing or passing without the case. The right is given back when the returned denial is closed.
  */
-@NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class AccessDenials {
+    private AccessDenials() {
+    }
+
     /** A right taken away; closing it gives the right back. */
     public interface Denial extends AutoCloseable {
         @Override
         void close() throws IOException;
     }
 
-    /** Takes the right to read {@code file} from its owner; ends the test (assumption) when the file can still be read. */
+    /**
+     * Takes the right to read {@code file} from its owner; ends the test (assumption) when the file can still be read.
+     *
+     * @param file the file whose read access is temporarily denied
+     * @return a handle that restores the original permissions when closed
+     * @throws IOException if permissions or access lists cannot be read or modified
+     */
     public static Denial denyRead(Path file) throws IOException {
-        Denial denial = deny(file, AclEntryPermission.READ_DATA);
-        if (Files.isReadable(file)) {
-            denial.close();
-            Assumptions.abort("this account reads a file whose read right was taken away (the superuser or an administrator): " + file);
-        }
-        return denial;
+        return verifyDenied(deny(file, AclEntryPermission.READ_DATA), () -> Files.isReadable(file),
+                "this account reads a file whose read right was taken away (the superuser or an administrator): " + file);
     }
 
-    /** Takes the right to list {@code folder} from its owner (its entries can still be reached by name); ends the test (assumption) when it can still be listed. */
+    /**
+     * Takes the right to list {@code folder} from its owner (its entries can still be reached by name); ends the test (assumption) when it can still be listed.
+     *
+     * @param folder the directory whose listing access is temporarily denied
+     * @return a handle that restores the original permissions when closed
+     * @throws IOException if permissions or access lists cannot be read or modified
+     */
     public static Denial denyListing(Path folder) throws IOException {
-        Denial denial = deny(folder, AclEntryPermission.LIST_DIRECTORY);
-        if (listable(folder)) {
-            denial.close();
-            Assumptions.abort("this account lists a folder whose listing right was taken away (the superuser or an administrator): " + folder);
-        }
-        return denial;
+        return verifyDenied(deny(folder, AclEntryPermission.LIST_DIRECTORY), () -> listable(folder),
+                "this account lists a folder whose listing right was taken away (the superuser or an administrator): " + folder);
     }
 
-    /** Whether the folder's entries can be read (a link to a folder is followed). */
+    @FunctionalInterface
+    interface AccessCheck {
+        boolean stillAllowed() throws IOException;
+    }
+
+    static Denial verifyDenied(Denial denial, AccessCheck check, String abortMessage) throws IOException {
+        try {
+            if (check.stillAllowed()) {
+                Assumptions.abort(abortMessage);
+            }
+            return denial;
+        } catch (Throwable failure) {
+            try {
+                denial.close();
+            } catch (Throwable cleanup) {
+                failure.addSuppressed(cleanup);
+            }
+            throw failure;
+        }
+    }
+
+    /**
+     * Whether the folder's entries can be read (a link to a folder is followed).
+     *
+     * @param folder the directory to attempt listing
+     * @return {@code true} if the directory can be listed, {@code false} if access is denied
+     * @throws IOException if opening or reading the directory fails for a reason other than access denial
+     */
     public static boolean listable(Path folder) throws IOException {
         try (DirectoryStream<Path> entries = Files.newDirectoryStream(folder)) {
             entries.forEach(_ -> { });

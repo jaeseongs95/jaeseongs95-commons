@@ -14,7 +14,11 @@ import jakarta.validation.constraints.Min;
  *     and watches another queue behind it in the database sets two.
  */
 public record GuardedWriteProperties(@Min(1) int permits) {
-    /** @throws IllegalArgumentException when {@code permits} is below one: no turn would ever be given */
+    /**
+     * Validates that at least one permit is configured.
+     *
+     * @throws IllegalArgumentException when {@code permits} is below one: no turn would ever be given
+     */
     public GuardedWriteProperties {
         if (permits < 1) {
             throw new IllegalArgumentException("permits must be at least 1: " + permits);

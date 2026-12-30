@@ -124,9 +124,7 @@ services:
       - ./init-sqlserver/setup:/mssql-server-setup-scripts.d:ro
     healthcheck:
       # Healthy once the test account logs in to its database, which the image makes after the server has started.
-      test:
-        - CMD-SHELL
-        - SQLCMDPASSWORD="$$(head -n 1 /run/secrets/sqlserver | tr -d '\r')" /opt/mssql-tools18/bin/sqlcmd -C -b -S 127.0.0.1 -U commons_test -d commons_test -Q 'SELECT 1' -o /dev/null
+      test: SQLCMDPASSWORD="$$(head -n 1 /run/secrets/sqlserver | tr -d '\r')" /opt/mssql-tools18/bin/sqlcmd -C -b -S 127.0.0.1 -U commons_test -d commons_test -Q 'SELECT 1' -o /dev/null
       interval: 5s
       timeout: 10s
       retries: 60
@@ -181,9 +179,7 @@ services:
       - ./init-mysql:/docker-entrypoint-initdb.d:ro
     healthcheck:
       # Healthy once the test account logs in over TCP: the image's first-start server listens on the socket only, so this passes after the init scripts are done.
-      test:
-        - CMD-SHELL
-        - MYSQL_PWD="$$(head -n 1 /run/secrets/test | tr -d '\r')" mysql -h 127.0.0.1 -u commons_test -e 'SELECT 1' -s
+      test: MYSQL_PWD="$$(head -n 1 /run/secrets/test | tr -d '\r')" mysql -h 127.0.0.1 -u commons_test -e 'SELECT 1' -s
       interval: 2s
       timeout: 5s
       retries: 60

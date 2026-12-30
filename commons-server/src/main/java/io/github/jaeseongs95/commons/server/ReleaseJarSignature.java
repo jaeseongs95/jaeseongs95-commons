@@ -9,18 +9,20 @@ import java.io.OutputStream;
 import java.nio.file.Path;
 import java.security.CodeSigner;
 import java.security.cert.CertificateEncodingException;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Enumeration;
+import java.util.HashSet;
+import java.util.List;
 import java.util.Locale;
+import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.jar.Attributes;
 import java.util.jar.JarEntry;
 import java.util.jar.JarFile;
 import java.util.jar.Manifest;
-import java.util.regex.Pattern;
 
-import lombok.AccessLevel;
-import lombok.NoArgsConstructor;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -28,16 +30,29 @@ import org.jspecify.annotations.Nullable;
  * entry is read to its end, which is when its digest is checked and its signers are known. The verifier alone accepts an unsigned or partly signed jar, so the signers are asked for
  * here: one certificate, the same, signs every entry. An update is taken only when that certificate is the one of the running release, so no fingerprint is built in.
  */
-@NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class ReleaseJarSignature {
-    /** The signature's own files, directly in META-INF (JAR File Specification, "Signed JAR File"). */
-    private static final Pattern SIGNATURE_FILE = Pattern.compile("META-INF/(MANIFEST\\.MF|[^/]*\\.(SF|DSA|RSA|EC)|SIG-[^/]*)");
+    private static final String META_INF = "META-INF/";
+
+    @FunctionalInterface
+    interface JarOpener {
+        JarFile open(Path jar, boolean verify) throws IOException;
+    }
+
+    private ReleaseJarSignature() {
+    }
 
     /**
+     * Reads and verifies the jar and returns the signing certificate if the jar is wholly signed by one certificate.
+     *
+     * @param jar the path to the jar file
      * @return the DER form of the one certificate that signed every entry; empty when no entry is signed
-     * @throws JarSignatureException NOT_SIGNED when some entries are unsigned, when entries differ in their signer or have more than one, or when one does not match its signature
+     * @throws JarSignatureException {@link JarSignatureException.Refusal#NOT_SIGNED} when some entries are unsigned, when entries differ in their signer or have more than one,
+     *     when duplicate entries, non-empty directory entries, or unmatched/extra signature metadata exist, or when an entry does not match its signature
+     * @throws IOException when the jar cannot be read
+     * @throws NullPointerException when {@code jar} is null
      */
     public static Optional<byte[]> signer(Path jar) throws IOException {
+        Objects.requireNonNull(jar, "jar");
         try (JarFile file = new JarFile(jar.toFile(), true)) {
             return signerOf(file);
         } catch (SecurityException altered) {
@@ -46,14 +61,27 @@ public final class ReleaseJarSignature {
     }
 
     /**
+     * Verifies that {@code jar} is wholly signed by {@code certificate} and declares {@code version} as its {@code Implementation-Version}.
      * The jar is opened once, so that the version is read from the same bytes whose signature was checked.
      *
+     * @param jar the path to the jar file
      * @param certificate the DER form of the certificate of the running release
-     * @throws JarSignatureException NOT_SIGNED for a jar that is not wholly signed by one certificate, OTHER_SIGNER when that certificate is another one
-     * @throws IOException when the jar is not the release of {@code version}, so that an older signed release served under a newer name is refused
+     * @param version the expected {@code Implementation-Version} manifest attribute
+     * @throws JarSignatureException {@link JarSignatureException.Refusal#NOT_SIGNED} for a jar that is not wholly signed by one certificate,
+     *     {@link JarSignatureException.Refusal#OTHER_SIGNER} when that certificate is another one
+     * @throws IOException when the jar cannot be read or is not the release of {@code version}, so that an older signed release served under a newer name is refused
+     * @throws NullPointerException when {@code jar}, {@code certificate}, or {@code version} is null
      */
     public static void verify(Path jar, byte[] certificate, String version) throws IOException {
-        try (JarFile file = new JarFile(jar.toFile(), true)) {
+        verify(jar, certificate, version, (path, verify) -> new JarFile(path.toFile(), verify));
+    }
+
+    static void verify(Path jar, byte[] certificate, String version, JarOpener opener) throws IOException {
+        Objects.requireNonNull(jar, "jar");
+        Objects.requireNonNull(certificate, "certificate");
+        Objects.requireNonNull(version, "version");
+        Objects.requireNonNull(opener, "opener");
+        try (JarFile file = opener.open(jar, true)) {
             // Held for the whole check: the JarFile keeps its manifest only softly and would read it from the file again.
             Manifest manifest = file.getManifest();
             byte[] found = signerOf(file).orElseThrow(() -> notSigned("The jar is not signed.", null));
@@ -72,12 +100,44 @@ public final class ReleaseJarSignature {
     /** {@link #signer} of a jar already opened with verification. */
     private static Optional<byte[]> signerOf(JarFile file) throws IOException {
         Enumeration<JarEntry> entries = file.entries();
+        Set<String> seen = new HashSet<>();
+        List<String> sfStems = new ArrayList<>();
+        List<String> blockStems = new ArrayList<>();
+        int manifestCount = 0;
         byte[] certificate = null;
         int unsigned = 0;
         while (entries.hasMoreElements()) {
             JarEntry entry = entries.nextElement();
-            if (entry.isDirectory() || SIGNATURE_FILE.matcher(entry.getName().toUpperCase(Locale.ROOT)).matches()) {
+            if (!seen.add(entry.getName())) {
+                throw notSigned("The jar contains a duplicate entry: " + entry.getName(), null);
+            }
+            if (entry.isDirectory()) {
+                try (InputStream in = file.getInputStream(entry)) {
+                    if (in.read() != -1) {
+                        throw notSigned("The directory entry " + entry.getName() + " contains data.", null);
+                    }
+                }
                 continue;
+            }
+            String metaChild = directMetaInfChild(entry.getName());
+            if (metaChild != null) {
+                if (metaChild.equals("MANIFEST.MF")) {
+                    manifestCount++;
+                    if (manifestCount > 1) {
+                        throw notSigned("The jar contains multiple manifest entries.", null);
+                    }
+                    continue;
+                }
+                String sfStem = signatureFileStem(metaChild);
+                if (sfStem != null) {
+                    sfStems.add(sfStem);
+                    continue;
+                }
+                String blockStem = signatureBlockStem(metaChild);
+                if (blockStem != null) {
+                    blockStems.add(blockStem);
+                    continue;
+                }
             }
             try (InputStream in = file.getInputStream(entry)) {
                 in.transferTo(OutputStream.nullOutputStream());
@@ -98,7 +158,41 @@ public final class ReleaseJarSignature {
         if (certificate != null && unsigned > 0) {
             throw notSigned(unsigned + " entries of the jar are not signed.", null);
         }
-        return Optional.ofNullable(certificate);
+        if (certificate == null) {
+            if (!sfStems.isEmpty() || !blockStems.isEmpty()) {
+                throw notSigned("The jar contains unverified signature metadata.", null);
+            }
+            return Optional.empty();
+        }
+        if (manifestCount != 1 || sfStems.size() != 1 || blockStems.size() != 1
+                || !sfStems.getFirst().equals(blockStems.getFirst())) {
+            throw notSigned("The jar contains unverified or unmatched signature metadata.", null);
+        }
+        return Optional.of(certificate);
+    }
+
+    private static @Nullable String directMetaInfChild(String entryName) {
+        String upper = entryName.toUpperCase(Locale.ROOT);
+        if (!upper.startsWith(META_INF)) {
+            return null;
+        }
+        String rest = upper.substring(META_INF.length());
+        return rest.indexOf('/') >= 0 ? null : rest;
+    }
+
+    private static @Nullable String signatureFileStem(String upperMetaChild) {
+        return upperMetaChild.endsWith(".SF") && upperMetaChild.length() > 3
+                ? upperMetaChild.substring(0, upperMetaChild.length() - 3) : null;
+    }
+
+    private static @Nullable String signatureBlockStem(String upperMetaChild) {
+        if (upperMetaChild.endsWith(".RSA") || upperMetaChild.endsWith(".DSA")) {
+            return upperMetaChild.length() > 4 ? upperMetaChild.substring(0, upperMetaChild.length() - 4) : null;
+        }
+        if (upperMetaChild.endsWith(".EC")) {
+            return upperMetaChild.length() > 3 ? upperMetaChild.substring(0, upperMetaChild.length() - 3) : null;
+        }
+        return null;
     }
 
     private static byte[] encoded(CodeSigner signer) throws IOException {

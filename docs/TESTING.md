@@ -1,6 +1,6 @@
 # Testing
 
-[한국어](TESTING.ko.md)
+[한국어](TESTING.ko.md) · [Documentation](README.md)
 
 Run every command from the repository root. On Windows use `.\gradlew.bat` instead of `./gradlew`.
 

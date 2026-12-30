@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.security.SecureRandom;
 import java.sql.Types;
@@ -18,11 +19,23 @@ import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.springframework.jdbc.core.SqlParameterValue;
 
+import io.github.jaeseongs95.commons.test.VeridgerCase;
+import io.github.jaeseongs95.commons.test.VeridgerKind;
+
 /** The value formats of {@link StoredValues}, with no database. */
+@VeridgerKind("UNIT")
 class StoredValuesTest {
-    private enum Color { RED }
+    private enum Color {
+        RED;
+
+        @Override
+        public String toString() {
+            return "crimson";
+        }
+    }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0016")
     void theParametersAreBoundAsTheColumnsHoldThem() {
         UUID id = UUID.fromString("123e4567-e89b-12d3-a456-426614174000");
 
@@ -30,7 +43,7 @@ class StoredValuesTest {
 
         SqlParameterValue name = (SqlParameterValue) bound[0];
         assertEquals(Types.VARCHAR, name.getSqlType());
-        assertEquals(Color.RED, name.getValue());
+        assertEquals("RED", name.getValue());
         assertArrayEquals(new Object[] {LocalDateTime.of(2026, 3, 4, 5, 6, 7, 89_000_000), id.toString(), null, 7}, java.util.Arrays.copyOfRange(bound, 1, 5));
     }
 
@@ -52,9 +65,18 @@ class StoredValuesTest {
     }
 
     @Test
-    void randomTextsAreAsLongAsTheirBytes() {
+    void randomTextsMatchExpectedCharsetAndRejectInvalidArguments() {
         SecureRandom random = new SecureRandom();
-        assertEquals(32, StoredValues.randomHex(random, 16).length());
-        assertEquals(22, StoredValues.randomBase64Url(random, 16).length());
+        String hex = StoredValues.randomHex(random, 16);
+        String b64 = StoredValues.randomBase64Url(random, 16);
+        assertTrue(hex.matches("^[0-9a-f]{32}$"), hex);
+        assertTrue(b64.matches("^[A-Za-z0-9_-]{22}$"), b64);
+
+        assertThrows(IllegalArgumentException.class, () -> StoredValues.randomHex(random, 0));
+        assertThrows(IllegalArgumentException.class, () -> StoredValues.randomHex(random, -4));
+        assertThrows(IllegalArgumentException.class, () -> StoredValues.randomHex(null, 16));
+        assertThrows(IllegalArgumentException.class, () -> StoredValues.randomBase64Url(random, 0));
+        assertThrows(IllegalArgumentException.class, () -> StoredValues.randomBase64Url(random, -1));
+        assertThrows(IllegalArgumentException.class, () -> StoredValues.randomBase64Url(null, 16));
     }
 }

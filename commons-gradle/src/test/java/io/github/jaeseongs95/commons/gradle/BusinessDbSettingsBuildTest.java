@@ -72,7 +72,10 @@ class BusinessDbSettingsBuildTest {
                     separateTest("exampleTest", "example")
                     migrationTestOnOtherProducts()
                 }
-                val shown = listOf("businessDbTest", "exampleTest", "dbmsMigrationTest").filter { it in tasks.names }.map { tasks.named<Test>(it).get() }
+                testSuites {
+                    part("businessDbTestPart1") { }
+                }
+                val shown = listOf("businessDbTest", "businessDbTestPart1", "exampleTest", "dbmsMigrationTest").filter { it in tasks.names }.map { tasks.named<Test>(it).get() }
                 tasks.register("show") {
                     val lines = shown.flatMap { task -> task.systemProperties.map { (name, value) -> "${task.name} $name=$value;" } }
                     doLast {
@@ -139,5 +142,24 @@ class BusinessDbSettingsBuildTest {
         BuildResult result = build.fails(":store:show", "-Pproduct.test.dbms=" + product);
 
         assertTrue(result.getOutput().contains(message), result.getOutput());
+    }
+
+    @Test
+    void aPartOfASuiteInheritsItsSuitesLane() {
+        String output = shown(":store:show", "-Pproduct.test.parts=true");
+
+        assertTrue(output.contains("businessDbTestPart1 product.test.businessDb.user=first_l2;"), output);
+    }
+
+    @Test
+    void aPartiallyConfiguredLaneFailsClosedInsteadOfFallingBackToLaneOne() {
+        BuildResult result = build.fails(
+                ":store:businessDbTest",
+                "-Pproduct.test.businessDb.url=jdbc:one",
+                "-Pproduct.test.businessDb.user=one",
+                "-Pproduct.test.businessDb.passwordFile=one.pw",
+                "-Pproduct.test.businessDb.lane2.url=jdbc:two");
+
+        assertTrue(result.getOutput().contains("missing -Pproduct.test.businessDb.lane2.user, -Pproduct.test.businessDb.lane2.passwordFile"), result.getOutput());
     }
 }

@@ -20,10 +20,10 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.UUID;
 import java.util.function.Consumer;
-
-import org.jspecify.annotations.NonNull;
+import org.jspecify.annotations.Nullable;
 
 /**
  * The heap ledger: every build that uses it reserves the heaps it will hold, and the live reservations together stay within one limit. It is used only where a computer
@@ -59,12 +59,32 @@ public final class HeapLedger {
     /** Names this process in the files it makes: its id and start time, so that a reused id is another process. */
     private final String processTag;
 
+    /**
+     * Creates a ledger backed by {@code folder}.
+     *
+     * @param folder the directory holding lock, ticket, and reservation files
+     * @param limitMiB the total heap limit in MiB shared across all builds using this ledger; must be positive
+     * @param maxWait the maximum time a request waits before failing; must not be negative
+     * @param poll how often a waiting request re-checks the folder; must be at least 1 millisecond
+     * @param log callback receiving progress lines while a request waits
+     * @throws NullPointerException if any object argument is {@code null}
+     * @throws IllegalArgumentException if {@code limitMiB <= 0}, {@code maxWait} is negative, or {@code poll} is shorter than 1 millisecond
+     */
     public HeapLedger(Path folder, long limitMiB, Duration maxWait, Duration poll, Consumer<String> log) {
-        this.folder = folder;
+        this.folder = Objects.requireNonNull(folder, "folder");
+        this.maxWait = Objects.requireNonNull(maxWait, "maxWait");
+        this.poll = Objects.requireNonNull(poll, "poll");
+        this.log = Objects.requireNonNull(log, "log");
+        if (limitMiB <= 0L) {
+            throw new IllegalArgumentException("limitMiB must be positive, not " + limitMiB);
+        }
+        if (maxWait.isNegative()) {
+            throw new IllegalArgumentException("maxWait must not be negative, not " + maxWait);
+        }
+        if (poll.compareTo(Duration.ofMillis(1)) < 0) {
+            throw new IllegalArgumentException("poll must be at least 1 ms, not " + poll);
+        }
         this.limitMiB = limitMiB;
-        this.maxWait = maxWait;
-        this.poll = poll;
-        this.log = log;
         ProcessHandle current = ProcessHandle.current();
         Instant started = current.info().startInstant().orElseThrow(() -> new IllegalStateException("The start time of this process is not known, so its reservations cannot be named"));
         this.processTag = current.pid() + "-" + started.getEpochSecond() + "-" + started.getNano();
@@ -72,7 +92,7 @@ public final class HeapLedger {
 
     /** One step done while this process holds the global lock. */
     @FunctionalInterface
-    private interface Step<T> {
+    private interface Step<T extends @Nullable Object> {
         T run() throws IOException;
     }
 
@@ -81,7 +101,7 @@ public final class HeapLedger {
      * and it is held for the whole of open, try-lock, step and close of the lock file, so no other thread of the JVM has a channel on that file meanwhile: closing this
      * one releases only this thread's lock. When another process holds the lock, the channel is closed and the try is repeated after a wait on the monitor, which gives it up meanwhile.
      */
-    private <T> T underGlobalLock(Step<T> step) throws IOException, InterruptedException {
+    private <T extends @Nullable Object> T underGlobalLock(Step<T> step) throws IOException, InterruptedException {
         Files.createDirectories(folder);
         Object monitor = monitor();
         while (true) {
@@ -118,7 +138,7 @@ public final class HeapLedger {
     }
 
     /** As {@link #underGlobalLock}, for a release that must happen whatever the caller's interrupt state is; the interrupt is kept for the caller. */
-    private void underGlobalLockUninterrupted(Step<Void> step, String what) {
+    private void underGlobalLockUninterrupted(Step<@Nullable Void> step, String what) {
         boolean interrupted = false;
         try {
             while (true) {
@@ -159,19 +179,51 @@ public final class HeapLedger {
                 return;
             }
             released = true;
+            IOException failure = null;
             if (channel.isOpen()) {
-                lock.release();
-                channel.close();
+                try {
+                    lock.release();
+                } catch (IOException e) {
+                    failure = e;
+                }
+                try {
+                    channel.close();
+                } catch (IOException e) {
+                    if (failure == null) {
+                        failure = e;
+                    } else {
+                        failure.addSuppressed(e);
+                    }
+                }
             }
-            Files.deleteIfExists(data);
-            Files.deleteIfExists(lockFile);
+            try {
+                Files.deleteIfExists(data);
+            } catch (IOException e) {
+                if (failure == null) {
+                    failure = e;
+                } else {
+                    failure.addSuppressed(e);
+                }
+            }
+            try {
+                Files.deleteIfExists(lockFile);
+            } catch (IOException e) {
+                if (failure == null) {
+                    failure = e;
+                } else {
+                    failure.addSuppressed(e);
+                }
+            }
+            if (failure != null) {
+                throw failure;
+            }
         }
     }
 
     /** One live reservation found in the ledger. */
     private record Entry(String owner, long mib, String group, long maximum) {
         @Override
-        public @NonNull String toString() {
+        public String toString() {
             return owner + " " + mib + " MiB";
         }
     }
@@ -186,10 +238,16 @@ public final class HeapLedger {
             this.mib = mib;
         }
 
+        /**
+         * Returns the amount of heap held by this reservation, in MiB.
+         *
+         * @return reserved heap in MiB
+         */
         public long mib() {
             return mib;
         }
 
+        /** Releases this reservation's lock and deletes its ledger files. */
         @Override
         public void close() {
             underGlobalLockUninterrupted(() -> {
@@ -216,7 +274,14 @@ public final class HeapLedger {
             this.daemon = daemon;
         }
 
-        /** An allocation of the admitted build: it does not queue behind other builds' admissions, and it must pass the safety check of the claims. */
+        /**
+         * Reserves heap for a task of this admitted build without queuing behind waiting builds, subject to the safety check.
+         *
+         * @param mib heap to reserve in MiB; must be positive and fit within the build's remaining maximum claim
+         * @return the held reservation
+         * @throws IllegalStateException if {@code mib} is not positive, exceeds the build's remaining claim, or the wait times out
+         * @throws InterruptedException if interrupted while waiting
+         */
         public Reservation reserveTest(long mib) throws InterruptedException {
             if (mib <= 0 || mib > maximum - daemonMiB) {
                 throw new IllegalStateException("Test reservation " + mib + " MiB exceeds the build's maximum claim " + maximum + " MiB");
@@ -224,6 +289,7 @@ public final class HeapLedger {
             return reserve(owner + " test", mib, group, maximum, false);
         }
 
+        /** Releases the build daemon's reservation. */
         @Override
         public void close() {
             daemon.close();
@@ -233,8 +299,21 @@ public final class HeapLedger {
     /**
      * Registers a build and its maximum claim; the build is admitted in its turn: it waits while the live reservations plus its daemon are over the limit or an older request
      * waits, and fails with the list of the holders after the maximum wait.
+     *
+     * @param owner a non-blank label identifying the build, without tab or line-break characters
+     * @param daemonMiB the daemon's heap in MiB; must be positive
+     * @param maximumMiB the build's maximum total claim in MiB; must be at least {@code daemonMiB} and at most the ledger limit
+     * @return the build's admitted reservation
+     * @throws NullPointerException if {@code owner} is {@code null}
+     * @throws IllegalArgumentException if {@code owner} is blank or contains tab, carriage return, or newline characters
+     * @throws IllegalStateException if the claim cannot fit in the ledger limit or the wait times out
+     * @throws InterruptedException if interrupted while waiting
      */
     public BuildReservation registerBuild(String owner, long daemonMiB, long maximumMiB) throws InterruptedException {
+        Objects.requireNonNull(owner, "owner");
+        if (owner.isBlank() || owner.indexOf('\t') >= 0 || owner.indexOf('\r') >= 0 || owner.indexOf('\n') >= 0) {
+            throw new IllegalArgumentException("owner must be non-blank and contain no tab or line-break characters");
+        }
         if (daemonMiB <= 0 || maximumMiB < daemonMiB || maximumMiB > limitMiB) {
             throw new IllegalStateException("Build claim " + maximumMiB + " MiB with daemon " + daemonMiB + " MiB cannot fit in " + limitMiB + " MiB");
         }
@@ -246,7 +325,8 @@ public final class HeapLedger {
         if (mib <= 0 || mib > limitMiB) {
             throw new IllegalStateException("The reservation of " + owner + " is " + mib + " MiB, over the limit of " + limitMiB + " MiB on its own");
         }
-        long deadline = System.nanoTime() + maxWait.toNanos();
+        long start = System.nanoTime();
+        long maxWaitNanos = saturateNanos(maxWait);
         long loggedAt = Long.MIN_VALUE;
         Held ticket = queued ? takeTicket(owner) : null;
         try {
@@ -257,7 +337,7 @@ public final class HeapLedger {
                     return reservation;
                 }
                 long now = System.nanoTime();
-                if (now - deadline >= 0) {
+                if (now - start >= maxWaitNanos) {
                     throw new IllegalStateException(owner + " waited " + maxWait.toMinutes() + " minutes for " + mib + " MiB of heap and the builds of this ledger hold " + sum(live)
                             + " MiB of " + limitMiB + " MiB: " + live);
                 }
@@ -275,6 +355,14 @@ public final class HeapLedger {
                     return null;
                 }, "The release of the heap ticket " + ticket.data);
             }
+        }
+    }
+
+    private static long saturateNanos(Duration duration) {
+        try {
+            return duration.toNanos();
+        } catch (ArithmeticException overflow) {
+            return Long.MAX_VALUE;
         }
     }
 
@@ -296,7 +384,7 @@ public final class HeapLedger {
         }
     }
 
-    private Reservation tryReserve(String owner, long mib, String group, long maximum, Held ticket, List<Entry> liveOut) throws InterruptedException {
+    private @Nullable Reservation tryReserve(String owner, long mib, String group, long maximum, @Nullable Held ticket, List<Entry> liveOut) throws InterruptedException {
         try {
             return underGlobalLock(() -> {
                 liveOut.addAll(liveReservations());
@@ -353,6 +441,10 @@ public final class HeapLedger {
             }
             try {
                 Files.deleteIfExists(lockFile);
+            } catch (IOException cleanup) {
+                failure.addSuppressed(cleanup);
+            }
+            try {
                 Files.deleteIfExists(data);
             } catch (IOException cleanup) {
                 failure.addSuppressed(cleanup);
@@ -419,7 +511,16 @@ public final class HeapLedger {
         if (fields.length != 4) {
             throw new IOException("Invalid heap reservation " + file);
         }
-        return new Entry(fields[1], Long.parseLong(fields[0]), fields[2], Long.parseLong(fields[3]));
+        try {
+            long mib = Long.parseLong(fields[0]);
+            long maximum = Long.parseLong(fields[3]);
+            if (mib <= 0L || maximum < mib) {
+                throw new IOException("Invalid heap reservation " + file);
+            }
+            return new Entry(fields[1], mib, fields[2], maximum);
+        } catch (NumberFormatException e) {
+            throw new IOException("Invalid heap reservation " + file, e);
+        }
     }
 
     private static long sequenceOf(Path ticket) throws IOException {
@@ -449,10 +550,14 @@ public final class HeapLedger {
      * for available, finishes and gives its heap back, and so on until none is left. A request is granted only into a safe state.
      */
     private boolean safe(List<Entry> live) {
-        long available = limitMiB - sum(live);
-        if (available < 0) {
-            return false;
+        long total = 0L;
+        for (Entry entry : live) {
+            if (entry.mib() <= 0L || entry.maximum() < entry.mib() || entry.mib() > limitMiB - total) {
+                return false;
+            }
+            total += entry.mib();
         }
+        long available = limitMiB - total;
         Map<String, Long> allocations = new HashMap<>();
         Map<String, Long> maxima = new HashMap<>();
         for (Entry entry : live) {
@@ -481,6 +586,14 @@ public final class HeapLedger {
     }
 
     private static long sum(List<Entry> live) {
-        return live.stream().mapToLong(Entry::mib).sum();
+        long total = 0L;
+        for (Entry entry : live) {
+            long mib = entry.mib();
+            if (mib > Long.MAX_VALUE - total) {
+                return Long.MAX_VALUE;
+            }
+            total += mib;
+        }
+        return total;
     }
 }

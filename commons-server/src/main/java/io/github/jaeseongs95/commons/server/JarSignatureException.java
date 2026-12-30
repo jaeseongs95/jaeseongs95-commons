@@ -21,18 +21,37 @@ public class JarSignatureException extends IOException {
         OTHER_SIGNER
     }
 
+    /** Structured reason why the jar was refused. */
     private final Refusal refusal;
 
+    /**
+     * Creates a signature refusal exception without a cause.
+     *
+     * @param refusal the structured refusal reason
+     * @param message detail message describing the failure
+     */
     public JarSignatureException(Refusal refusal, String message) {
         super(message);
         this.refusal = refusal;
     }
 
+    /**
+     * Creates a signature refusal exception with an optional cause.
+     *
+     * @param refusal the structured refusal reason
+     * @param message detail message describing the failure
+     * @param cause   optional underlying cause
+     */
     public JarSignatureException(Refusal refusal, String message, @Nullable Throwable cause) {
         super(message, cause);
         this.refusal = refusal;
     }
 
+    /**
+     * Returns the structured refusal reason.
+     *
+     * @return the refusal category
+     */
     public Refusal refusal() {
         return refusal;
     }

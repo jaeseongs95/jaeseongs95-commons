@@ -48,13 +48,16 @@ public final class CaseSensitivity {
     }
 
     /**
-     * A name as a file system that takes two cases of a letter for one keys it. Two names are one where each character has the same simple upper case
+     * Returns a name as a file system that takes two cases of a letter for one keys it. Two names are one where each character has the same simple upper case
      * ({@link Character#toUpperCase(int)}), one character for one: that is how NTFS compares names (its table maps each character to one upper-case character). The key writes
      * each class with its lower-case member where that member's upper case leads back to the class ({@code K} and {@code k} are {@code k}), so a key reads as lower-case
      * text; a character whose lower case belongs to another class stays its upper case. That keeps apart what a lower-case fold joins: the Kelvin sign (U+212A)
      * is upper case already and its lower case {@code k} is the class of {@code K}, so it stays the sign, and {@code K.txt} with the sign and {@code k.txt} are two names, as
      * NTFS has them. A file system that folds by the Unicode case-folding rules (a case-insensitive APFS volume) takes such a pair for one name; the key then holds two where the
      * file system has one, which such a check reads as two places: a change it refuses or counts, never one it lets pass unseen.
+     *
+     * @param name the path or file name text to fold
+     * @return the case-folded key
      */
     public static String folded(String name) {
         StringBuilder key = new StringBuilder(name.length());
@@ -91,8 +94,11 @@ public final class CaseSensitivity {
     }
 
     /**
-     * What the file system of the location does with the case of names. The location may be a folder, a file, or a path that does not exist yet: the nearest existing folder at
+     * Probes what the file system of {@code location} does with the case of names. The location may be a folder, a file, or a path that does not exist yet: the nearest existing folder at
      * or above it is the one asked.
+     *
+     * @param location the path whose file system case rule is probed
+     * @return the case-sensitivity {@link Verdict}
      */
     public Verdict probe(Path location) {
         return probeRemembered(location, rememberedFolders, folderProbe);
@@ -122,7 +128,12 @@ public final class CaseSensitivity {
         return verdict;
     }
 
-    /** Whether names that differ by case are different entries there; {@code false} when that is not known, which is the strict answer for "are these two the same". */
+    /**
+     * Returns whether names that differ by case are different entries at {@code location}; {@code false} when that is not known, which is the strict answer for "are these two the same".
+     *
+     * @param location the path to check
+     * @return {@code true} only when the probe definitively reports {@link Verdict#SENSITIVE}
+     */
     public boolean distinguishesCase(Path location) {
         return probe(location) == Verdict.SENSITIVE;
     }
@@ -164,7 +175,7 @@ public final class CaseSensitivity {
         FileStore store = storeOf(folder);
         FileStore other = storeOf(candidate);
         if (store == null || other == null) {
-            return store == other;
+            return false;
         }
         // The keys of the stores already found: a second lookup of the same paths could fail between the two and give no store.
         return store.equals(other) || keyOf(store).equals(keyOf(other));

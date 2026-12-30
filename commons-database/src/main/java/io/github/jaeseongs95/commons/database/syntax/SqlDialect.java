@@ -15,14 +15,35 @@ import org.springframework.data.jdbc.core.dialect.JdbcDialect;
  */
 public interface SqlDialect extends JdbcDialect {
     /** The parts of a {@code TIMESTAMP} column that {@link #timeField} takes out. */
-    enum TimeField { YEAR, MONTH, DAY, HOUR, MINUTE }
+    enum TimeField {
+        /** Calendar year. */
+        YEAR,
+        /** Month of year (1-12). */
+        MONTH,
+        /** Day of month (1-31). */
+        DAY,
+        /** Hour of day (0-23). */
+        HOUR,
+        /** Minute of hour (0-59). */
+        MINUTE
+    }
 
-    /** The clause that limits the rows of a query to {@code parameter}, a JDBC placeholder or a whole number's digits (never a value from a caller). ANSI: {@code FETCH FIRST n ROWS ONLY}. */
+    /**
+     * The clause that limits the rows of a query to {@code parameter}, a JDBC placeholder or a whole number's digits (never a value from a caller). ANSI: {@code FETCH FIRST n ROWS ONLY}.
+     *
+     * @param parameter a JDBC placeholder or integer literal for the row limit
+     * @return the row-limit SQL clause
+     */
     default @Untainted String rowLimit(@Untainted String parameter) {
         return "FETCH FIRST " + parameter + " ROWS ONLY";
     }
 
-    /** The clause that skips {@code parameter} rows, placed before {@link #rowLimit}. ANSI: {@code OFFSET n ROWS}. */
+    /**
+     * The clause that skips {@code parameter} rows, placed before {@link #rowLimit}. ANSI: {@code OFFSET n ROWS}.
+     *
+     * @param parameter a JDBC placeholder or integer literal for the row offset
+     * @return the row-offset SQL clause
+     */
     default @Untainted String rowOffset(@Untainted String parameter) {
         return "OFFSET " + parameter + " ROWS";
     }
@@ -30,20 +51,54 @@ public interface SqlDialect extends JdbcDialect {
     /**
      * The clause that skips {@code offset} rows and reads at most {@code limit}; each is a named placeholder or a whole number's digits, not a positional {@code ?}: the products
      * write the two in different orders (ANSI the offset, then the limit; MySQL and MariaDB the limit first), so the order of positional parameters would differ with the product.
+     *
+     * @param limit named placeholder or integer literal for the row limit
+     * @param offset named placeholder or integer literal for the row offset
+     * @return the combined offset/limit SQL clause
+     * @throws IllegalArgumentException if {@code limit} or {@code offset} is {@code null} or positional {@code "?"}
      */
     default @Untainted String rowLimitOffset(@Untainted String limit, @Untainted String offset) {
+        rejectPositional(limit, offset);
         return rowOffset(offset) + " " + rowLimit(limit);
+    }
+
+    /**
+     * Rejects positional {@code "?"} placeholders (or {@code null}) in {@link #rowLimitOffset(String, String)}.
+     *
+     * @param limit the limit placeholder or literal
+     * @param offset the offset placeholder or literal
+     * @throws IllegalArgumentException if either argument is {@code null} or {@code "?"}
+     */
+    static void rejectPositional(String limit, String offset) {
+        if (limit == null || offset == null) {
+            throw new IllegalArgumentException("limit and offset must not be null.");
+        }
+        if ("?".equals(limit.strip()) || "?".equals(offset.strip())) {
+            throw new IllegalArgumentException(
+                    "rowLimitOffset does not accept positional '?' placeholders because parameter order differs across dialects; use named placeholders or integer literals.");
+        }
     }
 
     /**
      * A query of one table whose rows stay locked for writing until the transaction ends; all arguments are fixed SQL, {@code rest} is the {@code WHERE} clause and, when more than one row
      * is read, the {@code ORDER BY} that gives the order of the locks. ANSI: {@code FOR UPDATE} after the query.
+     *
+     * @param columns the fixed SQL projection list
+     * @param table the fixed SQL table name
+     * @param rest the fixed SQL {@code WHERE} and optional {@code ORDER BY} clauses
+     * @return the row-locking {@code SELECT} SQL statement
      */
     default @Untainted String lockedSelect(@Untainted String columns, @Untainted String table, @Untainted String rest) {
         return "SELECT " + columns + " FROM " + table + " " + rest + " FOR UPDATE";
     }
 
-    /** The expression of one part of a {@code TIMESTAMP} column, a whole number; the column is fixed SQL. ANSI: {@code EXTRACT(part FROM column)}. */
+    /**
+     * The expression of one part of a {@code TIMESTAMP} column, a whole number; the column is fixed SQL. ANSI: {@code EXTRACT(part FROM column)}.
+     *
+     * @param field the timestamp field to extract
+     * @param column the fixed SQL timestamp column expression
+     * @return the SQL extraction expression
+     */
     default @Untainted String timeField(TimeField field, @Untainted String column) {
         @Untainted String part = switch (field) {
             case YEAR -> "YEAR";
@@ -73,24 +128,40 @@ public interface SqlDialect extends JdbcDialect {
      *
      * <p>The result is the database's, not the schema's character set, except on MariaDB and MySQL where the cast takes the connection's character set
      * ({@link #schemaCharsetProbe}).
+     *
+     * @return the two-parameter SQL encoding probe query
      */
     String encodingProbe();
 
-    /** Whether the count of {@link #encodingProbe()} is the number of code points of the text. */
+    /**
+     * Whether the count of {@link #encodingProbe()} is the number of code points of the text.
+     *
+     * @return {@code true} if the probe count measures Unicode code points
+     */
     boolean countsCodePoints();
 
-    /** A query of one column, the local time of the database's clock; empty where the answer would not be the database's own. */
+    /**
+     * A query of one column, the local time of the database's clock; empty where the answer would not be the database's own.
+     *
+     * @return the database time probe query, or empty
+     */
     Optional<String> databaseTimeProbe();
 
     /**
      * A query of one column, the page size in bytes of the database, for the check before the migrations that the database can hold the keys of the tables; empty where the
      * product's keys do not depend on it.
+     *
+     * @return the page-size probe query, or empty
      */
     default Optional<String> pageSizeProbe() {
         return Optional.empty();
     }
 
-    /** A query of the character sets of the schema and the server and the database's own verdict (MariaDB, MySQL); empty where the encoding probe is the whole check. */
+    /**
+     * A query of the character sets of the schema and the server and the database's own verdict (MariaDB, MySQL); empty where the encoding probe is the whole check.
+     *
+     * @return the schema character set probe query, or empty
+     */
     default Optional<String> schemaCharsetProbe() {
         return Optional.empty();
     }

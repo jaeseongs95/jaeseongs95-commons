@@ -25,6 +25,9 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
 @Configuration(proxyBeanMethods = false)
 @EnableTransactionManagement(proxyTargetClass = true)
 public class DatabaseTransactionConfiguration {
+    /** Creates the transaction configuration. */
+    public DatabaseTransactionConfiguration() {
+    }
     /**
      * The settings of the application ({@code spring.transaction.default-timeout}, {@code spring.transaction.rollback-on-commit-failure}) reach this manager the way Boot gives them to its own:
      * through {@link TransactionManagerCustomizers}. A context that has none (no Boot) leaves Spring's defaults.

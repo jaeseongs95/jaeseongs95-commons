@@ -6,6 +6,8 @@ package io.github.jaeseongs95.commons.crypto;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -15,6 +17,7 @@ import java.nio.channels.FileChannel;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.FileSystem;
 import java.nio.file.Files;
+import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.nio.file.attribute.DosFileAttributeView;
@@ -70,7 +73,11 @@ class SegmentFilesTest {
 
     @Test
     void aFileThatIsNotThereIsACorruptedFile() {
-        assertCorrupted("file-missing", () -> SegmentFiles.open(work.resolve("missing"), StandardOpenOption.READ).close());
+        SegmentException failure = assertThrows(SegmentException.class, () -> SegmentFiles.open(work.resolve("missing"), StandardOpenOption.READ).close());
+        assertEquals(SegmentFailure.CORRUPTED, failure.failure());
+        assertEquals("file-missing", failure.reason());
+        assertEquals("CORRUPTED: file-missing", failure.getMessage());
+        assertInstanceOf(NoSuchFileException.class, failure.getCause());
     }
 
     @Test
@@ -115,9 +122,9 @@ class SegmentFilesTest {
         for (SegmentException failure : Arrays.asList(assertThrows(SegmentException.class, () -> cipher.seal(wrongSize, STORAGE_KEY, 0, false, new byte[1])),
                 assertThrows(SegmentException.class, () -> cipher.open(wrongSize, STORAGE_KEY, 0, false, body)))) {
             assertEquals(SegmentFailure.CIPHER_FAILED, failure.failure());
-            assertEquals(null, failure.reason());
+            assertNull(failure.reason());
             assertEquals("CIPHER_FAILED", failure.getMessage());
-            assertTrue(failure.getCause() instanceof java.security.InvalidKeyException, String.valueOf(failure.getCause()));
+            assertInstanceOf(java.security.InvalidKeyException.class, failure.getCause());
         }
     }
 
@@ -143,6 +150,52 @@ class SegmentFilesTest {
             assertTrue(dos.readAttributes().isReadOnly());
             SegmentFiles.makeWritable(file);
             assertFalse(dos.readAttributes().isReadOnly());
+        }
+    }
+
+    @Test
+    void readSegmentHandlesMaxPlainBytesAndLongMaxPositionWithoutOverflow() throws IOException {
+        int smallest = SegmentCipher.IV_BYTES + SegmentCipher.TAG_BYTES;
+        byte[] segment = ByteBuffer.allocate(SegmentCipher.LENGTH_BYTES + smallest + 4).putInt(smallest + 4).array();
+        Path file = Files.write(work.resolve("overflow-check"), segment);
+        try (FileChannel channel = SegmentFiles.open(file, StandardOpenOption.READ)) {
+            assertEquals(smallest + 4, SegmentFiles.readSegment(channel, 0, channel.size(), Integer.MAX_VALUE).length);
+            assertCorrupted("segment-boundary", () -> SegmentFiles.readSegment(channel, Long.MAX_VALUE - 1, Long.MAX_VALUE, MOST));
+        }
+    }
+
+    @Test
+    void negativeArgumentsAreRefusedWithIllegalArgumentException() throws IOException {
+        Path file = Files.write(work.resolve("neg"), new byte[16]);
+        try (FileChannel channel = SegmentFiles.open(file, StandardOpenOption.READ, StandardOpenOption.WRITE)) {
+            assertThrows(IllegalArgumentException.class, () -> SegmentFiles.write(channel, -1, new byte[1]));
+            assertThrows(IllegalArgumentException.class, () -> SegmentFiles.readFully(channel, -1, 1));
+            assertThrows(IllegalArgumentException.class, () -> SegmentFiles.readFully(channel, 0, -1));
+            assertThrows(IllegalArgumentException.class, () -> SegmentFiles.readSegment(channel, -1, 16, MOST));
+            assertThrows(IllegalArgumentException.class, () -> SegmentFiles.readSegment(channel, 0, -1, MOST));
+            assertThrows(IllegalArgumentException.class, () -> SegmentFiles.readSegment(channel, 0, 16, -1));
+        }
+    }
+
+    @Test
+    void makeReadOnlyAndMakeWritableRefuseSymbolicLinksDirectoriesAndUnsupportedStores() throws IOException {
+        try (FileSystem posixFs = Jimfs.newFileSystem(Configuration.unix().toBuilder().setAttributeViews("basic", "owner", "posix").build())) {
+            Path target = Files.createFile(posixFs.getPath("/target"));
+            Files.setPosixFilePermissions(target, PosixFilePermissions.fromString("rw-r--r--"));
+            Path link = Files.createSymbolicLink(posixFs.getPath("/link"), target);
+            Path dir = Files.createDirectory(posixFs.getPath("/dir"));
+
+            assertThrows(IOException.class, () -> SegmentFiles.makeReadOnly(link));
+            assertThrows(IOException.class, () -> SegmentFiles.makeWritable(link));
+            assertEquals("rw-r--r--", PosixFilePermissions.toString(Files.getPosixFilePermissions(target)), "symlink target permissions must not be changed");
+
+            assertThrows(IOException.class, () -> SegmentFiles.makeReadOnly(dir));
+            assertThrows(IOException.class, () -> SegmentFiles.makeWritable(dir));
+        }
+        try (FileSystem basicOnly = Jimfs.newFileSystem(Configuration.unix())) {
+            Path file = Files.createFile(basicOnly.getPath("/plain"));
+            assertThrows(IOException.class, () -> SegmentFiles.makeReadOnly(file));
+            assertThrows(IOException.class, () -> SegmentFiles.makeWritable(file));
         }
     }
 }

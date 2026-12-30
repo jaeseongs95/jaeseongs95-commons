@@ -24,6 +24,10 @@ public abstract class BusinessDbPlugin implements Plugin<Project> {
     /** The JUnit tag of the test that runs the migrations on another database product; only the task {@code dbmsMigrationTest} runs it ({@link BusinessDbTests#migrationTestOnOtherProducts}). */
     static final String DBMS_TAG = "dbms-migration";
 
+    /** Creates the plugin; instantiated by Gradle. */
+    public BusinessDbPlugin() {
+    }
+
     @Override
     public void apply(Project project) {
         project.getPluginManager().apply(JavaConventionsPlugin.class);
@@ -52,7 +56,10 @@ public abstract class BusinessDbPlugin implements Plugin<Project> {
      */
     private static TaskProvider<Sync> drivers(Project project) {
         DependencyHandler dependencies = project.getDependencies();
-        var declared = project.getConfigurations().dependencyScope("businessDbDrivers");
+        var declared = project.getConfigurations().register("businessDbDrivers", configuration -> {
+            configuration.setCanBeResolved(false);
+            configuration.setCanBeConsumed(false);
+        });
         ConsumerSettings settings = new ConsumerSettings(project.getProviders());
         for (String bom : settings.list("java.platforms", List.of("spring-boot-bom"))) {
             dependencies.add(declared.getName(), dependencies.platform(JavaConventionsPlugin.library(JavaConventionsPlugin.catalog(project), bom)));
@@ -60,7 +67,11 @@ public abstract class BusinessDbPlugin implements Plugin<Project> {
         ModuleDependency driver = project.getDependencyFactory().create(settings.property("test.businessDb.default.driver").getOrElse("org.postgresql:postgresql"));
         driver.setTransitive(false);
         dependencies.add(declared.getName(), driver);
-        var files = project.getConfigurations().resolvable("businessDbDriverFiles", configuration -> configuration.extendsFrom(declared.get()));
+        var files = project.getConfigurations().register("businessDbDriverFiles", configuration -> {
+            configuration.setCanBeResolved(true);
+            configuration.setCanBeConsumed(false);
+            configuration.extendsFrom(declared.get());
+        });
         return project.getTasks().register("copyBusinessDbDrivers", Sync.class, copy -> {
             copy.setDescription("Copies the JDBC driver of the database the business-db tests run on into one folder, the driver path of those tests.");
             copy.from(files);

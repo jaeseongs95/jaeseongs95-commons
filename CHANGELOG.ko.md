@@ -6,13 +6,76 @@
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-30
+
+### 보안 강화
+
+- `commons-database`: 지원하는 모든 DB 제품에 대해 JDBC URL 검증, 제품별 연결 옵션 허용 목록, 자격 증명 마스킹 및 전송 보안 정책 강제를 강화했습니다.
+- `commons-files`: 디렉터리 순회 시 심볼릭 링크·재분석 지점을 포함한 비일반 디렉터리 항목으로 진입하지 않도록 경계를 강화했습니다.
+- `commons-crypto`: 비밀 봉인의 추가 인증 데이터(AAD) 경계 검증, AES-256 키·IV 길이 검증, 키 읽기 처리 및 링크 비추적 파일 권한 변경을 강화했습니다.
+- `commons-process`: 비공개 임시 폴더·파일 권한 검증, 프로세스 시작 시각 비교 및 대소문자를 구분하지 않는 플랫폼의 환경 변수 처리를 강화했습니다.
+- `commons-spring`: 메시지 카탈로그 로캘 처리에 엄격한 언어 코드 검증, 유계 캐싱 및 정규화 전 자릿수·스케일 상한 검사를 적용했습니다.
+- `commons-server`: 서명 JAR의 아카이브 엔트리 검증, 단조 시계 기반 시도 제한기 퇴거 및 본문 버퍼링 전 HTTP 요청 프레이밍·Content-Type 검증을 강화했습니다.
+- `commons-gradle`: 격리 테스트 폴더의 상위~리프 전 구간 경로 검증, JAR 서명 인자 검증, 서명 JAR 검증, 컴파일 경고·관리 버전 검사를 강화했으며, 릴리즈 워크플로에서 빌드와 패키지 발행 권한 경계를 분리하고 스테이징 산출물 허용 목록 검증을 적용했습니다.
+- `commons-test`: Windows 정션 픽스처 생성과 PostgreSQL 시험 테이블 정리의 식별자 처리를 강화했습니다.
+- `0.1.x` 사용자는 `0.2.0` 이상 버전으로 업그레이드할 것을 권장합니다.
+
+### 제거
+
+- `commons-gradle`: Sonar 배선 기능(`io.github.jaeseongs95.commons.sonar-wiring`, `SonarWiringPlugin`, `BuildLogicCoverageCheck`, `CheckBuildLogicCoverageTask`, `ModuleOutputs.TEST_CLASSES`, `ModuleOutputs.classes(...)`)과 LGPL-3.0 Sonar 의존성을 제거했습니다.
+- `commons-test`: `PowerShellSession`과 관련 JUnit 런처 세션 리스너를 제거했습니다.
+- `commons-crypto`: `LocalPrivateStorage`에서 특정 제품 전용 설치 수명주기 API(`LifecycleCheck`, `LifecycleObjects`, `lifecycleObjects(...)`, 실행 기록 도우미)를 제거했습니다.
+- `commons-server`: 특정 제품 전용 프린시펄·범위 타입(`ViewScope`, `AuthenticatedPrincipal`, `ActivePrincipals`)을 제거했습니다.
+
+### 바뀜
+
+- `commons-database`:
+  - `@NullMarked` 아래 `ContentColumnCodec`, `EncryptedRecords.open`/`columns`, `StoredValues.bind`, `TransactionMemo.get`, `DatabaseException.reasonOf`, `Utf8Size.Validator`, `SqlMerge`(`set`, `insertOnly`, `upsert`, `insertIfAbsent`, `updateParams`, `insertParams`)의 JSpecify `@Nullable` 계약을 정렬했고, `ColumnTypes`, `DdlSyntax`, `ConnectedDialect` 전반에 `@Untainted`를 적용했습니다.
+  - 바인딩 기반 메타데이터 조회를 위해 매개변수화된 `DdlSyntax.columnDefaultsQuery()` 및 `DdlSyntax.identityNextValueQuery()` 오버로드를 추가했습니다.
+  - `SqlMerge`와 `SqlStatement.orGroup`이 빈 식별자, 빈 키/값 목록, 음수 개수를 거부하며, `SqlDialect.rowLimitOffset`이 위치 매개변수(`?`)를 거부하고, `StoredValues.bind`가 `Enum`을 `Enum.name()`으로 바인딩합니다.
+- `commons-json`:
+  - `CanonicalJson.integrityToken(JsonNode, ...)`을 범용 `CanonicalJson.hmacSha256(ObjectNode, ..., String... excludedFields)`로 대체했습니다(이행: `ObjectNode`를 전달하고 제외할 필드명을 명시적으로 넘기세요).
+  - `StrictJson`이 `DateTime` 타입의 암묵적 형변환도 거부하도록 강화했습니다.
+- `commons-files`:
+  - `BoundedText.fitting`/`ending`이 음수 `max`를 거부하고 `max == 0`에 `""`를 반환하며, `ResolvedWritePaths`가 내부 후보 키 집합을 깊은 복사하고, `PhysicalPathResolver.resolveCanonicalKey` 매개변수에 `@Nullable Path`를 표시했습니다.
+  - `slf4j-api` 런타임 의존성을 제거했습니다(`FileLocks`는 `System.Logger` 사용).
+- `commons-crypto`:
+  - `SecretSealException.code()`(`String`)를 열거형 `SecretSealFailure`(`SECRET_KEY_UNAVAILABLE`, `SECRET_UNREADABLE`)를 반환하는 `SecretSealException.failure()`로 변경했습니다.
+  - `SecretName`, `LocalFileSealer` `aadPrefix`, 추가 인증 데이터 항목이 `null`과 NUL 문자를 거부하며, `SegmentCipher`가 32바이트 AES-256 키를 강제하고 프레임 오버헤드보다 작은 `plainLength` 입력을 거부합니다.
+- `commons-process`:
+  - 정책 상한을 소비자가 주입하도록 인자화했습니다: `ProcessTree.KILL_GRACE`, `StreamOutput.HEAD_BYTES`/`TAIL_BYTES`, `ToolProcess` 고정 제한 시간을 제거하고 `ProcessTree.kill(Duration, ...)`, `ToolProcess.run(..., Duration killGrace)`, `ToolProcess.startStdio(..., Duration killGrace)`, `ProcessOutput.of(..., int headBytes, int tailBytes, ...)`에서 명시적 인자를 받도록 변경했습니다.
+  - `ProcessWatch`가 `AutoCloseable`을 구현하고 원시 문자열 사유 상수를 `ProcessWatch.EndReason`·`ProcessWatch.BindFailed.Reason` 열거형으로 대체했습니다.
+  - `ToolProcess.Finished.output`을 비-null 방어 복사로 변경하고, `ProcessOutput.Kept`가 비-null 배열과 총량 일관성을 검증하며, `EnvironmentNames.ignoresCase`가 `null` 반환 조회 함수를 허용합니다.
+  - `commons-base` 의존성을 `api`에서 `implementation`으로 낮추고 로깅을 `System.Logger`로 통일해 `slf4j-api` 의존성을 제거했습니다.
+- `commons-spring`:
+  - `UtcTimestampColumns.instant`가 `@Nullable Instant`를 반환하고, `NoUrlPassword.Check.isValid`와 `AbsolutePath.Check.isValid` 매개변수에 `@Nullable`을 표시했습니다.
+  - `UtcTimestampConversions`에 `@AutoConfiguration(before = DataJdbcRepositoriesAutoConfiguration.class)`를 선언했습니다.
+- `commons-server`:
+  - `AttemptLimiter` 생성자가 `maxKeys` 상한을 명시적으로 받고 양수 `allowed`·`window`를 검증합니다.
+  - `AccessTokens.decoder`가 `SignatureAlgorithm`(및 선택적 분리 `issuer`/`audience`)을 받도록 변경했고, `AccessTokens.authentication`을 범용 해석기·팩터리 콜백으로 일반화했습니다.
+  - `HeaderTimeoutHttpClient`가 JDK 25 `HttpClient` 생명주기 메서드(`close`, `shutdown`, `shutdownNow`, `awaitTermination`, `isTerminated`, `newWebSocketBuilder`)를 위임하고 양수 제한 시간을 검증합니다.
+- `commons-migration`: `MigrationScript`가 양수 버전·비-null 컴포넌트와 바이트 방어 복사를 강제하고, `MigrationTarget`이 SQL 식별자 구문을 검증합니다.
+- `commons-gradle`: `ModuleOutputs`가 안정 `Configuration` 타입을 반환하고, 플러그인과 빌드 스크립트 전반에서 `@Incubating` Gradle API 사용을 제거했으며, `JavaConventionsPlugin`이 이기종 멀티모듈 빌드를 위해 `<prefix>.coverage.modules`·`<prefix>.coverage.excludedModules`를 지원합니다.
+- `commons-test`: `Overlap`, `TlsStandIn.Received`, `ChildJvm.Builder`, `ReversedContent`의 `@Nullable` 계약을 정렬하고 `TestSealer`를 `SecretSealFailure`에 맞췄습니다.
+
+### 고침
+
+- `commons-database`: `EmptyTextAsNullDataSource`의 임시 `Clob` 정리, 빈 `Reader` `NULL` 대칭 처리 및 `NClob`/3인자 `setObject` 처리를 수정하고, `JdbcUrlPassword` 권한부 경계와 Oracle 패턴 탐지를 고쳤으며, `EncryptedRecords`의 비공개 미암호화 레코드 접근, 방언별 멱등 `setNotNull`·빈 열 목록·인용 식별자 처리, `DatabaseClock` 트랜잭션 롤백 및 `DatabaseException` 역직렬화를 수정했습니다.
+- `commons-migration`: `ScriptTranslator`의 SQL 리터럴·주석·ANSI `TIMESTAMP`(`WITH LOCAL TIME ZONE` 및 괄호 정밀도 포함) 리터럴 경계 처리를 수정하고, `SchemaMetadata`의 `NVARCHAR`/`NVARCHAR(MAX)`/`VARBINARY(n)` 매핑·메타데이터 검증과 `HistoryMigrator`의 지연 단일 패스 파라미터 바인딩 메타데이터 조회, 롤백 및 억제 예외 처리를 고쳤습니다.
+- `commons-files`: `OwnerOnly.kindOf`의 깨진 링크 처리, `PathText.overlaps`의 루트 경로 판정, `PortableGlob` 범위 끝 문자 검증·이스케이프, `AtomicFiles` 원자적 교체와 루트 경로 방어, `CaseSensitivity.sameVolume`의 안전 실패 동작을 수정했습니다.
+- `commons-process`: 현재 프로세스가 포함된 `ProcessTree.kill` 바쁜 대기 및 루트 보존 시 `ProcessTree.end` 동작을 수정하고, `ToolProcess`의 `deleteOnExit` 없는 임시 파일 정리와 멱등 `Stdio.close()`, `LogFile` 음수 제한, `StopDeadline` 스냅샷 경합, `ProcessOutput` 리더 해제를 고쳤습니다.
+- `commons-spring` 및 `commons-server`: `CatalogMessageSource`의 비유한 수·`BigDecimal` 정규화·null 숫자 인자 처리를 수정하고, `BodyDeadline`이 공용 `ForkJoinPool`을 점유하지 않고 시간 초과를 조정하도록 고쳤습니다.
+- `commons-gradle` 및 `commons-test`: `HeapLedgerPlugin` 소유자 명명과 Pitest 미니언 힙 계산, `HeapLedger`·`HeapReservationService`·`HeapBudget` 정리·오버플로·검증, `BusinessDbTests` 분할 태스크 레인 해석, `SessionQueries`의 MySQL 표 잠금 필터, `Overlap`·`AccessDenials`·`TestDatabase`·`ScarcePool`·`TlsStandIn` 정리 및 예외 처리, Gradle 테스트의 Windows 임시 폴더 정리를 수정했습니다.
+- 빌드 및 문서 정비: 중복 `@NonNull`과 미사용 `jgit` 카탈로그 항목을 제거하고 `dev/test-db/compose.yaml` 헬스체크 형식을 정리했으며, `SECURITY.md`/`SECURITY.ko.md`와 `docs/README.md`/`docs/README.ko.md`를 추가하고 `LICENSE` LF 줄바꿈·Javadoc doclint 경고·빌드 스크립트 SPDX 머리말을 정비했습니다.
+
 ## [0.1.2] - 2026-12-29
 
 ### 보안 강화
 
-- `commons-process`: `ToolProcess.Request.toString()`이 환경 변수 값을 가리고(`<hidden>` / `<unset>`), 거부된 환경 변수 예외 문구에서도 값을 출력하지 않습니다. 명령행 인자는 OS 프로세스 목록과 `toString()`에 그대로 나타나므로 비밀은 환경 변수나 표준 입력으로 전달해야 함을 `Request` Javadoc에 명시했습니다.
-- `commons-server`: `ReleaseJarSignature.verify(...)`가 검증 모드로 JAR을 한 번만 열고 검증된 매니페스트 참조에서 `Implementation-Version`을 읽도록 강화했습니다.
-- `commons-server`: `BodyGuardFilter`가 길이가 선언되지 않은 요청 본문(`Content-Length`와 `Transfer-Encoding`이 모두 없는 요청 포함)도 한도+1바이트까지 읽어 형식·크기를 검사한 뒤 버퍼링된 요청 래퍼로 전달하도록 강화했습니다.
+- `commons-process`: 프로세스 요청 진단 출력과 검증 오류 메시지에서 환경 변수 값을 가려 로그나 예외 문구에 노출되지 않도록 보안 경계를 강화했습니다.
+- `commons-server`: 서명된 JAR 검증 과정에서 단일 검증 검사를 통해 릴리즈 메타데이터를 읽도록 무결성 보장을 강화했습니다.
+- `commons-server`: HTTP 요청 본문 크기 제한 검사가 전송 헤더 조합과 무관하게 일관되게 적용되도록 입력 경계를 강화했습니다.
+- `0.1.0` 또는 `0.1.1` 사용자는 `0.1.2` 이상 버전으로 업그레이드할 것을 권장합니다.
 
 ### 고침
 
@@ -41,6 +104,7 @@
 - `dev/test-db`: 시험 DB 서버 여섯 종의 이미지를 고정하고 loopback 주소에만 여는 Docker Compose 파일.
 - 저장소 규칙: GitFlow 가지 전략, 서명 커밋, Apache-2.0 라이선스, `docs/RELEASING.ko.md`의 발행 절차.
 
+[0.2.0]: https://github.com/jaeseongs95/jaeseongs95-commons/releases/tag/v0.2.0
 [0.1.2]: https://github.com/jaeseongs95/jaeseongs95-commons/releases/tag/v0.1.2
 [0.1.1]: https://github.com/jaeseongs95/jaeseongs95-commons/releases/tag/v0.1.1
 [0.1.0]: https://github.com/jaeseongs95/jaeseongs95-commons/releases/tag/v0.1.0

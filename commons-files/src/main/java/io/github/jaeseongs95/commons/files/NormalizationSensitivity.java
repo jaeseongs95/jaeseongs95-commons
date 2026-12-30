@@ -56,24 +56,42 @@ public final class NormalizationSensitivity {
     }
 
     /**
-     * What the file system of the location does with the two spellings of a name. The location may be a folder, a file, or a path that does not exist yet: the nearest existing folder at
+     * Probes what the file system of {@code location} does with the two spellings of a name. The location may be a folder, a file, or a path that does not exist yet: the nearest existing folder at
      * or above it is the one asked.
+     *
+     * @param location the path whose file system normalization rule is probed
+     * @return the normalization-sensitivity {@link Verdict}
      */
     public Verdict probe(Path location) {
         return CaseSensitivity.probeRemembered(location, remembered, folderProbe);
     }
 
-    /** Whether the two spellings of a name are different entries there; {@code false} when that is not known, which is the strict answer for "are these two the same". */
+    /**
+     * Returns whether the two spellings of a name are different entries at {@code location}; {@code false} when that is not known, which is the strict answer for "are these two the same".
+     *
+     * @param location the path to check
+     * @return {@code true} only when the probe definitively reports {@link Verdict#SENSITIVE}
+     */
     public boolean distinguishesForms(Path location) {
         return probe(location) == Verdict.SENSITIVE;
     }
 
-    /** The text in the form NFC: the one form a key is written in where the file system reads the forms as one name. */
+    /**
+     * Returns {@code text} normalized to Unicode NFC, the canonical key form where the file system equates NFC and NFD.
+     *
+     * @param text the text to normalize
+     * @return {@code text} in NFC form
+     */
     public static String composed(String text) {
         return Normalizer.isNormalized(text, Normalizer.Form.NFC) ? text : Normalizer.normalize(text, Normalizer.Form.NFC);
     }
 
-    /** Whether the text has no character beyond ASCII: its forms are one, so no file system has anything to tell apart in it. */
+    /**
+     * Returns whether {@code text} contains only ASCII characters (code units below {@code 0x80}), for which NFC and NFD are identical.
+     *
+     * @param text the text to inspect
+     * @return {@code true} when every character in {@code text} is ASCII
+     */
     public static boolean isAscii(String text) {
         for (int i = 0; i < text.length(); i++) {
             if (text.charAt(i) >= 0x80) {

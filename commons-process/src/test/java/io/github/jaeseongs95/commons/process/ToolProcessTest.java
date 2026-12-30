@@ -7,17 +7,16 @@ import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
-import java.lang.reflect.Proxy;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
-import java.util.ArrayDeque;
 import java.util.ArrayList;
-import java.util.Deque;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
@@ -63,6 +62,7 @@ import io.github.jaeseongs95.commons.test.VeridgerKind;
 @VeridgerKind("UNIT")
 class ToolProcessTest {
     private static final Duration LONG = Duration.ofMinutes(2);
+    private static final Duration KILL_GRACE = Duration.ofSeconds(10);
 
     @TempDir
     Path temporary;
@@ -75,7 +75,7 @@ class ToolProcessTest {
     }
 
     private ToolProcess.Outcome run(ToolProcess.Request request) throws IOException, InterruptedException {
-        return ToolProcess.run(request, scratchHome, ScratchHomes.PREFIX);
+        return ToolProcess.run(request, scratchHome, ScratchHomes.PREFIX, KILL_GRACE);
     }
 
     /** The tool itself lists the home while it runs: the scratch of its run is there, and gone after it. */
@@ -105,7 +105,9 @@ class ToolProcessTest {
     }
 
     private static String text(ToolProcess.Finished done) {
-        return new String(done.output(), StandardCharsets.UTF_8);
+        byte[] output = done.output();
+        assertNotNull(output);
+        return new String(output, StandardCharsets.UTF_8);
     }
 
     private static long pid(Path file) throws IOException {
@@ -141,9 +143,21 @@ class ToolProcessTest {
         assertEquals(result.hashCode(), equalResult.hashCode());
         assertNotEquals(result, new ToolProcess.Finished(0, different));
         assertNotEquals(result, new ToolProcess.Finished(1, same));
-        assertEquals(new ToolProcess.Finished(0, null), new ToolProcess.Finished(0, null));
+        assertThrows(NullPointerException.class, () -> new ToolProcess.Finished(0, null));
         assertFalse(result.toString().contains("private-output"));
         assertFalse(result.toString().contains(java.util.Arrays.toString(first)));
+
+        // Defensive byte[] copy on construction and accessors
+        first[0] = 'X';
+        assertArrayEquals(same, request.input());
+        assertArrayEquals(same, result.output());
+        byte[] leakedInput = request.input();
+        assertNotNull(leakedInput);
+        leakedInput[0] = 'Y';
+        assertArrayEquals(same, request.input());
+        byte[] leakedOutput = result.output();
+        leakedOutput[0] = 'Z';
+        assertArrayEquals(same, result.output());
     }
 
     @Test
@@ -195,7 +209,9 @@ class ToolProcessTest {
         long size = 8L * 1024 * 1024;
         ToolProcess.Finished done = finished(run(request(ToolProcess.Stderr.DISCARD, LONG, "flood", Long.toString(size))));
         assertEquals(0, done.exitCode());
-        assertEquals(size, done.output().length);
+        byte[] output = done.output();
+        assertNotNull(output);
+        assertEquals(size, output.length);
     }
 
     @Test
@@ -210,7 +226,9 @@ class ToolProcessTest {
     @ValueSource(longs = {0, 10})
     void anOutputOverTheLimitWhenTheToolEndsIsOverflowedAndOneAtTheLimitIsNot(long limit) throws Exception {
         assertEquals(new ToolProcess.Overflowed(), run(request(ToolProcess.Stderr.DISCARD, LONG, "flood", Long.toString(limit + 1)).limitedTo(limit)));
-        assertEquals(limit, finished(run(request(ToolProcess.Stderr.DISCARD, LONG, "flood", Long.toString(limit)).limitedTo(limit))).output().length);
+        byte[] output = finished(run(request(ToolProcess.Stderr.DISCARD, LONG, "flood", Long.toString(limit)).limitedTo(limit))).output();
+        assertNotNull(output);
+        assertEquals(limit, output.length);
     }
 
     @Test
@@ -245,7 +263,9 @@ class ToolProcessTest {
     void aToolWithoutInputSeesTheEndOfItAtOnce() throws Exception {
         ToolProcess.Finished done = finished(run(request(ToolProcess.Stderr.DISCARD, LONG, "echo-input")));
         assertEquals(0, done.exitCode());
-        assertEquals(0, done.output().length);
+        byte[] output = done.output();
+        assertNotNull(output);
+        assertEquals(0, output.length);
     }
 
     @Test
@@ -263,27 +283,10 @@ class ToolProcessTest {
         assertEquals("out-text", text(finished(run(request(ToolProcess.Stderr.INHERIT, LONG, "say", "0")))));
     }
 
-    private static ProcessHandle endable(List<Long> ended, long pid) {
-        return (ProcessHandle) Proxy.newProxyInstance(ProcessHandle.class.getClassLoader(), new Class<?>[] {ProcessHandle.class}, (self, method, arguments) -> switch (method.getName()) {
-            case "destroyForcibly" -> {
-                ended.add(pid);
-                yield true;
-            }
-            case "equals" -> self == arguments[0];
-            case "hashCode" -> Long.hashCode(pid);
-            default -> throw new UnsupportedOperationException(method.getName());
-        });
-    }
-
     @Test
-    void aProcessStartedBelowTheToolWhileItIsBeingKilledIsEndedByTheNextLook() {
-        List<Long> ended = new ArrayList<>();
-        ProcessHandle first = endable(ended, 1);
-        ProcessHandle replacement = endable(ended, 2);
-        Deque<List<ProcessHandle>> looks = new ArrayDeque<>(List.of(List.of(first), List.of(first, replacement), List.of()));
-
-        ToolProcess.endBelow(() -> looks.remove().stream());
-
-        assertEquals(List.of(1L, 2L), ended);
+    void hugeTimeoutDoesNotOverflowNanoConversion() throws Exception {
+        ToolProcess.Finished done = finished(run(request(ToolProcess.Stderr.DISCARD, Duration.ofDays(200_000), "say", "0")));
+        assertEquals(0, done.exitCode());
+        assertEquals("out-text", text(done));
     }
 }

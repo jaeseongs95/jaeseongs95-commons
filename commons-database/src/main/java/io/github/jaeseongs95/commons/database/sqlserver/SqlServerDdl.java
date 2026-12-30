@@ -6,7 +6,6 @@ package io.github.jaeseongs95.commons.database.sqlserver;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
-import java.util.StringJoiner;
 
 import org.checkerframework.checker.tainting.qual.Untainted;
 
@@ -26,16 +25,29 @@ import io.github.jaeseongs95.commons.database.syntax.DdlSyntax;
  * <a href="https://learn.microsoft.com/en-us/sql/t-sql/language-elements/rollback-transaction-transact-sql">ROLLBACK</a>.
  */
 public final class SqlServerDdl implements DdlSyntax {
+    /** Singleton instance for SQL Server DDL syntax. */
     public static final SqlServerDdl INSTANCE = new SqlServerDdl();
 
     private SqlServerDdl() {
     }
 
     @Override
-    public List<String> addColumns(@Untainted String table, List<Column> columns) {
-        StringJoiner added = new StringJoiner(", ", "ALTER TABLE " + table + " ADD ", "");
-        for (Column column : columns) {
-            added.add(column.name() + " " + column.definition());
+    public boolean needsColumnMetadataForSetNotNull() {
+        return true;
+    }
+
+    @Override
+    public List<@Untainted String> addColumns(@Untainted String table, List<Column> columns) {
+        if (columns.isEmpty()) {
+            return List.of();
+        }
+        StringBuilder added = new StringBuilder("ALTER TABLE ").append(table).append(" ADD ");
+        for (int i = 0; i < columns.size(); i++) {
+            if (i > 0) {
+                added.append(", ");
+            }
+            Column column = columns.get(i);
+            added.append(column.name()).append(' ').append(column.definition());
         }
         return List.of(added.toString());
     }
@@ -49,16 +61,34 @@ public final class SqlServerDdl implements DdlSyntax {
      * <a href="https://learn.microsoft.com/en-us/sql/t-sql/language-elements/execute-transact-sql">EXECUTE a character string</a>).
      */
     @Override
-    public List<String> dropColumns(@Untainted String table, List<@Untainted String> columns, List<Column> currentColumns, List<@Untainted String> currentIndexes) {
-        List<String> statements = new ArrayList<>();
-        for (String column : columns) {
+    public List<@Untainted String> dropColumns(@Untainted String table, List<@Untainted String> columns, List<Column> currentColumns, List<@Untainted String> currentIndexes) {
+        List<@Untainted String> statements = new ArrayList<>();
+        @Untainted String tableLiteral = escapeSqlLiteral(table);
+        for (@Untainted String column : columns) {
+            @Untainted String columnLiteral = escapeSqlLiteral(unquoteColumn(column));
             statements.add("DECLARE @name sysname = (SELECT d.name FROM sys.default_constraints d JOIN sys.columns c ON c.object_id = d.parent_object_id "
-                    + "AND c.column_id = d.parent_column_id WHERE d.parent_object_id = OBJECT_ID(N'" + table + "') AND c.name = N'" + column + "'); "
-                    + "DECLARE @drop nvarchar(max) = N'ALTER TABLE " + table + " DROP CONSTRAINT ' + QUOTENAME(@name); "
+                    + "AND c.column_id = d.parent_column_id WHERE d.parent_object_id = OBJECT_ID(N'" + tableLiteral + "') AND c.name = N'" + columnLiteral + "'); "
+                    + "DECLARE @drop nvarchar(max) = N'ALTER TABLE " + tableLiteral + " DROP CONSTRAINT ' + QUOTENAME(@name); "
                     + "IF @name IS NOT NULL EXEC (@drop);");
             statements.add("ALTER TABLE " + table + " DROP COLUMN " + column);
         }
         return statements;
+    }
+
+    private static @Untainted String unquoteColumn(@Untainted String column) {
+        if (column.length() >= 2) {
+            if (column.startsWith("[") && column.endsWith("]")) {
+                return column.substring(1, column.length() - 1).replace("]]", "]");
+            }
+            if (column.startsWith("\"") && column.endsWith("\"")) {
+                return column.substring(1, column.length() - 1).replace("\"\"", "\"");
+            }
+        }
+        return column;
+    }
+
+    private static @Untainted String escapeSqlLiteral(@Untainted String value) {
+        return value.replace("'", "''");
     }
 
     /**
@@ -66,8 +96,11 @@ public final class SqlServerDdl implements DdlSyntax {
      * (<a href="https://learn.microsoft.com/en-us/sql/t-sql/statements/alter-table-transact-sql">ALTER TABLE</a>). So the column's type has to be known apart from its definition.
      */
     @Override
-    public List<String> setNotNull(@Untainted String table, @Untainted String column, List<Column> currentColumns, List<@Untainted String> currentIndexes) {
+    public List<@Untainted String> setNotNull(@Untainted String table, @Untainted String column, List<Column> currentColumns, List<@Untainted String> currentIndexes) {
         Column current = DdlSyntax.columnNamed(table, column, currentColumns);
+        if (DdlSyntax.hasNotNull(current.definition())) {
+            return List.of();
+        }
         if (current.type() == null) {
             throw new IllegalArgumentException("The column " + column + " of " + table + " is given without its type, which SQL Server's ALTER COLUMN needs alone");
         }
@@ -114,12 +147,12 @@ public final class SqlServerDdl implements DdlSyntax {
     }
 
     @Override
-    public Optional<String> identityRestart(String table, String column, long next) {
+    public Optional<@Untainted String> identityRestart(@Untainted String table, @Untainted String column, long next) {
         return Optional.empty();
     }
 
     @Override
-    public Optional<String> identityInsert(String table, boolean on) {
+    public Optional<@Untainted String> identityInsert(@Untainted String table, boolean on) {
         return Optional.of("SET IDENTITY_INSERT " + table + (on ? " ON" : " OFF"));
     }
 

@@ -13,14 +13,14 @@ import org.gradle.api.file.RegularFile;
 import org.gradle.testing.jacoco.plugins.JacocoTaskExtension;
 import org.gradle.api.Plugin;
 import org.gradle.api.Project;
-import org.gradle.api.artifacts.ConsumableConfiguration;
+import org.gradle.api.artifacts.Configuration;
 import org.gradle.api.artifacts.ExternalModuleDependency;
 import org.gradle.api.artifacts.MinimalExternalModuleDependency;
 import org.gradle.api.artifacts.VersionCatalog;
 import org.gradle.api.artifacts.VersionCatalogsExtension;
 import org.gradle.api.artifacts.dsl.DependencyHandler;
+import org.gradle.api.attributes.Attribute;
 import org.gradle.api.attributes.Category;
-import org.gradle.api.attributes.VerificationType;
 import org.gradle.api.credentials.PasswordCredentials;
 import org.gradle.api.file.FileCollection;
 import org.gradle.api.model.ObjectFactory;
@@ -31,6 +31,7 @@ import org.gradle.api.plugins.JavaPluginExtension;
 import org.gradle.api.provider.Provider;
 import org.gradle.api.provider.ProviderFactory;
 import org.gradle.api.publish.PublishingExtension;
+import org.gradle.api.publish.VariantVersionMappingStrategy;
 import org.gradle.api.publish.maven.MavenPublication;
 import org.gradle.api.publish.maven.plugins.MavenPublishPlugin;
 import org.gradle.api.services.BuildService;
@@ -53,19 +54,24 @@ import org.gradle.testing.jacoco.tasks.JacocoReport;
  */
 public final class CommonsLibraryPlugin implements Plugin<Project> {
 
-    /** The Maven registry of GitHub Packages that holds the modules: https://docs.github.com/en/packages/working-with-a-github-packages-registry/working-with-the-apache-maven-registry */
+    /** The Maven registry of GitHub Packages that holds the modules: <a href="https://docs.github.com/en/packages/working-with-a-github-packages-registry/working-with-the-apache-maven-registry">https://docs.github.com/en/packages/working-with-a-github-packages-registry/working-with-the-apache-maven-registry</a> */
     static final String PUBLISH_URL = "https://maven.pkg.github.com/jaeseongs95/jaeseongs95-commons";
 
     /**
      * The name of the repository and of its credentials: Gradle reads them from the properties GitHubPackagesUsername and GitHubPackagesPassword (the release workflow sets them
-     * from its GITHUB_TOKEN; on a machine, a token with write:packages in the Gradle user home). https://docs.gradle.org/current/userguide/publishing_maven.html
+     * from its GITHUB_TOKEN; on a machine, a token with write:packages in the Gradle user home). <a href="https://docs.gradle.org/current/userguide/publishing_maven.html">https://docs.gradle.org/current/userguide/publishing_maven.html</a>
      */
     static final String PUBLISH_CREDENTIALS = "GitHubPackages";
 
     /** The name of the file repository of the end-to-end tests. */
     static final String E2E_REPOSITORY = "E2e";
 
-    /** The verification types of what {@link #offerCoverage} offers; the root build script asks for them by the same names. */
+    /** The name of the local staging repository used by the release workflow before uploading verified artifacts. */
+    static final String STAGING_REPOSITORY = "Staging";
+
+    /** The attribute and values of what {@link #offerCoverage} offers; the root build script asks for them by the same names. */
+    static final Attribute<String> COVERAGE_KIND = Attribute.of("io.github.jaeseongs95.commons.coverage", String.class);
+    static final String COVERAGE_CATEGORY = "commons-coverage";
     static final String COVERAGE_DATA = "commons-coverage-data";
     static final String COVERAGE_CLASSES = "commons-coverage-classes";
     static final String COVERAGE_SOURCES = "commons-coverage-sources";
@@ -108,6 +114,7 @@ public final class CommonsLibraryPlugin implements Plugin<Project> {
 
     @Override
     public void apply(Project project) {
+        project.getRepositories().mavenCentral();
         project.getPluginManager().apply(JavaLibraryPlugin.class);
         project.getPluginManager().apply(MavenPublishPlugin.class);
         java(project);
@@ -184,11 +191,18 @@ public final class CommonsLibraryPlugin implements Plugin<Project> {
         }
         VersionCatalog libs = project.getExtensions().getByType(VersionCatalogsExtension.class).named("libs");
         DependencyHandler dependencies = project.getDependencies();
-        var declared = project.getConfigurations().dependencyScope("jdbcDriver");
+        var declared = project.getConfigurations().register("jdbcDriver", configuration -> {
+            configuration.setCanBeResolved(false);
+            configuration.setCanBeConsumed(false);
+        });
         dependencies.add(declared.getName(), dependencies.platform(library(libs, "spring-boot-bom")));
         // The driver alone: its optional companions are not needed to connect with a password.
         dependencies.addProvider(declared.getName(), library(libs, "jdbc-" + product), (ExternalModuleDependency driver) -> driver.setTransitive(false));
-        var driverFiles = project.getConfigurations().resolvable("jdbcDriverFiles", configuration -> configuration.extendsFrom(declared.get()));
+        var driverFiles = project.getConfigurations().register("jdbcDriverFiles", configuration -> {
+            configuration.setCanBeResolved(true);
+            configuration.setCanBeConsumed(false);
+            configuration.extendsFrom(declared.get());
+        });
         var use = project.getGradle().getSharedServices().registerIfAbsent("testDatabaseUse", TestDatabaseUse.class, service -> service.getMaxParallelUsages().set(1));
         String passwordFile = project.getRootDir().toPath().resolve("dev/test-db").resolve(server.passwordFile()).toString();
         project.getTasks().register("databaseTest", Test.class, test -> {
@@ -253,12 +267,14 @@ public final class CommonsLibraryPlugin implements Plugin<Project> {
         offer(project, "coverageSourcesElements", COVERAGE_SOURCES, outgoing -> main.getJava().getSrcDirs().forEach(folder -> outgoing.getOutgoing().artifact(folder)));
     }
 
-    private static void offer(Project project, String name, String kind, Action<? super ConsumableConfiguration> artifacts) {
-        project.getConfigurations().consumable(name, configuration -> {
+    private static void offer(Project project, String name, String kind, Action<? super Configuration> artifacts) {
+        project.getConfigurations().register(name, configuration -> {
+            configuration.setCanBeResolved(false);
+            configuration.setCanBeConsumed(true);
             ObjectFactory objects = project.getObjects();
             configuration.attributes(attributes -> attributes
-                    .attribute(Category.CATEGORY_ATTRIBUTE, objects.named(Category.class, Category.VERIFICATION))
-                    .attribute(VerificationType.VERIFICATION_TYPE_ATTRIBUTE, objects.named(VerificationType.class, kind)));
+                    .attribute(Category.CATEGORY_ATTRIBUTE, objects.named(Category.class, COVERAGE_CATEGORY))
+                    .attribute(COVERAGE_KIND, kind));
             artifacts.execute(configuration);
         });
     }
@@ -273,7 +289,7 @@ public final class CommonsLibraryPlugin implements Plugin<Project> {
             // Write the resolved versions into the POM, so a consumer without the Spring Boot BOM still gets exact versions.
             publication.versionMapping(mapping -> {
                 mapping.usage("java-api", usage -> usage.fromResolutionOf("runtimeClasspath"));
-                mapping.usage("java-runtime", usage -> usage.fromResolutionResult());
+                mapping.usage("java-runtime", VariantVersionMappingStrategy::fromResolutionResult);
             });
             publication.pom(pom -> {
                 pom.getName().set(project.getName());
@@ -299,6 +315,11 @@ public final class CommonsLibraryPlugin implements Plugin<Project> {
         publishing.getRepositories().maven(repository -> {
             repository.setName(E2E_REPOSITORY);
             repository.setUrl(project.getLayout().getSettingsDirectory().dir("build/e2e-repository"));
+        });
+        // A folder of this build where the release workflow stages verified publications before uploading them (publishAllPublicationsToStagingRepository).
+        publishing.getRepositories().maven(repository -> {
+            repository.setName(STAGING_REPOSITORY);
+            repository.setUrl(project.getLayout().getSettingsDirectory().dir("build/staging-repository"));
         });
     }
 }

@@ -7,12 +7,16 @@ import java.io.File;
 import java.io.IOException;
 import java.nio.file.FileSystemException;
 import java.nio.file.Files;
+import java.nio.file.InvalidPathException;
+import java.nio.file.LinkOption;
+import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.nio.file.attribute.AclEntry;
 import java.nio.file.attribute.AclEntryFlag;
 import java.nio.file.attribute.AclEntryPermission;
 import java.nio.file.attribute.AclEntryType;
 import java.nio.file.attribute.AclFileAttributeView;
+import java.nio.file.attribute.BasicFileAttributes;
 import java.nio.file.attribute.PosixFilePermission;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.util.ArrayList;
@@ -30,7 +34,6 @@ import org.gradle.api.Task;
 import org.gradle.api.file.FileSystemOperations;
 import org.gradle.api.provider.Provider;
 import org.gradle.process.JavaForkOptions;
-import org.jspecify.annotations.NonNull;
 
 /**
  * Isolation of a test run from the machine and the session that starts Gradle (Test.environment, Test.systemProperty:
@@ -47,7 +50,10 @@ import org.jspecify.annotations.NonNull;
 final class TestIsolation {
     /** The variables the host agents set in their session and those of the product, which a test must not see. */
     static Pattern hostSessionVariables(String environmentPrefix) {
-        return Pattern.compile("(" + Pattern.quote(environmentPrefix) + "|CLAUDE|CODEX|GEMINI|ANTIGRAVITY|ANTHROPIC|OPENAI).*", Pattern.CASE_INSENSITIVE);
+        String agents = "CLAUDE|CODEX|GEMINI|ANTIGRAVITY|ANTHROPIC|OPENAI";
+        String prefix = environmentPrefix.strip();
+        String names = prefix.isEmpty() ? agents : Pattern.quote(prefix) + "|" + agents;
+        return Pattern.compile("(?:" + names + ")(?:_.*|$)", Pattern.CASE_INSENSITIVE);
     }
 
     private TestIsolation() {
@@ -90,9 +96,10 @@ final class TestIsolation {
         task.getEnvironment().keySet().removeIf(variable -> hostSession.matcher(variable).matches());
         List.of("HOME", "USERPROFILE").forEach(variable -> state(task, variable, home.getAbsolutePath()));
         List<File> folders = new ArrayList<>(List.of(home, temporary));
+        File taskRoot = new File(root, name);
         for (String entry : settings.list("test.isolation.folders", List.of())) {
             String[] pair = pair(settings.name("test.isolation.folders"), entry, ':');
-            File folder = new File(root, name + "/" + pair[1]);
+            File folder = resolveIsolatedFolder(settings.name("test.isolation.folders"), taskRoot, pair[1]);
             folders.add(folder);
             state(task, pair[0], folder.getAbsolutePath());
         }
@@ -111,15 +118,40 @@ final class TestIsolation {
         }
         systemProperties(project, name).forEach(task::systemProperty);
         FileSystemOperations fileSystem = project.getObjects().newInstance(InjectedFileSystem.class).getFileSystem();
-        task.doFirst("prepareIsolatedFolders", new PrepareFolders(fileSystem, List.copyOf(folders), temporary, ownerOnlyTemporary));
+        task.doFirst("prepareIsolatedFolders", new PrepareFolders(fileSystem, project.getProjectDir(), root, taskRoot, List.copyOf(folders), temporary, ownerOnlyTemporary));
     }
 
     private static String[] pair(String property, String entry, char separator) {
         int at = entry.indexOf(separator);
-        if (at <= 0) {
+        if (at <= 0 || entry.substring(0, at).isBlank()) {
             throw new GradleException(property + " lists entries as NAME" + separator + "value, not '" + entry + "'");
         }
         return new String[] {entry.substring(0, at), entry.substring(at + 1)};
+    }
+
+    /** Resolves a configured isolated folder strictly beneath {@code taskRoot}, refusing blank, absolute, drive-qualified, or escaping paths. */
+    static File resolveIsolatedFolder(String property, File taskRoot, String relative) {
+        if (relative.isBlank()) {
+            throw new GradleException(property + " folder must not be blank");
+        }
+        if (relative.startsWith("/") || relative.startsWith("\\") || relative.indexOf(':') >= 0) {
+            throw new GradleException(property + " folder must be a relative path inside the task's isolated directory, not '" + relative + "'");
+        }
+        Path relativePath;
+        try {
+            relativePath = Path.of(relative);
+        } catch (InvalidPathException invalid) {
+            throw new GradleException(property + " folder is not a valid path: '" + relative + "'", invalid);
+        }
+        if (relativePath.isAbsolute()) {
+            throw new GradleException(property + " folder must be a relative path inside the task's isolated directory, not '" + relative + "'");
+        }
+        Path base = taskRoot.toPath().toAbsolutePath().normalize();
+        Path resolved = base.resolve(relativePath).normalize();
+        if (!resolved.startsWith(base) || resolved.equals(base)) {
+            throw new GradleException(property + " folder escapes the task's isolated directory: '" + relative + "'");
+        }
+        return resolved.toFile();
     }
 
     private static File root(Project project) {
@@ -138,14 +170,21 @@ final class TestIsolation {
      * under .git/objects. The action holds this service and local files, no project object, which the configuration cache could not store
      * (<a href="https://docs.gradle.org/current/userguide/configuration_cache_requirements.html">configuration cache requirements</a>).
      */
-    private record PrepareFolders(FileSystemOperations fileSystem, List<File> folders, File temporary, Provider<Boolean> ownerOnlyTemporary) implements Action<Task> {
+    private record PrepareFolders(FileSystemOperations fileSystem, File projectDir, File root, File taskRoot, List<File> folders, File temporary,
+            Provider<Boolean> ownerOnlyTemporary) implements Action<Task> {
         @Override
-        public void execute(@NonNull Task task) {
-            fileSystem.delete(delete -> delete.delete(folders));
+        public void execute(Task task) {
+            Path projectDirPath = projectDir.toPath().toAbsolutePath().normalize();
+            Path rootPath = root.toPath().toAbsolutePath().normalize();
+            Path taskRootPath = taskRoot.toPath().toAbsolutePath().normalize();
             try {
+                requireSafeHierarchy(projectDirPath, rootPath, taskRootPath, folders);
+                fileSystem.delete(delete -> delete.delete(folders));
+                requireSafeHierarchy(projectDirPath, rootPath, taskRootPath, folders);
                 for (File folder : folders) {
                     Files.createDirectories(folder.toPath());
                 }
+                requireSafeHierarchy(projectDirPath, rootPath, taskRootPath, folders);
                 if (ownerOnlyTemporary.get()) {
                     makeOwnerOnly(temporary.toPath());
                 }
@@ -156,23 +195,94 @@ final class TestIsolation {
     }
 
     /**
+     * Refuses symbolic links, Windows NTFS junctions ({@code isOther()}), or non-directory files anywhere from {@code projectDir} down through {@code root} (for example
+     * {@code <projectDir>/build} and {@code <projectDir>/build/isolated}), {@code taskRoot}, and every intermediate or leaf segment beneath {@code taskRoot} before deleting,
+     * creating, or changing permissions on isolated folders.
+     */
+    private static void requireSafeHierarchy(Path projectDirPath, Path rootPath, Path taskRootPath, List<File> folders) throws IOException {
+        if (!rootPath.startsWith(projectDirPath) || rootPath.equals(projectDirPath)) {
+            throw new GradleException("Isolated directory escapes project directory: " + rootPath);
+        }
+        if (!taskRootPath.startsWith(rootPath) || taskRootPath.equals(rootPath)) {
+            throw new GradleException("Isolated task root escapes the isolated directory: " + taskRootPath);
+        }
+        Path realProjectDir = projectDirPath.toRealPath();
+        boolean rootExists = requirePlainSegments(projectDirPath, rootPath);
+        Path realRoot = rootExists ? rootPath.toRealPath() : null;
+        if (realRoot != null && (!realRoot.startsWith(realProjectDir) || realRoot.equals(realProjectDir))) {
+            throw new GradleException("Isolated directory real path escapes project directory: " + rootPath);
+        }
+        boolean taskRootExists = rootExists && requirePlainSegments(rootPath, taskRootPath);
+        Path realTaskRoot = taskRootExists ? taskRootPath.toRealPath() : null;
+        if (realTaskRoot != null && (!realTaskRoot.startsWith(realRoot) || realTaskRoot.equals(realRoot))) {
+            throw new GradleException("Isolated task root escapes the isolated directory: " + taskRootPath);
+        }
+        for (File folder : folders) {
+            Path target = folder.toPath().toAbsolutePath().normalize();
+            if (!target.startsWith(taskRootPath) || target.equals(taskRootPath)) {
+                throw new GradleException("Isolated folder escapes task root: " + target);
+            }
+            if (realTaskRoot == null) {
+                continue;
+            }
+            if (requirePlainSegments(taskRootPath, target)) {
+                Path realTarget = target.toRealPath();
+                if (!realTarget.startsWith(realTaskRoot) || realTarget.equals(realTaskRoot)) {
+                    throw new GradleException("Isolated folder real path escapes task root: " + target);
+                }
+            }
+        }
+    }
+
+    private static boolean requirePlainSegments(Path ancestor, Path descendant) throws IOException {
+        Path cursor = ancestor;
+        for (Path part : ancestor.relativize(descendant)) {
+            cursor = cursor.resolve(part);
+            if (!requirePlainDirectoryIfExists(cursor)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private static boolean requirePlainDirectoryIfExists(Path path) throws IOException {
+        BasicFileAttributes attrs;
+        try {
+            attrs = Files.readAttributes(path, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS);
+        } catch (NoSuchFileException missing) {
+            return false;
+        }
+        if (attrs.isSymbolicLink() || attrs.isOther()) {
+            throw new GradleException("Isolated directory path must not be a symbolic link or reparse point: " + path);
+        }
+        if (!attrs.isDirectory()) {
+            throw new GradleException("Isolated directory path is not a directory: " + path);
+        }
+        return true;
+    }
+
+    /**
      * Makes a folder private to its owner and reads the answer back. How is the answer of the file store, as a product's own check of an owner-only folder asks it: permission bits when the store has them, else an access
      * list; it is not decided by the name of the operating system.
      */
     private static void makeOwnerOnly(Path folder) throws IOException {
+        BasicFileAttributes attrs = Files.readAttributes(folder, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS);
+        if (!attrs.isDirectory() || attrs.isSymbolicLink() || attrs.isOther()) {
+            throw new FileSystemException(folder.toString(), null, "isolated temporary folder must be a plain directory");
+        }
         if (Files.getFileStore(folder).supportsFileAttributeView("posix")) {
             Set<PosixFilePermission> ownerOnly = PosixFilePermissions.fromString("rwx------");
             Files.setPosixFilePermissions(folder, ownerOnly);
-            if (!Files.getPosixFilePermissions(folder).equals(ownerOnly)) {
+            if (!Files.getPosixFilePermissions(folder, LinkOption.NOFOLLOW_LINKS).equals(ownerOnly)) {
                 throw new FileSystemException(folder.toString(), null, "the permission bits of the owner alone were not kept");
             }
             return;
         }
-        AclFileAttributeView view = Files.getFileAttributeView(folder, AclFileAttributeView.class);
+        AclFileAttributeView view = Files.getFileAttributeView(folder, AclFileAttributeView.class, LinkOption.NOFOLLOW_LINKS);
         if (view == null) {
             throw new FileSystemException(folder.toString(), null, "the file store has neither permission bits nor an access list");
         }
-        var owner = Files.getOwner(folder);
+        var owner = Files.getOwner(folder, LinkOption.NOFOLLOW_LINKS);
         Set<AclEntryFlag> inheritance = Set.of(AclEntryFlag.FILE_INHERIT, AclEntryFlag.DIRECTORY_INHERIT);
         view.setAcl(List.of(AclEntry.newBuilder().setType(AclEntryType.ALLOW).setPrincipal(owner).setPermissions(EnumSet.allOf(AclEntryPermission.class)).setFlags(inheritance).build()));
         List<AclEntry> kept = view.getAcl();

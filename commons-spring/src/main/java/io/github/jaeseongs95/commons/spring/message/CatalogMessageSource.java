@@ -7,20 +7,23 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.math.BigDecimal;
 import java.text.MessageFormat;
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.TreeMap;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Predicate;
+import java.util.regex.Pattern;
 
-import org.jspecify.annotations.NonNull;
 import org.jspecify.annotations.Nullable;
 import org.springframework.context.MessageSource;
-import org.springframework.core.io.Resource;
 import org.springframework.context.support.AbstractMessageSource;
+import org.springframework.core.io.Resource;
 import org.springframework.core.io.support.ResourcePatternResolver;
 
 import tools.jackson.databind.JsonNode;
@@ -46,6 +49,7 @@ import tools.jackson.databind.json.JsonMapper;
 public final class CatalogMessageSource extends AbstractMessageSource {
     private static final Locale SOURCE = Locale.ENGLISH;
     private static final String OTHER = "other";
+    private static final Pattern LANGUAGE = Pattern.compile("^[a-z]{2,8}$");
 
     private final ResourcePatternResolver resources;
     private final JsonMapper mapper;
@@ -55,18 +59,23 @@ public final class CatalogMessageSource extends AbstractMessageSource {
     private final Predicate<String> metadataKeys;
     private final Map<String, Map<String, Sentence>> catalogs = new ConcurrentHashMap<>();
     private final Map<String, Map<String, String>> rawCatalogs = new ConcurrentHashMap<>();
+    private volatile @Nullable Map<String, List<Resource>> discoveredResources;
 
     /**
+     * Creates a catalog-backed message source.
+     *
      * @param resources finds the catalog files
      * @param mapper reads them
      * @param location the folder of the catalogs as a resource pattern, without a trailing slash
      * @param metadataKeys true for a key that is a record about the catalog and no sentence
+     * @throws NullPointerException when any argument is null
      */
     public CatalogMessageSource(ResourcePatternResolver resources, JsonMapper mapper, String location, Predicate<String> metadataKeys) {
-        this.resources = resources;
-        this.mapper = mapper;
-        this.location = location;
-        this.metadataKeys = metadataKeys;
+        this.resources = Objects.requireNonNull(resources, "resources");
+        this.mapper = Objects.requireNonNull(mapper, "mapper");
+        String nonNullLocation = Objects.requireNonNull(location, "location");
+        this.location = nonNullLocation.endsWith("/") ? nonNullLocation.substring(0, nonNullLocation.length() - 1) : nonNullLocation;
+        this.metadataKeys = Objects.requireNonNull(metadataKeys, "metadataKeys");
     }
 
     /** A call without a locale is answered in English, not in the JVM's language. */
@@ -75,49 +84,76 @@ public final class CatalogMessageSource extends AbstractMessageSource {
         if (code == null) {
             return null;
         }
-        Sentence sentence = sentence(code, locale);
-        return sentence == null ? getMessageFromParent(code, args, locale == null ? SOURCE : locale) : format(languageOf(locale), sentence, parameters(args));
+        String language = languageOf(locale);
+        Sentence sentence = sentence(code, language);
+        return sentence == null ? getMessageFromParent(code, args, locale == null ? SOURCE : locale) : format(language, sentence, parameters(args));
     }
 
     /** The default message of a caller is a finished text and no pattern. */
     @Override
-    protected String renderDefaultMessage(@NonNull String defaultMessage, Object @Nullable [] args, @Nullable Locale locale) {
+    protected String renderDefaultMessage(String defaultMessage, Object @Nullable [] args, @Nullable Locale locale) {
         return defaultMessage;
     }
 
     /** The compiled pattern of the sentence alone, with its arguments in the order of {@code CatalogPattern.names()}; the wordings they pick are {@link #getMessageInternal}'s. */
     @Override
-    protected @Nullable MessageFormat resolveCode(@NonNull String code, @Nullable Locale locale) {
-        Sentence sentence = sentence(code, locale);
-        return sentence == null ? null : compiled(languageOf(locale), sentence.pattern());
+    protected @Nullable MessageFormat resolveCode(String code, @Nullable Locale locale) {
+        String language = languageOf(locale);
+        Sentence sentence = sentence(code, language);
+        return sentence == null ? null : compiled(language, sentence.pattern());
     }
 
     /** One catalog key: its pattern and the wordings its arguments pick (argument name, then selector). */
-    private record Sentence(String key, CatalogPattern pattern, Map<String, Map<String, CatalogPattern>> wordings) {
+    private record Sentence(String key, CatalogPattern pattern, @Nullable Map<String, Map<String, CatalogPattern>> wordings) {
     }
 
-    private Sentence sentence(String code, Locale locale) {
-        String language = languageOf(locale);
+    private @Nullable Sentence sentence(String code, String language) {
         Sentence sentence = catalog(language).get(code);
         return sentence != null || language.equals(SOURCE.getLanguage()) ? sentence : catalog(SOURCE.getLanguage()).get(code);
     }
 
+    private static String normalizedLanguage(@Nullable Locale locale) {
+        if (locale == null) {
+            return SOURCE.getLanguage();
+        }
+        String language = locale.getLanguage();
+        return LANGUAGE.matcher(language).matches() ? language : SOURCE.getLanguage();
+    }
+
     /** The language a locale is answered in: its own when it has a catalog, English when it has none (numbers and all). */
-    private String languageOf(Locale locale) {
-        String language = locale == null || locale.getLanguage().isEmpty() ? SOURCE.getLanguage() : locale.getLanguage();
+    private String languageOf(@Nullable Locale locale) {
+        String language = normalizedLanguage(locale);
+        if (language.equals(SOURCE.getLanguage())) {
+            return language;
+        }
         return catalog(language).isEmpty() ? SOURCE.getLanguage() : language;
     }
 
     private Map<String, Sentence> catalog(String language) {
-        return catalogs.computeIfAbsent(language, this::load);
+        Map<String, Sentence> cached = catalogs.get(language);
+        if (cached != null) {
+            return cached;
+        }
+        if (!discovered().containsKey(language)) {
+            return Map.of();
+        }
+        Map<String, Sentence> loaded = load(language);
+        Map<String, Sentence> existing = catalogs.putIfAbsent(language, loaded);
+        return existing != null ? existing : loaded;
     }
 
     /**
      * The patterns of the catalog that answers {@code locale}, as written (not formatted), for the keys that start with {@code prefix}. A key the language lacks is
      * taken from English, as {@link #getMessage} does. For a client that formats the pattern itself, such as a page in a browser: the sentence is made where its
      * arguments are (a pattern with {@code {name}} and {@code {name,number}}, and the wordings {@code key#name=selector}).
+     *
+     * @param locale the target locale, or {@code null} for English
+     * @param prefix key prefix filter
+     * @return an unmodifiable sorted map of matching keys to raw catalog patterns
+     * @throws NullPointerException when {@code prefix} is null
      */
-    public Map<String, String> patterns(Locale locale, String prefix) {
+    public Map<String, String> patterns(@Nullable Locale locale, String prefix) {
+        Objects.requireNonNull(prefix, "prefix");
         String language = languageOf(locale);
         Map<String, String> result = new TreeMap<>();
         raw(SOURCE.getLanguage()).forEach((key, text) -> {
@@ -136,13 +172,26 @@ public final class CatalogMessageSource extends AbstractMessageSource {
     }
 
     private Map<String, String> raw(String language) {
-        return rawCatalogs.computeIfAbsent(language, this::read);
+        Map<String, String> cached = rawCatalogs.get(language);
+        if (cached != null) {
+            return cached;
+        }
+        if (!discovered().containsKey(language)) {
+            return Map.of();
+        }
+        Map<String, String> loaded = read(language);
+        Map<String, String> existing = rawCatalogs.putIfAbsent(language, loaded);
+        return existing != null ? existing : loaded;
     }
 
     private Map<String, String> read(String language) {
+        List<Resource> files = discovered().getOrDefault(language, List.of());
+        if (files.isEmpty()) {
+            return Map.of();
+        }
         Map<String, String> patterns = new LinkedHashMap<>();
         try {
-            for (Resource file : resources.getResources(location + "/" + language + "/*.json")) {
+            for (Resource file : files) {
                 try (InputStream in = file.getInputStream()) {
                     JsonNode body = mapper.readTree(in);
                     body.properties().forEach(entry -> {
@@ -156,6 +205,53 @@ public final class CatalogMessageSource extends AbstractMessageSource {
             throw new IllegalStateException("The message catalog of " + language + " could not be read.", cause);
         }
         return patterns;
+    }
+
+    /**
+     * Discovers all available {@code <location>/<language>/*.json} catalog files once, so unknown request locales never trigger
+     * per-locale {@link ResourcePatternResolver#getResources} scans or unbounded resolver cache growth.
+     */
+    private Map<String, List<Resource>> discovered() {
+        Map<String, List<Resource>> found = discoveredResources;
+        if (found != null) {
+            return found;
+        }
+        synchronized (this) {
+            found = discoveredResources;
+            if (found != null) {
+                return found;
+            }
+            Map<String, List<Resource>> byLanguage = new LinkedHashMap<>();
+            try {
+                for (Resource file : resources.getResources(location + "/*/*.json")) {
+                    String language = languageSegmentOf(file);
+                    if (language != null) {
+                        byLanguage.computeIfAbsent(language, _ -> new ArrayList<>()).add(file);
+                    }
+                }
+            } catch (IOException cause) {
+                throw new IllegalStateException("The message catalogs under " + location + " could not be discovered.", cause);
+            }
+            Map<String, List<Resource>> frozen = new HashMap<>(byLanguage.size());
+            byLanguage.forEach((lang, list) -> frozen.put(lang, List.copyOf(list)));
+            found = Map.copyOf(frozen);
+            discoveredResources = found;
+            return found;
+        }
+    }
+
+    private static @Nullable String languageSegmentOf(Resource resource) throws IOException {
+        String path = resource.getURL().getPath();
+        int lastSlash = path.lastIndexOf('/');
+        if (lastSlash <= 0) {
+            return null;
+        }
+        int prevSlash = path.lastIndexOf('/', lastSlash - 1);
+        if (prevSlash < 0) {
+            return null;
+        }
+        String segment = path.substring(prevSlash + 1, lastSlash);
+        return LANGUAGE.matcher(segment).matches() ? segment : null;
     }
 
     private Map<String, Sentence> load(String language) {
@@ -196,35 +292,39 @@ public final class CatalogMessageSource extends AbstractMessageSource {
         return sentences;
     }
 
-    private static Map<String, Object> parameters(Object[] args) {
+    private static Map<String, @Nullable Object> parameters(Object @Nullable [] args) {
         if (args != null && args.length == 1 && args[0] instanceof Map<?, ?> named) {
-            Map<String, Object> parameters = new HashMap<>();
+            Map<String, @Nullable Object> parameters = new HashMap<>();
             named.forEach((name, value) -> parameters.put(String.valueOf(name), value));
             return parameters;
         }
-        Map<String, Object> positional = new HashMap<>();
+        Map<String, @Nullable Object> positional = new HashMap<>();
         for (int index = 0; args != null && index < args.length; index++) {
             positional.put(Integer.toString(index), args[index]);
         }
         return positional;
     }
 
-    private String format(String language, Sentence sentence, Map<String, Object> parameters) {
+    private String format(String language, Sentence sentence, Map<String, @Nullable Object> parameters) {
         return format(language, sentence.key(), sentence.pattern(), sentence.wordings(), parameters);
     }
 
-    private String format(String language, String key, CatalogPattern pattern, Map<String, Map<String, CatalogPattern>> wordings, Map<String, Object> parameters) {
-        Object[] arguments = new Object[pattern.names().size()];
+    private String format(String language, String key, CatalogPattern pattern, @Nullable Map<String, Map<String, CatalogPattern>> wordings, Map<String, @Nullable Object> parameters) {
+        @Nullable Object[] arguments = new @Nullable Object[pattern.names().size()];
         for (int index = 0; index < arguments.length; index++) {
             String name = pattern.names().get(index);
             Map<String, CatalogPattern> choices = wordings == null ? null : wordings.get(name);
             if (choices != null) {
-                CatalogPattern wording = choices.getOrDefault(selector(parameters.get(name)), choices.get(OTHER));
+                CatalogPattern wording = Objects.requireNonNull(choices.getOrDefault(selector(parameters.get(name), choices), choices.get(OTHER)));
                 arguments[index] = format(language, key, wording, null, parameters);
+            } else if (pattern.numericNames().contains(name)) {
+                Object value = parameters.get(name);
+                if (value == null) {
+                    throw new IllegalArgumentException("The number " + name + " of " + key + " is not given.");
+                }
+                arguments[index] = value;
             } else if (parameters.containsKey(name)) {
                 arguments[index] = parameters.get(name);
-            } else if (pattern.numericNames().contains(name)) {
-                throw new IllegalArgumentException("The number " + name + " of " + key + " is not given.");
             } else {
                 arguments[index] = "{" + name + "}";
             }
@@ -246,7 +346,11 @@ public final class CatalogMessageSource extends AbstractMessageSource {
     }
 
     /** The text a value picks a wording by. */
-    private static String selector(Object value) {
+    private static String selector(@Nullable Object value, Map<String, CatalogPattern> choices) {
+        int maxSelectorLength = 0;
+        for (String key : choices.keySet()) {
+            maxSelectorLength = Math.max(maxSelectorLength, key.length());
+        }
         return switch (value) {
             case null -> OTHER;
             case Enum<?> constant -> constant.name();
@@ -254,9 +358,35 @@ public final class CatalogMessageSource extends AbstractMessageSource {
             case Short whole -> whole.toString();
             case Integer whole -> whole.toString();
             case Long whole -> whole.toString();
-            case Float fraction -> new BigDecimal(fraction.toString()).stripTrailingZeros().toPlainString();
-            case Double fraction -> new BigDecimal(fraction.toString()).stripTrailingZeros().toPlainString();
+            case Float fraction -> Float.isFinite(fraction) ? normalizeDecimal(new BigDecimal(Float.toString(fraction)), maxSelectorLength) : OTHER;
+            case Double fraction -> Double.isFinite(fraction) ? normalizeDecimal(new BigDecimal(Double.toString(fraction)), maxSelectorLength) : OTHER;
+            case BigDecimal decimal -> normalizeDecimal(decimal, maxSelectorLength);
             default -> value.toString();
         };
+    }
+
+    private static String normalizeDecimal(BigDecimal value, int maxSelectorLength) {
+        if (value.compareTo(BigDecimal.ZERO) == 0) {
+            return "0";
+        }
+        int signChars = value.signum() < 0 ? 1 : 0;
+        long rawScale = value.scale();
+        // When scale <= 0, the plain decimal length is invariant under stripTrailingZeros(), which can overflow int scale near Integer.MIN_VALUE.
+        if (rawScale <= 0) {
+            long integerLength = signChars + ((long) value.precision() - rawScale);
+            if (integerLength > maxSelectorLength) {
+                return OTHER;
+            }
+        }
+        BigDecimal normalized = value.stripTrailingZeros();
+        long scale = normalized.scale();
+        long integerDigits = normalized.precision() - scale;
+        long plainLength = scale <= 0
+                ? signChars + integerDigits
+                : (integerDigits > 0 ? signChars + integerDigits + 1 + scale : signChars + 2 + scale);
+        if (plainLength > maxSelectorLength) {
+            return OTHER;
+        }
+        return normalized.toPlainString();
     }
 }

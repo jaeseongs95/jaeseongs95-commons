@@ -14,9 +14,6 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 
-import lombok.AccessLevel;
-import lombok.NoArgsConstructor;
-
 /**
  * Where a path lands as the operating system resolves it: one rule for every check that keys a file by the place it is in.
  *
@@ -25,15 +22,17 @@ import lombok.NoArgsConstructor;
  * depending on the system that reads it, so it is not handed to the file system as it was given: the names are followed one at a time here, and a {@code ..} climbs from where
  * the names before it lead, on every operating system. Another program may read the text first and write elsewhere; a caller that judges writes counts that place too.
  */
-@NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class KernelPaths {
     private static final System.Logger LOG = System.getLogger(KernelPaths.class.getName());
 
     /** How many links one resolution follows before it gives up, as a POSIX kernel does (its {@code ELOOP} limit; 40 in Linux, path_resolution(7)). */
     private static final int LINK_LIMIT = 40;
 
+    private KernelPaths() {
+    }
+
     /**
-     * The real path of the deepest existing ancestor with the unresolved tail appended, so a new file has a stable key too. Two spellings of one place ({@code ..}, a link,
+     * Resolves the real path of the deepest existing ancestor with the unresolved tail appended, so a new file has a stable key too. Two spellings of one place ({@code ..}, a link,
      * another case on a case-insensitive file system) come out as the same path when the place exists. A relative path is read against the current folder, as the kernel reads it.
      *
      * <p>Whether {@code a/b/../c} is {@code a/c} when {@code a/b} does not exist is the file system's own rule (the JDK resolves it on one, and not on another), and a key made
@@ -43,12 +42,20 @@ public final class KernelPaths {
      * <p>An ancestor is looked for without following its last element: a link whose target does not exist is still there, and a write operation through it creates the target. Such a
      * link is followed to where it leads and the rest resolved from there. A link whose target cannot be read, a chain of more links than one resolution follows, an ancestor
      * whose real path cannot be read, or a name on the way that is there and that the file system will not look at (denied, a loop of links) gives a place this rule cannot name: the key then holds a {@code ..} ({@link #climbs}), which every check reads as no known place.
+     *
+     * @param given the path to resolve
+     * @return the resolved physical path (containing {@code ..} when resolution could not be completed)
      */
     public static Path physical(Path given) {
         return physical(given.toAbsolutePath(), 0);
     }
 
-    /** Whether the key holds a {@code ..}: a step {@link #physical} could not resolve, so the location of the place is not known. */
+    /**
+     * Returns whether {@code key} holds a {@code ..} segment, indicating a step {@link #physical} could not resolve so the location is not known.
+     *
+     * @param key the path key returned by {@link #physical}
+     * @return {@code true} when {@code key} contains a {@code ..} component
+     */
     public static boolean climbs(Path key) {
         for (Path name : key) {
             if ("..".equals(name.toString())) {

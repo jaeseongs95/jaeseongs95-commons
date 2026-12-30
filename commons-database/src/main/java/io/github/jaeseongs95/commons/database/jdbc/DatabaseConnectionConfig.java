@@ -10,17 +10,19 @@ import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.util.Arrays;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
 import lombok.RequiredArgsConstructor;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import lombok.extern.slf4j.Slf4j;
+import org.jspecify.annotations.Nullable;
 
 import io.github.jaeseongs95.commons.database.JdbcUrlPassword;
 import io.github.jaeseongs95.commons.database.DatabaseProduct;
@@ -43,11 +45,20 @@ import io.github.jaeseongs95.commons.database.DatabaseException;
  * @param ownerUser the one account of the application
  * @param ownerPasswordRef the file whose first line is that account's password
  * @param driverPath the user's JDBC driver: a jar, or a folder of jars
+ * @param tlsPolicy how the connection is protected ({@link TlsPolicy})
+ * @param poolSize the fixed size of the connection pool, at least 1
  * @param refused the products the application does not take as this database; empty to refuse none
  */
+@Slf4j
 public record DatabaseConnectionConfig(String jdbcUrl, String ownerUser, Path ownerPasswordRef, Path driverPath, TlsPolicy tlsPolicy, int poolSize, Set<DatabaseProduct> refused) {
 
-    public enum TlsPolicy { LOOPBACK_PLAINTEXT, VERIFY_FULL }
+    /** Whether the database connection may use plaintext on a loopback IP literal or must verify the server certificate and host name. */
+    public enum TlsPolicy {
+        /** Plaintext is allowed only for an IP-literal loopback address (127.0.0.0/8 or ::1). */
+        LOOPBACK_PLAINTEXT,
+        /** The driver must verify the server certificate and host name using its own options. */
+        VERIFY_FULL
+    }
 
     /** How a product's driver writes a URL: where the host, the database and the options stand. */
     private enum UrlForm {
@@ -130,30 +141,44 @@ public record DatabaseConnectionConfig(String jdbcUrl, String ownerUser, Path ow
         /** {@link URI} does the splitting (scheme, host, port, path, query), so no pattern of ours has to know the URL grammar. */
         private static URI uri(String text) {
             try {
-                return new URI(text);
+                URI parsed = new URI(text);
+                if (parsed.getRawFragment() != null) {
+                    throw new DatabaseException(DatabaseFailure.INVALID_DATABASE_CONFIG, "The JDBC URL must not contain a fragment (#).");
+                }
+                return parsed;
             } catch (URISyntaxException notAUri) {
                 throw new DatabaseException(DatabaseFailure.INVALID_DATABASE_CONFIG, "The JDBC URL cannot be read as a URL with one host.", notAUri);
             }
         }
 
-        private static void requireOneDatabase(URI uri, String path) {
+        private static void requireOneDatabase(URI uri, @Nullable String path) {
             if (uri.getHost() == null || path == null || path.length() < 2 || path.substring(1).contains("/")) {
                 throw shape();
             }
         }
 
-        /** The query's {@code key=value} pairs, percent-decoded. The JDK's {@code URI} gives the query as one text ({@code getRawQuery}) and has no parser for its pairs. */
-        private static Map<String, String> queryOptions(String query) {
+        /** The query's {@code key=value} pairs, with values percent-decoded and option names kept literal and unique case-insensitively. */
+        private static Map<String, String> queryOptions(@Nullable String query) {
             Map<String, String> options = new LinkedHashMap<>();
             if (query == null || query.isEmpty()) {
                 return options;
             }
+            Set<String> seenFolded = new HashSet<>();
             for (String pair : query.split("&")) {
+                if (pair.isEmpty()) {
+                    continue;
+                }
                 int at = pair.indexOf('=');
                 String key = at < 0 ? pair : pair.substring(0, at);
                 String value = at < 0 ? "" : pair.substring(at + 1);
+                if (key.indexOf('%') >= 0) {
+                    throw new DatabaseException(DatabaseFailure.INVALID_DATABASE_CONFIG, "The JDBC URL must not percent-encode option names: " + key + ".");
+                }
+                if (!seenFolded.add(key.toLowerCase(Locale.ROOT))) {
+                    throw new DatabaseException(DatabaseFailure.INVALID_DATABASE_CONFIG, "The JDBC URL names an option twice: " + key + ".");
+                }
                 try {
-                    options.put(URLDecoder.decode(key, StandardCharsets.UTF_8), URLDecoder.decode(value, StandardCharsets.UTF_8));
+                    options.put(key, URLDecoder.decode(value, StandardCharsets.UTF_8));
                 } catch (IllegalArgumentException invalid) {
                     throw new DatabaseException(DatabaseFailure.INVALID_DATABASE_CONFIG, "The JDBC URL carries a malformed percent-encoding.", invalid);
                 }
@@ -161,19 +186,24 @@ public record DatabaseConnectionConfig(String jdbcUrl, String ownerUser, Path ow
             return options;
         }
 
-        /** {@code name=value} parts as they are written. A name given twice is refused: which of the two a driver takes is its own rule. */
+        /** {@code name=value} parts as they are written. A name given twice (even with different case) or percent-encoded is refused. */
         private static Map<String, String> pairs(String[] parts, boolean foldsNames) {
             Map<String, String> options = new LinkedHashMap<>();
+            Set<String> seenFolded = new HashSet<>();
             for (String part : parts) {
                 if (part.isEmpty()) {
                     continue;
                 }
                 int at = part.indexOf('=');
                 String name = (at < 0 ? part : part.substring(0, at)).strip();
-                String key = foldsNames ? name.toLowerCase(Locale.ROOT) : name;
-                if (options.put(key, at < 0 ? "" : part.substring(at + 1)) != null) {
+                if (name.indexOf('%') >= 0) {
+                    throw new DatabaseException(DatabaseFailure.INVALID_DATABASE_CONFIG, "The JDBC URL must not percent-encode option names: " + name + ".");
+                }
+                if (!seenFolded.add(name.toLowerCase(Locale.ROOT))) {
                     throw new DatabaseException(DatabaseFailure.INVALID_DATABASE_CONFIG, "The JDBC URL names an option twice: " + name + ".");
                 }
+                String key = foldsNames ? name.toLowerCase(Locale.ROOT) : name;
+                options.put(key, at < 0 ? "" : part.substring(at + 1));
             }
             return options;
         }
@@ -192,27 +222,35 @@ public record DatabaseConnectionConfig(String jdbcUrl, String ownerUser, Path ow
             return written.equals(value);
         }
 
-        boolean inAnyCase(String value) {
+        boolean inAnyCase(@Nullable String value) {
             return written.equalsIgnoreCase(value);
         }
     }
 
     /** What the rules judge of a URL. The names of the options of a form that does not mind case are in lower case. */
-    private record DatabaseUrl(String host, String userInfo, String transport, Map<String, String> options) {
+    private record DatabaseUrl(String host, @Nullable String userInfo, @Nullable String transport, Map<String, String> options) {
         String value(String name) {
             return options.getOrDefault(name, "");
         }
     }
 
     /**
-     * The connection options with which a product's driver verifies the server's certificate and its host name. There is one constant for each database product but H2, and
-     * {@link #of} has no default, so a product added to {@link DatabaseProduct} does not compile without its rule.
+     * The connection options with which a product's driver verifies the server's certificate and its host name, together with the strict allowlist of non-TLS options accepted
+     * in a URL. Any option outside the product's allowlist is refused so driver-specific transport redirects, class/plugin loaders, local file readers, credential overrides, and
+     * error-detail overrides cannot bypass validation. There is one constant for each database product but H2, and {@link #of} has no default, so a product added to
+     * {@link DatabaseProduct} does not compile without its rule.
      */
     @RequiredArgsConstructor
     private enum ServerVerification {
         // https://jdbc.postgresql.org/documentation/use/#connection-parameters (sslmode, sslrootcert)
         POSTGRESQL(UrlForm.QUERY, false, "PostgreSQL: sslmode=verify-full and sslrootcert", List.of("sslmode", "sslrootcert"),
-                Set.of("sslcert", "sslkey", "sslNegotiation", "sslResponseTimeout"), List.of("host", "port", "dbname", "PGHOST", "PGPORT", "PGDBNAME", "service")) {
+                Set.of("sslcert", "sslkey", "sslNegotiation", "sslResponseTimeout",
+                        "ApplicationName", "applicationName", "currentSchema",
+                        "connectTimeout", "socketTimeout", "loginTimeout", "cancelSignalTimeout",
+                        "tcpKeepAlive", "tcpNoDelay", "reWriteBatchedInserts", "prepareThreshold",
+                        "preparedStatementCacheQueries", "preparedStatementCacheSizeMiB", "defaultRowFetchSize",
+                        "binaryTransfer", "stringtype", "targetServerType", "readOnly", "readOnlyMode",
+                        "escapeSyntaxCallMode")) {
             @Override
             boolean holdsIn(DatabaseUrl url) {
                 return OptionValue.VERIFY_FULL.exactly(url.value("sslmode")) && !url.value("sslrootcert").isBlank();
@@ -220,15 +258,27 @@ public record DatabaseConnectionConfig(String jdbcUrl, String ownerUser, Path ow
         },
         // https://mariadb.com/docs/connectors/mariadb-connector-j/about-mariadb-connector-j (sslMode)
         MARIADB(UrlForm.QUERY, false, "MariaDB: sslMode=verify-full", List.of("sslMode"),
-                Set.of("serverSslCert", "enabledSslProtocolSuites", "enabledSslCipherSuites"), List.of("host", "port", "dbname")) {
+                Set.of("serverSslCert", "enabledSslProtocolSuites", "enabledSslCipherSuites",
+                        "connectTimeout", "socketTimeout", "tcpKeepAlive", "tcpAbortiveClose",
+                        "useBulkStmts", "cachePrepStmts", "prepStmtCacheSize", "prepStmtCacheSqlLimit",
+                        "defaultFetchSize", "timezone", "useServerPrepStmts", "tinyInt1isBit",
+                        "transformedBitIsBoolean", "yearIsDateType", "rewriteBatchedStatements",
+                        "connectionCollation", "characterEncoding")) {
             @Override
             boolean holdsIn(DatabaseUrl url) {
                 return OptionValue.VERIFY_FULL.exactly(url.value("sslMode"));
             }
         },
         // https://dev.mysql.com/doc/connector-j/en/connector-j-connp-props-security.html (sslMode)
-        MYSQL(UrlForm.QUERY, false, "MySQL: sslMode=VERIFY_IDENTITY", List.of("sslMode"), Set.of("tlsVersions", "tlsCiphersuites", "trustCertificateKeyStoreUrl",
-                "trustCertificateKeyStoreType", "clientCertificateKeyStoreUrl", "clientCertificateKeyStoreType"), List.of("host", "port", "dbname")) {
+        MYSQL(UrlForm.QUERY, false, "MySQL: sslMode=VERIFY_IDENTITY", List.of("sslMode"),
+                Set.of("tlsVersions", "tlsCiphersuites", "trustCertificateKeyStoreUrl",
+                        "trustCertificateKeyStoreType", "clientCertificateKeyStoreUrl", "clientCertificateKeyStoreType",
+                        "connectTimeout", "socketTimeout", "tcpKeepAlive", "tcpNoDelay",
+                        "serverTimezone", "connectionTimeZone", "forceConnectionTimeZoneToSession",
+                        "characterEncoding", "connectionCollation", "useServerPrepStmts",
+                        "cachePrepStmts", "prepStmtCacheSize", "prepStmtCacheSqlLimit",
+                        "rewriteBatchedStatements", "defaultFetchSize", "tinyInt1isBit",
+                        "transformedBitIsBoolean", "zeroDateTimeBehavior")) {
             @Override
             boolean holdsIn(DatabaseUrl url) {
                 return OptionValue.VERIFY_IDENTITY.exactly(url.value("sslMode"));
@@ -236,15 +286,14 @@ public record DatabaseConnectionConfig(String jdbcUrl, String ownerUser, Path ow
         },
         // https://download.oracle.com/ocomdocs/global/Oracle-Net-Easy-Connect-Plus.pdf (tcps, SSL_SERVER_DN_MATCH: ON or OFF, the host is matched against the certificate)
         ORACLE(UrlForm.ORACLE_EASY_CONNECT, true, "Oracle: tcps://host:port/service and ssl_server_dn_match=on", List.of("ssl_server_dn_match"),
-                Set.of("ssl_server_cert_dn", "wallet_location"), List.of("host", "port")) {
+                Set.of("ssl_server_cert_dn", "wallet_location",
+                        "connect_timeout", "transport_connect_timeout", "retry_count", "retry_delay",
+                        "oracle.net.connect_timeout", "oracle.net.readtimeout", "oracle.jdbc.readtimeout",
+                        "oracle.jdbc.defaultrowprefetch", "oracle.jdbc.defaultbatchvalue",
+                        "oracle.jdbc.timezoneasregion", "oracle.net.keepalive", "oracle.net.tcp_nodelay")) {
             @Override
             boolean holdsIn(DatabaseUrl url) {
                 return OptionValue.TCPS.inAnyCase(url.transport()) && OptionValue.ON.inAnyCase(url.value("ssl_server_dn_match"));
-            }
-
-            @Override
-            List<String> tlsWords() {
-                return Stream.concat(super.tlsWords().stream(), Stream.of("wallet", "trust")).toList();
             }
 
             @Override
@@ -254,8 +303,13 @@ public record DatabaseConnectionConfig(String jdbcUrl, String ownerUser, Path ow
         },
         // https://learn.microsoft.com/en-us/sql/connect/jdbc/setting-the-connection-properties (encrypt, trustServerCertificate; strict always verifies)
         SQLSERVER(UrlForm.SQLSERVER_PROPERTIES, true, "SQL Server: encrypt=true and trustServerCertificate=false", List.of("encrypt", "trustServerCertificate"),
-                Set.of("hostNameInCertificate", "serverCertificate", "trustStore", "trustStoreType", "sslProtocol", "clientCertificate", "columnEncryptionSetting"),
-                List.of("serverName", "server", "portNumber", "port", "failoverPartner", "socketFactoryClass", "socketFactoryConstructorArg")) {
+                Set.of("databaseName", "database", "hostNameInCertificate", "serverCertificate",
+                        "trustStore", "trustStoreType", "sslProtocol", "clientCertificate", "columnEncryptionSetting",
+                        "applicationName", "applicationIntent", "loginTimeout", "socketTimeout",
+                        "lockTimeout", "queryTimeout", "cancelQueryTimeout",
+                        "sendStringParametersAsUnicode", "sendTimeAsDatetime", "selectMethod",
+                        "responseBuffering", "packetSize", "useBulkCopyForBatchInsert",
+                        "workstationID", "language")) {
             @Override
             boolean holdsIn(DatabaseUrl url) {
                 String encrypt = url.value("encrypt");
@@ -264,25 +318,23 @@ public record DatabaseConnectionConfig(String jdbcUrl, String ownerUser, Path ow
                 }
                 return (OptionValue.TRUE.inAnyCase(encrypt) || OptionValue.MANDATORY.inAnyCase(encrypt)) && OptionValue.FALSE.inAnyCase(url.value("trustservercertificate"));
             }
-
-            @Override
-            List<String> tlsWords() {
-                return Stream.concat(super.tlsWords().stream(), Stream.of("trust", "encrypt")).toList();
-            }
         },
         // https://www.ibm.com/docs/en/db2-for-zos/12.0.0?topic=pdsdjs-common-data-server-driver-jdbc-sqlj-properties-db2-db2-zos-servers (sslClientHostnameValidation);
         // https://www.ibm.com/docs/en/db2/12.1.x (sslConnection, "Configuring connections under the IBM Data Server Driver for JDBC and SQLJ to use TLS")
         DB2(UrlForm.DB2_PROPERTIES, false, "Db2: sslConnection=true and sslClientHostnameValidation=BASIC", List.of("sslConnection", "sslClientHostnameValidation"),
-                Set.of("sslTrustStoreLocation", "sslTrustStoreType", "sslCertLocation", "sslKeyStoreLocation", "sslKeyStoreType", "sslVersion", "sslCipherSuites"),
-                List.of("serverName", "portNumber", "databaseName", "clientRerouteAlternateServerName", "clientRerouteAlternatePortNumber", "clientRerouteServerListJNDIName")) {
+                Set.of("sslTrustStoreLocation", "sslTrustStoreType", "sslCertLocation",
+                        "sslKeyStoreLocation", "sslKeyStoreType", "sslVersion", "sslCipherSuites",
+                        "currentSchema", "currentFunctionPath", "clientProgramName", "clientApplicationInformation",
+                        "loginTimeout", "blockingReadConnectionTimeout", "commandTimeout",
+                        "timerLevelForQueryTimeOut", "keepAliveTimeOut",
+                        "retrieveMessagesFromServerOnGetMessage", "progressiveStreaming",
+                        "fullyMaterializeLobData", "allowNextOnExhaustedResultSet",
+                        "useJDBC4ColumnNameAndLabelSemantics", "deferPrepares")) {
             @Override
             boolean holdsIn(DatabaseUrl url) {
                 return OptionValue.TRUE.exactly(url.value("sslConnection")) && OptionValue.BASIC.exactly(url.value("sslClientHostnameValidation"));
             }
         };
-
-        /** What the name of an option about TLS has in it, whichever of the products it is of. */
-        private static final List<String> TLS_WORDS = List.of("ssl", "tls", "certificate");
 
         private final UrlForm form;
         /** Whether the driver reads the names of its options in any case. */
@@ -290,10 +342,8 @@ public record DatabaseConnectionConfig(String jdbcUrl, String ownerUser, Path ow
         private final String advice;
         /** The options that ask for the verification; the first of them is the one that asks for TLS. */
         private final List<String> verifyingOptions;
-        /** The other options about TLS that leave the verification as {@link #verifyingOptions} say. */
-        private final Set<String> harmlessOptions;
-        /** Options with which the driver connects to another address than the one the TLS rule judges ({@code service} names a file that may have one). */
-        private final List<String> addressOptions;
+        /** The additional explicitly allowed options (safe TLS companions and documented non-security tuning options). */
+        private final Set<String> allowedOptions;
 
         static ServerVerification of(DatabaseProduct product) {
             return switch (product) {
@@ -310,41 +360,64 @@ public record DatabaseConnectionConfig(String jdbcUrl, String ownerUser, Path ow
         /** The options ask for the certificate and the host name to be verified, and name the authority where the driver needs it. */
         abstract boolean holdsIn(DatabaseUrl url);
 
-        /** The words one of which the name of an option about TLS has, in lower case. */
-        List<String> tlsWords() {
-            return TLS_WORDS;
-        }
-
         /** Whether the URL asks for TLS, in any case of the name: another case than the driver's is refused with the settings. */
         boolean requestedBy(DatabaseUrl url) {
             return url.options().keySet().stream().anyMatch(verifyingOptions.getFirst()::equalsIgnoreCase);
         }
 
-        boolean namesAnotherAddress(DatabaseUrl url) {
-            return url.options().keySet().stream().anyMatch(option -> addressOptions.stream().anyMatch(option::equalsIgnoreCase));
-        }
-
         /**
-         * Refuses an option about TLS that is not one of these names, letter for letter (in any case where the driver does not mind it). A driver leaves out a name it does not
-         * know, so {@code sslMode} given to a driver that reads {@code sslmode} asks for nothing, and an option that is not known here may turn the verification off.
+         * Refuses any option outside this product's explicit allowlist (matched letter for letter where the driver is case-sensitive, or case-insensitively where the driver folds
+         * names). This prevents driver-specific transport redirects, class/plugin loaders, local file readers, credential properties, and error-detail overrides from entering the URL.
          */
-        void requireKnownNames(Set<String> names, DatabaseProduct product) {
+        void requireAllowedOptions(Set<String> names, DatabaseProduct product) {
             for (String name : names) {
-                String folded = name.toLowerCase(Locale.ROOT);
-                boolean known = Stream.concat(verifyingOptions.stream(), harmlessOptions.stream()).anyMatch(option -> foldsNames ? option.equalsIgnoreCase(name) : option.equals(name));
-                if (!known && tlsWords().stream().anyMatch(folded::contains)) {
-                    throw new DatabaseException(DatabaseFailure.INVALID_DATABASE_CONFIG, "The JDBC URL has a TLS option that is not known for " + product + ": " + name + ".");
+                boolean allowed = Stream.concat(verifyingOptions.stream(), allowedOptions.stream())
+                        .anyMatch(option -> foldsNames ? option.equalsIgnoreCase(name) : option.equals(name));
+                if (!allowed) {
+                    throw new DatabaseException(DatabaseFailure.INVALID_DATABASE_CONFIG,
+                            "The JDBC URL contains an option that is not allowed for " + product + ": " + name + ".");
                 }
             }
         }
     }
 
-    private static final Logger LOG = LoggerFactory.getLogger(DatabaseConnectionConfig.class);
     private static final String JDBC_PREFIX = "jdbc:";
-    private static final List<String> PASSWORD_OPTIONS = List.of("password", "passwd", "pwd", "passfile");
+    private static final List<String> PASSWORD_OPTIONS = List.of(
+            "password", "password1", "password2", "password3", "newpassword", "radius_password", "clientsecret",
+            "passwd", "pwd", "passfile");
 
+    /**
+     * Validates all connection settings, URL grammar, password rules, and TLS verification requirements.
+     */
     public DatabaseConnectionConfig {
-        if (ownerUser == null || ownerPasswordRef == null || tlsPolicy == null) {
+        requirePolicy(tlsPolicy);
+        refused = validateCommon(ownerUser, ownerPasswordRef, driverPath, poolSize, refused);
+        checkUrl(jdbcUrl, tlsPolicy, refused);
+    }
+
+    private static void requirePolicy(@Nullable TlsPolicy tlsPolicy) {
+        if (tlsPolicy == null) {
+            throw new DatabaseException(DatabaseFailure.INVALID_DATABASE_CONFIG, "The account, its password file and the TLS policy are required.");
+        }
+    }
+
+    /**
+     * Validates all inputs, infers the TLS policy when {@code chosenPolicy} is {@code null}, and returns a verified {@link DatabaseConnectionConfig}.
+     */
+    static DatabaseConnectionConfig create(@Nullable String jdbcUrl, @Nullable String ownerUser, @Nullable Path ownerPasswordRef,
+            @Nullable Path driverPath, @Nullable TlsPolicy chosenPolicy, int poolSize, @Nullable Set<DatabaseProduct> refused) {
+        Set<DatabaseProduct> refusedCopy = validateCommon(ownerUser, ownerPasswordRef, driverPath, poolSize, refused);
+        if (jdbcUrl == null) {
+            throw new DatabaseException(DatabaseFailure.INVALID_DATABASE_CONFIG, "The JDBC URL is required.");
+        }
+        TlsPolicy policy = chosenPolicy != null ? chosenPolicy : inferTlsPolicy(jdbcUrl, refusedCopy);
+        return new DatabaseConnectionConfig(jdbcUrl, Objects.requireNonNull(ownerUser),
+                Objects.requireNonNull(ownerPasswordRef), Objects.requireNonNull(driverPath), policy, poolSize, refusedCopy);
+    }
+
+    private static Set<DatabaseProduct> validateCommon(@Nullable String ownerUser, @Nullable Path ownerPasswordRef,
+            @Nullable Path driverPath, int poolSize, @Nullable Set<DatabaseProduct> refused) {
+        if (ownerUser == null || ownerPasswordRef == null) {
             throw new DatabaseException(DatabaseFailure.INVALID_DATABASE_CONFIG, "The account, its password file and the TLS policy are required.");
         }
         if (driverPath == null) {
@@ -356,30 +429,15 @@ public record DatabaseConnectionConfig(String jdbcUrl, String ownerUser, Path ow
         if (refused == null) {
             throw new DatabaseException(DatabaseFailure.INVALID_DATABASE_CONFIG, "The set of refused products is required (empty to refuse none).");
         }
-        refused = Set.copyOf(refused);
-        checkUrl(jdbcUrl, tlsPolicy, refused);
+        return Set.copyOf(refused);
     }
 
-    /**
-     * True when the URL asks for TLS ({@code sslmode} and its like among its options, or Oracle's {@code tcps}): the settings then are held to the full verification rule, on a
-     * loopback address too.
-     */
-    static boolean asksForTls(String jdbcUrl) {
-        if (jdbcUrl == null || !jdbcUrl.startsWith(JDBC_PREFIX)) {
-            return false;
-        }
-        DatabaseProduct product = DatabaseProduct.ofJdbcUrl(jdbcUrl);
-        if (product == DatabaseProduct.H2) {
-            return false;
-        }
-        ServerVerification verification = ServerVerification.of(product);
-        return verification.requestedBy(verification.form.read(jdbcUrl));
+    private static TlsPolicy inferTlsPolicy(String jdbcUrl, Set<DatabaseProduct> refused) {
+        verifyProduct(jdbcUrl, refused);
+        return asksForTls(jdbcUrl) ? TlsPolicy.VERIFY_FULL : TlsPolicy.LOOPBACK_PLAINTEXT;
     }
 
-    private static void checkUrl(String url, TlsPolicy policy, Set<DatabaseProduct> refused) {
-        if (url == null) {
-            throw new DatabaseException(DatabaseFailure.INVALID_DATABASE_CONFIG, "The JDBC URL is required.");
-        }
+    private static DatabaseProduct verifyProduct(String url, Set<DatabaseProduct> refused) {
         if (!url.startsWith(JDBC_PREFIX)) {
             throw new DatabaseException(DatabaseFailure.INVALID_DATABASE_CONFIG, "The JDBC URL does not start with jdbc:.");
         }
@@ -388,22 +446,49 @@ public record DatabaseConnectionConfig(String jdbcUrl, String ownerUser, Path ow
         if (refused.contains(product)) {
             throw new DatabaseException(DatabaseFailure.DATABASE_PRODUCT_REFUSED, "The JDBC URL names " + product + ", which is not accepted as the database here.");
         }
+        return product;
+    }
+
+    /**
+     * True when the URL asks for TLS ({@code sslmode} and its like among its options, or Oracle's {@code tcps}): the settings then are held to the full verification rule, on a
+     * loopback address too.
+     */
+    static boolean asksForTls(@Nullable String jdbcUrl) {
+        if (jdbcUrl == null || !jdbcUrl.startsWith(JDBC_PREFIX)) {
+            return false;
+        }
+        DatabaseProduct product = DatabaseProduct.ofJdbcUrl(jdbcUrl);
+        if (product == DatabaseProduct.H2) {
+            return false;
+        }
+        if (jdbcUrl.indexOf('#') >= 0) {
+            throw new DatabaseException(DatabaseFailure.INVALID_DATABASE_CONFIG, "The JDBC URL must not contain a fragment (#).");
+        }
+        ServerVerification verification = ServerVerification.of(product);
+        return verification.requestedBy(verification.form.read(jdbcUrl));
+    }
+
+    private static void checkUrl(@Nullable String url, TlsPolicy policy, Set<DatabaseProduct> refused) {
+        if (url == null) {
+            throw new DatabaseException(DatabaseFailure.INVALID_DATABASE_CONFIG, "The JDBC URL is required.");
+        }
+        DatabaseProduct product = verifyProduct(url, refused);
         ServerVerification verification = ServerVerification.of(product);
         // Before the URL is split: the forms that carry a password differ per product (Db2 ':password=x;', Oracle 'user/secret@'), so the one judgment of JdbcUrlPassword reads the whole text.
         if (JdbcUrlPassword.carriedBy(url)) {
             throw new DatabaseException(DatabaseFailure.INVALID_DATABASE_CONFIG, "The JDBC URL carries no password.");
         }
+        if (url.indexOf('#') >= 0) {
+            throw new DatabaseException(DatabaseFailure.INVALID_DATABASE_CONFIG, "The JDBC URL must not contain a fragment (#).");
+        }
         DatabaseUrl parts = verification.form.read(url);
         if (parts.options().keySet().stream().anyMatch(option -> PASSWORD_OPTIONS.stream().anyMatch(option::equalsIgnoreCase))) {
             throw new DatabaseException(DatabaseFailure.INVALID_DATABASE_CONFIG, "The JDBC URL carries no password.");
         }
-        if (verification.namesAnotherAddress(parts)) {
-            throw new DatabaseException(DatabaseFailure.INVALID_DATABASE_CONFIG, "The host and the port of the JDBC URL are named in its address, not among its options.");
-        }
         if (parts.userInfo() != null) {
             throw new DatabaseException(DatabaseFailure.INVALID_DATABASE_CONFIG, "The JDBC URL carries no user information: the account is ownerUser.");
         }
-        verification.requireKnownNames(parts.options().keySet(), product);
+        verification.requireAllowedOptions(parts.options().keySet(), product);
         boolean strict = policy == TlsPolicy.VERIFY_FULL || !isLoopbackHost(parts.host());
         if (strict && !(policy == TlsPolicy.VERIFY_FULL && verification.holdsIn(parts))) {
             throw new DatabaseException(DatabaseFailure.REMOTE_DB_TLS_NOT_VERIFIED, "A database that is not an IP-literal loopback address needs its server verified by the driver's own options ("
@@ -414,6 +499,9 @@ public record DatabaseConnectionConfig(String jdbcUrl, String ownerUser, Path ow
     /**
      * True only for an IP literal: 127.0.0.0/8 or ::1. A name, localhost included, is not loopback: what it resolves to is
      * not the host string's to decide.
+     *
+     * @param host the host string to test
+     * @return {@code true} only when {@code host} is a loopback IP literal
      */
     public static boolean isLoopbackHost(String host) {
         try {

@@ -25,12 +25,23 @@ public final class SecretStorageException extends RuntimeException {
     @Getter
     private final String path;
 
-    /** A refusal of {@code path}. */
+    /**
+     * Creates a refusal of {@code path}.
+     *
+     * @param failure the structured reason for refusal
+     * @param path the refused folder or file path
+     */
     public SecretStorageException(SecretStorageFailure failure, Path path) {
         this(failure, path, null);
     }
 
-    /** A refusal of {@code path} with the failure it answers, kept as the cause for the log. */
+    /**
+     * Creates a refusal of {@code path} with the failure it answers, kept as the cause for the log.
+     *
+     * @param failure the structured reason for refusal
+     * @param path the refused folder or file path
+     * @param cause the underlying cause, or {@code null}
+     */
     public SecretStorageException(SecretStorageFailure failure, Path path, @Nullable Throwable cause) {
         super(Objects.requireNonNull(failure, "failure").name(), cause);
         this.failure = failure;

@@ -16,7 +16,7 @@ public final class Main {
         String java = ProcessHandle.current().info().command().orElseThrow();
         var request = ToolProcess.Request.of(List.of(java, "-cp", System.getProperty("java.class.path"), "e2e.Child"),
                 ToolProcess.Stderr.DISCARD, Duration.ofMinutes(2));
-        ToolProcess.Outcome outcome = ToolProcess.run(request, Path.of("").toAbsolutePath(), "e2e");
+        ToolProcess.Outcome outcome = ToolProcess.run(request, Path.of("").toAbsolutePath(), "e2e", Duration.ofSeconds(10));
         if (outcome instanceof ToolProcess.Finished(int exitCode, byte[] output)) {
             System.out.println("e2e.child.exit=" + exitCode);
             System.out.println("e2e.child.output=" + new String(output, StandardCharsets.UTF_8));

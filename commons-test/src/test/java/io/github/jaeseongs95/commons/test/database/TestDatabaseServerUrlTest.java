@@ -19,5 +19,8 @@ class TestDatabaseServerUrlTest {
         assertEquals("jdbc:mariadb://h:3306/", TestDatabase.serverUrl("jdbc:mariadb://h:3306/db"));
         assertEquals("jdbc:mysql://h:3306/?sslMode=REQUIRED&x=1", TestDatabase.serverUrl("jdbc:mysql://h:3306/db?sslMode=REQUIRED&x=1"));
         assertEquals("jdbc:mariadb://h:3306/?serverSslCert=/path/ca.pem", TestDatabase.serverUrl("jdbc:mariadb://h:3306/db?serverSslCert=/path/ca.pem"));
+        assertEquals("jdbc:mariadb://h:3306/", TestDatabase.serverUrl("jdbc:mariadb://h:3306"));
+        assertEquals("jdbc:mysql://h:3306/?sslMode=REQUIRED", TestDatabase.serverUrl("jdbc:mysql://h:3306?sslMode=REQUIRED"));
+        assertEquals("jdbc:mariadb://h:3306/?serverSslCert=/path/ca.pem", TestDatabase.serverUrl("jdbc:mariadb://h:3306?serverSslCert=/path/ca.pem"));
     }
 }

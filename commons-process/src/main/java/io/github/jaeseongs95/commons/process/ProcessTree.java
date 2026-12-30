@@ -14,6 +14,7 @@ import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
@@ -30,7 +31,7 @@ import org.jspecify.annotations.Nullable;
 
 /**
  * One process and every process found beneath it, and the ways to end such a tree. There are two: an instance keeps the tree of a process as it is listed over its life and ends it
- * with {@link #kill()}; the static {@link #end} ends a process and everything below it in one call while one process (and what is below it) keeps running.
+ * with {@link #kill(Duration)}; the static {@link #end} ends a process and everything below it in one call while one process (and what is below it) keeps running.
  *
  * <h2>The kept tree ({@link #of}, {@link #aliveWithId})</h2>
  *
@@ -39,8 +40,8 @@ import org.jspecify.annotations.Nullable;
  * it is not found through that parent on most systems, but what it starts later is found through the process itself. A process that lost its parent before a snapshot saw it is not
  * found at all: Java gives no process group or job object to a program it starts.
  *
- * <p>{@link #kill()} does not stop at one round: what is found is killed, then the tree is listed again (a process that was alive when the round began may have started another one
- * before it ended). This repeats until no process of the tree is alive, within {@link #KILL_GRACE}.
+ * <p>{@link #kill(Duration)} does not stop at one round: what is found is killed, then the tree is listed again (a process that was alive when the round began may have started another one
+ * before it ended). This repeats until no process of the tree is alive, within the caller-provided grace duration.
  *
  * <p>A kill only begins the end of a process, and the operating system ends it a while later (tens of milliseconds for a JVM, measured on Windows 11 with JDK 25.0.5), holding its
  * working folder and its files until then. What looks at the process anew by its id takes an ending process for an ended one: {@link ProcessHandle#isAlive()} and
@@ -71,12 +72,6 @@ import org.jspecify.annotations.Nullable;
 public final class ProcessTree {
     private static final System.Logger LOG = System.getLogger(ProcessTree.class.getName());
 
-    /**
-     * How long a kill is given to leave no process of the tree alive before it is reported as not done (the kill is a request; a process ends asynchronously). The bound keeps the
-     * watching thread from waiting for ever on a process the system does not end.
-     */
-    public static final Duration KILL_GRACE = Duration.ofSeconds(10);
-
     /** Where the processes of {@link #end} are looked up: the operating system's, or another. */
     public interface Processes {
         /** The operating system's processes. */
@@ -92,10 +87,20 @@ public final class ProcessTree {
             }
         };
 
-        /** The processes whose parent is {@code parent}'s id and that started at or after it ({@link ProcessHandle#children()}); the parent may have ended. */
+        /**
+         * The processes whose parent is {@code parent}'s id and that started at or after it ({@link ProcessHandle#children()}); the parent may have ended.
+         *
+         * @param parent the parent process handle
+         * @return a stream of direct child process handles
+         */
         Stream<ProcessHandle> children(ProcessHandle parent);
 
-        /** The process that runs under {@code pid} now, if any ({@link ProcessHandle#of(long)}). */
+        /**
+         * The process that runs under {@code pid} now, if any ({@link ProcessHandle#of(long)}).
+         *
+         * @param pid the operating system process id
+         * @return the handle of the process running under {@code pid}, or empty
+         */
         Optional<ProcessHandle> of(long pid);
     }
 
@@ -120,26 +125,46 @@ public final class ProcessTree {
 
     private ProcessTree(@Nullable Process process, ProcessHandle root, Function<ProcessHandle, Stream<ProcessHandle>> descendants) {
         this.process = process;
-        this.root = root;
-        this.descendants = descendants;
+        this.root = Objects.requireNonNull(root, "root");
+        this.descendants = Objects.requireNonNull(descendants, "descendants");
     }
 
-    /** The tree of a process this process started. */
+    /**
+     * The tree of a process this process started.
+     *
+     * @param process the started child process
+     * @return a process tree rooted at {@code process}
+     * @throws NullPointerException when {@code process} is null
+     */
     public static ProcessTree of(Process process) {
+        Objects.requireNonNull(process, "process");
         return new ProcessTree(process, process.toHandle(), ProcessHandle::descendants);
     }
 
-    /** The tree of the process with this id, when one is alive: it may be a process that nobody here started. */
+    /**
+     * The tree of the process with this id, when one is alive: it may be a process that nobody here started.
+     *
+     * @param pid the operating system process id
+     * @return a tree rooted at {@code pid}, or empty if no live process has that id
+     */
     public static Optional<ProcessTree> aliveWithId(long pid) {
         return ProcessHandle.of(pid).filter(ProcessHandle::isAlive).map(root -> new ProcessTree(root, ProcessHandle::descendants));
     }
 
-    /** The id of the root. */
+    /**
+     * The id of the root.
+     *
+     * @return the root process id
+     */
     public long pid() {
         return root.pid();
     }
 
-    /** When the root started, as the system reports it; empty when the system gives none. */
+    /**
+     * When the root started, as the system reports it; empty when the system gives none.
+     *
+     * @return the root process start instant, or empty if unavailable
+     */
     public Optional<Instant> startedAt() {
         return root.info().startInstant();
     }
@@ -167,7 +192,12 @@ public final class ProcessTree {
         }
     }
 
-    /** Whether the process with this id has been found beneath the root. */
+    /**
+     * Whether the process with this id has been found beneath the root.
+     *
+     * @param pid the process id to check
+     * @return {@code true} if a descendant with {@code pid} has been observed by {@link #sample()}
+     */
     public boolean found(long pid) {
         return seen.stream().anyMatch(each -> each.pid() == pid);
     }
@@ -178,35 +208,58 @@ public final class ProcessTree {
      */
     public void requestKill() {
         sample();
-        askToEnd(alive());
+        askToEnd(alive(), false);
     }
 
     /**
-     * Kills the root and what is beneath it until no process of the tree is alive, and waits for them to be gone, for at most {@link #KILL_GRACE}.
+     * Kills the root and what is beneath it until no process of the tree is alive, and waits for them to be gone, for at most {@code grace}.
      *
+     * @param grace maximum time to wait for the killed processes to exit; must not be negative
      * @return whether no process of the tree was alive at the end
+     * @throws NullPointerException when {@code grace} is null
+     * @throws IllegalArgumentException when {@code grace} is negative
      */
-    public boolean kill() {
-        return kill(UnaryOperator.identity());
+    public boolean kill(Duration grace) {
+        return kill(grace, UnaryOperator.identity());
     }
 
     /**
-     * As {@link #kill()}, and the time that is left of the grace is taken through {@code cap} each time it is looked at: a stopping program gives the time that is left of its
+     * As {@link #kill(Duration)}, and the time that is left of {@code grace} is taken through {@code cap} each time it is looked at: a stopping program gives the time that is left of its
      * deadline here, so that the wait of the kill does not go past it. The time given to {@code cap} is what the grace has left; what it answers is what may be waited. Only the wait
      * is tied to the time: every process that is found alive is asked to end, whatever time is left, and when none is left the kill answers false without having seen them end.
+     *
+     * @param grace maximum time to wait for the killed processes to exit; must not be negative
+     * @param cap operator that bounds each wait duration (for example {@link StopDeadline#limit(Duration)})
+     * @return whether no process of the tree was alive at the end
+     * @throws NullPointerException when {@code grace}, {@code cap}, or the value returned by {@code cap} is null
+     * @throws IllegalArgumentException when {@code grace} is negative
      */
-    public boolean kill(UnaryOperator<Duration> cap) {
+    public boolean kill(Duration grace, UnaryOperator<Duration> cap) {
+        Objects.requireNonNull(grace, "grace");
+        if (grace.isNegative()) {
+            throw new IllegalArgumentException("Kill grace is not negative: " + grace);
+        }
+        Objects.requireNonNull(cap, "cap");
         long started = System.nanoTime();
-        long deadline = started + KILL_GRACE.toNanos();
+        long graceNanos = TimeUnit.NANOSECONDS.convert(grace);
+        long deadline = started + graceNanos;
+        boolean warnedSelf = false;
         while (true) {
             sample();
             List<ProcessHandle> found = alive();
-            askToEnd(found);
+            warnedSelf = askToEnd(found, warnedSelf);
             List<ProcessHandle> notEnded = notEnded();
             if (found.isEmpty() && notEnded.isEmpty()) {
+                ends.values().removeIf(CompletableFuture::isDone);
                 return true;
             }
-            long left = cap.apply(Duration.ofNanos(Math.max(0, deadline - System.nanoTime()))).toNanos();
+            boolean waitable = (process != null && process.isAlive()) || !notEnded.isEmpty()
+                    || found.stream().anyMatch(each -> !each.equals(ProcessHandle.current()));
+            if (!waitable) {
+                return false;
+            }
+            Duration remaining = Duration.ofNanos(Math.max(0, deadline - System.nanoTime()));
+            long left = TimeUnit.NANOSECONDS.convert(Objects.requireNonNull(cap.apply(remaining), "cap returned null"));
             if (left <= 0) {
                 Duration waited = Duration.ofNanos(System.nanoTime() - started);
                 Stream.concat(found.stream(), notEnded.stream()).distinct().forEach(each -> LOG.log(System.Logger.Level.WARNING,
@@ -217,11 +270,27 @@ public final class ProcessTree {
             // the processes that were asked to end may have started another one before they ended: list again at once, before the wait, and end what is found, so that the wait is for
             // processes that were all asked to end (one that was only found would otherwise be waited for until the grace is over, alive)
             sample();
-            askToEnd(alive());
-            long until = System.nanoTime() + left;
-            awaitRoot(left);
+            List<ProcessHandle> afterResample = alive();
+            warnedSelf = askToEnd(afterResample, warnedSelf);
+            boolean rootAlive = process != null && process.isAlive();
             CompletableFuture<?>[] waits = ends.values().stream().filter(end -> !end.isDone()).toArray(CompletableFuture<?>[]::new);
-            CompletableFuture.allOf(waits).completeOnTimeout(null, Math.max(0, until - System.nanoTime()), TimeUnit.NANOSECONDS).join();
+            if (!rootAlive && waits.length == 0) {
+                if (afterResample.isEmpty()) {
+                    ends.values().removeIf(CompletableFuture::isDone);
+                    return true;
+                }
+                if (afterResample.stream().allMatch(ProcessHandle.current()::equals)) {
+                    return false;
+                }
+                continue;
+            }
+            long until = System.nanoTime() + left;
+            if (rootAlive) {
+                awaitRoot(left);
+            }
+            if (waits.length > 0) {
+                CompletableFuture.allOf(waits).completeOnTimeout(null, Math.max(0, until - System.nanoTime()), TimeUnit.NANOSECONDS).join();
+            }
         }
     }
 
@@ -248,19 +317,24 @@ public final class ProcessTree {
     }
 
     /** Kills each process, the root that this process started through its own handle; a process first found just now is watched before it is killed. */
-    private void askToEnd(List<ProcessHandle> doomed) {
+    private boolean askToEnd(List<ProcessHandle> doomed, boolean warnedSelf) {
+        boolean warned = warnedSelf;
         for (ProcessHandle each : doomed) {
             if (process != null && each == root) {
                 process.destroyForcibly();
             } else if (each.equals(ProcessHandle.current())) {
                 // a process found beneath the root can be this process itself (a root that an earlier run left running may have started it): the JDK refuses to
                 // destroy the process it runs in, and the kill goes on with the others
-                LOG.log(System.Logger.Level.WARNING, "The process {0} of a killed tree is this process itself; it is not killed.", String.valueOf(each.pid()));
+                if (!warned) {
+                    LOG.log(System.Logger.Level.WARNING, "The process {0} of a killed tree is this process itself; it is not killed.", String.valueOf(each.pid()));
+                    warned = true;
+                }
             } else {
                 watch(each);
                 each.destroyForcibly();
             }
         }
+        return warned;
     }
 
     /**
@@ -297,11 +371,27 @@ public final class ProcessTree {
      * Ends {@code root} and every process below it, except the process {@code spared} gives at each look and what is below that one, until a look finds nothing to end or
      * {@code rounds} looks were made. Each round waits up to {@code wait} for the processes it ended to be gone.
      *
+     * @param root the root process of the tree to terminate
+     * @param spared supplies an optional process (and its subtree) to spare on each round
      * @param processes where the processes are looked up ({@link Processes#SYSTEM})
      * @param clock the machine's clock, which the start times of processes are on: when a process that is ended was seen to end
-     * @param rounds the most looks made
+     * @param wait maximum wait per round for terminated processes to exit; must not be negative
+     * @param rounds the maximum number of rounds; must be at least 1
+     * @throws NullPointerException when any argument is null
+     * @throws IllegalArgumentException when {@code wait} is negative or {@code rounds} is less than 1
      */
     public static void end(ProcessHandle root, Supplier<Optional<ProcessHandle>> spared, Processes processes, Clock clock, Duration wait, int rounds) {
+        Objects.requireNonNull(root, "root");
+        Objects.requireNonNull(spared, "spared");
+        Objects.requireNonNull(processes, "processes");
+        Objects.requireNonNull(clock, "clock");
+        Objects.requireNonNull(wait, "wait");
+        if (wait.isNegative()) {
+            throw new IllegalArgumentException("The wait per round is not negative: " + wait);
+        }
+        if (rounds < 1) {
+            throw new IllegalArgumentException("At least one round is required: " + rounds);
+        }
         Map<Key, ProcessHandle> tree = new LinkedHashMap<>();
         // When each process this method ended was seen to have ended (the machine's clock, as the start times are): nothing that started after that is its child.
         Map<Key, Instant> endedAt = new ConcurrentHashMap<>();
@@ -337,6 +427,9 @@ public final class ProcessTree {
         Deque<Map.Entry<Key, ProcessHandle>> parents = new ArrayDeque<>(tree.entrySet().stream().map(entry -> Map.entry(entry.getKey(), entry.getValue())).toList());
         while (!parents.isEmpty()) {
             Map.Entry<Key, ProcessHandle> parent = parents.pop();
+            if (kept.contains(parent.getKey())) {
+                continue;
+            }
             for (Map.Entry<Key, ProcessHandle> child : childrenOf(parent.getKey(), parent.getValue(), endedAt.get(parent.getKey()), processes)) {
                 if (kept.contains(child.getKey())) {
                     continue;
@@ -353,7 +446,7 @@ public final class ProcessTree {
      * and before the process that runs under its id now when that is another one. That process is looked at before and after the children are, so that one that took the id
      * while they were looked at counts as well.
      */
-    private static List<Map.Entry<Key, ProcessHandle>> childrenOf(Key parent, ProcessHandle handle, Instant ended, Processes processes) {
+    private static List<Map.Entry<Key, ProcessHandle>> childrenOf(Key parent, ProcessHandle handle, @Nullable Instant ended, Processes processes) {
         Optional<Instant> before = newerUnder(parent, processes);
         List<ProcessHandle> children = processes.children(handle).toList();
         Optional<Instant> after = newerUnder(parent, processes);
@@ -378,7 +471,7 @@ public final class ProcessTree {
 
     /** Waits up to {@code wait} for the processes of {@code ended} to be gone; false when the wait was interrupted (nothing more is done then). */
     private static boolean awaitEnd(List<ProcessHandle> ended, List<CompletableFuture<ProcessHandle>> exits, Duration wait) {
-        long waitEnd = System.nanoTime() + wait.toNanos();
+        long waitEnd = System.nanoTime() + TimeUnit.NANOSECONDS.convert(wait);
         for (int index = 0; index < ended.size(); index++) {
             ProcessHandle handle = ended.get(index);
             try {
@@ -388,7 +481,7 @@ public final class ProcessTree {
                 return false;
             } catch (ExecutionException | TimeoutException notYet) {
                 // Boundary (operating system): a process that has not ended yet is found again by the next round.
-                LOG.log(System.Logger.Level.DEBUG, "Process {0} has not ended yet ({1})", handle.pid(), notYet.getClass().getSimpleName());
+                LOG.log(System.Logger.Level.DEBUG, "Process {0} has not ended yet ({1})", Long.toString(handle.pid()), notYet.getClass().getSimpleName());
             }
         }
         return true;

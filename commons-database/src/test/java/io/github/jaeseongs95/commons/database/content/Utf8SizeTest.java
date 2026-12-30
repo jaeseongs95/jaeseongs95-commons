@@ -5,15 +5,22 @@ package io.github.jaeseongs95.commons.database.content;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
+import java.nio.charset.StandardCharsets;
+import java.util.List;
+
 import jakarta.validation.Validation;
 import jakarta.validation.ValidatorFactory;
 import org.junit.jupiter.api.AutoClose;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 
 /** {@link Utf8Size} counts the bytes a text takes as UTF-8, not its characters. */
 class Utf8SizeTest {
     private record Row(@Utf8Size(max = 6) String text) {
+    }
+
+    private record NegativeLimit(@Utf8Size(max = -1) String text) {
     }
 
     @AutoClose
@@ -24,5 +31,20 @@ class Utf8SizeTest {
     @CsvSource({"'', true", "abcdef, true", "abcdefg, false", "가나, true", "가나다, false", "가나a, false", "😀ab, true", "😀abc, false", ", true"})
     void aTextIsMeasuredInBytes(String text, boolean accepted) {
         assertEquals(accepted, validation.getValidator().validate(new Row(text)).isEmpty());
+    }
+
+    @Test
+    void onePassCounterMatchesGetBytesLengthIncludingTwoByteAndUnpairedSurrogates() {
+        List<String> samples = List.of(
+                "", "a", "é", "ééé", "éééa", "가", "가나", "가나a",
+                "\uD83D\uDE00", "\uD83D\uDE00ab", "\uD83D\uDE00abc",
+                "\uD800", "\uDC00", "\uD800\uD800\uD800\uD800\uD800\uD800", "\uD800\uD800\uD800\uD800\uD800\uD800a",
+                "\uD800a\uDC00\uD83D\uDE00");
+        for (String sample : samples) {
+            boolean expected = sample.getBytes(StandardCharsets.UTF_8).length <= 6;
+            assertEquals(expected, validation.getValidator().validate(new Row(sample)).isEmpty(), "sample length=" + sample.length());
+        }
+        assertEquals(true, validation.getValidator().validate(new NegativeLimit(null)).isEmpty());
+        assertEquals(false, validation.getValidator().validate(new NegativeLimit("")).isEmpty());
     }
 }

@@ -6,7 +6,6 @@ package io.github.jaeseongs95.commons.database.db2;
 import java.util.Optional;
 
 import org.checkerframework.checker.tainting.qual.Untainted;
-import org.jspecify.annotations.NonNull;
 import org.springframework.data.jdbc.core.dialect.JdbcDb2Dialect;
 import org.springframework.data.relational.core.dialect.LimitClause;
 
@@ -26,6 +25,7 @@ import io.github.jaeseongs95.commons.database.syntax.SqlDialect;
  * table space cannot be dropped.
  */
 public class Db2Dialect extends JdbcDb2Dialect implements SqlDialect {
+    /** Singleton instance for the Db2 query dialect. */
     public static final Db2Dialect INSTANCE = new Db2Dialect();
 
     private Db2Dialect() {
@@ -33,7 +33,7 @@ public class Db2Dialect extends JdbcDb2Dialect implements SqlDialect {
 
 
     @Override
-    public @NonNull LimitClause limit() {
+    public LimitClause limit() {
         return new RowLimitClause(this, super.limit().getClausePosition());
     }
 

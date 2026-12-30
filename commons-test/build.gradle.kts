@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright (C) 2026 Jaeseong Song
+
 plugins {
     id("io.github.jaeseongs95.commons.library")
 }
@@ -11,6 +14,5 @@ dependencies {
     api(project(":commons-database"))
     api(project(":commons-migration"))
     api("org.junit.jupiter:junit-jupiter-api")
-    implementation("org.junit.platform:junit-platform-launcher")
     implementation("com.zaxxer:HikariCP")
 }

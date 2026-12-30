@@ -19,27 +19,48 @@ import io.github.jaeseongs95.commons.base.SecretValue;
  */
 public interface PrivateStorage {
 
-    /** Creates the folder, with its missing parents, private to its owner; a folder that exists is left as it is. */
+    /**
+     * Creates the folder, with its missing parents, private to its owner; a folder that exists is left as it is.
+     *
+     * @param folder the folder path to create
+     * @throws IOException when creating the folder fails
+     */
     void createFolder(Path folder) throws IOException;
 
-    /** Creates the empty file, private to its owner from its first instant, failing when it exists. */
+    /**
+     * Creates the empty file, private to its owner from its first instant, failing when it exists.
+     *
+     * @param file the file path to create
+     * @throws IOException when the file already exists or cannot be created
+     */
     void createFile(Path file) throws IOException;
 
     /**
      * Creates an empty draft of {@code target} beside it, under a name no other file has, private to its owner from its first instant: what is written there is then published whole
      * under the name of {@code target} ({@link io.github.jaeseongs95.commons.files.AtomicFiles}).
      *
+     * @param target the target path beside which the draft is created
      * @return the draft, which the caller publishes or removes
+     * @throws IOException when creating the draft fails
      */
     Path createDraft(Path target) throws IOException;
 
-    /** The path must be a folder the caller may use. */
+    /**
+     * Verifies that {@code folder} is a folder the caller may use.
+     *
+     * @param folder the folder path to verify
+     * @throws IOException when the folder cannot be inspected
+     */
     void requireSafeFolder(Path folder) throws IOException;
 
     /**
-     * The bytes of a secret file, which must be a regular file with at least one byte; the one way a secret file is read. A path that is not a regular file is PRIVATE_STORAGE_NOT_PLAIN and
-     * an empty file is PRIVATE_STORAGE_EMPTY (a {@link SecretStorageException}): the caller decides from the reason and never looks at the file again. A file
-     * that is not there or cannot be read is an {@link IOException}.
+     * Reads the bytes of a secret file, which must be a regular file with at least one byte; the one way a secret file is read. A path that is not a regular file is
+     * {@link SecretStorageFailure#PRIVATE_STORAGE_NOT_PLAIN} and an empty file is {@link SecretStorageFailure#PRIVATE_STORAGE_EMPTY} (a {@link SecretStorageException}):
+     * the caller decides from the reason and never looks at the file again. A file that is not there or cannot be read is an {@link IOException}.
+     *
+     * @param file the secret file to read
+     * @return a {@link SecretValue} containing the secret bytes
+     * @throws IOException when the file does not exist or cannot be read
      */
     SecretValue readSecret(Path file) throws IOException;
 }

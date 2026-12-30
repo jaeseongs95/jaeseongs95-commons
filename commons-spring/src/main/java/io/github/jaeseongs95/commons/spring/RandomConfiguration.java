@@ -16,6 +16,10 @@ import org.springframework.util.JdkIdGenerator;
  */
 @Configuration(proxyBeanMethods = false)
 public class RandomConfiguration {
+    /** Creates the randomness configuration. */
+    public RandomConfiguration() {
+    }
+
     // @Bean: a JDK class.
     @Bean
     SecureRandom secureRandom() {

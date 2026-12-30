@@ -30,27 +30,40 @@ class ScriptTranslatorPortabilityTest {
 
     private static List<Pattern> refused(DatabaseProduct product) {
         List<Pattern> patterns = new ArrayList<>(List.of(Pattern.compile("\\$\\{"), Pattern.compile("\\bNOT NULL DEFAULT\\b")));
-        if (product == DatabaseProduct.DB2) {
-            // Db2 takes ADD COLUMN, one clause after another with no comma between them (ALTER TABLE, "ADD COLUMN column-definition"):
-            // https://www.ibm.com/docs/en/db2/12.1.0?topic=statements-alter-table
-            patterns.add(Pattern.compile(",\\s*ADD\\s+COLUMN\\b"));
-        }
-        if (product == DatabaseProduct.ORACLE) {
-            // Oracle adds columns with ADD (...) and has no ADD COLUMN.
-            patterns.add(Pattern.compile("\\bADD\\s+COLUMN\\b"));
-            patterns.add(Pattern.compile("\\bOCTET_LENGTH\\b"));
-            patterns.add(Pattern.compile("\\bSUBSTRING\\s*\\([^;]*\\sFROM\\s"));
-            patterns.add(Pattern.compile("\\bPOSITION\\s*\\([^;]*\\sIN\\s"));
-            // A VARCHAR, whose length has no unit, would be one of bytes.
-            patterns.add(Pattern.compile("\\bVARCHAR\\("));
-            patterns.add(Pattern.compile("\\bBOOLEAN\\b"));
-            patterns.add(Pattern.compile("\\bBIGINT\\b"));
+        switch (product) {
+            case DB2 -> patterns.add(Pattern.compile(",\\s*ADD\\s+COLUMN\\b"));
+            case ORACLE -> {
+                patterns.add(Pattern.compile("\\bADD\\s+COLUMN\\b"));
+                patterns.add(Pattern.compile("\\bOCTET_LENGTH\\b"));
+                patterns.add(Pattern.compile("\\bSUBSTRING\\s*\\([^;]*\\sFROM\\s"));
+                patterns.add(Pattern.compile("\\bPOSITION\\s*\\([^;]*\\sIN\\s"));
+                patterns.add(Pattern.compile("\\bVARCHAR\\("));
+                patterns.add(Pattern.compile("\\bBOOLEAN\\b"));
+                patterns.add(Pattern.compile("\\bBIGINT\\b"));
+            }
+            case SQLSERVER -> {
+                patterns.add(Pattern.compile("\\bADD\\s+COLUMN\\b"));
+                patterns.add(Pattern.compile("\\bOCTET_LENGTH\\b"));
+                patterns.add(Pattern.compile("\\bSUBSTRING\\s*\\([^;]*\\sFROM\\s"));
+                patterns.add(Pattern.compile("\\bPOSITION\\s*\\([^;]*\\sIN\\s"));
+                patterns.add(Pattern.compile("\\bBOOLEAN\\b"));
+                patterns.add(Pattern.compile("\\bTIMESTAMP\\b(?!\\()"));
+                patterns.add(Pattern.compile("\\bGENERATED\\s+BY\\s+DEFAULT\\s+AS\\s+IDENTITY\\b"));
+            }
+            case MARIADB, MYSQL -> {
+                patterns.add(Pattern.compile("\\bTIMESTAMP\\b(?!\\()"));
+                patterns.add(Pattern.compile("\\bGENERATED\\s+BY\\s+DEFAULT\\s+AS\\s+IDENTITY\\b"));
+                patterns.add(Pattern.compile("\\bON\\s+DELETE\\s+CASCADE\\b"));
+            }
+            case H2 -> patterns.add(Pattern.compile("\\bADD\\s+COLUMN\\b[^;]*,\\s*ADD\\s+COLUMN\\b"));
+            case POSTGRESQL -> {
+            }
         }
         return patterns;
     }
 
     @ParameterizedTest
-    @EnumSource(names = {"ORACLE", "DB2"})
+    @EnumSource
     void noScriptKeepsAFormTheProductRefuses(DatabaseProduct product) {
         ScriptTranslator translator = new ScriptTranslator(product.columnTypes(), product.ddl(), Set.of("title"));
         String code = translator.translate(SCRIPT);

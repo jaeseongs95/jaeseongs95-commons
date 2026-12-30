@@ -11,8 +11,6 @@ import java.time.format.DateTimeFormatterBuilder;
 import java.time.temporal.ChronoUnit;
 
 import org.jspecify.annotations.Nullable;
-import lombok.AccessLevel;
-import lombok.NoArgsConstructor;
 
 /**
  * Every conversion between an instant and what the database stores, in one place. A time column is an ANSI {@code TIMESTAMP} (no time zone) that
@@ -26,46 +24,90 @@ import lombok.NoArgsConstructor;
  * <p>Text is the other form a time takes, on the wire and inside stored JSON: UTC with milliseconds and a fixed width
  * ({@code 2026-01-02T03:04:05.006Z}); the client turns it into its own zone. {@code Instant.toString()} drops zero milliseconds and is not used.
  */
-@NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class Timestamps {
     private static final DateTimeFormatter FORMAT = new DateTimeFormatterBuilder().appendInstant(3).toFormatter();
 
-    /** The text form of an instant. */
+    private Timestamps() {
+    }
+
+    /**
+     * Formats an instant as fixed-width UTC ISO-8601 text with milliseconds.
+     *
+     * @param instant the instant to format
+     * @return the formatted UTC timestamp text
+     */
     public static String format(Instant instant) {
         return FORMAT.format(instant);
     }
 
-    /** The text form of a stored value. */
+    /**
+     * Formats a stored UTC {@link LocalDateTime} as fixed-width UTC ISO-8601 text with milliseconds.
+     *
+     * @param timestamp the UTC timestamp value to format
+     * @return the formatted UTC timestamp text
+     */
     public static String format(LocalDateTime timestamp) {
         return FORMAT.format(toInstant(timestamp));
     }
 
-    /** The instant of an ISO-8601 UTC text; other text throws {@link java.time.format.DateTimeParseException}. */
+    /**
+     * Parses an ISO-8601 UTC timestamp text into an {@link Instant}.
+     *
+     * @param text the ISO-8601 UTC timestamp text
+     * @return the parsed instant
+     * @throws java.time.format.DateTimeParseException when {@code text} is not a valid ISO-8601 instant
+     */
     public static Instant parse(String text) {
         return Instant.parse(text);
     }
 
-    /** The value a {@code TIMESTAMP} column holds for this instant: its UTC fields, to the millisecond (the precision every database keeps). */
+    /**
+     * Converts an instant into the UTC {@link LocalDateTime} truncated to milliseconds for an ANSI {@code TIMESTAMP} column.
+     *
+     * @param instant the instant to convert
+     * @return the UTC {@link LocalDateTime} truncated to milliseconds
+     */
     public static LocalDateTime toTimestamp(Instant instant) {
         return LocalDateTime.ofInstant(instant.truncatedTo(ChronoUnit.MILLIS), ZoneOffset.UTC);
     }
 
-    /** The value a {@code TIMESTAMP} column holds for a text time. */
+    /**
+     * Parses ISO-8601 UTC text and converts it into a UTC {@link LocalDateTime} truncated to milliseconds.
+     *
+     * @param text the ISO-8601 UTC timestamp text
+     * @return the UTC {@link LocalDateTime} truncated to milliseconds
+     * @throws java.time.format.DateTimeParseException when {@code text} is not a valid ISO-8601 instant
+     */
     public static LocalDateTime toTimestamp(String text) {
         return toTimestamp(parse(text));
     }
 
-    /** The instant a stored {@code TIMESTAMP} value is. */
+    /**
+     * Converts a stored UTC {@link LocalDateTime} back to an {@link Instant}.
+     *
+     * @param timestamp the UTC timestamp value
+     * @return the corresponding {@link Instant}
+     */
     public static Instant toInstant(LocalDateTime timestamp) {
         return timestamp.toInstant(ZoneOffset.UTC);
     }
 
-    /** {@link #toTimestamp(Instant)} for a nullable column. */
+    /**
+     * Converts a nullable instant via {@link #toTimestamp(Instant)}.
+     *
+     * @param instant the instant to convert, or {@code null}
+     * @return the UTC {@link LocalDateTime}, or {@code null} when {@code instant} is {@code null}
+     */
     public static @Nullable LocalDateTime toTimestampOrNull(@Nullable Instant instant) {
         return instant == null ? null : toTimestamp(instant);
     }
 
-    /** {@link #toInstant(LocalDateTime)} for a nullable column. */
+    /**
+     * Converts a nullable stored UTC {@link LocalDateTime} via {@link #toInstant(LocalDateTime)}.
+     *
+     * @param timestamp the UTC timestamp value, or {@code null}
+     * @return the corresponding {@link Instant}, or {@code null} when {@code timestamp} is {@code null}
+     */
     public static @Nullable Instant toInstantOrNull(@Nullable LocalDateTime timestamp) {
         return timestamp == null ? null : toInstant(timestamp);
     }

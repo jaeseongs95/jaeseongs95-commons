@@ -22,8 +22,11 @@ import io.github.jaeseongs95.commons.database.DatabaseProduct;
 import io.github.jaeseongs95.commons.database.DatabaseFailure;
 import io.github.jaeseongs95.commons.database.DatabaseException;
 import io.github.jaeseongs95.commons.database.jdbc.DatabaseConnectionConfig.TlsPolicy;
+import io.github.jaeseongs95.commons.test.VeridgerCase;
+import io.github.jaeseongs95.commons.test.VeridgerKind;
 
 /** The TLS and credential rules of the settings record: enforced where the settings are made, for every database product. */
+@VeridgerKind("SEC")
 class DatabaseConnectionConfigTest {
     /** A password file and a driver that do not exist: the record never reads them, it only carries the paths. */
     private static final Path FILE = Path.of("no-such-dir", "unused.credential");
@@ -214,5 +217,128 @@ class DatabaseConnectionConfigTest {
                 () -> new DatabaseConnectionConfig(h2, "app_owner", FILE, DRIVER, TlsPolicy.LOOPBACK_PLAINTEXT, 4, Set.of())).code());
         assertEquals(DatabaseFailure.INVALID_DATABASE_CONFIG, assertThrows(DatabaseException.class,
                 () -> new DatabaseConnectionConfig(postgresql, "app_owner", FILE, DRIVER, TlsPolicy.LOOPBACK_PLAINTEXT, 4, null)).code());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "jdbc:postgresql://127.0.0.1:5432/app#frag",
+            "jdbc:postgresql://db.example.com:5432/app?sslmode=verify-full&sslrootcert=/ca.pem#sslmode=disable",
+            "jdbc:mariadb://127.0.0.1:3306/app#frag",
+            "jdbc:mysql://127.0.0.1:3306/app#frag",
+            "jdbc:oracle:thin:@//127.0.0.1:1521/app#frag",
+            "jdbc:sqlserver://127.0.0.1:1433;databaseName=app#frag",
+            "jdbc:db2://127.0.0.1:50000/app:user=u;#frag"})
+    void aUrlWithAFragmentIsRefused(String url) {
+        assertEquals(DatabaseFailure.INVALID_DATABASE_CONFIG,
+                assertThrows(DatabaseException.class, () -> config(url, TlsPolicy.LOOPBACK_PLAINTEXT)).code());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "jdbc:postgresql://db.example.com:5432/app?sslmode=verify-full&sslmode=disable&sslrootcert=/ca.pem",
+            "jdbc:postgresql://db.example.com:5432/app?sslmode=verify-full&SSLMODE=disable&sslrootcert=/ca.pem",
+            "jdbc:postgresql://db.example.com:5432/app?%73slmode=verify-full&sslrootcert=/ca.pem",
+            "jdbc:mariadb://db.example.com:3306/app?sslMode=verify-full&sslmode=disable",
+            "jdbc:mysql://db.example.com:3306/app?%73slMode=VERIFY_IDENTITY",
+            "jdbc:db2://db.example.com:50001/app:sslConnection=true;SSLCONNECTION=false;sslClientHostnameValidation=BASIC;",
+            "jdbc:db2://db.example.com:50001/app:%73slConnection=true;sslClientHostnameValidation=BASIC;",
+            "jdbc:oracle:thin:@tcps://db.example.com:2484/app?%73sl_server_dn_match=on",
+            "jdbc:sqlserver://db.example.com:1433;databaseName=app;%65ncrypt=true;trustServerCertificate=false"})
+    void duplicateAndPercentEncodedOptionNamesAreRefused(String url) {
+        assertEquals(DatabaseFailure.INVALID_DATABASE_CONFIG,
+                assertThrows(DatabaseException.class, () -> config(url, TlsPolicy.VERIFY_FULL)).code());
+    }
+
+    @ParameterizedTest
+    @VeridgerCase("CF-TC-SEC-0006")
+    @ValueSource(strings = {
+            "jdbc:postgresql://127.0.0.1:5432/app?socketFactory=org.example.Factory",
+            "jdbc:postgresql://127.0.0.1:5432/app?socketFactoryArg=remote",
+            "jdbc:postgresql://127.0.0.1:5432/app?PGHOSTADDR=10.0.0.1",
+            "jdbc:postgresql://127.0.0.1:5432/app?servicefile=/etc/pg_service.conf",
+            "jdbc:postgresql://127.0.0.1:5432/app?authenticationPluginClassName=org.example.Auth",
+            "jdbc:postgresql://127.0.0.1:5432/app?loggerFile=/tmp/pg.log",
+            "jdbc:postgresql://127.0.0.1:5432/app?localSocketAddress=10.0.0.1",
+            "jdbc:postgresql://127.0.0.1:5432/app?logServerErrorDetail=true",
+            "jdbc:postgresql://127.0.0.1:5432/app?gssUseDefaultCreds=true",
+            "jdbc:postgresql://127.0.0.1:5432/app?useSpnego=true",
+            "jdbc:postgresql://127.0.0.1:5432/app?options=-c%20statement_timeout=0",
+            "jdbc:postgresql://127.0.0.1:5432/app?replication=database",
+            "jdbc:mariadb://127.0.0.1:3306/app?localSocket=/var/run/mysqld.sock",
+            "jdbc:mariadb://127.0.0.1:3306/app?pipe=mysql",
+            "jdbc:mariadb://127.0.0.1:3306/app?socketFactory=org.example.Factory",
+            "jdbc:mariadb://127.0.0.1:3306/app?socksProxyHost=10.0.0.2",
+            "jdbc:mariadb://127.0.0.1:3306/app?socksProxyPort=1080",
+            "jdbc:mariadb://127.0.0.1:3306/app?trustStore=/tmp/evil.jks",
+            "jdbc:mariadb://127.0.0.1:3306/app?keyStore=/tmp/evil.p12",
+            "jdbc:mariadb://127.0.0.1:3306/app?allowLocalInfile=true",
+            "jdbc:mariadb://127.0.0.1:3306/app?credentialType=AWS-IAM",
+            "jdbc:mariadb://127.0.0.1:3306/app?fallbackToSystemTrustStore=true",
+            "jdbc:mariadb://127.0.0.1:3306/app?permitRedirect=true",
+            "jdbc:mariadb://127.0.0.1:3306/app?database=other",
+            "jdbc:mariadb://127.0.0.1:3306/app?dumpQueriesOnException=true",
+            "jdbc:mariadb://127.0.0.1:3306/app?includeInnodbStatusInDeadlockExceptions=true",
+            "jdbc:mysql://127.0.0.1:3306/app?socketFactory=org.example.Factory",
+            "jdbc:mysql://127.0.0.1:3306/app?socksProxyHost=10.0.0.2",
+            "jdbc:mysql://127.0.0.1:3306/app?socksProxyPort=1080",
+            "jdbc:mysql://127.0.0.1:3306/app?socksProxyRemoteDns=true",
+            "jdbc:mysql://127.0.0.1:3306/app?propertiesTransform=org.example.Transform",
+            "jdbc:mysql://127.0.0.1:3306/app?dnsSrv=true",
+            "jdbc:mysql://127.0.0.1:3306/app?namedPipe=true",
+            "jdbc:mysql://127.0.0.1:3306/app?namedPipePath=\\\\.\\pipe\\MySQL",
+            "jdbc:mysql://127.0.0.1:3306/app?protocol=pipe",
+            "jdbc:mysql://127.0.0.1:3306/app?pipe=\\\\.\\pipe\\MySQL",
+            "jdbc:mysql://127.0.0.1:3306/app?trustManagerFactoryProvider=org.example.Provider",
+            "jdbc:mysql://127.0.0.1:3306/app?fallbackToSystemTrustStore=true",
+            "jdbc:mysql://127.0.0.1:3306/app?allowLoadLocalInfile=true",
+            "jdbc:mysql://127.0.0.1:3306/app?allowLoadLocalInfileInPath=/etc",
+            "jdbc:mysql://127.0.0.1:3306/app?queryInterceptors=org.example.Interceptor",
+            "jdbc:mysql://127.0.0.1:3306/app?exceptionInterceptors=org.example.Interceptor",
+            "jdbc:mysql://127.0.0.1:3306/app?authenticationPlugins=org.example.Plugin",
+            "jdbc:mysql://127.0.0.1:3306/app?parseInfoCacheFactory=org.example.Cache",
+            "jdbc:mysql://127.0.0.1:3306/app?haLoadBalanceStrategy=org.example.Strategy",
+            "jdbc:mysql://127.0.0.1:3306/app?loadBalanceExceptionChecker=org.example.Checker",
+            "jdbc:mysql://127.0.0.1:3306/app?useConfigs=maxPerformance",
+            "jdbc:mysql://127.0.0.1:3306/app?logger=org.example.Logger",
+            "jdbc:mysql://127.0.0.1:3306/app?localSocketAddress=10.0.0.1",
+            "jdbc:mysql://127.0.0.1:3306/app?xdevapi.ssl-mode=DISABLED",
+            "jdbc:mysql://127.0.0.1:3306/app?xdevapiSslMode=DISABLED",
+            "jdbc:mysql://127.0.0.1:3306/app?dumpQueriesOnException=true",
+            "jdbc:mysql://127.0.0.1:3306/app?includeInnodbStatusInDeadlockExceptions=true",
+            "jdbc:mysql://127.0.0.1:3306/app?password1=secret",
+            "jdbc:oracle:thin:@//127.0.0.1:1521/app?https_proxy=proxy.example.com",
+            "jdbc:oracle:thin:@//127.0.0.1:1521/app?https_proxy_port=8443",
+            "jdbc:oracle:thin:@//127.0.0.1:1521/app?oracle.net.socksProxyHost=10.0.0.2",
+            "jdbc:oracle:thin:@//127.0.0.1:1521/app?oracle.net.socksProxyPort=1080",
+            "jdbc:oracle:thin:@//127.0.0.1:1521/app?oracle.net.httpsProxyHost=proxy.example.com",
+            "jdbc:oracle:thin:@//127.0.0.1:1521/app?oracle.net.httpsProxyPort=8443",
+            "jdbc:oracle:thin:@//127.0.0.1:1521/app?oracle.net.proxyRemoteDNS=true",
+            "jdbc:oracle:thin:@//127.0.0.1:1521/app?oracle.net.allow_weak_crypto=true",
+            "jdbc:oracle:thin:@//127.0.0.1:1521/app?tns_admin=/etc/tns",
+            "jdbc:oracle:thin:@//127.0.0.1:1521/app?oracle.net.tns_admin=/etc/tns",
+            "jdbc:oracle:thin:@//127.0.0.1:1521/app?socketFactory=org.example.Factory",
+            "jdbc:oracle:thin:@//127.0.0.1:1521/app?oracle.jdbc.provider.tlsConfiguration=evil",
+            "jdbc:oracle:thin:@//127.0.0.1:1521/app?oracle.net.radius_challenge_response_handler=org.example.Handler",
+            "jdbc:oracle:thin:@//127.0.0.1:1521/app?oracle.jdbc.debugJDWP=127.0.0.1:8000",
+            "jdbc:oracle:thin:@//127.0.0.1:1521/app?protocol=beq",
+            "jdbc:oracle:thin:@//127.0.0.1:1521/app?newPassword=secret",
+            "jdbc:oracle:thin:@//127.0.0.1:1521/app?oracle.net.radius_password=secret",
+            "jdbc:oracle:thin:@//127.0.0.1:1521/app?clientSecret=secret",
+            "jdbc:sqlserver://127.0.0.1:1433;databaseName=app;socketFactory=org.example.Factory",
+            "jdbc:sqlserver://127.0.0.1:1433;databaseName=app;accessTokenCallbackClass=org.example.Cb",
+            "jdbc:sqlserver://127.0.0.1:1433;databaseName=app;enclaveAttestationUrl=https://evil.example",
+            "jdbc:sqlserver://127.0.0.1:1433;databaseName=app;instanceName=SQLEXPRESS",
+            "jdbc:sqlserver://127.0.0.1:1433;databaseName=app;msiClientId=00000000-0000-0000-0000-000000000000",
+            "jdbc:sqlserver://127.0.0.1:1433;databaseName=app;domain=CORP",
+            "jdbc:sqlserver://127.0.0.1:1433;databaseName=app;realm=EXAMPLE.COM",
+            "jdbc:db2://127.0.0.1:50000/app:socketFactory=org.example.Factory;",
+            "jdbc:db2://127.0.0.1:50000/app:enableClientAffinitiesList=1;",
+            "jdbc:db2://127.0.0.1:50000/app:clientRerouteServerListJNDIContextFactory=org.example.Ctx;",
+            "jdbc:db2://127.0.0.1:50000/app:pluginClassName=org.example.Plugin;",
+            "jdbc:db2://127.0.0.1:50000/app:traceDirectory=/tmp;",
+            "jdbc:db2://127.0.0.1:50000/app:traceLevel=-1;"})
+    void socketProxyAndTransformAddressOptionsAreRefusedAcrossAllSixProducts(String url) {
+        assertEquals(DatabaseFailure.INVALID_DATABASE_CONFIG,
+                assertThrows(DatabaseException.class, () -> config(url, TlsPolicy.LOOPBACK_PLAINTEXT)).code());
     }
 }

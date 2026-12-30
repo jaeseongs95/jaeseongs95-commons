@@ -9,7 +9,6 @@ import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Proxy;
 import java.net.URI;
 import java.nio.ByteBuffer;
-import java.nio.channels.FileChannel;
 import java.nio.channels.SeekableByteChannel;
 import java.nio.file.AccessMode;
 import java.nio.file.CopyOption;
@@ -21,134 +20,47 @@ import java.nio.file.LinkOption;
 import java.nio.file.OpenOption;
 import java.nio.file.Path;
 import java.nio.file.PathMatcher;
-import java.nio.file.StandardOpenOption;
 import java.nio.file.WatchService;
-import java.nio.file.attribute.AclEntry;
-import java.nio.file.attribute.AclEntryType;
-import java.nio.file.attribute.AclFileAttributeView;
 import java.nio.file.attribute.BasicFileAttributes;
 import java.nio.file.attribute.FileAttribute;
 import java.nio.file.attribute.FileAttributeView;
-import java.nio.file.attribute.PosixFileAttributeView;
-import java.nio.file.attribute.PosixFilePermissions;
-import java.nio.file.attribute.UserPrincipal;
 import java.nio.file.attribute.UserPrincipalLookupService;
 import java.nio.file.spi.FileSystemProvider;
-import java.util.ArrayList;
-import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.concurrent.CopyOnWriteArrayList;
-import java.util.function.UnaryOperator;
 
-import lombok.AccessLevel;
-import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.NonNull;
 
 /**
- * A file system with moments a test can use, over a real one: production code runs against the files of that one, and nothing changes but what a test asks for.
- *
- * <p>At the moment bytes are about to reach a file it records what that file looked like on disk (its size and whether only its owner may open it); it knows which files are open
- * through it; and a test can have something done right before a file is read or right after ({@link #beforeReading}, {@link #afterReading}). Each is taken at the instant itself and not
- * by polling, so a test has no timing of its own.
+ * A minimal file system wrapper over a real one that verifies the target path still exists before each write so deletion causes an {@link IOException}
+ * consistently on both POSIX and Windows.
  */
-public final class ObservedFileSystem {
-    record Observation(String file, long sizeBefore, boolean ownerOnly, String access) {
-    }
-
+final class ObservedFileSystem {
     private final FileSystem real;
     private final Wrapper wrapper = new Wrapper();
     private final Provider provider = new Provider();
-    private final List<Observation> observations = new CopyOnWriteArrayList<>();
-    private final List<String> open = new CopyOnWriteArrayList<>();
-    private volatile boolean hardLinks = true;
-    private volatile Moment beforeReading = _ -> {
-    };
-    private volatile Moment afterReading = _ -> {
-    };
-    private volatile UnaryOperator<BasicFileAttributes> seenAttributes = UnaryOperator.identity();
 
-    /** Something a test does to the files under this file system at one moment; {@code file} is the real path. */
-    @FunctionalInterface
-    public interface Moment {
-        void at(Path file) throws IOException;
-    }
-
-    public ObservedFileSystem(FileSystem real) {
+    ObservedFileSystem(FileSystem real) {
         this.real = real;
     }
 
-    /** From now on this file system has no hard links, as FAT and exFAT have none: {@code Files.createLink} on it fails as it does there. */
-    void withoutHardLinks() {
-        hardLinks = false;
-    }
-
-    List<Observation> observations() {
-        return List.copyOf(observations);
-    }
-
-    /** From now on {@code moment} runs each time a file is opened to be read, before its first byte is. */
-    public void beforeReading(Moment moment) {
-        beforeReading = moment;
-    }
-
-    /** From now on {@code moment} runs each time a file that was read is closed. */
-    public void afterReading(Moment moment) {
-        afterReading = moment;
-    }
-
-    /** From now on every file's attributes are what {@code seen} makes of the real ones, as on a file system that keeps less of them. */
-    public void attributesSeenAs(UnaryOperator<BasicFileAttributes> seen) {
-        seenAttributes = seen;
-    }
-
-    /** The files opened through this file system and not closed yet, by name. */
-    public List<String> open() {
-        return List.copyOf(open);
-    }
-
-    public Path wrap(Path path) {
-        return path == null ? null : (Path) Proxy.newProxyInstance(Path.class.getClassLoader(), new Class<?>[] {Path.class}, new PathHandler(path));
+    Path wrap(Path path) {
+        return (Path) Proxy.newProxyInstance(Path.class.getClassLoader(), new Class<?>[] {Path.class}, new PathHandler(path));
     }
 
     private static Path unwrap(Path path) {
-        if (path != null && Proxy.isProxyClass(path.getClass()) && Proxy.getInvocationHandler(path) instanceof PathHandler handler) {
+        if (Proxy.isProxyClass(path.getClass()) && Proxy.getInvocationHandler(path) instanceof PathHandler handler) {
             return handler.real;
         }
         return path;
     }
 
-    /** Whether exactly the file's owner, and nobody else, has an allow entry on it. */
-    static boolean ownerOnly(Path file) throws IOException {
-        PosixFileAttributeView posix = Files.getFileAttributeView(file, PosixFileAttributeView.class);
-        if (posix != null) {
-            return posix.readAttributes().permissions().equals(PosixFilePermissions.fromString("rw-------"));
-        }
-        // The access list names the owner that the file system gives to a file this process creates beside it.
-        UserPrincipal owner = io.github.jaeseongs95.commons.files.OwnerOnly.ownerOfNewFiles(unwrap(file), ".test-owner-");
-        List<AclEntry> entries = Files.getFileAttributeView(file, AclFileAttributeView.class).getAcl();
-        return entries.size() == 1 && entries.getFirst().type() == AclEntryType.ALLOW && entries.getFirst().principal().equals(owner);
-    }
-
-    static String describeAccess(Path file) throws IOException {
-        PosixFileAttributeView posix = Files.getFileAttributeView(file, PosixFileAttributeView.class);
-        if (posix != null) {
-            return PosixFilePermissions.toString(posix.readAttributes().permissions());
-        }
-        List<String> principals = new ArrayList<>();
-        for (AclEntry entry : Files.getFileAttributeView(file, AclFileAttributeView.class).getAcl()) {
-            principals.add(entry.type() + ":" + entry.principal().getName());
-        }
-        return String.join(",", principals);
-    }
-
-    private Observation observe(Path file) throws IOException {
-        return new Observation(file.getFileName().toString(), Files.size(file), ownerOnly(file), describeAccess(file));
-    }
-
-    @RequiredArgsConstructor(access = AccessLevel.PACKAGE)
     private final class PathHandler implements InvocationHandler {
         final Path real;
+
+        PathHandler(Path real) {
+            this.real = real;
+        }
 
         @Override
         public Object invoke(Object proxy, java.lang.reflect.Method method, Object[] arguments) throws Throwable {
@@ -262,12 +174,7 @@ public final class ObservedFileSystem {
             return wrap(delegate().getPath(uri));
         }
 
-        /** A channel of the delegate that notes who may read the file before each write to it. */
-        @RequiredArgsConstructor(access = AccessLevel.PACKAGE)
-        private final class ObservedChannel implements SeekableByteChannel {
-            private final Path file;
-            private final SeekableByteChannel channel;
-            private final boolean reads;
+        private record ObservedChannel(Path file, SeekableByteChannel channel) implements SeekableByteChannel {
 
             @Override
             public int read(ByteBuffer destination) throws IOException {
@@ -277,7 +184,7 @@ public final class ObservedFileSystem {
             @Override
             public int write(ByteBuffer source) throws IOException {
                 if (source.hasRemaining()) {
-                    observations.add(observe(file));
+                    Files.size(file);
                 }
                 return channel.write(source);
             }
@@ -311,68 +218,19 @@ public final class ObservedFileSystem {
 
             @Override
             public void close() throws IOException {
-                if (channel.isOpen()) {
-                    channel.close();
-                    open.remove(file.getFileName().toString());
-                    if (reads) {
-                        afterReading.at(file);
-                    }
-                }
+                channel.close();
             }
         }
 
         @Override
         public SeekableByteChannel newByteChannel(Path path, Set<? extends OpenOption> options, FileAttribute<?>... attributes) throws IOException {
             Path file = unwrap(path);
-            boolean reads = !options.contains(StandardOpenOption.WRITE) && !options.contains(StandardOpenOption.APPEND);
-            if (reads) {
-                beforeReading.at(file);
-            }
-            ObservedChannel channel = new ObservedChannel(file, delegate().newByteChannel(file, options, attributes), reads);
-            open.add(file.getFileName().toString());
-            return channel;
-        }
-
-        @Override
-        public FileChannel newFileChannel(Path path, Set<? extends OpenOption> options, FileAttribute<?>... attributes) throws IOException {
-            Path file = unwrap(path);
-            // The one file channel of a publication is the lock file that gives writers their turns where there are no hard links (AtomicFiles); no key byte goes into it.
-            if (!file.getFileName().toString().endsWith(".lock")) {
-                throw new UnsupportedOperationException("The sealer writes through newByteChannel; a file channel would escape the observation.");
-            }
-            return delegate().newFileChannel(file, options, attributes);
-        }
-
-        /** The entries of a folder of the delegate, each in the wrapping of this file system; closing it closes the delegate's stream. */
-        @RequiredArgsConstructor(access = AccessLevel.PACKAGE)
-        private final class WrappedEntries implements DirectoryStream<Path> {
-            private final DirectoryStream<Path> entries;
-
-            @Override
-            public java.util.@NonNull Iterator<Path> iterator() {
-                java.util.Iterator<Path> inner = entries.iterator();
-                return new java.util.Iterator<>() {
-                    @Override
-                    public boolean hasNext() {
-                        return inner.hasNext();
-                    }
-
-                    @Override
-                    public Path next() {
-                        return wrap(inner.next());
-                    }
-                };
-            }
-
-            @Override
-            public void close() throws IOException {
-                entries.close();
-            }
+            return new ObservedChannel(file, delegate().newByteChannel(file, options, attributes));
         }
 
         @Override
         public DirectoryStream<Path> newDirectoryStream(Path directory, DirectoryStream.Filter<? super Path> filter) throws IOException {
-            return new WrappedEntries(delegate().newDirectoryStream(unwrap(directory), entry -> filter.accept(wrap(entry))));
+            return delegate().newDirectoryStream(unwrap(directory), entry -> filter.accept(wrap(entry)));
         }
 
         @Override
@@ -393,14 +251,6 @@ public final class ObservedFileSystem {
         @Override
         public void move(Path source, Path target, CopyOption... options) throws IOException {
             delegate().move(unwrap(source), unwrap(target), options);
-        }
-
-        @Override
-        public void createLink(Path link, Path existing) throws IOException {
-            if (!hardLinks) {
-                throw new UnsupportedOperationException("This file system has no hard links.");
-            }
-            delegate().createLink(unwrap(link), unwrap(existing));
         }
 
         @Override
@@ -430,7 +280,7 @@ public final class ObservedFileSystem {
 
         @Override
         public <A extends BasicFileAttributes> A readAttributes(Path path, Class<A> type, LinkOption... options) throws IOException {
-            return type.cast(seenAttributes.apply(delegate().readAttributes(unwrap(path), type, options)));
+            return delegate().readAttributes(unwrap(path), type, options);
         }
 
         @Override

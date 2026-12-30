@@ -4,7 +4,6 @@
 package io.github.jaeseongs95.commons.gradle;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.lang.reflect.Proxy;
 import java.util.List;
@@ -50,7 +49,7 @@ class TestSummaryServiceTest {
 
         List<String> lines = service.summary();
 
-        assertTrue(lines.get(1).startsWith("[ALL TESTS SUMMARY] success: 9") && lines.get(1).contains("fail: 1") && lines.get(1).contains("skip: 2") && lines.get(1).contains("total: 12"), lines.toString());
+        assertEquals("[ALL TESTS SUMMARY] success: 9, fail: 1, skip: 2 (total: 12)", lines.get(1));
         assertEquals("[FAILED TASKS] :a:test(fail=1)", lines.get(2));
     }
 

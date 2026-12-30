@@ -16,23 +16,28 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.FileSystems;
 import java.nio.file.Files;
+import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.security.SecureRandom;
 import java.util.ArrayList;
 import java.util.Base64;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 
 import javax.crypto.Cipher;
 import javax.crypto.spec.GCMParameterSpec;
 import javax.crypto.spec.SecretKeySpec;
 
+import org.jspecify.annotations.NullMarked;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
+import io.github.jaeseongs95.commons.base.SecretValue;
 import io.github.jaeseongs95.commons.test.LinkFixtures;
 import io.github.jaeseongs95.commons.test.VeridgerCase;
 import io.github.jaeseongs95.commons.test.VeridgerKind;
@@ -65,10 +70,10 @@ class LocalFileSealerTest {
         SealedValue sealed = sealer.seal(NAME, secret, AAD);
         assertFalse(sealed.text().contains("sk-test"));
         assertArrayEquals(secret, sealer.open(sealed, NAME, AAD));
-        assertEquals("SECRET_UNREADABLE", assertThrows(SecretSealException.class, () -> sealer.open(sealed, new SecretName("provider.other"), AAD)).code());
+        assertEquals(SecretSealFailure.SECRET_UNREADABLE, assertThrows(SecretSealException.class, () -> sealer.open(sealed, new SecretName("provider.other"), AAD)).failure());
         Map<String, String> otherScope = Map.of("scope", "pc", "scope_id", "other", "fingerprint", "sha256:abc");
-        assertEquals("SECRET_UNREADABLE", assertThrows(SecretSealException.class, () -> sealer.open(sealed, NAME, otherScope)).code());
-        assertEquals("SECRET_UNREADABLE", assertThrows(SecretSealException.class, () -> sealer.open(sealed, NAME, Map.of("scope", "pc"))).code());
+        assertEquals(SecretSealFailure.SECRET_UNREADABLE, assertThrows(SecretSealException.class, () -> sealer.open(sealed, NAME, otherScope)).failure());
+        assertEquals(SecretSealFailure.SECRET_UNREADABLE, assertThrows(SecretSealException.class, () -> sealer.open(sealed, NAME, Map.of("scope", "pc"))).failure());
     }
 
     @Test
@@ -92,13 +97,13 @@ class LocalFileSealerTest {
         byte[] body = Base64.getUrlDecoder().decode(parts[2]);
         body[0] ^= 1;
         String flipped = parts[0] + "." + parts[1] + "." + Base64.getUrlEncoder().withoutPadding().encodeToString(body);
-        assertEquals("SECRET_UNREADABLE", assertThrows(SecretSealException.class, () -> sealer.open(new SealedValue(flipped), NAME, AAD)).code());
+        assertEquals(SecretSealFailure.SECRET_UNREADABLE, assertThrows(SecretSealException.class, () -> sealer.open(new SealedValue(flipped), NAME, AAD)).failure());
         for (String bad : new String[] {"v2." + parts[1] + "." + parts[2], "v1.only", "garbage", "v1..", parts[0] + ".!!!." + parts[2]}) {
-            assertEquals("SECRET_UNREADABLE", assertThrows(SecretSealException.class, () -> sealer.open(new SealedValue(bad), NAME, AAD)).code(), bad);
+            assertEquals(SecretSealFailure.SECRET_UNREADABLE, assertThrows(SecretSealException.class, () -> sealer.open(new SealedValue(bad), NAME, AAD)).failure(), bad);
         }
         LocalFileSealer otherKey = sealerAt(keyFile());
         otherKey.seal(NAME, new byte[] {1}, AAD);
-        assertEquals("SECRET_UNREADABLE", assertThrows(SecretSealException.class, () -> otherKey.open(new SealedValue(sealed), NAME, AAD)).code(),
+        assertEquals(SecretSealFailure.SECRET_UNREADABLE, assertThrows(SecretSealException.class, () -> otherKey.open(new SealedValue(sealed), NAME, AAD)).failure(),
                 "a value sealed under one key file does not open under another");
     }
 
@@ -108,7 +113,7 @@ class LocalFileSealerTest {
         Path file = keyFile();
         SealedValue sealed = sealerAt(file).seal(NAME, "value".getBytes(StandardCharsets.UTF_8), AAD);
         LocalFileSealer other = new LocalFileSealer(file, new SecureRandom(), new LocalPrivateStorage(PROBE), "other.seal");
-        assertEquals("SECRET_UNREADABLE", assertThrows(SecretSealException.class, () -> other.open(sealed, NAME, AAD)).code());
+        assertEquals(SecretSealFailure.SECRET_UNREADABLE, assertThrows(SecretSealException.class, () -> other.open(sealed, NAME, AAD)).failure());
     }
 
     /** The stored form and its additional data, taken apart with the JDK's cipher alone: values sealed by an earlier release stay readable only while this holds. */
@@ -128,7 +133,7 @@ class LocalFileSealerTest {
     void openingAValueNeverMakesAKey() throws Exception {
         Path file = keyFile();
         SealedValue early = new SealedValue("v1.AAAAAAAAAAAAAAAA.AAAAAAAAAAAAAAAAAAAAAA");
-        assertEquals("SECRET_KEY_UNAVAILABLE", assertThrows(SecretSealException.class, () -> sealerAt(file).open(early, NAME, AAD)).code());
+        assertEquals(SecretSealFailure.SECRET_KEY_UNAVAILABLE, assertThrows(SecretSealException.class, () -> sealerAt(file).open(early, NAME, AAD)).failure());
         assertFalse(Files.exists(file));
     }
 
@@ -149,7 +154,7 @@ class LocalFileSealerTest {
         Path file = keyFile();
         sealerAt(file).seal(NAME, new byte[] {1}, AAD);
         Files.write(file, new byte[5]);
-        assertEquals("SECRET_KEY_UNAVAILABLE", assertThrows(SecretSealException.class, () -> sealerAt(file).seal(NAME, new byte[] {1}, AAD)).code());
+        assertEquals(SecretSealFailure.SECRET_KEY_UNAVAILABLE, assertThrows(SecretSealException.class, () -> sealerAt(file).seal(NAME, new byte[] {1}, AAD)).failure());
         assertArrayEquals(new byte[5], Files.readAllBytes(file), "a damaged key file is left for its owner to restore");
     }
 
@@ -169,10 +174,125 @@ class LocalFileSealerTest {
         sealerAt(file).seal(NAME, new byte[] {1}, AAD);
         Files.write(file, new byte[0]);
         SecretSealException onSeal = assertThrows(SecretSealException.class, () -> sealerAt(file).seal(NAME, new byte[] {1}, AAD));
-        assertEquals("SECRET_KEY_UNAVAILABLE", onSeal.code());
+        assertEquals(SecretSealFailure.SECRET_KEY_UNAVAILABLE, onSeal.failure());
         assertEquals(SecretStorageFailure.PRIVATE_STORAGE_EMPTY,
                 assertInstanceOf(SecretStorageException.class, onSeal.getCause()).failure(), "the port's reason is the cause");
         assertEquals(0, Files.size(file), "an empty key file is left for its owner to restore");
+    }
+
+    @Test
+    @VeridgerCase("CF-TC-SEC-0008")
+    void aadNulAndNullEntriesAreRefusedWithoutCreatingAKeyFile() throws Exception {
+        Path file = keyFile();
+        LocalFileSealer sealer = sealerAt(file);
+        assertThrows(IllegalArgumentException.class, () -> new LocalFileSealer(file, new SecureRandom(), new LocalPrivateStorage(PROBE), "bad\u0000prefix"));
+
+        Map<String, String> nulInKey = Map.of("a\u0000b", "1");
+        Map<String, String> nulInValue = Map.of("a", "1\u0000b\u00002");
+        Map<String, String> unpairedSurrogateKey = Map.of("bad\uD800", "1");
+        Map<String, String> unpairedSurrogateValue = Map.of("a", "bad\uDC00");
+        Map<String, String> nullKey = new HashMap<>();
+        nullKey.put(null, "1");
+        Map<String, String> nullValue = new HashMap<>();
+        nullValue.put("a", null);
+
+        for (Map<String, String> invalid : List.of(nulInKey, nulInValue, unpairedSurrogateKey, unpairedSurrogateValue, nullKey, nullValue)) {
+            assertThrows(IllegalArgumentException.class, () -> sealer.seal(NAME, new byte[] {1}, invalid));
+            assertFalse(Files.exists(file), "invalid seal must not create a key file");
+        }
+
+        SealedValue valid = sealer.seal(NAME, "payload".getBytes(StandardCharsets.UTF_8), Map.of("a", "1", "b", "2"));
+        for (Map<String, String> invalid : List.of(nulInKey, nulInValue, unpairedSurrogateKey, unpairedSurrogateValue, nullKey, nullValue)) {
+            assertThrows(IllegalArgumentException.class, () -> sealer.open(valid, NAME, invalid));
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {0, 8, 11, 13, 16, 1024})
+    void nonStandardIvLengthsAreRefusedAsUnreadable(int ivBytes) throws Exception {
+        Path file = keyFile();
+        LocalFileSealer sealer = sealerAt(file);
+        SealedValue valid = sealer.seal(NAME, "value".getBytes(StandardCharsets.UTF_8), AAD);
+        String ciphertext = valid.text().split("\\.")[2];
+
+        byte[] wrongIv = new byte[ivBytes];
+        for (int i = 0; i < ivBytes; i++) {
+            wrongIv[i] = (byte) (i + 1);
+        }
+        String encodedWrongIv = Base64.getUrlEncoder().withoutPadding().encodeToString(wrongIv);
+        SealedValue forged = new SealedValue("v1." + encodedWrongIv + "." + ciphertext);
+        assertEquals(SecretSealFailure.SECRET_UNREADABLE, assertThrows(SecretSealException.class, () -> sealer.open(forged, NAME, AAD)).failure());
+
+        if (ivBytes == 16) {
+            Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
+            cipher.init(Cipher.ENCRYPT_MODE, new SecretKeySpec(Files.readAllBytes(file), "AES"), new GCMParameterSpec(128, wrongIv));
+            cipher.updateAAD("test.seal\u0000v1\u0000provider.key".getBytes(StandardCharsets.UTF_8));
+            byte[] realCiphertext = cipher.doFinal("value".getBytes(StandardCharsets.UTF_8));
+            SealedValue real16ByteIv = new SealedValue("v1." + encodedWrongIv + "." + Base64.getUrlEncoder().withoutPadding().encodeToString(realCiphertext));
+            assertEquals(SecretSealFailure.SECRET_UNREADABLE, assertThrows(SecretSealException.class, () -> sealer.open(real16ByteIv, NAME, Map.of())).failure(),
+                    "even a cryptographically valid 16-byte IV GCM token is refused");
+        }
+    }
+
+    @Test
+    void aDanglingSymbolicLinkKeyFileIsRefusedAsKeyUnavailable() throws Exception {
+        Path dir = Files.createTempDirectory(folder, "dangling-");
+        Path link = LinkFixtures.symbolicLink(dir.resolve("data.key"), dir.resolve("missing.key"));
+        LocalFileSealer sealer = sealerAt(link);
+
+        SecretSealException onSeal = assertThrows(SecretSealException.class, () -> sealer.seal(NAME, new byte[] {1}, AAD));
+        assertEquals(SecretSealFailure.SECRET_KEY_UNAVAILABLE, onSeal.failure());
+        assertInstanceOf(NoSuchFileException.class, onSeal.getCause());
+
+        SecretSealException onOpen = assertThrows(SecretSealException.class, () -> sealer.open(new SealedValue("v1.AAAAAAAAAAAAAAAA.AAAAAAAAAAAAAAAAAAAAAA"), NAME, AAD));
+        assertEquals(SecretSealFailure.SECRET_KEY_UNAVAILABLE, onOpen.failure());
+        assertInstanceOf(NoSuchFileException.class, onOpen.getCause());
+        assertTrue(Files.isSymbolicLink(link), "dangling symlink is never replaced");
+    }
+
+    @Test
+    void readKeyDelegatesDirectlyToPrivateStorageWithoutExistencePreCheck() {
+        Path nonExistent = folder.resolve("virtual-only").resolve("data.key");
+        byte[] fixedKey = new byte[32];
+        new SecureRandom().nextBytes(fixedKey);
+        AtomicInteger readCalls = new AtomicInteger();
+
+        PrivateStorage directStorage = new DirectKeyStorage(fixedKey, readCalls);
+        LocalFileSealer sealer = new LocalFileSealer(nonExistent, new SecureRandom(), directStorage, PREFIX);
+
+        SealedValue sealed = sealer.seal(NAME, "direct".getBytes(StandardCharsets.UTF_8), AAD);
+        assertArrayEquals("direct".getBytes(StandardCharsets.UTF_8), sealer.open(sealed, NAME, AAD));
+        assertEquals(2, readCalls.get());
+        assertFalse(Files.exists(nonExistent));
+    }
+
+    @NullMarked
+    private record DirectKeyStorage(byte[] fixedKey, AtomicInteger readCalls) implements PrivateStorage {
+        @Override
+        public void createFolder(Path folder) {
+            throw new AssertionError("should not create folder when readSecret already provides the key");
+        }
+
+        @Override
+        public void createFile(Path file) {
+            throw new AssertionError("should not create file");
+        }
+
+        @Override
+        public Path createDraft(Path target) {
+            throw new AssertionError("should not create draft");
+        }
+
+        @Override
+        public void requireSafeFolder(Path folder) {
+            throw new AssertionError("should not require folder");
+        }
+
+        @Override
+        public SecretValue readSecret(Path file) {
+            readCalls.incrementAndGet();
+            return SecretValue.ofBytes(fixedKey);
+        }
     }
 
     /**

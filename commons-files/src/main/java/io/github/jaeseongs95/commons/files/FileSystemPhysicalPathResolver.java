@@ -7,6 +7,8 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Objects;
 
+import org.jspecify.annotations.Nullable;
+
 /**
  * Default {@link PhysicalPathResolver}: the place a path lands as {@link KernelPaths#physical(Path)} reads it, (a {@code ..} after a link
  * climbs from where the link leads, on every operating system; a link whose target is missing is followed to it), in the case-folded spelling ({@link CaseSensitivity#folded}) where
@@ -20,13 +22,17 @@ import java.util.Objects;
 public final class FileSystemPhysicalPathResolver implements PhysicalPathResolver {
     private final CaseSensitivity caseSensitivity;
 
-    /** @param caseSensitivity the probe that says whether two cases are one name where a path lands */
+    /**
+     * Creates a resolver backed by {@link KernelPaths} and the given case-sensitivity probe.
+     *
+     * @param caseSensitivity the probe that says whether two cases are one name where a path lands
+     */
     public FileSystemPhysicalPathResolver(CaseSensitivity caseSensitivity) {
         this.caseSensitivity = Objects.requireNonNull(caseSensitivity, "caseSensitivity");
     }
 
     @Override
-    public String resolveCanonicalKey(Path absolutePath) {
+    public String resolveCanonicalKey(@Nullable Path absolutePath) {
         if (absolutePath == null || !absolutePath.isAbsolute()) {
             throw new PhysicalPathResolutionException("Path must be absolute: " + absolutePath);
         }

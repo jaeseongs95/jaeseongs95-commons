@@ -4,7 +4,9 @@
 package io.github.jaeseongs95.commons.files;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 
@@ -20,5 +22,23 @@ class BoundedTextTest {
     @CsvSource({"abc, 3, abc", "abcd, 3, bcd", "\uD83D\uDE00ab, 4, \uD83D\uDE00ab", "c\uD83D\uDE00ab, 4, \uD83D\uDE00ab", "\uD83D\uDE00ab, 3, ab"})
     void theKeptEndHoldsWholeCharactersOnly(String text, int max, String kept) {
         assertEquals(kept, BoundedText.ending(text, max));
+    }
+
+    @Test
+    void zeroNegativeOneAndNullBoundariesAreHandledSafely() {
+        assertEquals("", BoundedText.fitting("abc", 0));
+        assertEquals("", BoundedText.fitting("", 0));
+        assertEquals("", BoundedText.ending("abc", 0));
+        assertEquals("", BoundedText.ending("", 0));
+
+        assertEquals("", BoundedText.fitting("\uD83D\uDE00", 1));
+        assertEquals("", BoundedText.ending("\uD83D\uDE00", 1));
+        assertEquals("", BoundedText.fitting("\uD83D\uDE00x", 1));
+        assertEquals("", BoundedText.ending("x\uD83D\uDE00", 1));
+
+        assertThrows(IllegalArgumentException.class, () -> BoundedText.fitting("abc", -1));
+        assertThrows(IllegalArgumentException.class, () -> BoundedText.ending("abc", -1));
+        assertThrows(NullPointerException.class, () -> BoundedText.fitting(null, 3));
+        assertThrows(NullPointerException.class, () -> BoundedText.ending(null, 3));
     }
 }

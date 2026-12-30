@@ -8,6 +8,7 @@ import java.util.List;
 import java.util.Locale;
 
 import org.checkerframework.checker.tainting.qual.Untainted;
+import org.jspecify.annotations.Nullable;
 
 /** A statement put together from pieces of fixed SQL; {@link ConnectedDialect#query} starts one. */
 public final class SqlStatement {
@@ -20,8 +21,20 @@ public final class SqlStatement {
         parts.add(base);
     }
 
-    /** The fixed pattern may use %1$d for the zero-based parameter suffix. */
+    /**
+     * Appends a parenthesized disjunction of {@code count} formatted clauses (or {@code (1 = 0)} when {@code count == 0}).
+     * The fixed pattern may use {@code %1$d} for the zero-based parameter suffix.
+     *
+     * @param pattern fixed SQL format string
+     * @param count number of disjuncts, must be {@code >= 0}
+     * @return this statement builder
+     * @throws IllegalArgumentException if {@code pattern} is {@code null} or {@code count < 0}
+     */
     public SqlStatement orGroup(@Untainted String pattern, int count) {
+        requireNonNullSql(pattern, "pattern");
+        if (count < 0) {
+            throw new IllegalArgumentException("count must not be negative: " + count);
+        }
         parts.add("(");
         if (count == 0) {
             parts.add("1 = 0");
@@ -36,17 +49,35 @@ public final class SqlStatement {
         return this;
     }
 
+    /**
+     * Appends an {@code AND <condition>} clause.
+     *
+     * @param condition fixed SQL condition
+     * @return this statement builder
+     * @throws IllegalArgumentException if {@code condition} is {@code null}
+     */
     public SqlStatement and(@Untainted String condition) {
-        parts.add(" AND " + condition);
+        parts.add(" AND " + requireNonNullSql(condition, "condition"));
         return this;
     }
 
+    /**
+     * Appends an {@code ORDER BY <columns>} clause.
+     *
+     * @param columns fixed SQL column list
+     * @return this statement builder
+     * @throws IllegalArgumentException if {@code columns} is {@code null}
+     */
     public SqlStatement orderBy(@Untainted String columns) {
-        parts.add(" ORDER BY " + columns);
+        parts.add(" ORDER BY " + requireNonNullSql(columns, "columns"));
         return this;
     }
 
-    /** The statement's text. A statement is only built for a database that can be reached and has a supported product. */
+    /**
+     * The statement's text. A statement is only built for a database that can be reached and has a supported product.
+     *
+     * @return the built SQL text
+     */
     public @Untainted String build() {
         database.dialect();
         StringBuilder sql = new StringBuilder();
@@ -56,7 +87,21 @@ public final class SqlStatement {
         return sql.toString();
     }
 
+    /**
+     * Builds the statement and appends the connected dialect's row-limit clause.
+     *
+     * @param parameter fixed SQL placeholder or integer literal for the row limit
+     * @return the built SQL text with its row limit
+     * @throws IllegalArgumentException if {@code parameter} is {@code null}
+     */
     public @Untainted String limit(@Untainted String parameter) {
-        return database.applyLimit(build(), parameter);
+        return database.applyLimit(build(), requireNonNullSql(parameter, "parameter"));
+    }
+
+    private static @Untainted String requireNonNullSql(@Nullable @Untainted String value, String name) {
+        if (value == null) {
+            throw new IllegalArgumentException(name + " must not be null.");
+        }
+        return value;
     }
 }

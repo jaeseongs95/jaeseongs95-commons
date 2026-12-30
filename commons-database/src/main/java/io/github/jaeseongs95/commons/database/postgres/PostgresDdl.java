@@ -17,6 +17,7 @@ import io.github.jaeseongs95.commons.database.syntax.DdlSyntax;
  * <a href="https://wiki.postgresql.org/wiki/Transactional_DDL_in_PostgreSQL:_A_Competitive_Analysis">transactional DDL</a>.
  */
 public final class PostgresDdl implements DdlSyntax {
+    /** Singleton instance for PostgreSQL DDL syntax. */
     public static final PostgresDdl INSTANCE = new PostgresDdl();
 
     private PostgresDdl() {
@@ -35,7 +36,7 @@ public final class PostgresDdl implements DdlSyntax {
     }
 
     @Override
-    public Optional<String> identityRestart(String table, String column, long next) {
-        return Optional.of("ALTER TABLE " + table + " ALTER COLUMN " + column + " RESTART WITH " + next);
+    public Optional<@Untainted String> identityRestart(@Untainted String table, @Untainted String column, long next) {
+        return Optional.of(new StringBuilder("ALTER TABLE ").append(table).append(" ALTER COLUMN ").append(column).append(" RESTART WITH ").append(next).toString());
     }
 }

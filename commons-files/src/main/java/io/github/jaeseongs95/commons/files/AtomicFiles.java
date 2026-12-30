@@ -17,8 +17,6 @@ import java.nio.file.attribute.FileAttribute;
 import java.util.Objects;
 import java.util.Properties;
 
-import lombok.AccessLevel;
-import lombok.NoArgsConstructor;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -35,16 +33,24 @@ import org.jspecify.annotations.Nullable;
  * <p>{@link #replaceWithProperties} is the whole of the first publication for a properties file: it makes the draft, writes it and puts it in place. It differs from
  * {@link #replace} in one thing: a draft that cannot be removed is told to the caller, not only logged.
  */
-@NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class AtomicFiles {
     private static final System.Logger LOG = System.getLogger(AtomicFiles.class.getName());
 
     /** The programs of one JVM take turns here: a {@link FileLock} is held for the whole JVM and keeps out other programs only. */
     private static final Object IN_THIS_JVM = new Object();
 
+    private AtomicFiles() {
+    }
+
     /**
      * Makes an empty draft of {@code target} in the same folder, under a name no other file has. Without {@code attributes} the file gets what the JDK gives a temporary file, which
      * is private to its owner where the file system has POSIX permissions.
+     *
+     * @param target the eventual target path beside which the draft is created
+     * @param attributes optional file attributes to set atomically on creation
+     * @return the path of the newly created draft file
+     * @throws IllegalArgumentException when {@code target} is a root path with no file name
+     * @throws IOException when creating the draft fails
      */
     public static Path createDraft(Path target, FileAttribute<?>... attributes) throws IOException {
         Objects.requireNonNull(target, "target");
@@ -60,6 +66,8 @@ public final class AtomicFiles {
      * {@code target} sees the old file or the new one on every system. A file system that cannot do that in one step refuses it, and the file is as it was: a plain move promises
      * no such thing. Windows adds that its rename over a name that another handle has open (a reader that is in the middle of its read) is refused, with the file left as it was.
      *
+     * @param draft the finished draft file to publish (removed whether publication succeeds or fails)
+     * @param target the target path to create or replace
      * @throws java.nio.file.AccessDeniedException when the system refuses the replacement because the target is open (the target is as it was; the draft is removed)
      * @throws java.nio.file.AtomicMoveNotSupportedException when the file system has no atomic move (the target is as it was; the draft is removed)
      * @throws IOException when the draft cannot be moved (it is removed anyway)
@@ -68,7 +76,7 @@ public final class AtomicFiles {
         Objects.requireNonNull(draft, "draft");
         Objects.requireNonNull(target, "target");
         try {
-            Files.move(draft, target, StandardCopyOption.ATOMIC_MOVE);
+            Files.move(draft, target, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
         } finally {
             discard(draft);
         }
@@ -80,6 +88,8 @@ public final class AtomicFiles {
      * has POSIX permissions, and so is the file it becomes. The draft is removed whatever happens; a draft that cannot be removed is told as a suppressed exception of the
      * failure, or thrown when nothing else failed.
      *
+     * @param file the properties file to create or replace
+     * @param properties the properties to write
      * @param comment the comment line at the head of the file
      * @throws IOException when {@code file} is a folder root, or the file cannot be written or moved
      */
@@ -95,7 +105,7 @@ public final class AtomicFiles {
             try (Writer writer = Files.newBufferedWriter(draft, StandardCharsets.UTF_8)) {
                 properties.store(writer, comment);
             }
-            Files.move(draft, file, StandardCopyOption.ATOMIC_MOVE);
+            Files.move(draft, file, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
         } catch (IOException failed) {
             failure = failed;
             throw failed;
@@ -116,13 +126,19 @@ public final class AtomicFiles {
      * name are told apart: one gets {@code true}, the other {@code false} and the file is the first's, whole. A hard link is the step that decides where the file system has them (it
      * fails when the name is taken, and the draft is the same file, so it is private to the same owner); where it has none, the writers take turns ({@code moveInTurn}).
      *
-     * @return true when the file now has the draft's content under {@code target}; false when a file had that name already (it is left as it was)
+     * @param draft the finished draft file to publish (removed whether publication succeeds or fails)
+     * @param target the target path to create if absent
+     * @return {@code true} when the file now has the draft's content under {@code target}; {@code false} when a file had that name already (it is left as it was)
+     * @throws IllegalArgumentException when {@code target} is a root path with no file name (the draft is removed anyway)
      * @throws IOException when neither step can be made for another reason than the name being taken (the draft is removed anyway)
      */
     public static boolean createNew(Path draft, Path target) throws IOException {
         Objects.requireNonNull(draft, "draft");
         Objects.requireNonNull(target, "target");
         try {
+            if (target.getFileName() == null) {
+                throw new IllegalArgumentException("A folder root is not a file to create: " + target);
+            }
             try {
                 Files.createLink(target, draft);
                 return true;
@@ -143,7 +159,11 @@ public final class AtomicFiles {
      * so a lock file beside the target keeps the writers of every program apart. The lock file stays: removing it would let a writer lock a new one while another still waits for the old.
      */
     static boolean moveInTurn(Path draft, Path target) throws IOException {
-        Path turns = target.resolveSibling("." + target.getFileName() + ".lock");
+        Path name = target.getFileName();
+        if (name == null) {
+            throw new IllegalArgumentException("A folder root is not a file to create: " + target);
+        }
+        Path turns = target.resolveSibling("." + name + ".lock");
         synchronized (IN_THIS_JVM) {
             try (FileChannel channel = FileChannel.open(turns, StandardOpenOption.CREATE, StandardOpenOption.WRITE); FileLock turn = channel.lock()) {
                 LOG.log(System.Logger.Level.DEBUG, "The turn to name a file is taken: {0}", turn.getClass().getSimpleName());
