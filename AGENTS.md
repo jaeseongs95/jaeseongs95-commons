@@ -47,7 +47,7 @@ docs/                       # 발행 절차 등 사람용 문서(영·한)
 | Oracle | 12.2+ (Oracle 12.2 문법 계약; 23ai Free 및 12.2 문법 격리 시험으로 검증) | Oracle Database 23ai Free |
 | MySQL | 8.0+ | MySQL 8.4 LTS |
 | MariaDB | 10.11 LTS+ | MariaDB 11.8 LTS |
-| SQL Server | 2019+ (UTF-8 콜레이션 필수) | SQL Server 2022 |
+| SQL Server | 2019+ (UTF-8 콜레이션 권장; 비-UTF-8 컬럼에서도 `CommonSql`·`DdlSyntax` 문자 연산은 UTF-8 코드 포인트 단위로 정규화) | SQL Server 2022 |
 | IBM Db2 (LUW) | 11.5+ | Db2 12.1 Community |
 | H2 | 2.2+ | H2 2.x (Spring Boot BOM) |
 
@@ -55,7 +55,7 @@ docs/                       # 발행 절차 등 사람용 문서(영·한)
   - `SqlTarget`(`dialect()`, `columnTypes()`, `ddl()`)으로 향후 데이터베이스 대상을 컴파일러·이미터 핵심 코드 수정 없이 쿼리 컴파일러(`CommonSql`), 인덱스 DDL(`DdlSyntax`), `SchemaMetadata(Connection, String, DdlSyntax)`/`forCurrentSchema(Connection, DdlSyntax)`, 적합성 시험에 연결할 수 있다(내장 연결 자동 판별과 `HistoryMigrator`는 기존 `DatabaseProduct`를 계속 사용한다).
   - 닫힌 ANSI SQL 컴파일러(`CommonSql.compile`/`ConnectedDialect.compile` → `CompiledQuery`)는 벤더 전용 함수·힌트·문법을 제외한다. 비-ANSI 변환은 애플리케이션 계층(Java)에서 수행한다.
   - `DdlSyntax`의 교차 DBMS 인덱스 DDL(`IndexDefinition`, `IndexColumn`, `SortDirection`, `IndexRef`, `createIndex`, `dropIndex(IndexRef)`)에서 `UNIQUE` 인덱스는 `NOT NULL` 열에만 약속한다.
-  - 문자 단위 계약: `OCTET_LENGTH`는 비-LOB 문자 식(`CLOB`/`longTextType` 제외 — `Utf8Size` 사용)에서 7개 엔진 모두 동일한 UTF-8 바이트 길이를 보장한다. `SUBSTRING`/`POSITION`은 BMP 문자에서 7개 엔진 모두, 보충 문자(supplementary character)에서 서버 엔진 6종이 일치한다(H2는 UTF-16 `char` 단위이므로 보충 문자 자르기·위치 탐색은 Java에서 처리한다).
+  - 문자 단위 계약: `OCTET_LENGTH`는 비-LOB 문자 식(`CLOB`/`longTextType` 제외 — `Utf8Size` 사용)에서 7개 엔진 모두 동일한 UTF-8 바이트 길이를 보장한다(SQL Server 비-UTF-8 콜레이션 포함). `SUBSTRING`/`POSITION`은 BMP 문자에서 7개 엔진 모두, 보충 문자(supplementary character)에서 서버 엔진 6종이 모두(`textType`, `personTextType`, 리터럴, `:named` 파라미터) 유니코드 코드 포인트 단위로 일치한다(H2만 UTF-16 `char` 단위이므로 H2도 대상으로 하는 보충 문자 자르기·위치 탐색은 Java에서 처리한다).
 
 ## API 호환과 버전(SemVer)
 

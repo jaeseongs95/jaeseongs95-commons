@@ -14,6 +14,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
+import org.springframework.jdbc.datasource.SingleConnectionDataSource;
+
+import io.github.jaeseongs95.commons.database.ConnectedDialect;
 import io.github.jaeseongs95.commons.database.DatabaseProduct;
 import io.github.jaeseongs95.commons.database.query.CommonSql;
 import io.github.jaeseongs95.commons.database.query.CompiledQuery;
@@ -43,17 +46,20 @@ public final class Main {
                 }
 
                 DdlSyntax ddl = DatabaseProduct.H2.ddl();
+                connection.setSchema("APP");
+                SchemaMetadata current = SchemaMetadata.forCurrentSchema(connection, ddl);
+                System.out.println("e2e.index.migrated=" + current.hasIndex("note", "note_mig_ix"));
+
                 DdlSyntax.IndexDefinition index = new DdlSyntax.IndexDefinition(
                         "app", "note", "note_body_ix",
                         List.of(new DdlSyntax.IndexColumn("body", DdlSyntax.SortDirection.DESC)),
                         false);
                 statement.execute(ddl.createIndex(index));
                 SchemaMetadata metadata = new SchemaMetadata(connection, "app", ddl);
-                boolean created = metadata.hasIndex("note", "note_body_ix");
-                System.out.println("e2e.index.created=" + created);
+                System.out.println("e2e.index.created=" + metadata.hasIndex("note", "note_body_ix"));
 
-                CompiledQuery query = CommonSql.compile(DatabaseProduct.H2,
-                        "SELECT id, body FROM app.note WHERE id = :id ORDER BY id ASC");
+                ConnectedDialect connected = new ConnectedDialect(new SingleConnectionDataSource(connection, true));
+                CompiledQuery query = connected.compile("SELECT id, body FROM app.note WHERE id = :id ORDER BY id ASC");
                 Object[] parameters = query.bind(Map.of("id", 1L));
                 try (PreparedStatement prepared = connection.prepareStatement(query.sql())) {
                     for (int i = 0; i < parameters.length; i++) {
@@ -65,9 +71,27 @@ public final class Main {
                     }
                 }
 
+                boolean refused = false;
+                boolean leaked = false;
+                try {
+                    connected.compile("SELECT SECRET_MARKER FROM app.note; DROP TABLE app.note");
+                } catch (IllegalArgumentException expected) {
+                    refused = true;
+                    leaked = expected.getMessage().contains("SECRET_MARKER");
+                }
+                System.out.println("e2e.commonSql.refused=" + refused);
+                System.out.println("e2e.commonSql.leaked=" + leaked);
+
+                CompiledQuery oraclePos = CommonSql.compile(DatabaseProduct.ORACLE, "SELECT POSITION(:a IN :b)");
+                System.out.println("e2e.oracle.pos=" + oraclePos.sql() + "|" + oraclePos.bindOrder());
+
+                CompiledQuery sqlServerPaged = CommonSql.compile(
+                        DatabaseProduct.SQLSERVER,
+                        "SELECT id FROM app.note ORDER BY id ASC OFFSET :off ROWS FETCH FIRST :lim ROWS ONLY");
+                System.out.println("e2e.sqlserver.paged=" + sqlServerPaged.sql());
+
                 statement.execute(ddl.dropIndex(new DdlSyntax.IndexRef("app", "note", "note_body_ix")));
-                boolean dropped = !metadata.hasIndex("note", "note_body_ix");
-                System.out.println("e2e.index.dropped=" + dropped);
+                System.out.println("e2e.index.dropped=" + !metadata.hasIndex("note", "note_body_ix"));
             }
         }
     }

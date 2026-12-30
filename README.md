@@ -1,6 +1,6 @@
 # jaeseongs95-commons
 
-General-purpose framework modules that any project can use. Every module is a plain Java 25 library on Spring Boot 4.1, works the same on Windows, Linux and macOS, and knows nothing about the projects that use it.
+General-purpose framework modules that any project can use. Every module is a Java 25 library on Spring Boot 4.1 (future language ecosystems can follow the same contracts), works the same on Windows, Linux and macOS, and knows nothing about the projects that use it.
 
 [한국어](README.ko.md)
 
@@ -57,7 +57,7 @@ Pin an exact version; do not use `-SNAPSHOT` or version ranges. Build this repos
 | Oracle | 12.2+ (Oracle 12.2 syntax contract; verified against 23ai Free + 12.2 grammar isolation tests) | Oracle Database 23ai Free |
 | MySQL | 8.0+ | MySQL 8.4 LTS |
 | MariaDB | 10.11 LTS+ | MariaDB 11.8 LTS |
-| SQL Server | 2019+ (UTF-8 collation required) | SQL Server 2022 |
+| SQL Server | 2019+ (UTF-8 collation recommended; `CommonSql`/`DdlSyntax` normalize character operations to UTF-8 code points even on non-UTF-8 columns) | SQL Server 2022 |
 | IBM Db2 (LUW) | 11.5+ | Db2 12.1 Community |
 | H2 | 2.2+ | H2 2.x (Spring Boot BOM) |
 
@@ -66,7 +66,7 @@ Key `commons-database` contracts:
 - **`SqlTarget` extensibility**: `SqlTarget` (`dialect()`, `columnTypes()`, `ddl()`) lets future database targets integrate with the query compiler (`CommonSql`), index DDL (`DdlSyntax`), `SchemaMetadata(Connection, String, DdlSyntax)` / `forCurrentSchema(Connection, DdlSyntax)`, and conformance tests without modifying compiler or emitter core code. Built-in connection auto-detection and `HistoryMigrator` remain backed by `DatabaseProduct`.
 - **Closed ANSI SQL compiler**: `CommonSql.compile` / `ConnectedDialect.compile` (`CompiledQuery`) accepts a closed ANSI SQL subset and excludes vendor-specific functions, hints, and syntax. Non-ANSI transformations belong in the application layer (Java).
 - **Cross-DBMS index DDL**: `DdlSyntax` provides `IndexDefinition`, `IndexColumn`, `SortDirection`, `IndexRef`, `createIndex`, and `dropIndex(IndexRef)`. `UNIQUE` indexes are contracted for `NOT NULL` columns only.
-- **Character-unit contract**: `OCTET_LENGTH` guarantees identical UTF-8 byte lengths across all 7 engines for non-LOB character expressions (`CLOB`/`longTextType` excluded — use `Utf8Size`). `SUBSTRING`/`POSITION` match across all 7 engines for BMP characters. For supplementary characters (such as emoji), all 6 server engines count Unicode code points on `textType(...)` (`VARCHAR` with a UTF-8 collation on SQL Server), while H2 and SQL Server `personTextType(...)` (`NVARCHAR`) under non-`_SC` collations (such as `Latin1_General_100_BIN2_UTF8`) count UTF-16 code units, so slice or locate supplementary characters in Java using `String.codePoints()`.
+- **Character-unit contract**: `OCTET_LENGTH` guarantees identical UTF-8 byte lengths across all 7 engines for non-LOB character expressions (`CLOB`/`longTextType` excluded — use `Utf8Size`), including non-UTF-8 SQL Server collations. `SUBSTRING`/`POSITION` match across all 7 engines for BMP characters. For supplementary characters (such as emoji), all 6 server engines count Unicode code points across `textType(...)`, `personTextType(...)`, literals, and bound `:named` parameters, while H2 counts UTF-16 code units, so slice or locate supplementary characters in Java using `String.codePoints()` when targeting H2 as well.
 
 ## Documentation
 

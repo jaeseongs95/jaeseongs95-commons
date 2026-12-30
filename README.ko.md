@@ -1,6 +1,6 @@
 # jaeseongs95-commons
 
-어떤 프로젝트든 가져다 쓸 수 있는 범용 공통 프레임워크 모듈입니다. 모든 모듈은 Spring Boot 4.1 위의 Java 25 라이브러리이고, Windows·Linux·macOS에서 같게 동작하며, 쓰는 프로젝트를 알지 못합니다.
+어떤 프로젝트든 가져다 쓸 수 있는 범용 공통 프레임워크 모듈입니다. 현재 Java 모듈은 Spring Boot 4.1 위의 Java 25 라이브러리이며(다른 언어로도 같은 원칙으로 확장 예정), Windows·Linux·macOS에서 같게 동작하고 쓰는 프로젝트를 알지 못합니다.
 
 [English](README.md)
 
@@ -57,7 +57,7 @@ dependencies {
 | Oracle | 12.2+ (Oracle 12.2 문법 계약; 23ai Free 및 12.2 문법 격리 시험으로 검증) | Oracle Database 23ai Free |
 | MySQL | 8.0+ | MySQL 8.4 LTS |
 | MariaDB | 10.11 LTS+ | MariaDB 11.8 LTS |
-| SQL Server | 2019+ (UTF-8 콜레이션 필수) | SQL Server 2022 |
+| SQL Server | 2019+ (UTF-8 콜레이션 권장; 비-UTF-8 컬럼에서도 `CommonSql`·`DdlSyntax` 문자 연산은 UTF-8 코드 포인트 단위로 정규화) | SQL Server 2022 |
 | IBM Db2 (LUW) | 11.5+ | Db2 12.1 Community |
 | H2 | 2.2+ | H2 2.x (Spring Boot BOM) |
 
@@ -66,7 +66,7 @@ dependencies {
 - **`SqlTarget` 확장성**: `SqlTarget`(`dialect()`, `columnTypes()`, `ddl()`)으로 향후 데이터베이스 대상을 컴파일러·이미터 핵심 코드 수정 없이 쿼리 컴파일러(`CommonSql`), 인덱스 DDL(`DdlSyntax`), `SchemaMetadata(Connection, String, DdlSyntax)` / `forCurrentSchema(Connection, DdlSyntax)`, 적합성 시험에 연결할 수 있습니다. 내장 연결 자동 판별과 `HistoryMigrator`는 기존 `DatabaseProduct`를 계속 사용합니다.
 - **닫힌 ANSI SQL 컴파일러**: `CommonSql.compile` / `ConnectedDialect.compile`(`CompiledQuery`)은 닫힌 ANSI SQL 부분집합만 수용하며 벤더 전용 함수·힌트·문법을 제외합니다. 비-ANSI 변환은 애플리케이션 계층(Java)에서 수행합니다.
 - **교차 DBMS 인덱스 DDL**: `DdlSyntax`가 `IndexDefinition`, `IndexColumn`, `SortDirection`, `IndexRef`, `createIndex`, `dropIndex(IndexRef)`를 제공합니다. `UNIQUE` 인덱스는 `NOT NULL` 열에만 약속합니다.
-- **문자 단위 계약**: `OCTET_LENGTH`는 비-LOB 문자 식(`CLOB`/`longTextType` 제외 — `Utf8Size` 사용)에서 7개 엔진 모두 동일한 UTF-8 바이트 길이를 보장합니다. `SUBSTRING`/`POSITION`은 BMP 문자에서 7개 엔진 모두 일치합니다. 보충 문자(예: 이모지)는 `textType(...)`(SQL Server의 UTF-8 콜레이션 `VARCHAR` 포함)에서 서버 엔진 6종이 모두 유니코드 코드 포인트 단위로 동작하지만, H2와 비-`_SC` 콜레이션(예: `Latin1_General_100_BIN2_UTF8`)의 SQL Server `personTextType(...)`(`NVARCHAR`)는 UTF-16 코드 단위로 동작하므로 보충 문자 자르기·위치 탐색은 Java의 `String.codePoints()`로 처리합니다.
+- **문자 단위 계약**: `OCTET_LENGTH`는 비-LOB 문자 식(`CLOB`/`longTextType` 제외 — `Utf8Size` 사용)에서 SQL Server의 비-UTF-8 콜레이션을 포함해 7개 엔진 모두 동일한 UTF-8 바이트 길이를 보장합니다. `SUBSTRING`/`POSITION`은 BMP 문자에서 7개 엔진 모두 일치합니다. 보충 문자(예: 이모지)는 `textType(...)`, `personTextType(...)`, 리터럴, `:named` 파라미터 모두에서 서버 엔진 6종이 유니코드 코드 포인트 단위로 일치하고 H2만 UTF-16 코드 단위로 동작하므로, H2도 대상으로 하는 보충 문자 자르기·위치 탐색은 Java의 `String.codePoints()`로 처리합니다.
 
 ## 문서
 

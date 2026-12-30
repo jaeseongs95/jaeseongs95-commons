@@ -6,19 +6,31 @@
 
 ## [Unreleased]
 
+### 보안 강화
+
+- `commons-database`: `JdbcUrlPassword`가 추가 키스토어·토큰 별칭과 URI 사용자 정보 공백을 탐지하도록 강화했고, `DatabaseConnectionConfig`의 Oracle 속성 검증을 실제 대소문자 구분 키로 정렬했으며 약한 암호군 검사와 인증서 경로 공백 거부를 강화했습니다.
+- `commons-database`: 닫힌 ANSI SQL 컴파일러에서 연쇄 단항 부정, 문자열 리터럴 제어문자, 평탄 이항 식 체인 스택 고갈, 7개 엔진 비호환 구문·의미론, `0000`년 타임스탬프를 차단하도록 강화했습니다.
+- `commons-migration`: `SchemaMetadata` SQL 자료형 검증을 엄격한 허용 목록으로 교체하고 이스케이프 문자열 접두사를 거부하며, MySQL/MariaDB `NO_BACKSLASH_ESCAPES` 세션 모드를 반영하고 `indexStatements` 식별자 및 표현식 인덱스 검증을 강화했습니다.
+- `commons-gradle`: `SignJarTask`에서 호스트 없는 TSA URL과 사용자 정보 포함 TSA URL을 거부하고, `TestIsolation`에서 예약 장치명 검사의 경로 구분자 처리를 정규화했습니다.
+
+### 제거
+
+- `commons-test`: 공개 API에서 저장소 내부 전용 시험 마커 어노테이션(`VeridgerCase`, `VeridgerKind`)을 제거했습니다(제품 비종속 아티팩트 유지를 위해 시험 전용 `org.veridger:ledger-test-adapter` 의존성으로 분리).
+
 ### 추가
 
 - `commons-database`: `SqlTarget` 및 `SqlFragmentSink` 인터페이스를 추가했습니다(`DatabaseProduct`와 `ConnectedDialect`가 `SqlTarget`을 구현합니다).
 - `commons-database`: `DdlSyntax`에 교차 DBMS 인덱스 DDL 및 문자열 함수 훅(`SortDirection`, `IndexColumn`, `IndexDefinition`, `IndexRef`, `createIndex`, `dropIndex(IndexRef)`, `escapesBackslashInStringLiterals`, `emitPosition`, `emitSubstring`, `emitOctetLength`)을 추가했습니다.
 - `commons-database`: `SqlDialect`에 방언 방출 훅(`castBigintType`, `castVarcharType`, `castTimestampType`, `timestampLiteral`, `emitPagination`, `fromTableLockHint`, `trailingRowLockClause`, `supportsOrderByNullsOrdering`, `dummyFromTable`)을 추가했습니다.
 - `commons-database`: `CREATE/DROP INDEX`, `SELECT`, `INSERT`, `UPDATE`, `DELETE`, ANSI 식·함수를 지원하고 벤더 전용 문법, 주석, 힌트, 다중 구문, 위치 매개변수(`?`), 백슬래시 문자열 리터럴을 거부하는 닫힌 ANSI SQL 컴파일러(`CommonSql`, `bind(Map)` 기반 엄격한 `:named` 매개변수 바인딩을 제공하는 `CompiledQuery`, `ConnectedDialect.compile`)를 추가했습니다.
-- `commons-migration`: `SchemaMetadata(Connection, String, DdlSyntax)`, `SchemaMetadata.forCurrentSchema(Connection, DdlSyntax)`, `SchemaMetadata.hasIndex(String, String)`을 추가했습니다.
+- `commons-migration`: `SchemaMetadata(Connection, String, DdlSyntax)`, `public static SchemaMetadata.forCurrentSchema(Connection[, DdlSyntax])`, `SchemaMetadata.hasIndex(String, String)`을 추가했습니다.
 
 ### 바뀜
 
-- `commons-database`: `Db2Ddl.position`과 `Db2Ddl.substring`이 다른 서버 엔진과의 문자 단위 일치를 위해 `CODEUNITS32` 문자열 단위 절을 방출하도록 변경했습니다.
-- `commons-migration`: `SchemaMetadata.indexStatements`가 인덱스 DDL 생성을 `DdlSyntax.createIndex`에 위임하고 필터링된 카탈로그 인덱스에 대해 안전 실패(fail closed)하도록 변경했습니다. `ScriptTranslator`는 단순 `CREATE [UNIQUE] INDEX` 구문을 `DdlSyntax.createIndex`로 번역하며, `HistoryMigrator`는 스크립트 번역의 `IllegalArgumentException` 실패를 `MigrationException(MigrationCode.FAILED)`로 감싸고 `DdlSyntax`를 `SchemaMetadata`에 전달합니다.
-- 문서: 지원하는 7개 데이터베이스 제품의 최소 지원 버전을 공개했습니다.
+- `commons-database`: `Db2Ddl.position`과 `Db2Ddl.substring`이 `CODEUNITS32` 문자열 단위 절을 방출하고, `SqlServerDdl.emitOctetLength`·`emitSubstring`·`emitPosition`이 `VARCHAR`·`NVARCHAR`·바인드 파라미터·비-UTF-8 콜레이션을 모두 UTF-8 코드 포인트 단위로 정규화하며, `SqlServerDialect.castVarcharType`이 멀티바이트 절단 방지를 위해 `NVARCHAR(n)`을 방출하도록 변경했습니다.
+- `commons-database`: `SqlDialect.validateIsoTimestamp`가 `0001`~`9999`년을 허용하고 `0000`년을 거부하도록 변경했습니다(MySQL/MariaDB `DATETIME` 최소 `1000`년 경계는 Javadoc에 명시).
+- `commons-migration`: `SchemaMetadata.indexStatements`가 인덱스 DDL 생성을 `DdlSyntax.createIndex`에 위임하고 필터링된 카탈로그 인덱스 및 비컬럼(표현식) 인덱스에 대해 안전 실패(fail closed)하도록 변경했습니다. `ScriptTranslator`는 단순 `CREATE [UNIQUE] INDEX` 구문을 `DdlSyntax.createIndex`로 번역하며, `HistoryMigrator`는 스크립트 번역의 `IllegalArgumentException` 실패를 `MigrationException(MigrationCode.FAILED)`로 감싸고 `DdlSyntax`를 `SchemaMetadata`에 전달합니다.
+- 문서: 지원하는 7개 데이터베이스 제품의 최소 지원 버전을 공개하고 영·한 문서의 문자 단위 계약을 일치시켰습니다.
 
 ## [0.2.1] - 2026-12-30
 

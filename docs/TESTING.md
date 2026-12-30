@@ -20,7 +20,7 @@ Run every command from the repository root. On Windows use `.\gradlew.bat` inste
 | Oracle | 12.2+ (Oracle 12.2 syntax contract; verified against 23ai Free + 12.2 grammar isolation tests) | Oracle Database 23ai Free |
 | MySQL | 8.0+ | MySQL 8.4 LTS |
 | MariaDB | 10.11 LTS+ | MariaDB 11.8 LTS |
-| SQL Server | 2019+ (UTF-8 collation required) | SQL Server 2022 |
+| SQL Server | 2019+ (UTF-8 collation recommended) | SQL Server 2022 |
 | IBM Db2 (LUW) | 11.5+ | Db2 12.1 Community |
 | H2 | 2.2+ | H2 2.x (Spring Boot BOM) |
 
@@ -53,10 +53,10 @@ The property `commons.test.db.product` picks the server; without it the tests ru
 |---|---|---|
 | PostgreSQL 18 | `./gradlew databaseTest` | 55450 |
 | Oracle Database 23ai Free | `./gradlew databaseTest -Pcommons.test.db.product=oracle` | 55451 |
-| Db2 | `./gradlew databaseTest -Pcommons.test.db.product=db2` | 55452 |
+| IBM Db2 (LUW) 12.1 Community | `./gradlew databaseTest -Pcommons.test.db.product=db2` | 55452 |
 | SQL Server 2022 | `./gradlew databaseTest -Pcommons.test.db.product=sqlserver` | 55453 |
-| MariaDB 11.8 | `./gradlew databaseTest -Pcommons.test.db.product=mariadb` | 55454 |
-| MySQL 8.4 | `./gradlew databaseTest -Pcommons.test.db.product=mysql` | 55455 |
+| MariaDB 11.8 LTS | `./gradlew databaseTest -Pcommons.test.db.product=mariadb` | 55454 |
+| MySQL 8.4 LTS | `./gradlew databaseTest -Pcommons.test.db.product=mysql` | 55455 |
 
 Run one `databaseTest` at a time on one server: the tests drop and create what is in its database.
 

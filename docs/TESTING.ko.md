@@ -20,7 +20,7 @@
 | Oracle | 12.2+ (Oracle 12.2 문법 계약; 23ai Free 및 12.2 문법 격리 시험으로 검증) | Oracle Database 23ai Free |
 | MySQL | 8.0+ | MySQL 8.4 LTS |
 | MariaDB | 10.11 LTS+ | MariaDB 11.8 LTS |
-| SQL Server | 2019+ (UTF-8 콜레이션 필수) | SQL Server 2022 |
+| SQL Server | 2019+ (UTF-8 콜레이션 권장) | SQL Server 2022 |
 | IBM Db2 (LUW) | 11.5+ | Db2 12.1 Community |
 | H2 | 2.2+ | H2 2.x (Spring Boot BOM) |
 
@@ -53,10 +53,10 @@ docker compose -f dev/test-db/compose.yaml --profile dbms up -d --wait
 |---|---|---|
 | PostgreSQL 18 | `./gradlew databaseTest` | 55450 |
 | Oracle Database 23ai Free | `./gradlew databaseTest -Pcommons.test.db.product=oracle` | 55451 |
-| Db2 | `./gradlew databaseTest -Pcommons.test.db.product=db2` | 55452 |
+| IBM Db2 (LUW) 12.1 Community | `./gradlew databaseTest -Pcommons.test.db.product=db2` | 55452 |
 | SQL Server 2022 | `./gradlew databaseTest -Pcommons.test.db.product=sqlserver` | 55453 |
-| MariaDB 11.8 | `./gradlew databaseTest -Pcommons.test.db.product=mariadb` | 55454 |
-| MySQL 8.4 | `./gradlew databaseTest -Pcommons.test.db.product=mysql` | 55455 |
+| MariaDB 11.8 LTS | `./gradlew databaseTest -Pcommons.test.db.product=mariadb` | 55454 |
+| MySQL 8.4 LTS | `./gradlew databaseTest -Pcommons.test.db.product=mysql` | 55455 |
 
 한 서버에는 `databaseTest`를 한 번에 하나만 돌린다. 시험이 그 데이터베이스 안의 것을 지우고 만든다.
 

@@ -19,6 +19,8 @@ import java.util.HexFormat;
 import java.util.List;
 import java.util.Objects;
 import java.util.stream.Stream;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipFile;
 
 import org.gradle.testkit.runner.BuildResult;
 import org.gradle.testkit.runner.BuildTask;
@@ -27,8 +29,8 @@ import org.gradle.testkit.runner.TaskOutcome;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
-import io.github.jaeseongs95.commons.test.VeridgerCase;
-import io.github.jaeseongs95.commons.test.VeridgerKind;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
  * Builds that use the modules as a consumer does: from the Maven repository that this build published them to, never from their sources. Each build is a folder under
@@ -89,7 +91,56 @@ class ConsumerBuildTest {
     void indexDdlAndCommonSqlWorkFromThePublishedModules() throws IOException, URISyntaxException {
         List<String> output = lines(build("database-migration", "run"));
 
-        assertThat(output).contains("e2e.index.created=true", "e2e.index.dropped=true", "e2e.commonSql.body=migrated");
+        assertThat(output).contains(
+                "e2e.index.migrated=true",
+                "e2e.index.created=true",
+                "e2e.index.dropped=true",
+                "e2e.commonSql.body=migrated",
+                "e2e.commonSql.refused=true",
+                "e2e.commonSql.leaked=false",
+                "e2e.oracle.pos=SELECT INSTR(?, ?) FROM DUAL|[b, a]",
+                "e2e.sqlserver.paged=SELECT id FROM app.note ORDER BY id ASC OFFSET ? ROWS FETCH NEXT ? ROWS ONLY");
+    }
+
+    @Test
+    @VeridgerCase("CF-TC-E2E-0009")
+    void publishedCommonsTestArtifactsContainNoProductSpecificMarkers() throws IOException {
+        Path repoDir = Path.of(java.net.URI.create(Objects.requireNonNull(System.getProperty("commons.e2e.repository"))));
+        String version = Objects.requireNonNull(System.getProperty("commons.e2e.version"));
+        Path artifactDir = repoDir.resolve("io/github/jaeseongs95/commons/commons-test/" + version);
+        assertThat(artifactDir).isDirectory();
+        List<Path> jars;
+        try (var stream = Files.list(artifactDir)) {
+            jars = stream
+                    .filter(path -> path.getFileName().toString().endsWith(".jar"))
+                    .sorted()
+                    .toList();
+        }
+        assertThat(jars).hasSizeGreaterThanOrEqualTo(3);
+        for (Path jar : jars) {
+            try (ZipFile zip = new ZipFile(jar.toFile())) {
+                List<String> offending = zip.stream()
+                        .map(ZipEntry::getName)
+                        .filter(name -> name.toLowerCase(java.util.Locale.ROOT).contains("veridger"))
+                        .toList();
+                assertThat(offending).as("no product-specific markers in %s", jar.getFileName()).isEmpty();
+            }
+        }
+        try (var stream = Files.list(artifactDir)) {
+            List<Path> metadataFiles = stream
+                    .filter(path -> {
+                        String name = path.getFileName().toString();
+                        return name.endsWith(".pom") || name.endsWith(".module");
+                    })
+                    .sorted()
+                    .toList();
+            assertThat(metadataFiles).hasSizeGreaterThanOrEqualTo(2);
+            for (Path meta : metadataFiles) {
+                assertThat(Files.readString(meta).toLowerCase(java.util.Locale.ROOT))
+                        .as("no product-specific markers in %s", meta.getFileName())
+                        .doesNotContain("veridger");
+            }
+        }
     }
 
     @Test
