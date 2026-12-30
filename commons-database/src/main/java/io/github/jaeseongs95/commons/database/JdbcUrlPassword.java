@@ -17,10 +17,11 @@ import org.jspecify.annotations.Nullable;
  * <ul>
  *   <li>a property naming a direct database authentication password, token, API key, secret, credentials, or client key/wallet password ({@code password}, {@code password1}–{@code password3},
  *       {@code newPassword}, {@code radius_password}, {@code sslpassword}, {@code wallet_password}, {@code seps_wallet_password}, {@code walletPassword}, {@code keyPassword},
- *       {@code keyStorePassword}, {@code clientKeyPassword}, {@code clientCertificatePassword}, {@code clientCertificateKeyStorePassword}, {@code sslKeyStorePassword},
+ *       {@code keyStorePassword}, {@code keystore_password}, {@code clientKeyPassword}, {@code clientCertificatePassword}, {@code clientCertificateKeyStorePassword}, {@code sslKeyStorePassword},
  *       {@code ssl-keystore-password}, {@code websocketPassword}, {@code passwd}, {@code pwd}, {@code passfile}, {@code clientSecret}, {@code AADSecurePrincipalSecret},
  *       {@code keyStoreSecret}, {@code accessToken}, {@code apiKey}, {@code azureCredentials}, {@code credentials}, {@code keyVaultProviderClientKey}, {@code idTokenFile},
- *       with optional dotted driver prefixes such as {@code oracle.jdbc.*} or {@code oracle.net.*}) followed by {@code =}, wherever a name can start: after {@code ?}, {@code &},
+ *       {@code token_location}, {@code tokenLocation},
+ *       with optional dotted driver prefixes such as {@code oracle.jdbc.*}, {@code oracle.net.*}, or {@code javax.net.ssl.*}) followed by {@code =}, wherever a name can start: after {@code ?}, {@code &},
  *       {@code ;} (SQL Server, H2, MySQL, MariaDB, PostgreSQL) or {@code :} (Db2: {@code jdbc:db2://h:50000/db:password=x;}) or any other character that cannot be part of a name.
  *       Case and blanks around {@code =} do not matter; a truststore integrity property ({@code trustStorePassword}) is not judged here;</li>
  *   <li>URI user information {@code //user:secret@host} (PostgreSQL, MySQL, MariaDB);</li>
@@ -32,11 +33,11 @@ public final class JdbcUrlPassword {
             "(?i)(?<![\\p{L}\\p{N}_.-])(?:[\\p{L}\\p{N}_-]+\\.)*(?:"
                     + "password[1-3]?"
                     + "|newpassword|radius_password|sslpassword|wallet_password|seps_wallet_password|walletpassword"
-                    + "|keypassword|keystorepassword|clientkeypassword|clientcertificatepassword|clientcertificatekeystorepassword"
+                    + "|keypassword|keystorepassword|keystore_password|clientkeypassword|clientcertificatepassword|clientcertificatekeystorepassword"
                     + "|sslkeystorepassword|ssl-keystore-password|websocketpassword"
                     + "|passwd|pwd|passfile"
                     + "|clientsecret|aadsecureprincipalsecret|keystoresecret"
-                    + "|accesstoken|apikey|azurecredentials|credentials|keyvaultproviderclientkey|idtokenfile"
+                    + "|accesstoken|apikey|azurecredentials|credentials|keyvaultproviderclientkey|idtokenfile|token_location|tokenlocation"
                     + ")\\s*=");
     private static final Pattern ORACLE_USER_SLASH_PASSWORD = Pattern.compile("(?i)^jdbc:oracle:[a-z0-9]+:\\s*(?:\"[^\"]+\"|[^/@\\s:]+)/[^@]+@");
 
@@ -143,7 +144,7 @@ public final class JdbcUrlPassword {
                         return true;
                     }
                     inAuthority = false;
-                } else if (c == '?' || c == ';' || c == '#' || c == ' ' || (c >= '\t' && c <= '\r')) {
+                } else if (c == '?' || c == ';' || c == '#' || c == '\r' || c == '\n' || c == '\u0000') {
                     inAuthority = false;
                     hasColon = false;
                 } else if (c == ':' && inAuthority) {
