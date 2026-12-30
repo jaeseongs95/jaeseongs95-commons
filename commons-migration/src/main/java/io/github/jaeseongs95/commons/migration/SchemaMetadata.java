@@ -13,6 +13,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.regex.Matcher;
@@ -21,6 +22,8 @@ import java.util.regex.Pattern;
 import org.checkerframework.checker.tainting.qual.Untainted;
 import org.jspecify.annotations.Nullable;
 
+import io.github.jaeseongs95.commons.database.DatabaseException;
+import io.github.jaeseongs95.commons.database.DatabaseProduct;
 import io.github.jaeseongs95.commons.database.syntax.ColumnTypes;
 import io.github.jaeseongs95.commons.database.syntax.DdlSyntax;
 
@@ -73,7 +76,7 @@ public final class SchemaMetadata {
     /** Null when the product's schema is a catalog. */
     private final @Nullable String schema;
     /** The validated schema (or catalog, for catalog-based products) identifier in the product's stored case. */
-    private final String resolvedName;
+    private final @Untainted String resolvedName;
     /** Whether the connected product treats backslash as an escape inside single-quoted default literals (MySQL and MariaDB only). */
     private final boolean backslashEscapes;
 
@@ -93,13 +96,54 @@ public final class SchemaMetadata {
         catalog = schemas ? connection.getCatalog() : storedName;
         schema = schemas ? storedName : null;
         resolvedName = storedName;
-        String productName = metadata.getDatabaseProductName();
-        String lowerProduct = productName == null ? "" : productName.toLowerCase(Locale.ROOT);
-        backslashEscapes = lowerProduct.contains("mysql") || lowerProduct.contains("mariadb");
+        backslashEscapes = defaultBackslashEscapes(metadata.getDatabaseProductName());
+    }
+
+    /**
+     * Inspects metadata for the named schema using the product's {@link DdlSyntax}.
+     *
+     * @param connection the open JDBC connection
+     * @param name the schema as the scripts write it, without quotes
+     * @param ddl the database product's DDL syntax controlling literal escaping rules
+     * @throws SQLException if reading JDBC metadata fails
+     * @throws IllegalArgumentException if {@code name} is not a valid unquoted SQL identifier
+     * @throws NullPointerException if {@code ddl} is {@code null}
+     */
+    public SchemaMetadata(Connection connection, String name, DdlSyntax ddl) throws SQLException {
+        Objects.requireNonNull(ddl, "ddl");
+        checkIdentifier(name, "schema");
+        metadata = connection.getMetaData();
+        boolean schemas = metadata.supportsSchemasInTableDefinitions();
+        String storedName = storedName(name);
+        catalog = schemas ? connection.getCatalog() : storedName;
+        schema = schemas ? storedName : null;
+        resolvedName = storedName;
+        backslashEscapes = ddl.escapesBackslashInStringLiterals();
+    }
+
+    private static boolean defaultBackslashEscapes(@Nullable String productName) {
+        if (productName == null) {
+            return false;
+        }
+        try {
+            return DatabaseProduct.ofProductName(productName).ddl().escapesBackslashInStringLiterals();
+        } catch (DatabaseException | IllegalArgumentException _) {
+            return false;
+        }
     }
 
     /** Resolves metadata for the connection's current schema (or current catalog where schemas are catalogs). */
     static SchemaMetadata forCurrentSchema(Connection connection) throws SQLException {
+        return new SchemaMetadata(connection, currentSchemaName(connection));
+    }
+
+    /** Resolves metadata for the connection's current schema (or current catalog where schemas are catalogs) using the product's {@link DdlSyntax}. */
+    static SchemaMetadata forCurrentSchema(Connection connection, DdlSyntax ddl) throws SQLException {
+        Objects.requireNonNull(ddl, "ddl");
+        return new SchemaMetadata(connection, currentSchemaName(connection), ddl);
+    }
+
+    private static String currentSchemaName(Connection connection) throws SQLException {
         DatabaseMetaData meta = connection.getMetaData();
         String current = meta.supportsSchemasInTableDefinitions() ? connection.getSchema() : connection.getCatalog();
         if (current == null || current.isBlank()) {
@@ -109,11 +153,11 @@ public final class SchemaMetadata {
             throw new SQLException("The connection has no current schema.");
         }
         checkIdentifier(current, "schema");
-        return new SchemaMetadata(connection, current);
+        return current;
     }
 
     /** The resolved schema name in the product's stored identifier case. */
-    String resolvedSchema() {
+    @Untainted String resolvedSchema() {
         return resolvedName;
     }
 
@@ -524,6 +568,33 @@ public final class SchemaMetadata {
     }
 
     /**
+     * Whether an index of the given unquoted name exists on the specified table in this schema.
+     *
+     * @param table the unquoted table name
+     * @param index the unquoted index name
+     * @return {@code true} if the named index exists on {@code table} in this schema
+     * @throws SQLException if reading JDBC metadata fails
+     * @throws IllegalArgumentException if {@code table} or {@code index} is not a valid unquoted SQL identifier
+     */
+    public boolean hasIndex(String table, String index) throws SQLException {
+        checkIdentifier(table, "table");
+        checkIdentifier(index, "index");
+        String storedTable = storedName(table);
+        String storedIndex = storedName(index);
+        try (ResultSet rows = metadata.getIndexInfo(catalog, schema, storedTable, false, true)) {
+            while (rows.next()) {
+                String indexName = rows.getString("INDEX_NAME");
+                if (rows.getShort("TYPE") != DatabaseMetaData.tableIndexStatistic
+                        && indexName != null
+                        && storedIndex.equals(storedName(indexName))) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    /**
      * The names of the schema's tables as the product stores them.
      *
      * @return table names in catalog order
@@ -649,11 +720,17 @@ public final class SchemaMetadata {
     }
 
     /**
-     * The statements that make the primary key and the indexes of a table again, for a table of the name {@code qualified}; a key or an index that holds one of the {@code dropped}
-     * columns is left out, as the column goes.
+     * The statements that make the primary key and the indexes of a table again, for a table in {@code schemaName} (or unqualified when {@code null}); a key or an index that holds one
+     * of the {@code dropped} columns is left out, as the column goes.
      */
-    List<@Untainted String> indexStatements(String table, @Untainted String qualified, List<@Untainted String> dropped) throws SQLException {
+    List<@Untainted String> indexStatements(String table, @Nullable @Untainted String schemaName, DdlSyntax ddl, List<@Untainted String> dropped) throws SQLException {
+        Objects.requireNonNull(ddl, "ddl");
+        Objects.requireNonNull(dropped, "dropped");
+        if (schemaName != null) {
+            checkIdentifier(schemaName, "schema");
+        }
         String stored = storedName(table);
+        @Untainted String qualified = schemaName != null ? schemaName + "." + stored : stored;
         List<@Untainted String> statements = new ArrayList<>();
         Map<Short, String> key = new TreeMap<>();
         String keyName = null;
@@ -680,30 +757,49 @@ public final class SchemaMetadata {
         Map<String, Boolean> unique = new LinkedHashMap<>();
         try (ResultSet rows = metadata.getIndexInfo(catalog, schema, stored, false, true)) {
             while (rows.next()) {
+                boolean nonUnique = rows.getBoolean("NON_UNIQUE");
                 String index = rows.getString("INDEX_NAME");
+                short type = rows.getShort("TYPE");
+                short ordinal = rows.getShort("ORDINAL_POSITION");
                 String columnName = rows.getString("COLUMN_NAME");
-                if (index == null || columnName == null || rows.getShort("TYPE") == DatabaseMetaData.tableIndexStatistic) {
+                String ascOrDesc = rows.getString("ASC_OR_DESC");
+                String filter = rows.getString("FILTER_CONDITION");
+                if (type == DatabaseMetaData.tableIndexStatistic) {
+                    continue;
+                }
+                if (filter != null && !filter.isBlank()) {
+                    throw new IllegalArgumentException("Filtered indexes are not supported during table rebuild.");
+                }
+                if (index == null || columnName == null) {
                     continue;
                 }
                 checkIdentifier(index, "index");
                 checkIdentifier(columnName, "column");
-                String direction = "D".equals(rows.getString("ASC_OR_DESC")) ? "D" : "A";
+                String direction = "D".equals(ascOrDesc) ? "D" : "A";
                 indexes.computeIfAbsent(index, _ -> new TreeMap<>())
-                        .put(rows.getShort("ORDINAL_POSITION"), new String[] {columnName, direction});
-                unique.put(index, !rows.getBoolean("NON_UNIQUE"));
+                        .put(ordinal, new String[] {columnName, direction});
+                unique.put(index, !nonUnique);
             }
         }
-        String schemaPrefix = qualified.substring(0, qualified.indexOf('.') + 1);
-        indexes.forEach((index, parts) -> {
+        List<String> keyColumns = List.copyOf(key.values());
+        for (Map.Entry<String, Map<Short, String[]>> entry : indexes.entrySet()) {
+            String index = entry.getKey();
+            Map<Short, String[]> parts = entry.getValue();
             List<String> names = parts.values().stream().map(part -> part[0]).toList();
+            boolean isUnique = Boolean.TRUE.equals(unique.get(index));
             // The index that stands behind the primary key is made by the key itself.
-            boolean behindKey = unique.get(index) && names.equals(List.copyOf(key.values()));
+            boolean behindKey = isUnique && names.equals(keyColumns);
             if (behindKey || names.stream().anyMatch(dropped::contains)) {
-                return;
+                continue;
             }
-            String listed = String.join(", ", parts.values().stream().map(part -> "D".equals(part[1]) ? part[0] + " DESC" : part[0]).toList());
-            statements.add("CREATE " + (unique.get(index) ? "UNIQUE " : "") + "INDEX " + schemaPrefix + index + " ON " + qualified + " (" + listed + ")");
-        });
+            List<DdlSyntax.IndexColumn> idxColumns = new ArrayList<>(parts.size());
+            for (String[] part : parts.values()) {
+                DdlSyntax.SortDirection dir = "D".equals(part[1]) ? DdlSyntax.SortDirection.DESC : DdlSyntax.SortDirection.ASC;
+                idxColumns.add(new DdlSyntax.IndexColumn(part[0], dir));
+            }
+            DdlSyntax.IndexDefinition definition = new DdlSyntax.IndexDefinition(schemaName, stored, index, idxColumns, isUnique);
+            statements.add(ddl.createIndex(definition));
+        }
         return statements;
     }
 

@@ -203,6 +203,9 @@ final class ScriptTranslator {
     private static final Pattern DROP_COLUMNS = Pattern.compile("(?s)ALTER\\s+TABLE\\s+([\\w.]+)\\s+(DROP\\s+COLUMN\\s.*)");
     private static final Pattern SET_NOT_NULL = Pattern.compile("(?s)ALTER\\s+TABLE\\s+([\\w.]+)\\s+ALTER\\s+COLUMN\\s+(\\w+)\\s+SET\\s+NOT\\s+NULL");
     private static final Pattern ONE_DROP = Pattern.compile("DROP\\s+COLUMN\\s+(\\w+)");
+    private static final Pattern CREATE_INDEX = Pattern.compile(
+            "(?is)^CREATE\\s+(?:(UNIQUE)\\s+)?INDEX\\s+(?:([A-Za-z_][A-Za-z0-9_]*)\\.)?([A-Za-z_][A-Za-z0-9_]*)\\s+ON\\s+(?:([A-Za-z_][A-Za-z0-9_]*)\\.)?([A-Za-z_][A-Za-z0-9_]*)\\s*\\(([^()]+)\\)$");
+    private static final Pattern ONE_INDEX_COLUMN = Pattern.compile("(?i)^([A-Za-z_][A-Za-z0-9_]*)(?:\\s+(ASC|DESC))?$");
     private static final Pattern PLAIN_VARCHAR = Pattern.compile("\\bVARCHAR\\((\\d+)\\)(?!\\s+FOR\\s+BIT\\s+DATA\\b)");
 
     private final ColumnTypes types;
@@ -225,7 +228,7 @@ final class ScriptTranslator {
 
     /** The script as the database takes it, except its {@code DROP COLUMN} statements. */
     @Untainted String translate(@Untainted String script) {
-        return addColumns(placeholders(characterFunctions(standardNames(script))));
+        return createIndexes(addColumns(placeholders(characterFunctions(standardNames(script)))));
     }
 
     /** The {@code DROP COLUMN} statements of a translated script, in the order they stand in it. */
@@ -519,6 +522,59 @@ final class ScriptTranslator {
                     }
                     spelled.append(answer.get(i));
                 }
+                done = sentence.end();
+            }
+        }
+        return done == 0 ? script : spelled.append(script, done, script.length()).toString();
+    }
+
+    /** A plain unquoted ANSI {@code CREATE [UNIQUE] INDEX} statement is spelled by the product; non-matching statements are left as written. */
+    private @Untainted String createIndexes(@Untainted String script) {
+        StringBuilder spelled = new StringBuilder();
+        int done = 0;
+        for (Sentence sentence : sentences(script)) {
+            @Untainted String code = sentence.code();
+            Matcher statement = CREATE_INDEX.matcher(code);
+            if (!statement.matches()) {
+                continue;
+            }
+            List<DdlSyntax.IndexColumn> columns = new ArrayList<>();
+            for (@Untainted String part : topLevelParts(code.substring(statement.start(6), statement.end(6)))) {
+                Matcher one = ONE_INDEX_COLUMN.matcher(part);
+                if (!one.matches()) {
+                    columns.clear();
+                    break;
+                }
+                DdlSyntax.SortDirection direction = one.start(2) >= 0 && "DESC".equalsIgnoreCase(part.substring(one.start(2), one.end(2)))
+                        ? DdlSyntax.SortDirection.DESC
+                        : DdlSyntax.SortDirection.ASC;
+                columns.add(new DdlSyntax.IndexColumn(part.substring(one.start(1), one.end(1)), direction));
+            }
+            if (columns.isEmpty()) {
+                continue;
+            }
+            boolean unique = statement.start(1) >= 0;
+            @Nullable @Untainted String indexSchema = statement.start(2) >= 0 ? code.substring(statement.start(2), statement.end(2)) : null;
+            @Untainted String indexName = code.substring(statement.start(3), statement.end(3));
+            @Nullable @Untainted String tableSchema = statement.start(4) >= 0 ? code.substring(statement.start(4), statement.end(4)) : null;
+            @Untainted String tableName = code.substring(statement.start(5), statement.end(5));
+            @Nullable @Untainted String resolvedSchema;
+            if (indexSchema != null && tableSchema != null) {
+                if (!indexSchema.equalsIgnoreCase(tableSchema)) {
+                    throw new IllegalArgumentException("Index schema does not match table schema.");
+                }
+                resolvedSchema = tableSchema;
+            } else if (tableSchema != null) {
+                resolvedSchema = tableSchema;
+            } else if (indexSchema != null) {
+                throw new IllegalArgumentException("Ambiguous index schema qualification.");
+            } else {
+                resolvedSchema = null;
+            }
+            DdlSyntax.IndexDefinition definition = new DdlSyntax.IndexDefinition(resolvedSchema, tableName, indexName, columns, unique);
+            @Untainted String translated = ddl.createIndex(definition);
+            if (!translated.equals(code)) {
+                spelled.append(script, done, sentence.start()).append(translated);
                 done = sentence.end();
             }
         }
