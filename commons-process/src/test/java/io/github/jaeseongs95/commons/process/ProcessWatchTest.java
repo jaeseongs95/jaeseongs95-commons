@@ -15,6 +15,7 @@ import java.util.Optional;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
@@ -85,12 +86,16 @@ class ProcessWatchTest {
         assertEquals(ProcessWatch.BindFailed.Reason.BORN_AFTER_BOUND, failed.reason());
     }
 
+    private static <T> T nullValue() {
+        return new AtomicReference<T>().get();
+    }
+
     @Test
     @VeridgerCase("CF-TC-SEC-0011")
     void handlesExtremeAliveAtBoundsAndNullOnExit() throws Exception {
         process = HostProcessFixture.start();
         assertThrows(NullPointerException.class, () -> {
-            try (ProcessWatch watch = ProcessWatch.bind(process.pid(), now(), null)) {
+            try (ProcessWatch watch = ProcessWatch.bind(process.pid(), now(), nullValue())) {
                 fail("bind must reject null onExit, got " + watch.startToken());
             }
         });

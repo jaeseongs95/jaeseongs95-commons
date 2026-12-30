@@ -49,12 +49,17 @@ import org.gradle.process.JavaForkOptions;
  * nothing of the folders above them, so no checkout needs its test folders moved elsewhere.
  */
 final class TestIsolation {
+    private static final String HOST_AGENT_PREFIXES = "CLAUDE|CODEX|GEMINI|ANTIGRAVITY|ANTHROPIC|OPENAI";
+
     /** The variables the host agents set in their session and those of the product, which a test must not see. */
     static Pattern hostSessionVariables(String environmentPrefix) {
-        String agents = "CLAUDE|CODEX|GEMINI|ANTIGRAVITY|ANTHROPIC|OPENAI";
         String prefix = environmentPrefix.strip();
-        String names = prefix.isEmpty() ? agents : Pattern.quote(prefix) + "|" + agents;
-        return Pattern.compile("(?:" + names + ")(?:_.*|$)", Pattern.CASE_INSENSITIVE);
+        StringBuilder pattern = new StringBuilder("(?:");
+        if (!prefix.isEmpty()) {
+            pattern.append(Pattern.quote(prefix)).append('|');
+        }
+        pattern.append(HOST_AGENT_PREFIXES).append(")(?:_.*|$)");
+        return Pattern.compile(pattern.toString(), Pattern.CASE_INSENSITIVE);
     }
 
     private TestIsolation() {
@@ -298,10 +303,10 @@ final class TestIsolation {
             }
             return;
         }
-        AclFileAttributeView view = Files.getFileAttributeView(folder, AclFileAttributeView.class, LinkOption.NOFOLLOW_LINKS);
-        if (view == null) {
+        if (!Files.getFileStore(folder).supportsFileAttributeView(AclFileAttributeView.class)) {
             throw new FileSystemException(folder.toString(), null, "the file store has neither permission bits nor an access list");
         }
+        AclFileAttributeView view = Files.getFileAttributeView(folder, AclFileAttributeView.class, LinkOption.NOFOLLOW_LINKS);
         var owner = Files.getOwner(folder, LinkOption.NOFOLLOW_LINKS);
         Set<AclEntryFlag> inheritance = Set.of(AclEntryFlag.FILE_INHERIT, AclEntryFlag.DIRECTORY_INHERIT);
         view.setAcl(List.of(AclEntry.newBuilder().setType(AclEntryType.ALLOW).setPrincipal(owner).setPermissions(EnumSet.allOf(AclEntryPermission.class)).setFlags(inheritance).build()));

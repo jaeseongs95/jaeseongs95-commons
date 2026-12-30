@@ -7,11 +7,13 @@ import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.fail;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.concurrent.atomic.AtomicReference;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -55,15 +57,31 @@ class LogFileTest {
         assertArrayEquals(new byte[0], Files.readAllBytes(path));
     }
 
+    private static <T> T nullValue() {
+        return new AtomicReference<T>().get();
+    }
+
     @Test
     void rejectsNegativeLimitIncluding32BitOverflowTrapAndInvalidWriteArguments() throws IOException {
-        assertThrows(NullPointerException.class, () -> LogFile.create(null, 10));
-        assertThrows(IllegalArgumentException.class, () -> LogFile.create(temporary.resolve("neg1.log"), -1));
-        assertThrows(IllegalArgumentException.class, () -> LogFile.create(temporary.resolve("neg32.log"), -(1L << 32) + 1));
+        assertThrows(NullPointerException.class, () -> {
+            try (LogFile log = LogFile.create(nullValue(), 10)) {
+                fail("expected NullPointerException, got " + log);
+            }
+        });
+        assertThrows(IllegalArgumentException.class, () -> {
+            try (LogFile log = LogFile.create(temporary.resolve("neg1.log"), -1)) {
+                fail("expected IllegalArgumentException, got " + log);
+            }
+        });
+        assertThrows(IllegalArgumentException.class, () -> {
+            try (LogFile log = LogFile.create(temporary.resolve("neg32.log"), -(1L << 32) + 1)) {
+                fail("expected IllegalArgumentException, got " + log);
+            }
+        });
 
         Path path = temporary.resolve("valid.log");
         try (LogFile log = LogFile.create(path, 10)) {
-            assertThrows(NullPointerException.class, () -> log.write(null, 0));
+            assertThrows(NullPointerException.class, () -> log.write(nullValue(), 0));
             assertThrows(IllegalArgumentException.class, () -> log.write(new byte[3], -1));
             assertThrows(IllegalArgumentException.class, () -> log.write(new byte[3], 4));
         }

@@ -8,6 +8,8 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.util.concurrent.atomic.AtomicReference;
+
 import org.junit.jupiter.api.Test;
 
 class StreamOutputTest {
@@ -28,10 +30,14 @@ class StreamOutputTest {
         assertTrue(cut.logTruncated());
     }
 
+    private static <T> T nullValue() {
+        return new AtomicReference<T>().get();
+    }
+
     @Test
     void rejectsNullTextAndInconsistentCounts() {
-        assertThrows(NullPointerException.class, () -> new StreamOutput(null, "", 0, 0, false));
-        assertThrows(NullPointerException.class, () -> new StreamOutput("", null, 0, 0, false));
+        assertThrows(NullPointerException.class, () -> new StreamOutput(nullValue(), "", 0, 0, false));
+        assertThrows(NullPointerException.class, () -> new StreamOutput("", nullValue(), 0, 0, false));
         assertThrows(IllegalArgumentException.class, () -> new StreamOutput("", "", -1, 0, false));
         assertThrows(IllegalArgumentException.class, () -> new StreamOutput("", "", 5, -1, false));
         assertThrows(IllegalArgumentException.class, () -> new StreamOutput("", "", 5, 6, false));

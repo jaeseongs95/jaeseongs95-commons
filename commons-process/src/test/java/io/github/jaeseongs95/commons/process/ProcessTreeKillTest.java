@@ -415,12 +415,16 @@ class ProcessTreeKillTest {
         assertFalse(noneAlive);
     }
 
+    private static <T> T nullValue() {
+        return new AtomicReference<T>().get();
+    }
+
     @Test
     void rejectsNullAndNegativeGraceOrNullCap() {
         ProcessTree tree = new ProcessTree(new Fake(1), _ -> Stream.empty());
-        assertThrows(NullPointerException.class, () -> tree.kill(null));
+        assertThrows(NullPointerException.class, () -> tree.kill(nullValue()));
         assertThrows(IllegalArgumentException.class, () -> tree.kill(Duration.ofMillis(-1)));
-        assertThrows(NullPointerException.class, () -> tree.kill(GRACE, null));
+        assertThrows(NullPointerException.class, () -> tree.kill(GRACE, nullValue()));
     }
 
     /**

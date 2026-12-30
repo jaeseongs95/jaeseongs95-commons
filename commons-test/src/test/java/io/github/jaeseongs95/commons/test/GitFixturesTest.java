@@ -13,6 +13,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
@@ -49,7 +50,11 @@ class GitFixturesTest {
 
     @Test
     void anAuthorIsRequired() {
-        assertThrows(NullPointerException.class, () -> new GitFixtures(null));
+        assertThrows(NullPointerException.class, () -> new GitFixtures(nullValue()));
+    }
+
+    private static <T> T nullValue() {
+        return new AtomicReference<T>().get();
     }
 
     private String lastCommitIdentity() throws IOException, InterruptedException {

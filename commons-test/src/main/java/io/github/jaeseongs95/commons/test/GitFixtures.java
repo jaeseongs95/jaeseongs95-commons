@@ -70,7 +70,7 @@ public final class GitFixtures {
                 throw new AssertionError("git did not end in " + GIT_SECONDS + " seconds: " + command);
             }
             if (process.exitValue() != 0) {
-                throw new AssertionError("git exited " + process.exitValue() + ": " + command + "\n" + new String(Files.readAllBytes(printed), StandardCharsets.UTF_8));
+                throw new AssertionError("git exited " + process.exitValue() + ": " + command + "\n" + Files.readString(printed, StandardCharsets.UTF_8));
             }
         } finally {
             Files.deleteIfExists(printed);

@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.fail;
 
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
@@ -26,6 +27,7 @@ import java.util.concurrent.ForkJoinPool;
 import java.util.concurrent.ForkJoinTask;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
 
 import com.sun.net.httpserver.HttpServer;
 import org.junit.jupiter.api.Test;
@@ -139,12 +141,28 @@ class BodyDeadlineTest {
         }
     }
 
+    private static <T> T nullValue() {
+        return new AtomicReference<T>().get();
+    }
+
     @Test
     void rejectsNullOrNegativeArgumentsAndHandlesHugeDurationAndCloseBeforeTimeout() {
         InputStream empty = new ByteArrayInputStream(new byte[0]);
-        assertThrows(NullPointerException.class, () -> new BodyDeadline(null, Duration.ofSeconds(1)));
-        assertThrows(NullPointerException.class, () -> new BodyDeadline(empty, null));
-        assertThrows(IllegalArgumentException.class, () -> new BodyDeadline(empty, Duration.ofMillis(-1)));
+        assertThrows(NullPointerException.class, () -> {
+            try (BodyDeadline deadline = new BodyDeadline(nullValue(), Duration.ofSeconds(1))) {
+                fail("expected NullPointerException, got " + deadline);
+            }
+        });
+        assertThrows(NullPointerException.class, () -> {
+            try (BodyDeadline deadline = new BodyDeadline(empty, nullValue())) {
+                fail("expected NullPointerException, got " + deadline);
+            }
+        });
+        assertThrows(IllegalArgumentException.class, () -> {
+            try (BodyDeadline deadline = new BodyDeadline(empty, Duration.ofMillis(-1))) {
+                fail("expected IllegalArgumentException, got " + deadline);
+            }
+        });
 
         AtomicBoolean closed = new AtomicBoolean();
         InputStream stream = new InputStream() {
@@ -171,37 +189,39 @@ class BodyDeadlineTest {
         CountDownLatch entered = new CountDownLatch(ForkJoinPool.getCommonPoolParallelism());
         CountDownLatch release = new CountDownLatch(1);
         List<ForkJoinTask<?>> hogs = new ArrayList<>();
-        for (int i = 0; i < workers; i++) {
-            hogs.add(ForkJoinPool.commonPool().submit(() -> {
-                entered.countDown();
-                try {
-                    release.await(30, TimeUnit.SECONDS);
-                } catch (InterruptedException interrupted) {
-                    Thread.currentThread().interrupt();
-                }
-            }));
-        }
-        try {
-            assertTrue(entered.await(10, TimeUnit.SECONDS));
-            CountDownLatch bodyClosed = new CountDownLatch(1);
-            InputStream stream = new InputStream() {
-                @Override
-                public int read() {
-                    return -1;
-                }
-
-                @Override
-                public void close() {
-                    bodyClosed.countDown();
-                }
-            };
-            try (BodyDeadline deadline = new BodyDeadline(stream, Duration.ofMillis(50))) {
-                assertTrue(bodyClosed.await(5, TimeUnit.SECONDS), "deadline must fire without waiting on ForkJoinPool.commonPool()");
-                assertTrue(deadline.passed());
+        try (ForkJoinPool commonPool = ForkJoinPool.commonPool()) {
+            for (int i = 0; i < workers; i++) {
+                hogs.add(commonPool.submit(() -> {
+                    entered.countDown();
+                    try {
+                        assertTrue(release.await(30, TimeUnit.SECONDS));
+                    } catch (InterruptedException interrupted) {
+                        Thread.currentThread().interrupt();
+                    }
+                }));
             }
-        } finally {
-            release.countDown();
-            hogs.forEach(ForkJoinTask::join);
+            try {
+                assertTrue(entered.await(10, TimeUnit.SECONDS));
+                CountDownLatch bodyClosed = new CountDownLatch(1);
+                InputStream stream = new InputStream() {
+                    @Override
+                    public int read() {
+                        return -1;
+                    }
+
+                    @Override
+                    public void close() {
+                        bodyClosed.countDown();
+                    }
+                };
+                try (BodyDeadline deadline = new BodyDeadline(stream, Duration.ofMillis(50))) {
+                    assertTrue(bodyClosed.await(5, TimeUnit.SECONDS), "deadline must fire without waiting on ForkJoinPool.commonPool()");
+                    assertTrue(deadline.passed());
+                }
+            } finally {
+                release.countDown();
+                hogs.forEach(ForkJoinTask::join);
+            }
         }
     }
 }

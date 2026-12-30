@@ -45,9 +45,13 @@ class StrictJsonTest {
         assertThrows(JacksonException.class, () -> STRICT.readValue(json, Input.class));
     }
 
+    private static <T> T nullValue() {
+        return new java.util.concurrent.atomic.AtomicReference<T>().get();
+    }
+
     @Test
     void theSettingsOfTheGivenMapperAreKept() {
         assertThrows(JacksonException.class, () -> STRICT.readValue("{} {}", Input.class));
-        assertThrows(NullPointerException.class, () -> StrictJson.of(null));
+        assertThrows(NullPointerException.class, () -> StrictJson.of(nullValue()));
     }
 }
