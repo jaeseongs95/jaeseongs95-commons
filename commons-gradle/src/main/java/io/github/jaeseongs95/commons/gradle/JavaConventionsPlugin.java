@@ -207,10 +207,10 @@ public abstract class JavaConventionsPlugin implements Plugin<Project> {
     }
 
     /**
-     * A module's tests can run another module's production classes, so each module's report keeps its own classes and sources but reads the data of every module. A report starts no test: it reads
-     * the data there is, that of the last run of a suite when this build does not run it, and comes after the tests this build does run. Use a fresh checkout and select the intended test,
-     * businessDbTest and jacocoTestReport tasks, because old data cannot be told from the current run's. Missing files are allowed; optional measurement tasks are deliberately not
-     * read.
+     * A module's tests can run another module's production classes, so each module's report keeps its own classes and sources while reading execution data from the configured
+     * {@code <prefix>.coverage.modules} list (or this project alone when unset). A report starts no test: it reads the data there is, that of the last run of a suite when this
+     * build does not run it, and comes after the tests this build does run. Use a fresh checkout and select the intended test, businessDbTest and jacocoTestReport tasks, because
+     * old data cannot be told from the current run's. Missing files are allowed; optional measurement tasks are deliberately not read.
      */
     private static void coverageData(Project project, TestSuites suites) {
         Provider<List<File>> files = project.getProviders().provider(() -> suites.tasks().stream()

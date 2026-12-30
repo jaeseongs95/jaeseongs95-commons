@@ -8,9 +8,11 @@ import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.text.Collator;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.regex.Pattern;
 import javax.inject.Inject;
 import org.gradle.api.DefaultTask;
 import org.gradle.api.GradleException;
@@ -150,13 +152,16 @@ public abstract class SignJarTask extends DefaultTask {
         if (!missing.isEmpty()) {
             throw new GradleException("Signing needs these Gradle properties or environment variables: " + String.join(", ", missing));
         }
-        requireNoLeadingDash(settings.name("sign.keystore"), keystore);
-        requireNoLeadingDash(settings.name("sign.alias"), alias);
+        requireSafeArgument(settings.name("sign.keystore"), keystore, true);
+        requireSafeArgument(settings.name("sign.alias"), alias, false);
         if (!storeType.isBlank()) {
-            requireNoLeadingDash(settings.name("sign.storetype"), storeType);
+            requireSafeArgument(settings.name("sign.storetype"), storeType, false);
+            if (!STORE_TYPE_NAME.matcher(storeType).matches()) {
+                throw new GradleException(settings.name("sign.storetype") + " is not a valid keystore type name: '" + storeType + "'");
+            }
         }
         if (!timestampAuthority.isBlank()) {
-            requireNoLeadingDash(settings.name("sign.tsa"), timestampAuthority);
+            requireSafeArgument(settings.name("sign.tsa"), timestampAuthority, false);
             String lowerTsa = timestampAuthority.toLowerCase(Locale.ROOT);
             if (!lowerTsa.startsWith("https://") && !lowerTsa.startsWith("http://")) {
                 throw new GradleException(settings.name("sign.tsa") + " must start with https:// or http://, not '" + timestampAuthority + "'");
@@ -167,9 +172,9 @@ public abstract class SignJarTask extends DefaultTask {
         Path folder = getOutputDirectory().get().getAsFile().toPath().toAbsolutePath().normalize();
         Path signed = folder.resolve(unsigned.getFileName().toString()).toAbsolutePath().normalize();
         Path checksum = folder.resolve(unsigned.getFileName() + ".sha256");
-        requireNoLeadingDash("keystore path", keystorePath.toString());
-        requireNoLeadingDash("unsigned jar path", unsigned.toString());
-        requireNoLeadingDash("signed jar path", signed.toString());
+        requireSafeArgument("keystore path", keystorePath.toString(), true);
+        requireSafeArgument("unsigned jar path", unsigned.toString(), true);
+        requireSafeArgument("signed jar path", signed.toString(), true);
         try {
             Files.createDirectories(folder);
             // What an earlier run made is not left to be taken for the result of this one.
@@ -195,25 +200,74 @@ public abstract class SignJarTask extends DefaultTask {
         }
     }
 
+    /** JCA keystore type names (such as {@code PKCS12}, {@code JKS}, {@code Windows-MY}). */
+    private static final Pattern STORE_TYPE_NAME = Pattern.compile("^[A-Za-z][A-Za-z0-9._-]*$");
+
     /**
-     * Rejects control, format, or ignorable Unicode characters (which JDK {@code jarsigner}'s {@code Collator.PRIMARY} option matcher ignores, allowing {@code \u0001-conf} to match
-     * {@code -conf}) and rejects values whose leading graphic character is a dash.
+     * Every CLI option string compared via {@link Collator#PRIMARY} in JDK {@code sun.security.tools.jarsigner.Main#parseArgs}. Because {@code Collator.PRIMARY} assigns zero
+     * primary weight to ASCII {@code '-'} and whitespace, plain ASCII values such as {@code "conf"}, {@code "verify"}, or {@code "debug"} — as well as combining-mark or
+     * non-ASCII-space variants — compare equal to {@code -conf}, {@code -verify}, or {@code -debug} in {@code jarsigner}.
      */
-    static void requireNoLeadingDash(String name, String value) {
+    private static final List<String> JARSIGNER_OPTIONS = List.of(
+            "-sign", "-verify", "-conf", "-keystore", "-storepass", "-storetype",
+            "-providerName", "-provider", "-providerClass", "-providerArg", "-addprovider", "-providerpath",
+            "-protected", "-certchain", "-tsapolicyid", "-tsadigestalg", "-debug", "-keypass",
+            "-sigfile", "-signedjar", "-tsa", "-tsacert", "-sectionsonly", "-internalsf",
+            "-version", "-verbose", "-sigalg", "-digestalg", "-certs", "-strict",
+            "-?", "-h", "-help", "--help", "-revCheck");
+
+    /**
+     * Rejects control, format, ignorable, combining-mark, or non-ASCII space characters, leading dashes/whitespace, and any value that {@code jarsigner}'s
+     * {@link Collator#PRIMARY} matcher would treat as a {@code jarsigner} option (including modifier prefixes before {@code ':'}).
+     */
+    static void requireSafeArgument(String name, String value, boolean allowInternalAsciiSpace) {
+        if (value.isEmpty()) {
+            throw new GradleException(name + " must not be empty");
+        }
+        if (Character.isWhitespace(value.codePointAt(0)) || Character.isWhitespace(value.codePointBefore(value.length()))) {
+            throw new GradleException(name + " must not start or end with whitespace");
+        }
         for (int index = 0; index < value.length(); ) {
             int codePoint = value.codePointAt(index);
-            if (Character.isISOControl(codePoint) || Character.getType(codePoint) == Character.FORMAT || Character.isIdentifierIgnorable(codePoint)) {
-                throw new GradleException(name + " must not contain control, format, or ignorable characters");
+            int type = Character.getType(codePoint);
+            boolean forbiddenSpace = (type == Character.SPACE_SEPARATOR || type == Character.LINE_SEPARATOR || type == Character.PARAGRAPH_SEPARATOR)
+                    && !(allowInternalAsciiSpace && codePoint == ' ');
+            if (Character.isISOControl(codePoint)
+                    || type == Character.FORMAT
+                    || type == Character.NON_SPACING_MARK
+                    || type == Character.ENCLOSING_MARK
+                    || type == Character.COMBINING_SPACING_MARK
+                    || Character.isIdentifierIgnorable(codePoint)
+                    || forbiddenSpace) {
+                throw new GradleException(name + " contains a disallowed control, combining, format, or whitespace character");
             }
             index += Character.charCount(codePoint);
         }
-        String stripped = value.stripLeading();
-        if (!stripped.isEmpty()) {
-            int first = stripped.codePointAt(0);
-            if (first == '-' || Character.getType(first) == Character.DASH_PUNCTUATION) {
-                throw new GradleException(name + " must not start with '-': '" + value + "'");
+        int first = value.codePointAt(0);
+        if (first == '-' || Character.getType(first) == Character.DASH_PUNCTUATION) {
+            throw new GradleException(name + " must not start with '-': '" + value + "'");
+        }
+        int colon = value.indexOf(':');
+        List<String> candidates = colon > 0 ? List.of(value, value.substring(0, colon)) : List.of(value);
+        for (Collator collator : primaryCollators()) {
+            for (String candidate : candidates) {
+                for (String option : JARSIGNER_OPTIONS) {
+                    if (collator.compare(candidate, option) == 0) {
+                        throw new GradleException(name + " must not match a jarsigner CLI option under primary collation: '" + value + "'");
+                    }
+                }
             }
         }
+    }
+
+    private static List<Collator> primaryCollators() {
+        List<Collator> collators = new ArrayList<>(3);
+        for (Locale locale : new Locale[] {Locale.getDefault(), Locale.ROOT, Locale.US}) {
+            Collator collator = Collator.getInstance(locale);
+            collator.setStrength(Collator.PRIMARY);
+            collators.add(collator);
+        }
+        return collators;
     }
 
     /** The jarsigner of the JDK that runs the build (gradle/gradle-daemon-jvm.properties). */

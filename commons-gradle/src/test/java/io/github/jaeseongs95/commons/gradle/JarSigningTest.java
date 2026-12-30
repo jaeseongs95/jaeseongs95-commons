@@ -325,12 +325,18 @@ class JarSigningTest {
         SignJarTask badKeystore = signTask("badKeystore", "-evil");
         assertThrows(GradleException.class, badKeystore::sign);
 
-        for (String bypass : new String[] {"-evil", "\u0001-conf", "\u0001-debug", "\u0001-verify", "\u200B-conf", "\uFEFF-verify", " -conf"}) {
-            SignJarTask badAlias = signTask("badAlias_" + Math.abs(bypass.hashCode()), folder.resolve("test.p12").toString());
+        String[] bypasses = {
+                "-evil", "\u0001-conf", "\u0001-debug", "\u0001-verify", "\u200B-conf", "\uFEFF-verify", " -conf",
+                "conf", " conf", "debug", "verify", "VERIFY", "de-bug", "c o n f", "storepass:env",
+                "\u0300-conf", "\u00A0-conf", "\u2000-debug", "conf\u0301"
+        };
+        for (int index = 0; index < bypasses.length; index++) {
+            String bypass = bypasses[index];
+            SignJarTask badAlias = signTask("badAlias_" + index, folder.resolve("test.p12").toString());
             badAlias.getAlias().set(bypass);
             assertThrows(GradleException.class, badAlias::sign, "alias must reject: " + bypass);
 
-            SignJarTask badStoreType = signTask("badStoreType_" + Math.abs(bypass.hashCode()), folder.resolve("test.p12").toString());
+            SignJarTask badStoreType = signTask("badStoreType_" + index, folder.resolve("test.p12").toString());
             badStoreType.getStoreType().set(bypass);
             assertThrows(GradleException.class, badStoreType::sign, "storeType must reject: " + bypass);
         }

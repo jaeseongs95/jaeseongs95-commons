@@ -118,7 +118,7 @@ final class TestIsolation {
         }
         systemProperties(project, name).forEach(task::systemProperty);
         FileSystemOperations fileSystem = project.getObjects().newInstance(InjectedFileSystem.class).getFileSystem();
-        task.doFirst("prepareIsolatedFolders", new PrepareFolders(fileSystem, root, taskRoot, List.copyOf(folders), temporary, ownerOnlyTemporary));
+        task.doFirst("prepareIsolatedFolders", new PrepareFolders(fileSystem, project.getProjectDir(), root, taskRoot, List.copyOf(folders), temporary, ownerOnlyTemporary));
     }
 
     private static String[] pair(String property, String entry, char separator) {
@@ -170,19 +170,21 @@ final class TestIsolation {
      * under .git/objects. The action holds this service and local files, no project object, which the configuration cache could not store
      * (<a href="https://docs.gradle.org/current/userguide/configuration_cache_requirements.html">configuration cache requirements</a>).
      */
-    private record PrepareFolders(FileSystemOperations fileSystem, File root, File taskRoot, List<File> folders, File temporary, Provider<Boolean> ownerOnlyTemporary) implements Action<Task> {
+    private record PrepareFolders(FileSystemOperations fileSystem, File projectDir, File root, File taskRoot, List<File> folders, File temporary,
+            Provider<Boolean> ownerOnlyTemporary) implements Action<Task> {
         @Override
         public void execute(Task task) {
+            Path projectDirPath = projectDir.toPath().toAbsolutePath().normalize();
             Path rootPath = root.toPath().toAbsolutePath().normalize();
             Path taskRootPath = taskRoot.toPath().toAbsolutePath().normalize();
             try {
-                requireSafeHierarchy(rootPath, taskRootPath, folders);
+                requireSafeHierarchy(projectDirPath, rootPath, taskRootPath, folders);
                 fileSystem.delete(delete -> delete.delete(folders));
-                requireSafeHierarchy(rootPath, taskRootPath, folders);
+                requireSafeHierarchy(projectDirPath, rootPath, taskRootPath, folders);
                 for (File folder : folders) {
                     Files.createDirectories(folder.toPath());
                 }
-                requireSafeHierarchy(rootPath, taskRootPath, folders);
+                requireSafeHierarchy(projectDirPath, rootPath, taskRootPath, folders);
                 if (ownerOnlyTemporary.get()) {
                     makeOwnerOnly(temporary.toPath());
                 }
@@ -193,18 +195,27 @@ final class TestIsolation {
     }
 
     /**
-     * Refuses symbolic links, Windows NTFS junctions ({@code isOther()}), or non-directory files at {@code root}, {@code taskRoot}, or any segment beneath {@code taskRoot}
-     * before deleting, creating, or changing permissions on isolated folders.
+     * Refuses symbolic links, Windows NTFS junctions ({@code isOther()}), or non-directory files anywhere from {@code projectDir} down through {@code root} (for example
+     * {@code <projectDir>/build} and {@code <projectDir>/build/isolated}), {@code taskRoot}, and every intermediate or leaf segment beneath {@code taskRoot} before deleting,
+     * creating, or changing permissions on isolated folders.
      */
-    private static void requireSafeHierarchy(Path rootPath, Path taskRootPath, List<File> folders) throws IOException {
-        boolean rootExists = requirePlainDirectoryIfExists(rootPath);
-        boolean taskRootExists = rootExists && requirePlainDirectoryIfExists(taskRootPath);
+    private static void requireSafeHierarchy(Path projectDirPath, Path rootPath, Path taskRootPath, List<File> folders) throws IOException {
+        if (!rootPath.startsWith(projectDirPath) || rootPath.equals(projectDirPath)) {
+            throw new GradleException("Isolated directory escapes project directory: " + rootPath);
+        }
+        if (!taskRootPath.startsWith(rootPath) || taskRootPath.equals(rootPath)) {
+            throw new GradleException("Isolated task root escapes the isolated directory: " + taskRootPath);
+        }
+        Path realProjectDir = projectDirPath.toRealPath();
+        boolean rootExists = requirePlainSegments(projectDirPath, rootPath);
+        Path realRoot = rootExists ? rootPath.toRealPath() : null;
+        if (realRoot != null && (!realRoot.startsWith(realProjectDir) || realRoot.equals(realProjectDir))) {
+            throw new GradleException("Isolated directory real path escapes project directory: " + rootPath);
+        }
+        boolean taskRootExists = rootExists && requirePlainSegments(rootPath, taskRootPath);
         Path realTaskRoot = taskRootExists ? taskRootPath.toRealPath() : null;
-        if (realTaskRoot != null) {
-            Path realRoot = rootPath.toRealPath();
-            if (!realTaskRoot.startsWith(realRoot) || realTaskRoot.equals(realRoot)) {
-                throw new GradleException("Isolated task root escapes the isolated directory: " + taskRootPath);
-            }
+        if (realTaskRoot != null && (!realTaskRoot.startsWith(realRoot) || realTaskRoot.equals(realRoot))) {
+            throw new GradleException("Isolated task root escapes the isolated directory: " + taskRootPath);
         }
         for (File folder : folders) {
             Path target = folder.toPath().toAbsolutePath().normalize();
@@ -214,23 +225,24 @@ final class TestIsolation {
             if (realTaskRoot == null) {
                 continue;
             }
-            Path relative = taskRootPath.relativize(target);
-            Path cursor = taskRootPath;
-            boolean exists = true;
-            for (Path part : relative) {
-                cursor = cursor.resolve(part);
-                if (!requirePlainDirectoryIfExists(cursor)) {
-                    exists = false;
-                    break;
-                }
-            }
-            if (exists) {
+            if (requirePlainSegments(taskRootPath, target)) {
                 Path realTarget = target.toRealPath();
                 if (!realTarget.startsWith(realTaskRoot) || realTarget.equals(realTaskRoot)) {
                     throw new GradleException("Isolated folder real path escapes task root: " + target);
                 }
             }
         }
+    }
+
+    private static boolean requirePlainSegments(Path ancestor, Path descendant) throws IOException {
+        Path cursor = ancestor;
+        for (Path part : ancestor.relativize(descendant)) {
+            cursor = cursor.resolve(part);
+            if (!requirePlainDirectoryIfExists(cursor)) {
+                return false;
+            }
+        }
+        return true;
     }
 
     private static boolean requirePlainDirectoryIfExists(Path path) throws IOException {
