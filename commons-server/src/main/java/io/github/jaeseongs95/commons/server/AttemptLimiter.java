@@ -6,7 +6,8 @@ package io.github.jaeseongs95.commons.server;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
-import java.util.HashMap;
+import java.util.Iterator;
+import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Objects;
 
@@ -18,7 +19,8 @@ public final class AttemptLimiter {
     private record Window(Instant end, int count) {
     }
 
-    private final Map<String, Window> windows = new HashMap<>();
+    /** Insertion-ordered map: every new or reset window shares the same fixed {@link #window} duration, so earliest-expiring entries stay at the head. */
+    private final Map<String, Window> windows = new LinkedHashMap<>();
     private final Clock clock;
     private final int allowed;
     private final Duration window;
@@ -77,10 +79,13 @@ public final class AttemptLimiter {
         Window current = windows.get(key);
         if (current == null || !now.isBefore(current.end())) {
             if (current == null && windows.size() >= maxKeys) {
-                windows.values().removeIf(old -> !now.isBefore(old.end()));
+                evictExpiredHead(now);
                 if (windows.size() >= maxKeys) {
                     return false;
                 }
+            } else if (current != null) {
+                // Re-insert at the tail so insertion order continues to reflect expiration order.
+                windows.remove(key);
             }
             windows.put(key, new Window(now.plus(window), 1));
             return true;
@@ -90,5 +95,15 @@ public final class AttemptLimiter {
         }
         windows.put(key, new Window(current.end(), current.count() + 1));
         return true;
+    }
+
+    private void evictExpiredHead(Instant now) {
+        Iterator<Map.Entry<String, Window>> iterator = windows.entrySet().iterator();
+        while (iterator.hasNext()) {
+            if (now.isBefore(iterator.next().getValue().end())) {
+                break;
+            }
+            iterator.remove();
+        }
     }
 }

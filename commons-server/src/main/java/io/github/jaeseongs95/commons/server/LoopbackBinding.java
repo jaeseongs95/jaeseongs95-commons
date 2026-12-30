@@ -79,9 +79,12 @@ public final class LoopbackBinding implements InitializingBean {
      *
      * @param environment the Spring environment containing server and management settings
      * @param scope       the words that end the message of a refusal
+     * @throws NullPointerException when {@code environment} or {@code scope} is null
      * @throws IllegalStateException when a required listener address is unset or not loopback
      */
     public static void check(Environment environment, String scope) {
+        Objects.requireNonNull(environment, "environment");
+        Objects.requireNonNull(scope, "scope");
         Binder binder = Binder.get(environment);
         requireLoopback("server.address", scope, binder.bind("server.address", InetAddress.class).map(InetAddress::isLoopbackAddress).orElse(false));
         BindResult<InetAddress> management = binder.bind("management.server.address", InetAddress.class);

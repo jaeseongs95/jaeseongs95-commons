@@ -313,8 +313,8 @@ final class VirtualScratch {
                     @Override public FileTime lastModifiedTime() { return real.lastModifiedTime(); }
                     @Override public FileTime lastAccessTime() { return real.lastAccessTime(); }
                     @Override public FileTime creationTime() { return real.creationTime(); }
-                    @Override public boolean isRegularFile() { return !symlink && !other && real.isRegularFile(); }
-                    @Override public boolean isDirectory() { return !symlink && !other && real.isDirectory(); }
+                    @Override public boolean isRegularFile() { return false; }
+                    @Override public boolean isDirectory() { return false; }
                     @Override public boolean isSymbolicLink() { return symlink || real.isSymbolicLink(); }
                     @Override public boolean isOther() { return other || real.isOther(); }
                     @Override public long size() { return real.size(); }

@@ -7,9 +7,11 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.math.BigDecimal;
 import java.text.MessageFormat;
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
@@ -57,6 +59,7 @@ public final class CatalogMessageSource extends AbstractMessageSource {
     private final Predicate<String> metadataKeys;
     private final Map<String, Map<String, Sentence>> catalogs = new ConcurrentHashMap<>();
     private final Map<String, Map<String, String>> rawCatalogs = new ConcurrentHashMap<>();
+    private volatile @Nullable Map<String, List<Resource>> discoveredResources;
 
     /**
      * Creates a catalog-backed message source.
@@ -70,7 +73,8 @@ public final class CatalogMessageSource extends AbstractMessageSource {
     public CatalogMessageSource(ResourcePatternResolver resources, JsonMapper mapper, String location, Predicate<String> metadataKeys) {
         this.resources = Objects.requireNonNull(resources, "resources");
         this.mapper = Objects.requireNonNull(mapper, "mapper");
-        this.location = Objects.requireNonNull(location, "location");
+        String nonNullLocation = Objects.requireNonNull(location, "location");
+        this.location = nonNullLocation.endsWith("/") ? nonNullLocation.substring(0, nonNullLocation.length() - 1) : nonNullLocation;
         this.metadataKeys = Objects.requireNonNull(metadataKeys, "metadataKeys");
     }
 
@@ -181,9 +185,13 @@ public final class CatalogMessageSource extends AbstractMessageSource {
     }
 
     private Map<String, String> read(String language) {
+        List<Resource> files = discovered().getOrDefault(language, List.of());
+        if (files.isEmpty()) {
+            return Map.of();
+        }
         Map<String, String> patterns = new LinkedHashMap<>();
         try {
-            for (Resource file : resources.getResources(location + "/" + language + "/*.json")) {
+            for (Resource file : files) {
                 try (InputStream in = file.getInputStream()) {
                     JsonNode body = mapper.readTree(in);
                     body.properties().forEach(entry -> {
@@ -197,6 +205,53 @@ public final class CatalogMessageSource extends AbstractMessageSource {
             throw new IllegalStateException("The message catalog of " + language + " could not be read.", cause);
         }
         return patterns;
+    }
+
+    /**
+     * Discovers all available {@code <location>/<language>/*.json} catalog files once, so unknown request locales never trigger
+     * per-locale {@link ResourcePatternResolver#getResources} scans or unbounded resolver cache growth.
+     */
+    private Map<String, List<Resource>> discovered() {
+        Map<String, List<Resource>> found = discoveredResources;
+        if (found != null) {
+            return found;
+        }
+        synchronized (this) {
+            found = discoveredResources;
+            if (found != null) {
+                return found;
+            }
+            Map<String, List<Resource>> byLanguage = new LinkedHashMap<>();
+            try {
+                for (Resource file : resources.getResources(location + "/*/*.json")) {
+                    String language = languageSegmentOf(file);
+                    if (language != null) {
+                        byLanguage.computeIfAbsent(language, _ -> new ArrayList<>()).add(file);
+                    }
+                }
+            } catch (IOException cause) {
+                throw new IllegalStateException("The message catalogs under " + location + " could not be discovered.", cause);
+            }
+            Map<String, List<Resource>> frozen = new HashMap<>(byLanguage.size());
+            byLanguage.forEach((lang, list) -> frozen.put(lang, List.copyOf(list)));
+            found = Map.copyOf(frozen);
+            discoveredResources = found;
+            return found;
+        }
+    }
+
+    private static @Nullable String languageSegmentOf(Resource resource) throws IOException {
+        String path = resource.getURL().getPath();
+        int lastSlash = path.lastIndexOf('/');
+        if (lastSlash <= 0) {
+            return null;
+        }
+        int prevSlash = path.lastIndexOf('/', lastSlash - 1);
+        if (prevSlash < 0) {
+            return null;
+        }
+        String segment = path.substring(prevSlash + 1, lastSlash);
+        return LANGUAGE.matcher(segment).matches() ? segment : null;
     }
 
     private Map<String, Sentence> load(String language) {
@@ -260,7 +315,7 @@ public final class CatalogMessageSource extends AbstractMessageSource {
             String name = pattern.names().get(index);
             Map<String, CatalogPattern> choices = wordings == null ? null : wordings.get(name);
             if (choices != null) {
-                CatalogPattern wording = Objects.requireNonNull(choices.getOrDefault(selector(parameters.get(name)), choices.get(OTHER)));
+                CatalogPattern wording = Objects.requireNonNull(choices.getOrDefault(selector(parameters.get(name), choices), choices.get(OTHER)));
                 arguments[index] = format(language, key, wording, null, parameters);
             } else if (pattern.numericNames().contains(name)) {
                 Object value = parameters.get(name);
@@ -291,7 +346,11 @@ public final class CatalogMessageSource extends AbstractMessageSource {
     }
 
     /** The text a value picks a wording by. */
-    private static String selector(@Nullable Object value) {
+    private static String selector(@Nullable Object value, Map<String, CatalogPattern> choices) {
+        int maxSelectorLength = 0;
+        for (String key : choices.keySet()) {
+            maxSelectorLength = Math.max(maxSelectorLength, key.length());
+        }
         return switch (value) {
             case null -> OTHER;
             case Enum<?> constant -> constant.name();
@@ -299,14 +358,27 @@ public final class CatalogMessageSource extends AbstractMessageSource {
             case Short whole -> whole.toString();
             case Integer whole -> whole.toString();
             case Long whole -> whole.toString();
-            case Float fraction -> Float.isFinite(fraction) ? normalizeDecimal(new BigDecimal(Float.toString(fraction))) : OTHER;
-            case Double fraction -> Double.isFinite(fraction) ? normalizeDecimal(new BigDecimal(Double.toString(fraction))) : OTHER;
-            case BigDecimal decimal -> normalizeDecimal(decimal);
+            case Float fraction -> Float.isFinite(fraction) ? normalizeDecimal(new BigDecimal(Float.toString(fraction)), maxSelectorLength) : OTHER;
+            case Double fraction -> Double.isFinite(fraction) ? normalizeDecimal(new BigDecimal(Double.toString(fraction)), maxSelectorLength) : OTHER;
+            case BigDecimal decimal -> normalizeDecimal(decimal, maxSelectorLength);
             default -> value.toString();
         };
     }
 
-    private static String normalizeDecimal(BigDecimal value) {
-        return value.compareTo(BigDecimal.ZERO) == 0 ? "0" : value.stripTrailingZeros().toPlainString();
+    private static String normalizeDecimal(BigDecimal value, int maxSelectorLength) {
+        if (value.compareTo(BigDecimal.ZERO) == 0) {
+            return "0";
+        }
+        BigDecimal normalized = value.stripTrailingZeros();
+        int signChars = normalized.signum() < 0 ? 1 : 0;
+        long scale = normalized.scale();
+        long integerDigits = normalized.precision() - scale;
+        long plainLength = scale <= 0
+                ? signChars + integerDigits
+                : (integerDigits > 0 ? signChars + integerDigits + 1 + scale : signChars + 2 + scale);
+        if (plainLength > maxSelectorLength) {
+            return OTHER;
+        }
+        return normalized.toPlainString();
     }
 }

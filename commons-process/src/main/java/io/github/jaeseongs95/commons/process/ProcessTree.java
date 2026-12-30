@@ -481,7 +481,7 @@ public final class ProcessTree {
                 return false;
             } catch (ExecutionException | TimeoutException notYet) {
                 // Boundary (operating system): a process that has not ended yet is found again by the next round.
-                LOG.log(System.Logger.Level.DEBUG, "Process {0} has not ended yet ({1})", handle.pid(), notYet.getClass().getSimpleName());
+                LOG.log(System.Logger.Level.DEBUG, "Process {0} has not ended yet ({1})", Long.toString(handle.pid()), notYet.getClass().getSimpleName());
             }
         }
         return true;

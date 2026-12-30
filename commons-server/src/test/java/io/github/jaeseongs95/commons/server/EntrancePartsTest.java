@@ -37,9 +37,12 @@ import org.springframework.security.oauth2.jose.jws.SignatureAlgorithm;
 import org.springframework.security.oauth2.jwt.Jwt;
 
 import io.github.jaeseongs95.commons.base.SecretValue;
+import io.github.jaeseongs95.commons.test.VeridgerCase;
+import io.github.jaeseongs95.commons.test.VeridgerKind;
 import jakarta.validation.ConstraintValidatorContext;
 
 /** The refusals of the entrance's small parts: what a text, a key of an attempt or a token must be. */
+@VeridgerKind("SEC")
 class EntrancePartsTest {
     private static final Instant START = Instant.parse("2026-01-01T00:00:00.750Z");
 
@@ -148,6 +151,38 @@ class EntrancePartsTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-SEC-0017")
+    void saturatedLimiterEvictsInInsertionOrderAndRejectsUnknownKeyFloodInConstantTime() {
+        Hands clock = new Hands();
+        AttemptLimiter ordered = new AttemptLimiter(clock, 2, Duration.ofSeconds(10), 2);
+        assertTrue(ordered.tryAcquire("first"));
+        clock.now = START.plusSeconds(5);
+        assertTrue(ordered.tryAcquire("second"));
+        // "first" expires at +10s and resets at +11s (new end +21s); "second" (end +15s) must now be at the head.
+        clock.now = START.plusSeconds(11);
+        assertTrue(ordered.tryAcquire("first"));
+        assertFalse(ordered.tryAcquire("third"));
+        clock.now = START.plusSeconds(16);
+        assertTrue(ordered.tryAcquire("third"), "second expired at +15s and must be evicted at the head");
+        assertFalse(ordered.isExhausted("first"));
+
+        int saturatedKeys = 20_000;
+        AttemptLimiter saturated = new AttemptLimiter(clock, 1, Duration.ofMinutes(5), saturatedKeys);
+        for (int i = 0; i < saturatedKeys; i++) {
+            assertTrue(saturated.tryAcquire("active-" + i));
+        }
+        long startNanos = System.nanoTime();
+        for (int i = 0; i < saturatedKeys; i++) {
+            assertFalse(saturated.tryAcquire("flood-" + i));
+        }
+        long elapsedMillis = Duration.ofNanos(System.nanoTime() - startNanos).toMillis();
+        assertTrue(elapsedMillis < 2_000, "saturated flood rejection must be O(1), took " + elapsedMillis + " ms");
+
+        assertThrows(NullPointerException.class, () -> LoopbackBinding.check(null, "in test"));
+        assertThrows(NullPointerException.class, () -> LoopbackBinding.check(new org.springframework.mock.env.MockEnvironment(), null));
+    }
+
+    @Test
     void attemptLimiterRejectsInvalidArguments() {
         Hands clock = new Hands();
         assertThrows(NullPointerException.class, () -> new AttemptLimiter(null, 1, Duration.ofSeconds(1), 1));
@@ -246,7 +281,7 @@ class EntrancePartsTest {
 
     @Test
     void accessTokensValidatesArgumentsAndRejectsMissingBlankOrNonStringClaims() {
-        var emptyKeys = new ImmutableJWKSet<com.nimbusds.jose.proc.SecurityContext>(new JWKSet());
+        ImmutableJWKSet<com.nimbusds.jose.proc.SecurityContext> emptyKeys = new ImmutableJWKSet<>(new JWKSet());
         Clock clock = Clock.fixed(START, ZoneOffset.UTC);
 
         assertThrows(NullPointerException.class, () -> AccessTokens.decoder(null, SignatureAlgorithm.ES256, "iss", "aud", clock));

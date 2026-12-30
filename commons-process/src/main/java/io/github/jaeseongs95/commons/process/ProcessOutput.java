@@ -270,7 +270,8 @@ public final class ProcessOutput {
         @Override
         public void run() {
             byte[] buffer = new byte[READ_SIZE];
-            try (InputStream in = source; log) {
+            // Close source before log so a slow log file close never delays breaking the child pipe.
+            try (log; InputStream in = source) {
                 boolean more = true;
                 while (more) {
                     // The phase is read before the pipe is looked at: when the reader was told that the command ended, what the command wrote is in the pipe by now.
@@ -296,10 +297,16 @@ public final class ProcessOutput {
         }
 
         /** Keeps the bytes in memory and in the file; false once the stream was released. */
-        private synchronized boolean accept(byte[] data, int length) {
+        private boolean accept(byte[] data, int length) {
             if (phase == Phase.RELEASED) {
                 return false;
             }
+            log.write(data, length);
+            record(data, length);
+            return true;
+        }
+
+        private synchronized void record(byte[] data, int length) {
             total += length;
             int intoHead = Math.min(head.length - headLength, length);
             System.arraycopy(data, 0, head, headLength, intoHead);
@@ -307,8 +314,6 @@ public final class ProcessOutput {
             if (length > intoHead) {
                 keepTail(data, intoHead, length - intoHead);
             }
-            log.write(data, length);
-            return true;
         }
 
         /** Puts {@code length} bytes of {@code data} from {@code offset} at the end of the ring, over the oldest bytes when it is full. */
@@ -328,9 +333,10 @@ public final class ProcessOutput {
             }
             int first = Math.min(length, capacity - ringPosition);
             System.arraycopy(data, offset, ring, ringPosition, first);
-            System.arraycopy(data, offset + first, ring, 0, length - first);
-            ringPosition = (ringPosition + length) % capacity;
-            ringLength = Math.min(capacity, ringLength + length);
+            int remain = length - first;
+            System.arraycopy(data, offset + first, ring, 0, remain);
+            ringPosition = remain > 0 ? remain : (ringPosition + first == capacity ? 0 : ringPosition + first);
+            ringLength = ringLength >= capacity - length ? capacity : ringLength + length;
         }
 
         synchronized Kept kept() {

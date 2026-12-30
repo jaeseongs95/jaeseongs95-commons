@@ -5,18 +5,21 @@ package io.github.jaeseongs95.commons.spring.message;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.io.IOException;
 import java.nio.charset.StandardCharsets;
-import java.util.ArrayList;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import org.jspecify.annotations.NullMarked;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import org.springframework.context.NoSuchMessageException;
-import org.springframework.core.io.ByteArrayResource;
 import org.springframework.core.io.Resource;
 import org.springframework.core.io.support.PathMatchingResourcePatternResolver;
 import org.springframework.core.io.support.ResourcePatternResolver;
@@ -30,21 +33,18 @@ import io.github.jaeseongs95.commons.test.VeridgerKind;
 @NullMarked
 @VeridgerKind("SEC")
 class CatalogMessageSourceTest {
-    /** A source whose only catalog is this English one, at the location {@code classpath*:texts}. */
-    private static CatalogMessageSource source(String english) {
-        ResourcePatternResolver resources = new PathMatchingResourcePatternResolver() {
-            @Override
-            public Resource[] getResources(String locationPattern) {
-                return locationPattern.equals("classpath*:texts/en/*.json")
-                        ? new Resource[] {new ByteArrayResource(english.getBytes(StandardCharsets.UTF_8))} : new Resource[0];
-            }
-        };
-        return new CatalogMessageSource(resources, JsonMapper.builder().build(), "classpath*:texts", key -> key.endsWith(".descriptionSha256"));
+    /** A source whose only catalog is this English one, backed by a real {@link PathMatchingResourcePatternResolver}. */
+    private static CatalogMessageSource source(Path root, String english) throws IOException {
+        Path enDir = root.resolve("en");
+        Files.createDirectories(enDir);
+        Files.writeString(enDir.resolve("messages.json"), english, StandardCharsets.UTF_8);
+        return new CatalogMessageSource(new PathMatchingResourcePatternResolver(), JsonMapper.builder().build(),
+                root.toUri().toString(), key -> key.endsWith(".descriptionSha256"));
     }
 
     @Test
-    void aLanguageWithNoCatalogIsAnsweredInEnglish() {
-        CatalogMessageSource source = source("{\"greeting\":\"{count,number} files\"}");
+    void aLanguageWithNoCatalogIsAnsweredInEnglish(@TempDir Path root) throws IOException {
+        CatalogMessageSource source = source(root, "{\"greeting\":\"{count,number} files\"}");
         Object[] arguments = {Map.of("count", 1234)};
         for (Locale locale : new Locale[] {Locale.ENGLISH, Locale.FRENCH, Locale.ROOT}) {
             assertEquals("1,234 files", source.getMessage("greeting", arguments, locale));
@@ -53,8 +53,8 @@ class CatalogMessageSourceTest {
     }
 
     @Test
-    void descriptionFingerprintMetadataKeysAreExcludedFromRuntimeLookupAndPatterns() {
-        CatalogMessageSource isolated = source("""
+    void descriptionFingerprintMetadataKeysAreExcludedFromRuntimeLookupAndPatterns(@TempDir Path root) throws IOException {
+        CatalogMessageSource isolated = source(root, """
                 {
                   "tools.demo.description": "Demo tool.",
                   "tools.demo.descriptionSha256": "%s"
@@ -67,7 +67,7 @@ class CatalogMessageSourceTest {
 
     @Test
     @VeridgerCase("CF-TC-SEC-0012")
-    void rejectsNullConstructorArgsAndBlocksUntrustedLocalesAndEmptyCacheGrowth() {
+    void rejectsNullConstructorArgsAndBlocksUntrustedLocalesAndRealResolverScanGrowth(@TempDir Path root) throws IOException {
         JsonMapper mapper = JsonMapper.builder().build();
         PathMatchingResourcePatternResolver defaultResolver = new PathMatchingResourcePatternResolver();
         assertThrows(NullPointerException.class, () -> new CatalogMessageSource(null, mapper, "classpath*:texts", _ -> false));
@@ -75,33 +75,49 @@ class CatalogMessageSourceTest {
         assertThrows(NullPointerException.class, () -> new CatalogMessageSource(defaultResolver, mapper, null, _ -> false));
         assertThrows(NullPointerException.class, () -> new CatalogMessageSource(defaultResolver, mapper, "classpath*:texts", null));
 
-        List<String> requestedPatterns = new ArrayList<>();
-        ResourcePatternResolver tracking = new PathMatchingResourcePatternResolver() {
+        Files.createDirectories(root.resolve("en"));
+        Files.writeString(root.resolve("en/messages.json"), "{\"greeting\":\"Hello\"}", StandardCharsets.UTF_8);
+        Files.createDirectories(root.resolve("ko"));
+        Files.writeString(root.resolve("ko/messages.json"), "{\"greeting\":\"안녕하세요\"}", StandardCharsets.UTF_8);
+
+        AtomicInteger resolverCalls = new AtomicInteger();
+        PathMatchingResourcePatternResolver delegate = new PathMatchingResourcePatternResolver();
+        ResourcePatternResolver realCountingResolver = new ResourcePatternResolver() {
             @Override
-            public Resource[] getResources(String locationPattern) {
-                requestedPatterns.add(locationPattern);
-                return locationPattern.equals("classpath*:texts/en/*.json")
-                        ? new Resource[] {new ByteArrayResource("{\"greeting\":\"Hello\"}".getBytes(StandardCharsets.UTF_8))} : new Resource[0];
+            public Resource[] getResources(String locationPattern) throws IOException {
+                resolverCalls.incrementAndGet();
+                return delegate.getResources(locationPattern);
+            }
+
+            @Override
+            public Resource getResource(String location) {
+                return delegate.getResource(location);
+            }
+
+            @Override
+            public @Nullable ClassLoader getClassLoader() {
+                return delegate.getClassLoader();
             }
         };
-        CatalogMessageSource source = new CatalogMessageSource(tracking, mapper, "classpath*:texts", _ -> false);
+        CatalogMessageSource source = new CatalogMessageSource(realCountingResolver, mapper, root.toUri().toString(), _ -> false);
+
+        assertEquals("안녕하세요", source.getMessage("greeting", null, Locale.KOREAN));
+        assertEquals(1, resolverCalls.get(), "available catalogs must be discovered in a single pattern scan");
 
         for (String badTag : List.of("..", "../en", "*", "**", "en/*", "12", "a", "abcdefghi")) {
             Locale untrusted = Locale.of(badTag);
             assertEquals("Hello", source.getMessage("greeting", null, untrusted));
             assertEquals(Map.of("greeting", "Hello"), source.patterns(untrusted, ""));
         }
-        assertTrue(requestedPatterns.stream().allMatch("classpath*:texts/en/*.json"::equals),
-                "invalid locale tags must never reach the resource resolver: " + requestedPatterns);
 
-        // Missing valid locales resolve once per call (not twice) and are not cached in memory
-        requestedPatterns.clear();
+        // Hundreds of distinct syntactically-valid [a-z]{2,8} unknown locales must never trigger resolver scans or rootDirCache growth.
+        for (int i = 0; i < 400; i++) {
+            char first = (char) ('a' + (i / 26));
+            char second = (char) ('a' + (i % 26));
+            String tag = "zz" + first + second;
+            assertEquals("Hello", source.getMessage("greeting", null, Locale.of(tag)));
+        }
         assertEquals("Hello", source.getMessage("greeting", null, Locale.FRENCH));
-        assertEquals(List.of("classpath*:texts/fr/*.json"), requestedPatterns);
-
-        // Repeating the missing locale probes again because empty catalogs are not cached
-        requestedPatterns.clear();
-        assertEquals("Hello", source.getMessage("greeting", null, Locale.FRENCH));
-        assertEquals(List.of("classpath*:texts/fr/*.json"), requestedPatterns);
+        assertEquals(1, resolverCalls.get(), "unknown valid locales must never invoke getResources() again");
     }
 }

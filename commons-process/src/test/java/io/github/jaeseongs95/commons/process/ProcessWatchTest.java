@@ -109,9 +109,24 @@ class ProcessWatchTest {
         AtomicBoolean called = new AtomicBoolean();
         ProcessWatch watch = ProcessWatch.bind(process.pid(), now() + 60_000, () -> called.set(true));
         watch.close();
+        watch.close();
         process.destroyForcibly();
         process.waitFor();
         assertFalse(called.get(), "onExit must not run after close()");
         assertEquals(Optional.empty(), watch.endReason());
+    }
+
+    /** Closing a watch after the process has already exited also returns empty per Javadoc contract. */
+    @Test
+    void closingAWatchAfterProcessExitReturnsEmptyEndReason() throws Exception {
+        process = HostProcessFixture.start();
+        CountDownLatch woken = new CountDownLatch(1);
+        ProcessWatch watch = ProcessWatch.bind(process.pid(), now() + 60_000, woken::countDown);
+        process.destroyForcibly();
+        assertTrue(woken.await(WAIT.toSeconds(), TimeUnit.SECONDS));
+        assertEquals(Optional.of(ProcessWatch.EndReason.PROCESS_ENDED), watch.endReason());
+
+        watch.close();
+        assertEquals(Optional.empty(), watch.endReason(), "endReason() must be empty after close() even if the process already exited");
     }
 }

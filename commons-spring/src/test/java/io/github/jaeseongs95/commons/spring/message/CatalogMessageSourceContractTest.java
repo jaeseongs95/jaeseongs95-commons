@@ -5,35 +5,48 @@ package io.github.jaeseongs95.commons.spring.message;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.HashMap;
 import java.util.Locale;
 import java.util.Map;
+import java.util.UUID;
 
 import org.jspecify.annotations.NullMarked;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.context.NoSuchMessageException;
 import org.springframework.context.support.DefaultMessageSourceResolvable;
-import org.springframework.core.io.ByteArrayResource;
-import org.springframework.core.io.Resource;
 import org.springframework.core.io.support.PathMatchingResourcePatternResolver;
 
 import tools.jackson.databind.json.JsonMapper;
 
 @NullMarked
 class CatalogMessageSourceContractTest {
+    @TempDir
+    Path tempDir;
+
     private CatalogMessageSource source(String english, @Nullable String korean) {
-        var resolver = new PathMatchingResourcePatternResolver() {
-            @Override public Resource[] getResources(String location) {
-                String value = location.contains("/en/") ? english : location.contains("/ko/") ? korean : null;
-                return value == null ? new Resource[0] : new Resource[] {new ByteArrayResource(value.getBytes(StandardCharsets.UTF_8))};
+        try {
+            Path root = tempDir.resolve(UUID.randomUUID().toString());
+            Files.createDirectories(root.resolve("en"));
+            Files.writeString(root.resolve("en/messages.json"), english, StandardCharsets.UTF_8);
+            if (korean != null) {
+                Files.createDirectories(root.resolve("ko"));
+                Files.writeString(root.resolve("ko/messages.json"), korean, StandardCharsets.UTF_8);
             }
-        };
-        return new CatalogMessageSource(resolver, JsonMapper.builder().build(), "classpath*:locales", _ -> false);
+            return new CatalogMessageSource(new PathMatchingResourcePatternResolver(), JsonMapper.builder().build(),
+                    root.toUri().toString(), _ -> false);
+        } catch (IOException cause) {
+            throw new UncheckedIOException(cause);
+        }
     }
 
     private static void assertRefusesAnEntry(Map<String, String> patterns) {
@@ -103,6 +116,8 @@ class CatalogMessageSourceContractTest {
         assertEquals("other", said(catalog, "n", Float.NaN));
         assertEquals("other", said(catalog, "n", Float.POSITIVE_INFINITY));
         assertEquals("other", said(catalog, "n", Float.NEGATIVE_INFINITY));
+        assertEquals("other", said(catalog, "n", new BigDecimal("1E+100000000")));
+        assertEquals("other", said(catalog, "n", new BigDecimal("1E-100000000")));
     }
 
     @Test void aChoiceIsMadeByTheValueAndIsOtherForTheRest() {

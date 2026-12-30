@@ -110,7 +110,7 @@ public class ToolProcessGapTest {
         try {
             ToolProcess.Finished done = assertInstanceOf(ToolProcess.Finished.class, run(request, scratchHome));
             byte[] output = done.output();
-            assertEquals(0, done.exitCode(), () -> output == null ? "<null>" : new String(output, StandardCharsets.UTF_8));
+            assertEquals(0, done.exitCode(), () -> new String(output, StandardCharsets.UTF_8));
             boolean posix = java.nio.file.FileSystems.getDefault().supportedFileAttributeViews().contains("posix");
             if (!posix) {
                 // Windows does not delete a file another process holds open: the run left the scratch files the grandchild holds for later instead of failing.

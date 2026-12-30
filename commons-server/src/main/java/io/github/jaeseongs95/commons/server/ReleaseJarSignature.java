@@ -9,9 +9,11 @@ import java.io.OutputStream;
 import java.nio.file.Path;
 import java.security.CodeSigner;
 import java.security.cert.CertificateEncodingException;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Enumeration;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
 import java.util.Optional;
@@ -30,7 +32,6 @@ import org.jspecify.annotations.Nullable;
  */
 public final class ReleaseJarSignature {
     private static final String META_INF = "META-INF/";
-    private static final String SIG_PREFIX = "SIG-";
 
     @FunctionalInterface
     interface JarOpener {
@@ -46,7 +47,7 @@ public final class ReleaseJarSignature {
      * @param jar the path to the jar file
      * @return the DER form of the one certificate that signed every entry; empty when no entry is signed
      * @throws JarSignatureException {@link JarSignatureException.Refusal#NOT_SIGNED} when some entries are unsigned, when entries differ in their signer or have more than one,
-     *     when duplicate entries or non-empty directory entries exist, or when an entry does not match its signature
+     *     when duplicate entries, non-empty directory entries, or unmatched/extra signature metadata exist, or when an entry does not match its signature
      * @throws IOException when the jar cannot be read
      * @throws NullPointerException when {@code jar} is null
      */
@@ -100,6 +101,9 @@ public final class ReleaseJarSignature {
     private static Optional<byte[]> signerOf(JarFile file) throws IOException {
         Enumeration<JarEntry> entries = file.entries();
         Set<String> seen = new HashSet<>();
+        List<String> sfStems = new ArrayList<>();
+        List<String> blockStems = new ArrayList<>();
+        int manifestCount = 0;
         byte[] certificate = null;
         int unsigned = 0;
         while (entries.hasMoreElements()) {
@@ -115,8 +119,25 @@ public final class ReleaseJarSignature {
                 }
                 continue;
             }
-            if (isSigningRelated(entry.getName())) {
-                continue;
+            String metaChild = directMetaInfChild(entry.getName());
+            if (metaChild != null) {
+                if (metaChild.equals("MANIFEST.MF")) {
+                    manifestCount++;
+                    if (manifestCount > 1) {
+                        throw notSigned("The jar contains multiple manifest entries.", null);
+                    }
+                    continue;
+                }
+                String sfStem = signatureFileStem(metaChild);
+                if (sfStem != null) {
+                    sfStems.add(sfStem);
+                    continue;
+                }
+                String blockStem = signatureBlockStem(metaChild);
+                if (blockStem != null) {
+                    blockStems.add(blockStem);
+                    continue;
+                }
             }
             try (InputStream in = file.getInputStream(entry)) {
                 in.transferTo(OutputStream.nullOutputStream());
@@ -137,48 +158,41 @@ public final class ReleaseJarSignature {
         if (certificate != null && unsigned > 0) {
             throw notSigned(unsigned + " entries of the jar are not signed.", null);
         }
-        return Optional.ofNullable(certificate);
+        if (certificate == null) {
+            if (!sfStems.isEmpty() || !blockStems.isEmpty()) {
+                throw notSigned("The jar contains unverified signature metadata.", null);
+            }
+            return Optional.empty();
+        }
+        if (manifestCount != 1 || sfStems.size() != 1 || blockStems.size() != 1
+                || !sfStems.getFirst().equals(blockStems.getFirst())) {
+            throw notSigned("The jar contains unverified or unmatched signature metadata.", null);
+        }
+        return Optional.of(certificate);
     }
 
-    /**
-     * Matches JDK 25 {@code sun.security.util.SignatureFileVerifier.isSigningRelated} strictly:
-     * only direct children of {@code META-INF/} named {@code MANIFEST.MF}, ending in {@code .SF}/{@code .DSA}/{@code .RSA}/{@code .EC},
-     * or starting with {@code SIG-} with either no dot or a 1 to 3 character {@code [A-Z0-9]} extension.
-     */
-    private static boolean isSigningRelated(String entryName) {
+    private static @Nullable String directMetaInfChild(String entryName) {
         String upper = entryName.toUpperCase(Locale.ROOT);
         if (!upper.startsWith(META_INF)) {
-            return false;
+            return null;
         }
         String rest = upper.substring(META_INF.length());
-        if (rest.indexOf('/') >= 0) {
-            return false;
+        return rest.indexOf('/') >= 0 ? null : rest;
+    }
+
+    private static @Nullable String signatureFileStem(String upperMetaChild) {
+        return upperMetaChild.endsWith(".SF") && upperMetaChild.length() > 3
+                ? upperMetaChild.substring(0, upperMetaChild.length() - 3) : null;
+    }
+
+    private static @Nullable String signatureBlockStem(String upperMetaChild) {
+        if (upperMetaChild.endsWith(".RSA") || upperMetaChild.endsWith(".DSA")) {
+            return upperMetaChild.length() > 4 ? upperMetaChild.substring(0, upperMetaChild.length() - 4) : null;
         }
-        if (rest.equals("MANIFEST.MF")
-                || rest.endsWith(".SF")
-                || rest.endsWith(".DSA")
-                || rest.endsWith(".RSA")
-                || rest.endsWith(".EC")) {
-            return true;
+        if (upperMetaChild.endsWith(".EC")) {
+            return upperMetaChild.length() > 3 ? upperMetaChild.substring(0, upperMetaChild.length() - 3) : null;
         }
-        if (!rest.startsWith(SIG_PREFIX)) {
-            return false;
-        }
-        int dot = rest.lastIndexOf('.');
-        if (dot == -1) {
-            return true;
-        }
-        String ext = rest.substring(dot + 1);
-        if (ext.isEmpty() || ext.length() > 3) {
-            return false;
-        }
-        for (int index = 0; index < ext.length(); index++) {
-            char ch = ext.charAt(index);
-            if ((ch < 'A' || ch > 'Z') && (ch < '0' || ch > '9')) {
-                return false;
-            }
-        }
-        return true;
+        return null;
     }
 
     private static byte[] encoded(CodeSigner signer) throws IOException {

@@ -134,20 +134,45 @@ class ReleaseJarSignatureRefusalTest {
     @ParameterizedTest
     @VeridgerCase("CF-TC-SEC-0013")
     @ValueSource(strings = {
+            "META-INF/SIG-payload",
+            "META-INF/SIG-payload.jar",
+            "META-INF/SIG-payload.txt",
+            "META-INF/SIG-FOO.BAR.TXT",
             "META-INF/SIG-payload.class",
             "META-INF/SIG-config.properties",
             "META-INF/SIG-empty.",
             "META-INF/SIG-bad.a!",
-            "META-INF/sub/SIG-abc"
+            "META-INF/sub/SIG-abc",
+            "META-INF/EVIL.RSA",
+            "META-INF/EVIL.SF",
+            "META-INF/RELEASE.DSA",
+            "META-INF/manifest.mf"
     })
-    void unsignedMetaInfSigLookalikeEntriesAreRefused(String injectedEntry) throws Exception {
+    void unsignedMetaInfSigAndForgedSignatureMetadataEntriesAreRefused(String injectedEntry) throws Exception {
         Path jar = release.signed("2.1.0");
-        Path modified = folder.resolve("injected-" + injectedEntry.replace('/', '_') + ".jar");
+        Path modified = folder.resolve("injected-" + injectedEntry.replace('/', '_').replace('!', '_') + ".jar");
         try (JarFile source = new JarFile(jar.toFile()); JarOutputStream out = new JarOutputStream(Files.newOutputStream(modified))) {
             for (JarEntry entry : source.stream().toList()) {
                 copy(source, entry, out);
             }
             SignedReleaseJars.entry(out, injectedEntry, "unsigned-payload");
+        }
+
+        JarSignatureException refusal = assertThrows(JarSignatureException.class,
+                () -> ReleaseJarSignature.verify(modified, release.certificate(), "2.1.0"));
+        assertEquals(JarSignatureException.Refusal.NOT_SIGNED, refusal.refusal());
+    }
+
+    @Test
+    void forgedSignaturePairAlongsideRealSignatureIsRefused() throws Exception {
+        Path jar = release.signed("2.1.0");
+        Path modified = folder.resolve("injected-evil-pair.jar");
+        try (JarFile source = new JarFile(jar.toFile()); JarOutputStream out = new JarOutputStream(Files.newOutputStream(modified))) {
+            for (JarEntry entry : source.stream().toList()) {
+                copy(source, entry, out);
+            }
+            SignedReleaseJars.entry(out, "META-INF/EVIL.SF", "forged-sf");
+            SignedReleaseJars.entry(out, "META-INF/EVIL.RSA", "forged-rsa");
         }
 
         JarSignatureException refusal = assertThrows(JarSignatureException.class,

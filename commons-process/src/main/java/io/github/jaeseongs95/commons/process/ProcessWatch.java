@@ -10,6 +10,7 @@ import java.time.format.DateTimeParseException;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 import lombok.Getter;
 import org.jspecify.annotations.Nullable;
@@ -78,12 +79,17 @@ public final class ProcessWatch implements AutoCloseable {
     private final Instant startedAt;
     private final ProcessHandle handle;
     private final CompletableFuture<ProcessHandle> exit;
+    private final CompletableFuture<Void> callback;
+    private final AtomicBoolean closed;
 
-    private ProcessWatch(Instant startedAt, ProcessHandle handle, CompletableFuture<ProcessHandle> exit) {
+    private ProcessWatch(Instant startedAt, ProcessHandle handle, CompletableFuture<ProcessHandle> exit,
+            CompletableFuture<Void> callback, AtomicBoolean closed) {
         this.startedAt = startedAt;
         this.startToken = startedAt.toString();
         this.handle = handle;
         this.exit = exit;
+        this.callback = callback;
+        this.closed = closed;
     }
 
     /**
@@ -114,9 +120,14 @@ public final class ProcessWatch implements AutoCloseable {
         if (Duration.between(Instant.ofEpochMilli(aliveAtMs), born.get()).compareTo(START_TOLERANCE) > 0) {
             throw new BindFailed(BindFailed.Reason.BORN_AFTER_BOUND);
         }
+        AtomicBoolean closed = new AtomicBoolean();
         CompletableFuture<ProcessHandle> exit = handle.onExit();
-        exit.thenRun(onExit);
-        return new ProcessWatch(born.get(), handle, exit);
+        CompletableFuture<Void> callback = exit.thenRun(() -> {
+            if (!closed.get()) {
+                onExit.run();
+            }
+        });
+        return new ProcessWatch(born.get(), handle, exit, callback, closed);
     }
 
     /**
@@ -148,7 +159,7 @@ public final class ProcessWatch implements AutoCloseable {
      * @return {@link EndReason#PROCESS_ENDED} once the watched process has ended, or empty while live or after {@link #close()}
      */
     public Optional<EndReason> endReason() {
-        if (exit.isCancelled()) {
+        if (closed.get()) {
             return Optional.empty();
         }
         return exit.isDone() || !handle.isAlive() ? Optional.of(EndReason.PROCESS_ENDED) : Optional.empty();
@@ -157,6 +168,9 @@ public final class ProcessWatch implements AutoCloseable {
     /** Stops watching the process and suppresses any pending exit callback. */
     @Override
     public void close() {
-        exit.cancel(false);
+        if (closed.compareAndSet(false, true)) {
+            callback.cancel(false);
+            exit.cancel(false);
+        }
     }
 }
