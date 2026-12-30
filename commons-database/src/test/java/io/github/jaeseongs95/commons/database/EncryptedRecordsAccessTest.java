@@ -4,6 +4,9 @@
 package io.github.jaeseongs95.commons.database;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertSame;
+
+import java.util.Map;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.support.StaticListableBeanFactory;
@@ -22,6 +25,9 @@ class EncryptedRecordsAccessTest {
     record Row(String id, @Encrypted(scope = "test.row", name = "id") String token) {
     }
 
+    record UnencryptedRow(String id, String displayName) {
+    }
+
     @Test
     @VeridgerCase("CF-TC-UNIT-0007")
     void aRecordThatIsNotPublicIsSealedAndOpened() {
@@ -31,5 +37,15 @@ class EncryptedRecordsAccessTest {
         Row row = new Row("a", "plain");
 
         assertEquals(row, records.open(records.seal(row, Row.class), Row.class));
+    }
+
+    @Test
+    void anUnencryptedRecordThatIsNotPublicIsAccessibleForColumnsSealAndOpen() {
+        EncryptedRecords records = new EncryptedRecords(new StaticListableBeanFactory().getBeanProvider(SecretSealer.class), ContentColumnCodec.asWritten());
+        UnencryptedRow row = new UnencryptedRow("a", "Alice");
+
+        assertSame(row, records.seal(row, UnencryptedRow.class));
+        assertSame(row, records.open(row, UnencryptedRow.class));
+        assertEquals(Map.of("id", "a", "display_name", "Alice"), records.columns(row));
     }
 }

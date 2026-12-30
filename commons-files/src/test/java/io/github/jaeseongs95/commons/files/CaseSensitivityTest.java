@@ -7,6 +7,9 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 import java.io.IOException;
 import java.net.URI;
@@ -15,6 +18,7 @@ import java.nio.file.FileSystems;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.FileTime;
+import java.nio.file.spi.FileSystemProvider;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
@@ -223,5 +227,21 @@ class CaseSensitivityTest {
         assertEquals(kelvinSign + ".txt", CaseSensitivity.folded(kelvinSign + ".txt"));
         assertNotEquals(CaseSensitivity.folded(kelvinSign), CaseSensitivity.folded("k"));
         assertEquals("\ud801\udc28", CaseSensitivity.folded("\ud801\udc00"));
+    }
+
+    @Test
+    void sameVolumeFailsClosedWhenFileStoresAreUnavailable() throws IOException {
+        Path first = mock(Path.class);
+        Path second = mock(Path.class);
+        FileSystem system = mock(FileSystem.class);
+        FileSystemProvider provider = mock(FileSystemProvider.class);
+        when(first.getFileSystem()).thenReturn(system);
+        when(second.getFileSystem()).thenReturn(system);
+        when(system.provider()).thenReturn(provider);
+        when(provider.getFileStore(any())).thenThrow(new IOException("store unavailable"));
+
+        assertFalse(CaseSensitivity.sameVolume(first, second));
+        assertFalse(CaseSensitivity.sameVolume(first, work));
+        assertFalse(CaseSensitivity.sameVolume(work, second));
     }
 }

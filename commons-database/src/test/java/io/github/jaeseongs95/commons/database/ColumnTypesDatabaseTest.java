@@ -6,15 +6,19 @@ package io.github.jaeseongs95.commons.database;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.io.StringReader;
 import java.sql.Connection;
+import java.sql.PreparedStatement;
 import java.sql.SQLException;
 import java.sql.Statement;
+import java.sql.Types;
 import java.time.LocalDateTime;
 import java.util.List;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.jdbc.core.SqlParameterValue;
 import org.springframework.jdbc.core.simple.JdbcClient;
 
 import io.github.jaeseongs95.commons.database.syntax.ColumnTypes;
@@ -55,6 +59,9 @@ class ColumnTypesDatabaseTest {
 
     @AfterEach
     void dropTable() throws SQLException {
+        if (connection == null) {
+            return;
+        }
         try (Connection closed = connection) {
             TestTables.drop(closed, TABLE);
         }
@@ -80,6 +87,43 @@ class ColumnTypesDatabaseTest {
         written.forEach(this::insert);
 
         assertEquals(written, rows());
+    }
+
+    @Test
+    void surrogatePairsAcross8kStreamBoundariesRoundTripViaClobAndReaderBindings() throws SQLException {
+        // Place a surrogate pair straddling the 8192-char boundary (indices 8191..8192) inside a >32766-char text and a >4000-char text.
+        String longWithBoundaryEmoji = "a".repeat(8191) + "😀" + "b".repeat(30_000);
+        String mediumWithBoundaryEmoji = "c".repeat(8191) + "😀" + "d".repeat(500);
+
+        jdbc.sql("INSERT INTO " + QUALIFIED + " (id, body) VALUES (?, ?)")
+                .params(10L, longWithBoundaryEmoji).update();
+        jdbc.sql("INSERT INTO " + QUALIFIED + " (id, body) VALUES (?, ?)")
+                .params(11L, mediumWithBoundaryEmoji).update();
+
+        assertEquals(longWithBoundaryEmoji, jdbc.sql("SELECT body FROM " + QUALIFIED + " WHERE id = 10").query(String.class).single());
+        assertEquals(mediumWithBoundaryEmoji, jdbc.sql("SELECT body FROM " + QUALIFIED + " WHERE id = 11").query(String.class).single());
+
+        // On Oracle, EmptyTextAsNullDataSource(longTextAsClob=true) intercepts CLOB/Reader/CharSequence bindings and materializes
+        // temporary Clobs safely across 8K buffer boundaries (MariaDB Connector/J 4.0.0 ReaderCodec splits UTF-16 surrogates at 4096 chars).
+        if (TestDatabase.product() == DatabaseProduct.ORACLE) {
+            jdbc.sql("INSERT INTO " + QUALIFIED + " (id, body) VALUES (?, ?)")
+                    .params(12L, new SqlParameterValue(Types.CLOB, longWithBoundaryEmoji)).update();
+            try (PreparedStatement ps = connection.prepareStatement("INSERT INTO " + QUALIFIED + " (id, body) VALUES (?, ?)")) {
+                ps.setLong(1, 13L);
+                ps.setCharacterStream(2, new StringReader(longWithBoundaryEmoji), longWithBoundaryEmoji.length());
+                ps.executeUpdate();
+                ps.setLong(1, 14L);
+                ps.setClob(2, new StringReader(longWithBoundaryEmoji));
+                ps.executeUpdate();
+                ps.setLong(1, 15L);
+                ps.setObject(2, new StringBuilder(longWithBoundaryEmoji), Types.CLOB, 0);
+                ps.executeUpdate();
+            }
+            assertEquals(longWithBoundaryEmoji, jdbc.sql("SELECT body FROM " + QUALIFIED + " WHERE id = 12").query(String.class).single());
+            assertEquals(longWithBoundaryEmoji, jdbc.sql("SELECT body FROM " + QUALIFIED + " WHERE id = 13").query(String.class).single());
+            assertEquals(longWithBoundaryEmoji, jdbc.sql("SELECT body FROM " + QUALIFIED + " WHERE id = 14").query(String.class).single());
+            assertEquals(longWithBoundaryEmoji, jdbc.sql("SELECT body FROM " + QUALIFIED + " WHERE id = 15").query(String.class).single());
+        }
     }
 
     @Test

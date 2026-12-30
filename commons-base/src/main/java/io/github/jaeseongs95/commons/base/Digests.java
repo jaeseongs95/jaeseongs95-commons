@@ -15,35 +15,55 @@ import java.util.HexFormat;
 import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
 
-import lombok.AccessLevel;
-import lombok.NoArgsConstructor;
-
 /**
  * The one place an SHA-256 digest and an HMAC-SHA256 are made. The JDK's {@link MessageDigest}, {@link Mac} and {@link HexFormat} do the work; this class
  * only fixes the algorithm and the text encoding, so a digest written by one module is the one another module computes. It holds no state: a {@code MessageDigest} and a
  * {@code Mac} are not thread-safe, so each call takes its own from the JDK's provider.
  */
-@NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class Digests {
     private static final String SHA_256 = "SHA-256";
     private static final String HMAC_SHA_256 = "HmacSHA256";
 
-    /** The SHA-256 of the text's UTF-8 bytes, in lower-case hex. */
+    private Digests() {
+    }
+
+    /**
+     * Computes the SHA-256 digest of the text's UTF-8 bytes in lower-case hex.
+     *
+     * @param text the text to digest
+     * @return the lower-case hexadecimal SHA-256 digest
+     */
     public static String sha256Hex(String text) {
         return HexFormat.of().formatHex(sha256(text.getBytes(StandardCharsets.UTF_8)));
     }
 
-    /** The SHA-256 of the bytes, in lower-case hex. */
+    /**
+     * Computes the SHA-256 digest of the bytes in lower-case hex.
+     *
+     * @param bytes the bytes to digest
+     * @return the lower-case hexadecimal SHA-256 digest
+     */
     public static String sha256Hex(byte[] bytes) {
         return HexFormat.of().formatHex(sha256(bytes));
     }
 
-    /** The SHA-256 of the bytes. */
+    /**
+     * Computes the SHA-256 digest of the bytes.
+     *
+     * @param bytes the bytes to digest
+     * @return the 32-byte SHA-256 digest
+     */
     public static byte[] sha256(byte[] bytes) {
         return newSha256().digest(bytes);
     }
 
-    /** The SHA-256 of what the stream holds from here to its end, read in blocks; the stream is not closed. */
+    /**
+     * Computes the SHA-256 digest of what the stream holds from here to its end, read in blocks; the stream is not closed.
+     *
+     * @param in the stream to read
+     * @return the 32-byte SHA-256 digest
+     * @throws IOException when reading the stream fails
+     */
     public static byte[] sha256(InputStream in) throws IOException {
         MessageDigest digest = newSha256();
         new DigestInputStream(in, digest).transferTo(OutputStream.nullOutputStream());
@@ -51,8 +71,10 @@ public final class Digests {
     }
 
     /**
-     * A new SHA-256 for a caller that feeds it in pieces (a digest over several files, framed by the caller). It is the only place the algorithm is looked up by name;
-     * the digest holds state and is not thread-safe, so each caller takes its own.
+     * Returns a new SHA-256 digest for a caller that feeds it in pieces (a digest over several files, framed by the caller).
+     * It is the only place the algorithm is looked up by name; the digest holds state and is not thread-safe, so each caller takes its own.
+     *
+     * @return a fresh SHA-256 {@link MessageDigest}
      */
     public static MessageDigest newSha256() {
         try {
@@ -62,7 +84,14 @@ public final class Digests {
         }
     }
 
-    /** The HMAC-SHA256 of the parts, one after the other, under the key. */
+    /**
+     * Computes the HMAC-SHA256 of the parts, one after the other, under the key.
+     *
+     * @param key the non-empty HMAC key bytes
+     * @param parts the input chunks to authenticate in order
+     * @return the 32-byte HMAC-SHA256 tag
+     * @throws IllegalArgumentException when {@code key} is empty
+     */
     public static byte[] hmacSha256(byte[] key, byte[]... parts) {
         try {
             Mac mac = Mac.getInstance(HMAC_SHA_256);
@@ -76,7 +105,15 @@ public final class Digests {
         }
     }
 
-    /** The HMAC-SHA256 of the parts under a secret key: the key's bytes are revealed for this call only and cleared at its end. */
+    /**
+     * Computes the HMAC-SHA256 of the parts under a secret key: the key's bytes are revealed for this call only and cleared at its end.
+     *
+     * @param key the secret key
+     * @param parts the input chunks to authenticate in order
+     * @return the 32-byte HMAC-SHA256 tag
+     * @throws IllegalStateException when {@code key} has been destroyed
+     * @throws IllegalArgumentException when {@code key} holds no bytes
+     */
     public static byte[] hmacSha256(SecretValue key, byte[]... parts) {
         byte[] bytes = key.revealBytes();
         try {
@@ -86,7 +123,15 @@ public final class Digests {
         }
     }
 
-    /** The HMAC-SHA256 of the text's UTF-8 bytes under a secret key (its bytes), in lower-case hex. */
+    /**
+     * Computes the HMAC-SHA256 of the text's UTF-8 bytes under a secret key, in lower-case hex.
+     *
+     * @param key the secret key
+     * @param text the text to authenticate
+     * @return the lower-case hexadecimal HMAC-SHA256 tag
+     * @throws IllegalStateException when {@code key} has been destroyed
+     * @throws IllegalArgumentException when {@code key} holds no bytes
+     */
     public static String hmacSha256Hex(SecretValue key, String text) {
         return HexFormat.of().formatHex(hmacSha256(key, text.getBytes(StandardCharsets.UTF_8)));
     }

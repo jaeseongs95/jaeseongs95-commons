@@ -33,7 +33,11 @@ public final class MockitoAgent implements CommandLineArgumentProvider {
         return argument.startsWith(OPTION) && new File(argument.substring(OPTION.length())).getName().startsWith(JAR);
     }
 
-    /** The jar of mockito-core, or nothing for a module without Mockito. */
+    /**
+     * The jar of mockito-core, or nothing for a module without Mockito.
+     *
+     * @return file collection containing the {@code mockito-core} JAR if present
+     */
     @Classpath
     public FileCollection getJar() {
         return jar;

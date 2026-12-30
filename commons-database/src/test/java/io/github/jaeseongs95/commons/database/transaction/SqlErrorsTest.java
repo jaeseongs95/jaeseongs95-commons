@@ -4,13 +4,19 @@
 package io.github.jaeseongs95.commons.database.transaction;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertSame;
 
 import java.sql.SQLException;
+import java.sql.SQLRecoverableException;
+import java.sql.SQLTransientConnectionException;
+
+import javax.sql.DataSource;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.mockito.Mockito;
 import org.springframework.dao.CannotAcquireLockException;
 import org.springframework.dao.ConcurrencyFailureException;
 import org.springframework.dao.DataAccessException;
@@ -20,10 +26,15 @@ import org.springframework.dao.DuplicateKeyException;
 import org.springframework.dao.InvalidDataAccessApiUsageException;
 import org.springframework.dao.PessimisticLockingFailureException;
 import org.springframework.dao.QueryTimeoutException;
+import org.springframework.dao.RecoverableDataAccessException;
+import org.springframework.dao.TransientDataAccessResourceException;
+import org.springframework.jdbc.support.SQLExceptionTranslator;
 import org.springframework.transaction.TransactionTimedOutException;
 
 import io.github.jaeseongs95.commons.database.DatabaseFailure;
 import io.github.jaeseongs95.commons.database.DatabaseException;
+import io.github.jaeseongs95.commons.test.VeridgerCase;
+import io.github.jaeseongs95.commons.test.VeridgerKind;
 
 /**
  * Spring's data access exception to the reason. The store no longer reads SQLSTATE itself: Spring's translator names the kind of failure and
@@ -31,6 +42,7 @@ import io.github.jaeseongs95.commons.database.DatabaseException;
  * state they carry. They are also a lost connection with and without COMMIT in flight, an exception that already is a {@link DatabaseException}, and the path of a
  * raw {@link SQLException} (the start-up and migration connections, which have no DataSource to ask for vendor error codes).
  */
+@VeridgerKind("UNIT")
 class SqlErrorsTest {
     private static DatabaseFailure code(DataAccessException failure, boolean commitStarted) {
         return SqlErrors.map(failure, commitStarted).code();
@@ -164,5 +176,64 @@ class SqlErrorsTest {
         assertEquals(DatabaseFailure.STORE_FAILURE, SqlErrors.map(new SQLException("x", (String) null), false).code());
         assertEquals(DatabaseException.Effect.NONE, SqlErrors.map(new SQLException("x", "42P01"), true).effect());
         assertEquals(DatabaseException.Effect.UNKNOWN, SqlErrors.map(new SQLException("x", "57P01"), true).effect());
+    }
+
+    @Test
+    void ofCommitTurnsOnlyUnreachableIntoResultUnknown() {
+        DatabaseException unreachable = new DatabaseException(DatabaseFailure.STORE_UNREACHABLE, "08006", DatabaseException.Effect.NONE, "lost", new SQLException("lost", "08006"));
+        DatabaseException committed = SqlErrors.ofCommit(unreachable);
+        assertEquals(DatabaseFailure.STORE_RESULT_UNKNOWN, committed.code());
+        assertEquals(DatabaseException.Effect.UNKNOWN, committed.effect());
+        assertEquals("08006", committed.sqlState());
+
+        DatabaseException conflict = new DatabaseException(DatabaseFailure.STORE_CONFLICT, "40001", DatabaseException.Effect.NONE, "conflict", null);
+        assertSame(conflict, SqlErrors.ofCommit(conflict));
+    }
+
+    @Test
+    void transientPoolFailureMapsToExhaustedOrUnreachable() {
+        DatabaseException exhausted = SqlErrors.map(new SQLTransientConnectionException("pool timeout"), 3);
+        assertEquals(DatabaseFailure.STORE_POOL_EXHAUSTED, exhausted.code());
+        assertEquals(DatabaseException.Effect.NONE, exhausted.effect());
+
+        DatabaseException withCause = SqlErrors.map(new SQLTransientConnectionException("lost", new SQLException("broken", "08006")), 0);
+        assertEquals(DatabaseFailure.STORE_UNREACHABLE, withCause.code());
+
+        SQLTransientConnectionException withNext = new SQLTransientConnectionException("lost");
+        withNext.setNextException(new SQLException("broken", "08006"));
+        assertEquals(DatabaseFailure.STORE_UNREACHABLE, SqlErrors.map(withNext, 0).code());
+
+        DatabaseException unknownPool = SqlErrors.map(new SQLTransientConnectionException("refused", "08001"), -1);
+        assertEquals(DatabaseFailure.STORE_UNREACHABLE, unknownPool.code());
+        assertEquals("08001", unknownPool.sqlState());
+
+        DatabaseException unknownPoolNoState = SqlErrors.map(new SQLTransientConnectionException("refused"), -1);
+        assertEquals(DatabaseFailure.STORE_UNREACHABLE, unknownPoolNoState.code());
+
+        DatabaseException knownPoolWithState = SqlErrors.map(new SQLTransientConnectionException("refused", "08001"), 0);
+        assertEquals(DatabaseFailure.STORE_UNREACHABLE, knownPoolWithState.code());
+        assertEquals("08001", knownPoolWithState.sqlState());
+    }
+
+    @Test
+    @VeridgerCase("CF-TC-UNIT-0018")
+    void oracleValueTooLargeAndRecoverableExceptionsAndTranslatorUnclassifiedMapCorrectly() {
+        SQLException ora12899 = new SQLException("ORA-12899", "72000", 12899);
+        assertEquals(DatabaseFailure.INVALID_INPUT, SqlErrors.map(ora12899, false).code());
+        SQLException mysql3819 = new SQLException("Check constraint violated", "HY000", 3819);
+        assertEquals(DatabaseFailure.INVALID_INPUT, SqlErrors.map(mysql3819, false).code());
+
+        assertEquals(DatabaseFailure.STORE_UNREACHABLE, code(new RecoverableDataAccessException("lost"), false));
+        assertEquals(DatabaseFailure.STORE_RESULT_UNKNOWN, code(new RecoverableDataAccessException("lost"), true));
+        assertEquals(DatabaseFailure.STORE_UNREACHABLE, code(new TransientDataAccessResourceException("lost"), false));
+        assertEquals(DatabaseFailure.STORE_UNREACHABLE, SqlErrors.map(new SQLRecoverableException("lost"), false).code());
+        assertEquals(DatabaseFailure.STORE_RESULT_UNKNOWN, SqlErrors.map(new SQLRecoverableException("lost"), true).code());
+
+        SQLExceptionTranslator translator = SqlErrors.translator(Mockito.mock(DataSource.class));
+        DataAccessException translatedOra = translator.translate("insert", "INSERT INTO t VALUES (?)", ora12899);
+        assertEquals(DatabaseFailure.INVALID_INPUT, assertInstanceOf(DatabaseException.class, translatedOra).code());
+
+        DataAccessException unclassified = translator.translate("query", "SELECT 1", new SQLException("unknown", "99999", 99999));
+        assertEquals(DatabaseFailure.STORE_FAILURE, assertInstanceOf(DatabaseException.class, unclassified).code());
     }
 }

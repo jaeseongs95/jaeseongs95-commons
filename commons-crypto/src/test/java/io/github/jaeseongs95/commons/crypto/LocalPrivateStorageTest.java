@@ -6,7 +6,6 @@ package io.github.jaeseongs95.commons.crypto;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
@@ -25,14 +24,8 @@ import java.nio.file.attribute.UserPrincipal;
 import java.util.ArrayList;
 import java.util.EnumSet;
 import java.util.List;
-import java.util.Set;
-import java.util.concurrent.atomic.AtomicInteger;
-import java.util.stream.IntStream;
-import java.util.stream.Stream;
 
-import org.junit.jupiter.api.DynamicTest;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.TestFactory;
 import org.junit.jupiter.api.io.TempDir;
 
 import io.github.jaeseongs95.commons.base.SecretValue;
@@ -207,140 +200,5 @@ class LocalPrivateStorageTest {
         folderAcl.setAcl(folderEntries);
         storage.requireSafeFolder(directory);
         assertEquals(fileEntries.size(), fileAcl.getAcl().size(), "nothing is repaired");
-    }
-
-    @Test
-    void lifecycleObjectsCreateAndRevalidateRecordsWithoutReplacingExistingData() throws Exception {
-        Path home = folder.resolve("home");
-        Files.createDirectory(home);
-        Path unrelated = Files.writeString(home.resolve("keep"), "keep me");
-        var objects = storage.lifecycleObjects(home, "control", "lock");
-        Path directory = home.toRealPath().resolve("control");
-        assertEquals(directory.resolve("lock"), objects.file());
-        assertEquals(3, objects.identities().length);
-        Path launch = directory.resolve("launch-first");
-        Object launchIdentity = objects.createLaunchRecord(launch);
-        assertEquals(launchIdentity, objects.requireLaunchRecord(launch));
-        Files.writeString(launch, "existing launch");
-        assertThrows(FileAlreadyExistsException.class, () -> objects.createLaunchRecord(launch));
-        assertEquals("existing launch", Files.readString(launch));
-        var reopened = storage.lifecycleObjects(home, "control", "lock");
-        assertEquals(objects.file(), reopened.file());
-        assertEquals("existing launch", Files.readString(launch));
-        assertEquals("keep me", Files.readString(unrelated));
-    }
-
-    /** Every file here is as private as a record is, so the only thing wrong with it is its name or its folder. */
-    @Test
-    void aRecordOfAnotherNameOrFolderIsRefusedHoweverPrivateItIs() throws Exception {
-        Path home = Files.createDirectory(folder.resolve("home"));
-        var objects = storage.lifecycleObjects(home, "control", "lock");
-        Path directory = objects.file().getParent();
-        Path outsideLaunch = directory.resolveSibling("launch-outside");
-        Path wrongName = directory.resolve("other");
-        for (Path existing : List.of(outsideLaunch, wrongName)) {
-            storage.createFile(existing);
-        }
-        assertThrows(IOException.class, () -> objects.requireLaunchRecord(outsideLaunch));
-        assertThrows(IOException.class, () -> objects.requireLaunchRecord(wrongName));
-    }
-
-    @Test
-    void aLaunchRecordIsNotMadeUnderAnotherNameOrInAnotherFolder() throws Exception {
-        Path home = Files.createDirectory(folder.resolve("home"));
-        var objects = storage.lifecycleObjects(home, "control", "lock");
-        Path outside = objects.file().resolveSibling("..").normalize().resolve("launch-new");
-        Path wrongName = objects.file().resolveSibling("new");
-        assertThrows(IOException.class, () -> objects.createLaunchRecord(outside));
-        assertThrows(IOException.class, () -> objects.createLaunchRecord(wrongName));
-        assertFalse(Files.exists(outside));
-        assertFalse(Files.exists(wrongName));
-    }
-
-    @Test
-    void aRecordThatIsNotThereIsRefused() throws Exception {
-        Path home = Files.createDirectory(folder.resolve("home"));
-        var objects = storage.lifecycleObjects(home, "control", "lock");
-        assertThrows(IOException.class, () -> objects.requireLaunchRecord(objects.file().resolveSibling("launch-missing")));
-    }
-
-    /**
-     * An installation that is told to stop may be anywhere in the preparation. Each case has a storage of its own: one that already knows the owner of new files makes no probe file,
-     * and the case would not show that a probe is cleaned up.
-     */
-    @TestFactory
-    Stream<DynamicTest> aCancellationAtAnyCheckEndsThePreparationAndLeavesTheHomeClean() throws Exception {
-        AtomicInteger total = new AtomicInteger();
-        new LocalPrivateStorage(PROBE).lifecycleObjects(Files.createDirectory(folder.resolve("reference")), "control", "lock", total::incrementAndGet);
-        return IntStream.rangeClosed(1, total.get()).mapToObj(stopAt -> DynamicTest.dynamicTest("check " + stopAt + " of " + total.get(), () -> cancelledAt(stopAt)));
-    }
-
-    private void cancelledAt(int stopAt) throws IOException {
-        Path home = Files.createDirectory(folder.resolve("cancel-" + stopAt));
-        Path keep = Files.writeString(home.resolve("keep"), "untouched");
-        AtomicInteger calls = new AtomicInteger();
-        IOException cancellation = new IOException("cancelled");
-        IOException observed = assertThrows(IOException.class, () -> new LocalPrivateStorage(PROBE).lifecycleObjects(home, "control", "lock", () -> {
-            if (calls.incrementAndGet() == stopAt) {
-                throw cancellation;
-            }
-        }));
-        assertSame(cancellation, observed, "the caller sees its own cancellation");
-        assertEquals("untouched", Files.readString(keep));
-        try (var children = Files.list(home)) {
-            assertEquals(List.of(), children.map(child -> child.getFileName().toString()).filter(name -> !Set.of("keep", "control").contains(name)).toList(), "nothing temporary is left");
-        }
-    }
-
-    @Test
-    void lifecycleRejectsWrongObjectTypesWithoutReplacingThem() throws Exception {
-        Path home = Files.createDirectory(folder.resolve("home"));
-        Path control = Files.writeString(home.resolve("control"), "preserve");
-        assertThrows(IOException.class, () -> storage.lifecycleObjects(home, "control", "lock"));
-        assertEquals("preserve", Files.readString(control));
-        Files.delete(control);
-        storage.createFolder(control);
-        Path lock = Files.createDirectory(control.resolve("lock"));
-        assertThrows(IOException.class, () -> storage.lifecycleObjects(home, "control", "lock"));
-        assertTrue(Files.isDirectory(lock));
-    }
-
-    /** The home is the user's and is not judged: its group may write it. What is below it is the product's, and a control object whose permission bits changed is refused and never repaired. */
-    @Test
-    void lifecycleUsesAHomeItsGroupMayWriteAndRejectsChangedControlPermissions() throws Exception {
-        Path home = Files.createDirectory(folder.resolve("home"));
-        assumeTrue(Files.getFileStore(home).supportsFileAttributeView("posix"), "needs permission bits");
-        Files.setPosixFilePermissions(home, PosixFilePermissions.fromString("rwxrwx---"));
-        var objects = storage.lifecycleObjects(home, "control", "lock");
-        Files.setPosixFilePermissions(home, PosixFilePermissions.fromString("rwx---rwx"));
-        assertEquals(3, objects.identities().length, "a home that others may write is the user's own affair");
-        Files.setPosixFilePermissions(home, PosixFilePermissions.fromString("rwx------"));
-        Path lock = objects.file();
-        Files.writeString(lock, "preserve");
-        Files.setPosixFilePermissions(lock, PosixFilePermissions.fromString("rw-r--r--"));
-        assertThrows(IOException.class, objects::identities);
-        assertThrows(IOException.class, () -> storage.lifecycleObjects(home, "control", "lock"));
-        assertEquals("preserve", Files.readString(lock));
-        assertEquals("rw-r--r--", PosixFilePermissions.toString(Files.getPosixFilePermissions(lock)));
-    }
-
-    /** A home that is reached through a link (a home under a linked folder, a profile folder that is a junction) is used: the real path is resolved once and the control objects are below it. */
-    @Test
-    void lifecycleUsesAHomeReachedThroughALinkAndRefusesALinkBelowIt() throws Exception {
-        Path realHome = Files.createDirectory(folder.resolve("real-home"));
-        Path linkedHome = folder.resolve("linked-home");
-        LinkFixtures.directoryLink(linkedHome, realHome);
-        var objects = storage.lifecycleObjects(linkedHome, "control", "lock");
-        assertEquals(realHome.toRealPath().resolve("control").resolve("lock"), objects.file());
-        assertEquals(3, objects.identities().length);
-        assertTrue(Files.isRegularFile(realHome.resolve("control").resolve("lock")));
-
-        Path otherHome = Files.createDirectory(folder.resolve("other-home"));
-        Path target = Files.createDirectory(folder.resolve("elsewhere"));
-        LinkFixtures.directoryLink(otherHome.resolve("control"), target);
-        assertThrows(IOException.class, () -> storage.lifecycleObjects(otherHome, "control", "lock"));
-        try (var children = Files.list(target)) {
-            assertEquals(0, children.count(), "what the link points at is not touched");
-        }
     }
 }

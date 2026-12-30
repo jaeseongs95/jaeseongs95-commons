@@ -19,6 +19,10 @@ public abstract class RequestedPomsPlugin implements Plugin<Project> {
     /** The name of the task. */
     static final String TASK = "verifyRequestedPoms";
 
+    /** Creates the plugin; instantiated by Gradle. */
+    public RequestedPomsPlugin() {
+    }
+
     @Override
     public void apply(Project project) {
         project.getPluginManager().apply("base");

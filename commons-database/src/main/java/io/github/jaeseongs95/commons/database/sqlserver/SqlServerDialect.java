@@ -6,7 +6,6 @@ package io.github.jaeseongs95.commons.database.sqlserver;
 import java.util.Optional;
 
 import org.checkerframework.checker.tainting.qual.Untainted;
-import org.jspecify.annotations.NonNull;
 import org.springframework.data.jdbc.core.dialect.JdbcSqlServerDialect;
 import org.springframework.data.relational.core.dialect.LimitClause;
 
@@ -25,6 +24,7 @@ import io.github.jaeseongs95.commons.database.syntax.SqlDialect;
  * drops trailing spaces. <a href="https://learn.microsoft.com/en-us/sql/t-sql/functions/sysdatetime-transact-sql">SYSDATETIME</a> is the clock of the computer of the instance.
  */
 public class SqlServerDialect extends JdbcSqlServerDialect implements SqlDialect {
+    /** Singleton instance for the SQL Server query dialect. */
     public static final SqlServerDialect INSTANCE = new SqlServerDialect();
 
     private SqlServerDialect() {
@@ -32,7 +32,7 @@ public class SqlServerDialect extends JdbcSqlServerDialect implements SqlDialect
 
 
     @Override
-    public @NonNull LimitClause limit() {
+    public LimitClause limit() {
         return new RowLimitClause(this, super.limit().getClausePosition());
     }
 
@@ -44,6 +44,7 @@ public class SqlServerDialect extends JdbcSqlServerDialect implements SqlDialect
     /** The one {@code OFFSET} of the clause is the caller's, so the {@code OFFSET 0} of {@link #rowLimit} is not repeated. */
     @Override
     public @Untainted String rowLimitOffset(@Untainted String limit, @Untainted String offset) {
+        SqlDialect.rejectPositional(limit, offset);
         return rowOffset(offset) + " FETCH NEXT " + limit + " ROWS ONLY";
     }
 

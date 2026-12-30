@@ -9,28 +9,51 @@ import java.util.List;
 import java.util.Map;
 
 import org.jspecify.annotations.Nullable;
-import lombok.AccessLevel;
-import lombok.NoArgsConstructor;
 
 /** Snapshots JSON collections without changing their order or null values. */
-@NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class ImmutableValues {
-    /** An unmodifiable copy of the list, which may hold nulls; no list stays no list. */
+    private ImmutableValues() {
+    }
+
+    /**
+     * Returns an unmodifiable copy of the list, which may hold {@code null} elements; {@code null} stays {@code null}.
+     *
+     * @param <T> the element type
+     * @param values the list to snapshot, or {@code null}
+     * @return an unmodifiable copy of {@code values}, or {@code null} when {@code values} is {@code null}
+     */
     public static <T> @Nullable List<T> list(@Nullable List<T> values) {
         return values == null ? null : values.stream().toList();
     }
 
-    /** An unmodifiable copy of the map in its order, which may hold null values; no map stays no map. */
+    /**
+     * Returns an unmodifiable copy of the map in its iteration order, which may hold {@code null} values; {@code null} stays {@code null}.
+     *
+     * @param <K> the key type
+     * @param <V> the value type
+     * @param values the map to snapshot, or {@code null}
+     * @return an unmodifiable copy of {@code values}, or {@code null} when {@code values} is {@code null}
+     */
     public static <K, V> @Nullable Map<K, V> map(@Nullable Map<K, V> values) {
         return values == null ? null : Collections.unmodifiableMap(new LinkedHashMap<>(values));
     }
 
-    /** {@link ImmutableJson#freeze(Object)}. */
+    /**
+     * Deeply freezes a JSON-compatible value via {@link ImmutableJson#freeze(Object)}.
+     *
+     * @param value the value to freeze, or {@code null}
+     * @return the deeply unmodifiable snapshot, or {@code null} when {@code value} is {@code null}
+     */
     public static @Nullable Object json(@Nullable Object value) {
         return ImmutableJson.freeze(value);
     }
 
-    /** {@link ImmutableJson#freezeMap(Map)}. */
+    /**
+     * Deeply freezes a string-keyed map of JSON-compatible values via {@link ImmutableJson#freezeMap(Map)}.
+     *
+     * @param value the map to freeze, or {@code null}
+     * @return an unmodifiable deep snapshot of {@code value}, or {@code null} when {@code value} is {@code null}
+     */
     public static @Nullable Map<String, @Nullable Object> jsonMap(@Nullable Map<String, ?> value) {
         return ImmutableJson.freezeMap(value);
     }

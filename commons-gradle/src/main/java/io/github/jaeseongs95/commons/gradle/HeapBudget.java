@@ -4,6 +4,7 @@
 package io.github.jaeseongs95.commons.gradle;
 
 import java.util.Locale;
+import java.util.Objects;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -20,23 +21,40 @@ public final class HeapBudget {
     private HeapBudget() {
     }
 
-    /** The size in MiB, rounded up. */
+    /**
+     * Parses a JVM heap size string (bytes, {@code k}, {@code m}, or {@code g}, case-insensitive) into MiB, rounded up.
+     *
+     * @param size a non-null heap size string such as {@code 512m} or {@code 2g}
+     * @return the size in MiB, rounded up
+     * @throws NullPointerException if {@code size} is {@code null}
+     * @throws IllegalArgumentException if {@code size} is not a valid JVM size string or overflows {@code long} MiB
+     */
     public static long parseMiB(String size) {
+        Objects.requireNonNull(size, "size");
         Matcher match = SIZE.matcher(size.trim());
         if (!match.matches()) {
             throw new IllegalArgumentException("'" + size + "' is not a size such as 512m or 1g");
         }
-        long unit = switch (match.group(2).toLowerCase(Locale.ROOT)) {
-            case "k" -> 1024L;
-            case "m" -> MIB;
-            case "g" -> MIB * 1024L;
-            default -> 1L;
-        };
-        return (Long.parseLong(match.group(1)) * unit + MIB - 1) / MIB;
+        try {
+            long value = Long.parseLong(match.group(1));
+            return switch (match.group(2).toLowerCase(Locale.ROOT)) {
+                case "g" -> Math.multiplyExact(value, 1024L);
+                case "m" -> value;
+                case "k" -> (value / 1024L) + (value % 1024L == 0L ? 0L : 1L);
+                default -> (value / MIB) + (value % MIB == 0L ? 0L : 1L);
+            };
+        } catch (NumberFormatException | ArithmeticException overflow) {
+            throw new IllegalArgumentException("'" + size + "' is too large for a heap size in MiB", overflow);
+        }
     }
 
-    /** The real maximum heap of this JVM (what -Xmx became), in MiB, rounded up. */
+    /**
+     * Returns the real maximum heap of the current JVM (what {@code -Xmx} resolved to), in MiB, rounded up.
+     *
+     * @return the current JVM's maximum heap in MiB
+     */
     public static long currentJvmMiB() {
-        return (Runtime.getRuntime().maxMemory() + MIB - 1) / MIB;
+        long max = Runtime.getRuntime().maxMemory();
+        return (max / MIB) + (max % MIB == 0L ? 0L : 1L);
     }
 }

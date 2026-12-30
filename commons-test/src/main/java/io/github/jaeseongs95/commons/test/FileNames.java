@@ -8,8 +8,6 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 
-import lombok.AccessLevel;
-import lombok.NoArgsConstructor;
 import org.junit.jupiter.api.Assumptions;
 
 /**
@@ -18,9 +16,15 @@ import org.junit.jupiter.api.Assumptions;
  * {@link InvalidPathException}, and a child JVM given such a name would see another one. The JDK answers for its system, so no system is named here; a test ends with the
  * assumption where the name cannot be made, never by checking another name than the one it means.
  */
-@NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class FileNames {
-    /** Ends the test (assumption) when this JVM cannot make a file name of {@code name}. */
+    private FileNames() {
+    }
+
+    /**
+     * Ends the test (assumption) when this JVM cannot make a file name of {@code name}.
+     *
+     * @param name candidate file name to check for representability
+     */
     public static void assumeMakeable(String name) {
         try {
             assertEquals(name, Path.of(name).toString(), "the JDK keeps the name it accepts");

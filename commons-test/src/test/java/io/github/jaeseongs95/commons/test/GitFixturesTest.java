@@ -34,7 +34,7 @@ class GitFixturesTest {
         git.git(work, "commit", "-q", "-m", "first");
 
         assertEquals("ref: refs/heads/main", Files.readString(work.resolve(".git").resolve("HEAD")).strip());
-        assertEquals("Fixture Author|test@example.invalid|Fixture Author", said("log", "-1", "--format=%an|%ae|%cn"));
+        assertEquals("Fixture Author|test@example.invalid|Fixture Author", lastCommitIdentity());
     }
 
     @Test
@@ -52,9 +52,8 @@ class GitFixturesTest {
         assertThrows(NullPointerException.class, () -> new GitFixtures(null));
     }
 
-    private String said(String... arguments) throws IOException, InterruptedException {
-        List<String> command = new java.util.ArrayList<>(List.of("git", "-C", work.toString()));
-        command.addAll(List.of(arguments));
+    private String lastCommitIdentity() throws IOException, InterruptedException {
+        List<String> command = List.of("git", "-C", work.toString(), "log", "-1", "--format=%an|%ae|%cn");
         Path output = work.resolve("said.txt");
         Process process = new ProcessBuilder(command).redirectErrorStream(true).redirectOutput(output.toFile()).start();
         assertTrue(process.waitFor(1, TimeUnit.MINUTES));

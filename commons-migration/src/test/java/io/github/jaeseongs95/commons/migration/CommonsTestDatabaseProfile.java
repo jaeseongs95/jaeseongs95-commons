@@ -6,6 +6,7 @@ package io.github.jaeseongs95.commons.migration;
 import java.time.Duration;
 import java.util.Set;
 
+import org.jspecify.annotations.NullMarked;
 import org.springframework.transaction.annotation.Isolation;
 
 import io.github.jaeseongs95.commons.crypto.PrivateStorage;
@@ -17,6 +18,7 @@ import io.github.jaeseongs95.commons.test.database.TestDatabaseProfile;
 /**
  * The database of this module's database tests, found through {@code META-INF/services}. There is nothing to migrate and no row to keep: every test makes its own tables and drops them.
  */
+@NullMarked
 public final class CommonsTestDatabaseProfile implements TestDatabaseProfile {
     /** A borrower of the shared pool waits for a connection another test gives back. */
     private static final Duration BORROW_WAIT = Duration.ofSeconds(10);

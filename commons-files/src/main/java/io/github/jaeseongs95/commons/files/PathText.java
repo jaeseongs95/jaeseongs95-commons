@@ -7,12 +7,10 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
-
-import lombok.AccessLevel;
-import lombok.NoArgsConstructor;
 
 /**
  * Path text written for another platform than the one the program runs on, read as the text it is: the one entrance of such text. A locator declared for a target (URI,
@@ -24,8 +22,10 @@ import lombok.NoArgsConstructor;
  * <p>Nothing here asks the file system and nothing depends on the operating system: the same text gives the same answer on Windows, Linux and macOS. A symlink or a real-path
  * identity needs file system evidence, which this class does not have.
  */
-@NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class PathText {
+    private PathText() {
+    }
+
     /** The syntax a text shows, read the same way on every host. */
     public enum Form {
         /** {@code scheme://rest}, other than a drive path such as {@code c://x}. */
@@ -55,7 +55,10 @@ public final class PathText {
     private static final Pattern DEVICE_SHARE = Pattern.compile("^/*[?.]/+UNC(?=/|$)", Pattern.CASE_INSENSITIVE);
 
     /**
-     * How the text is written, read from its syntax alone: a backslash is a separator here (text of another platform), surrounding white space is not part of it.
+     * Classifies how the text is written, read from its syntax alone: a backslash is a separator here (text of another platform), surrounding white space is not part of it.
+     *
+     * @param text the path text to classify
+     * @return the syntactic {@link Form} of {@code text}
      */
     public static Form classify(String text) {
         String trimmed = slashed(text.trim());
@@ -71,15 +74,23 @@ public final class PathText {
         return trimmed.startsWith("/") ? Form.POSIX_ABSOLUTE : Form.RELATIVE;
     }
 
-    /** Whether the text names a place from a root of its own (a URI, a share, a drive's root or {@code /}), as opposed to one from where the reader stands. */
+    /**
+     * Returns whether the text names a place from a root of its own (a URI, a share, a drive's root or {@code /}), as opposed to one from where the reader stands.
+     *
+     * @param text the path text to inspect
+     * @return {@code true} when {@code text} is absolute
+     */
     public static boolean isAbsolute(String text) {
         Form form = classify(text);
         return form == Form.URI || form == Form.UNC || form == Form.DRIVE_ABSOLUTE || form == Form.POSIX_ABSOLUTE;
     }
 
     /**
-     * Lexical only: a symlink or real-path identity needs file system evidence, not this. The locators are read by the syntax they show (URI, drive path, UNC path, POSIX path)
+     * Normalizes a locator lexically: a symlink or real-path identity needs file system evidence, not this. The locators are read by the syntax they show (URI, drive path, UNC path, POSIX path)
      * and the answer is the same on every host.
+     *
+     * @param value the locator text to normalize
+     * @return the canonical lexical locator text
      */
     public static String canonicalLocator(String value) {
         String trimmed = slashed(value.trim());
@@ -157,16 +168,24 @@ public final class PathText {
         return stack;
     }
 
-    /** The text with every backslash read as a separator: a scope is a pattern over repository paths, which git writes with {@code /}, on every platform. */
+    /**
+     * Replaces every backslash with a forward slash: a scope is a pattern over repository paths, which git writes with {@code /}, on every platform.
+     *
+     * @param text the path text to normalize
+     * @return {@code text} with every {@code \} replaced by {@code /}
+     */
     public static String slashed(String text) {
         return text.replace('\\', '/');
     }
 
     /**
-     * The path of this host's own file system as {@code /} text: the root (a drive, a share, {@code /}) without its trailing separators, then the names (read with
+     * Formats the path of this host's own file system as {@code /} text: the root (a drive, a share, {@code /}) without its trailing separators, then the names (read with
      * {@code getName(i)}) each after a {@code /}; a root alone keeps one {@code /}, a relative path has no leading one. Neither the case nor the file system is consulted.
      * The root's separators are converted too, so {@code C:\}, {@code \\server\share\} and {@code /} come out as {@code C:/}, {@code //server/share} and {@code /}. The
      * result is the same whichever platform made the path, but the path is not made lexically absolute or normalized here.
+     *
+     * @param path the path to format
+     * @return the forward-slash representation of {@code path}
      */
     public static String slashed(Path path) {
         Path root = path.getRoot();
@@ -192,9 +211,11 @@ public final class PathText {
     }
 
     /**
-     * The {@code /} text ({@link #slashed(Path)}) of an absolute path that a Windows machine wrote with its own separators ({@code C:\work\a.txt}, {@code \\server\share\a.txt}), which
-     * is what {@code Path.toString()} gave there. For reading stored text that may hold such a spelling where the {@code /} text is wanted. A text that is not such a spelling (a Unix path
-     * starts with {@code /}, and a name of a Unix path may hold a backslash as a letter) is returned as it is. So the text of a Unix machine is never changed.
+     * Converts an absolute Windows backslash path ({@code C:\work\a.txt}, {@code \\server\share\a.txt}) to the {@code /} text form ({@link #slashed(Path)}).
+     * Text that is not such a Windows spelling (such as Unix paths, where backslash may be a filename character) is returned unchanged.
+     *
+     * @param text the stored path text
+     * @return the forward-slash form when {@code text} is an absolute Windows path, or {@code text} unchanged otherwise
      */
     public static String fromWindowsSpelling(String text) {
         boolean drive = text.length() >= 3 && text.charAt(0) < 128 && Character.isLetter(text.charAt(0)) && text.charAt(1) == ':' && text.charAt(2) == '\\';
@@ -203,32 +224,55 @@ public final class PathText {
     }
 
     /**
-     * Whether the path of this host's own file system starts at a share of the network (a UNC path, also as a device path, in either slash): its root is two separators and a
+     * Returns whether the path of this host's own file system starts at a network share (a UNC path, also as a device path, in either slash): its root is two separators and a
      * server. The root is read by this file system, not by the first characters of the text: where the file system has no shares, {@code //x} is an ordinary path of the one root
-     * and this is false, and where it has them, {@code \\server\share} and {@code //server/share} both are shares.
+     * and this is {@code false}, and where it has them, {@code \\server\share} and {@code //server/share} both are shares.
+     *
+     * @param path the host path to check
+     * @return {@code true} when {@code path} has a UNC network root
      */
     public static boolean hasNetworkRoot(Path path) {
         Path root = path.getRoot();
         return root != null && classify(slashed(root)) == Form.UNC;
     }
 
-    /** Whether the portable text holds a backslash (a separator of another platform, which a portable path must not carry). */
+    /**
+     * Returns whether the text holds a backslash (a separator of another platform, which a portable path must not carry).
+     *
+     * @param text the text to inspect
+     * @return {@code true} when {@code text} contains {@code \}
+     */
     public static boolean hasBackslash(String text) {
         return text.indexOf('\\') >= 0;
     }
 
-    /** The components of a portable path, read by {@code /}; an empty component (a doubled or trailing slash) is kept, where {@link java.nio.file.Path} would drop it. */
+    /**
+     * Splits a portable path on {@code /}, keeping empty components (from doubled or trailing slashes) that {@link java.nio.file.Path} would drop.
+     *
+     * @param portable the portable path text
+     * @return an unmodifiable list of {@code /}-delimited components
+     */
     public static List<String> components(String portable) {
         return List.of(portable.split("/", -1));
     }
 
-    /** The text before the last {@code /} of a portable path; empty when it has none. */
+    /**
+     * Returns the text before the last {@code /} of a portable path, or empty when it has none.
+     *
+     * @param portable the portable path text
+     * @return the parent prefix, or empty when {@code portable} contains no {@code /}
+     */
     public static Optional<String> above(String portable) {
         int slash = portable.lastIndexOf('/');
         return slash < 0 ? Optional.empty() : Optional.of(portable.substring(0, slash));
     }
 
-    /** The folders a relative portable path lies under, the outermost first ({@code a/b/c} gives {@code a} and {@code a/b}). */
+    /**
+     * Returns the folders a relative portable path lies under, outermost first ({@code a/b/c} gives {@code a} and {@code a/b}).
+     *
+     * @param portable the relative portable path text
+     * @return the list of ancestor folder paths in outermost-first order
+     */
     public static List<String> ancestors(String portable) {
         List<String> found = new ArrayList<>();
         for (int at = portable.indexOf('/'); at > 0; at = portable.indexOf('/', at + 1)) {
@@ -237,8 +281,39 @@ public final class PathText {
         return found;
     }
 
-    /** Whether two portable paths (no trailing slash) are the same or one lies under the other, on whole components. */
+    /**
+     * Returns whether two forward-slash paths are equal or one lies under the other on whole path components, including roots ({@code .}, {@code /}, {@code C:/}, {@code //server/share/}).
+     *
+     * @param first the first path text
+     * @param second the second path text
+     * @return {@code true} when {@code first} and {@code second} overlap
+     * @throws NullPointerException when {@code first} or {@code second} is {@code null}
+     */
     public static boolean overlaps(String first, String second) {
-        return first.equals(second) || first.startsWith(second + "/") || second.startsWith(first + "/");
+        Objects.requireNonNull(first, "first");
+        Objects.requireNonNull(second, "second");
+        return covers(first, second) || covers(second, first);
+    }
+
+    private static boolean covers(String parent, String child) {
+        if (parent.equals(child)) {
+            return true;
+        }
+        if (parent.isEmpty() || child.isEmpty()) {
+            return false;
+        }
+        if (".".equals(parent)) {
+            return classify(child) == Form.RELATIVE && !"..".equals(child) && !child.startsWith("../");
+        }
+        if ("/".equals(parent)) {
+            return child.startsWith("/") && !child.startsWith("//");
+        }
+        if (parent.endsWith("/")) {
+            return child.startsWith(parent);
+        }
+        if (DRIVE_ALONE.matcher(parent).matches()) {
+            return false;
+        }
+        return child.startsWith(parent + "/");
     }
 }

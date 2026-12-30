@@ -3,6 +3,8 @@
 
 package io.github.jaeseongs95.commons.database.sqlserver;
 
+import org.checkerframework.checker.tainting.qual.Untainted;
+
 import io.github.jaeseongs95.commons.database.syntax.ColumnTypes;
 
 /**
@@ -17,43 +19,50 @@ import io.github.jaeseongs95.commons.database.syntax.ColumnTypes;
  * </ul>
  */
 public final class SqlServerColumnTypes implements ColumnTypes {
+    /** Singleton instance for SQL Server column types. */
     public static final SqlServerColumnTypes INSTANCE = new SqlServerColumnTypes();
 
     private SqlServerColumnTypes() {
     }
 
     @Override
-    public String booleanType() {
+    public @Untainted String booleanType() {
         return "BIT";
     }
 
     @Override
-    public String booleanLiteral(boolean value) {
+    public @Untainted String booleanLiteral(boolean value) {
         return value ? "1" : "0";
     }
 
     @Override
-    public String timestampType() {
+    public @Untainted String timestampType() {
         return "DATETIME2(3)";
     }
 
     @Override
-    public String longTextType() {
+    public @Untainted String longTextType() {
         return "NVARCHAR(MAX)";
     }
 
     @Override
-    public String textType(int characters) {
-        return "VARCHAR(" + characters + ")";
+    public @Untainted String textType(int characters) {
+        if (characters < 1) {
+            throw new IllegalArgumentException("characters must be at least 1: " + characters);
+        }
+        return new StringBuilder("VARCHAR(").append(characters).append(')').toString();
     }
 
     @Override
-    public String personTextType(int characters) {
-        return "NVARCHAR(" + characters + ")";
+    public @Untainted String personTextType(int characters) {
+        if (characters < 1) {
+            throw new IllegalArgumentException("characters must be at least 1: " + characters);
+        }
+        return new StringBuilder("NVARCHAR(").append(characters).append(')').toString();
     }
 
     @Override
-    public String identityClause() {
+    public @Untainted String identityClause() {
         return "IDENTITY";
     }
 }

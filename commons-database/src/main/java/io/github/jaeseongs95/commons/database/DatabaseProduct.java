@@ -36,11 +36,26 @@ import io.github.jaeseongs95.commons.database.syntax.DdlSyntax;
  * class names a product's spelling. A product is added by its package and one constant here.
  */
 public enum DatabaseProduct {
-    H2, POSTGRESQL, ORACLE, DB2, SQLSERVER, MARIADB, MYSQL;
+    /** H2 Database Engine. */
+    H2,
+    /** PostgreSQL. */
+    POSTGRESQL,
+    /** Oracle Database. */
+    ORACLE,
+    /** IBM Db2 for Linux, UNIX and Windows. */
+    DB2,
+    /** Microsoft SQL Server. */
+    SQLSERVER,
+    /** MariaDB. */
+    MARIADB,
+    /** MySQL. */
+    MYSQL;
 
     /**
      * The query dialect of the product with the product's default quoting of identifiers. It is for SQL written by hand where no connection is at hand (the migration
      * runner, the start-up probes); the dialect of the connected database itself, which also renders Spring Data JDBC's queries, is {@link ConnectedDialect#dialect()}.
+     *
+     * @return the product's default {@link SqlDialect}
      */
     public SqlDialect dialect() {
         return switch (this) {
@@ -54,7 +69,11 @@ public enum DatabaseProduct {
         };
     }
 
-    /** The names of the column types the migration scripts declare, as the product spells them. */
+    /**
+     * The names of the column types the migration scripts declare, as the product spells them.
+     *
+     * @return the product's {@link ColumnTypes}
+     */
     public ColumnTypes columnTypes() {
         return switch (this) {
             case H2 -> H2ColumnTypes.INSTANCE;
@@ -67,7 +86,11 @@ public enum DatabaseProduct {
         };
     }
 
-    /** The DDL statements and catalog queries of the migration runner and of the database dump, as the product spells them. */
+    /**
+     * The DDL statements and catalog queries of the migration runner and of the database dump, as the product spells them.
+     *
+     * @return the product's {@link DdlSyntax}
+     */
     public DdlSyntax ddl() {
         return switch (this) {
             case H2 -> H2Ddl.INSTANCE;
@@ -93,17 +116,32 @@ public enum DatabaseProduct {
         };
     }
 
-    /** The product a JDBC URL names (no connection is made); DatabaseFailure.UNSUPPORTED_DATABASE_PRODUCT for one this library has no SQL for. */
+    /**
+     * The product a JDBC URL names (no connection is made); throws {@link DatabaseException} with {@link DatabaseFailure#UNSUPPORTED_DATABASE_PRODUCT} for one this library has no SQL for.
+     *
+     * @param jdbcUrl the JDBC URL to inspect
+     * @return the matching {@link DatabaseProduct}
+     */
     public static DatabaseProduct ofJdbcUrl(String jdbcUrl) {
         return of(DatabaseDriver.fromJdbcUrl(jdbcUrl));
     }
 
-    /** The product a connection reports ({@code DatabaseMetaData.getDatabaseProductName()}); DatabaseFailure.UNSUPPORTED_DATABASE_PRODUCT for one this library has no SQL for. */
+    /**
+     * The product a connection reports ({@code DatabaseMetaData.getDatabaseProductName()}); throws {@link DatabaseException} with {@link DatabaseFailure#UNSUPPORTED_DATABASE_PRODUCT} for one this library has no SQL for.
+     *
+     * @param productName the database product name reported by JDBC metadata
+     * @return the matching {@link DatabaseProduct}
+     */
     public static DatabaseProduct ofProductName(String productName) {
         return of(DatabaseDriver.fromProductName(productName));
     }
 
-    /** Checks the configured URL against the product of the connection before the pool is made ready. */
+    /**
+     * Checks the configured URL against the product of the connection before the pool is made ready.
+     *
+     * @param jdbcUrl the configured JDBC URL
+     * @param productName the database product name reported by the connection
+     */
     public static void requireSame(String jdbcUrl, String productName) {
         DatabaseProduct configured = ofJdbcUrl(jdbcUrl);
         DatabaseProduct actual = ofProductName(productName);

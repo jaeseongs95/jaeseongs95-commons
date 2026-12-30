@@ -5,7 +5,6 @@ package io.github.jaeseongs95.commons.database.h2;
 
 import java.util.List;
 import java.util.Optional;
-import java.util.StringJoiner;
 
 import org.checkerframework.checker.tainting.qual.Untainted;
 
@@ -21,20 +20,29 @@ import io.github.jaeseongs95.commons.database.syntax.DdlSyntax;
  * <a href="https://h2database.com/html/systemtables.html#information_schema_check_constraints">CHECK_CONSTRAINTS</a>.
  */
 public final class H2Ddl implements DdlSyntax {
+    /** Singleton instance for H2 DDL syntax. */
     public static final H2Ddl INSTANCE = new H2Ddl();
 
     private H2Ddl() {
     }
 
     @Override
-    public List<String> addColumns(@Untainted String table, List<Column> columns) {
+    public List<@Untainted String> addColumns(@Untainted String table, List<Column> columns) {
+        if (columns.isEmpty()) {
+            return List.of();
+        }
         if (columns.size() == 1) {
             return DdlSyntax.super.addColumns(table, columns);
         }
-        StringJoiner added = new StringJoiner(", ", "ALTER TABLE " + table + " ADD (", ")");
-        for (Column column : columns) {
-            added.add(column.name() + " " + column.definition());
+        StringBuilder added = new StringBuilder("ALTER TABLE ").append(table).append(" ADD (");
+        for (int i = 0; i < columns.size(); i++) {
+            if (i > 0) {
+                added.append(", ");
+            }
+            Column column = columns.get(i);
+            added.append(column.name()).append(' ').append(column.definition());
         }
+        added.append(')');
         return List.of(added.toString());
     }
 
@@ -56,7 +64,7 @@ public final class H2Ddl implements DdlSyntax {
     }
 
     @Override
-    public Optional<String> identityRestart(String table, String column, long next) {
-        return Optional.of("ALTER TABLE " + table + " ALTER COLUMN " + column + " RESTART WITH " + next);
+    public Optional<@Untainted String> identityRestart(@Untainted String table, @Untainted String column, long next) {
+        return Optional.of(new StringBuilder("ALTER TABLE ").append(table).append(" ALTER COLUMN ").append(column).append(" RESTART WITH ").append(next).toString());
     }
 }

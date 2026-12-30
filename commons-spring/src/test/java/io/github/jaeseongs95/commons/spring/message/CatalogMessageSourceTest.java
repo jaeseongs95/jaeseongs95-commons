@@ -6,38 +6,47 @@ package io.github.jaeseongs95.commons.spring.message;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
+import java.io.IOException;
+import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import org.jspecify.annotations.NullMarked;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import org.springframework.context.NoSuchMessageException;
-import org.springframework.core.io.ByteArrayResource;
+import org.springframework.core.io.AbstractResource;
 import org.springframework.core.io.Resource;
 import org.springframework.core.io.support.PathMatchingResourcePatternResolver;
 import org.springframework.core.io.support.ResourcePatternResolver;
 
 import tools.jackson.databind.json.JsonMapper;
 
+import io.github.jaeseongs95.commons.test.VeridgerCase;
+import io.github.jaeseongs95.commons.test.VeridgerKind;
+
 /** Where the source looks its catalogs up, the language it answers in when it has none, and the keys it leaves out. */
 @NullMarked
+@VeridgerKind("SEC")
 class CatalogMessageSourceTest {
-    /** A source whose only catalog is this English one, at the location {@code classpath*:texts}. */
-    private static CatalogMessageSource source(String english) {
-        ResourcePatternResolver resources = new PathMatchingResourcePatternResolver() {
-            @Override
-            public Resource[] getResources(String locationPattern) {
-                return locationPattern.equals("classpath*:texts/en/*.json")
-                        ? new Resource[] {new ByteArrayResource(english.getBytes(StandardCharsets.UTF_8))} : new Resource[0];
-            }
-        };
-        return new CatalogMessageSource(resources, JsonMapper.builder().build(), "classpath*:texts", key -> key.endsWith(".descriptionSha256"));
+    /** A source whose only catalog is this English one, backed by a real {@link PathMatchingResourcePatternResolver}. */
+    private static CatalogMessageSource source(Path root, String english) throws IOException {
+        Path enDir = root.resolve("en");
+        Files.createDirectories(enDir);
+        Files.writeString(enDir.resolve("messages.json"), english, StandardCharsets.UTF_8);
+        return new CatalogMessageSource(new PathMatchingResourcePatternResolver(), JsonMapper.builder().build(),
+                root.toUri().toString(), key -> key.endsWith(".descriptionSha256"));
     }
 
     @Test
-    void aLanguageWithNoCatalogIsAnsweredInEnglish() {
-        CatalogMessageSource source = source("{\"greeting\":\"{count,number} files\"}");
+    void aLanguageWithNoCatalogIsAnsweredInEnglish(@TempDir Path root) throws IOException {
+        CatalogMessageSource source = source(root, "{\"greeting\":\"{count,number} files\"}");
         Object[] arguments = {Map.of("count", 1234)};
         for (Locale locale : new Locale[] {Locale.ENGLISH, Locale.FRENCH, Locale.ROOT}) {
             assertEquals("1,234 files", source.getMessage("greeting", arguments, locale));
@@ -46,8 +55,8 @@ class CatalogMessageSourceTest {
     }
 
     @Test
-    void descriptionFingerprintMetadataKeysAreExcludedFromRuntimeLookupAndPatterns() {
-        CatalogMessageSource isolated = source("""
+    void descriptionFingerprintMetadataKeysAreExcludedFromRuntimeLookupAndPatterns(@TempDir Path root) throws IOException {
+        CatalogMessageSource isolated = source(root, """
                 {
                   "tools.demo.description": "Demo tool.",
                   "tools.demo.descriptionSha256": "%s"
@@ -56,5 +65,94 @@ class CatalogMessageSourceTest {
         assertEquals("Demo tool.", isolated.getMessage("tools.demo.description", new Object[0], Locale.ENGLISH));
         assertThrows(NoSuchMessageException.class, () -> isolated.getMessage("tools.demo.descriptionSha256", new Object[0], Locale.ENGLISH));
         assertEquals(Map.of("tools.demo.description", "Demo tool."), isolated.patterns(Locale.ENGLISH, "tools."));
+    }
+
+    @Test
+    @VeridgerCase("CF-TC-SEC-0012")
+    void rejectsNullConstructorArgsAndBlocksUntrustedLocalesAndRealResolverScanGrowth(@TempDir Path root) throws IOException {
+        JsonMapper mapper = JsonMapper.builder().build();
+        PathMatchingResourcePatternResolver defaultResolver = new PathMatchingResourcePatternResolver();
+        assertThrows(NullPointerException.class, () -> new CatalogMessageSource(null, mapper, "classpath*:texts", _ -> false));
+        assertThrows(NullPointerException.class, () -> new CatalogMessageSource(defaultResolver, null, "classpath*:texts", _ -> false));
+        assertThrows(NullPointerException.class, () -> new CatalogMessageSource(defaultResolver, mapper, null, _ -> false));
+        assertThrows(NullPointerException.class, () -> new CatalogMessageSource(defaultResolver, mapper, "classpath*:texts", null));
+
+        Files.createDirectories(root.resolve("en"));
+        Files.writeString(root.resolve("en/messages.json"), "{\"greeting\":\"Hello\"}", StandardCharsets.UTF_8);
+        Files.createDirectories(root.resolve("ko"));
+        Files.writeString(root.resolve("ko/messages.json"), "{\"greeting\":\"안녕하세요\"}", StandardCharsets.UTF_8);
+        Files.createDirectories(root.resolve("ja"));
+        Files.writeString(root.resolve("ja/messages.json"), "{}", StandardCharsets.UTF_8);
+
+        AtomicInteger resolverCalls = new AtomicInteger();
+        AtomicInteger emptyCatalogStreamOpens = new AtomicInteger();
+        PathMatchingResourcePatternResolver delegate = new PathMatchingResourcePatternResolver();
+        ResourcePatternResolver realCountingResolver = new ResourcePatternResolver() {
+            @Override
+            public Resource[] getResources(String locationPattern) throws IOException {
+                resolverCalls.incrementAndGet();
+                Resource[] found = delegate.getResources(locationPattern);
+                Resource[] wrapped = new Resource[found.length];
+                for (int i = 0; i < found.length; i++) {
+                    Resource target = found[i];
+                    boolean isJa = target.getURL().getPath().contains("/ja/");
+                    wrapped[i] = isJa ? new AbstractResource() {
+                        @Override
+                        public String getDescription() {
+                            return target.getDescription();
+                        }
+
+                        @Override
+                        public java.net.URL getURL() throws IOException {
+                            return target.getURL();
+                        }
+
+                        @Override
+                        public InputStream getInputStream() throws IOException {
+                            emptyCatalogStreamOpens.incrementAndGet();
+                            return target.getInputStream();
+                        }
+                    } : target;
+                }
+                return wrapped;
+            }
+
+            @Override
+            public Resource getResource(String location) {
+                return delegate.getResource(location);
+            }
+
+            @Override
+            public @Nullable ClassLoader getClassLoader() {
+                return delegate.getClassLoader();
+            }
+        };
+        CatalogMessageSource source = new CatalogMessageSource(realCountingResolver, mapper, root.toUri().toString(), _ -> false);
+
+        assertEquals("안녕하세요", source.getMessage("greeting", null, Locale.KOREAN));
+        assertEquals(1, resolverCalls.get(), "available catalogs must be discovered in a single pattern scan");
+
+        // An existing empty catalog (ja) must be cached once instead of re-opening and re-parsing JSON on every request.
+        for (int i = 0; i < 50; i++) {
+            assertEquals("Hello", source.getMessage("greeting", null, Locale.JAPANESE));
+            assertEquals(Map.of("greeting", "Hello"), source.patterns(Locale.JAPANESE, ""));
+        }
+        assertEquals(1, emptyCatalogStreamOpens.get(), "discovered empty catalog must be opened and parsed only once");
+
+        for (String badTag : List.of("..", "../en", "*", "**", "en/*", "12", "a", "abcdefghi")) {
+            Locale untrusted = Locale.of(badTag);
+            assertEquals("Hello", source.getMessage("greeting", null, untrusted));
+            assertEquals(Map.of("greeting", "Hello"), source.patterns(untrusted, ""));
+        }
+
+        // Hundreds of distinct syntactically-valid [a-z]{2,8} unknown locales must never trigger resolver scans or rootDirCache growth.
+        for (int i = 0; i < 400; i++) {
+            char first = (char) ('a' + (i / 26));
+            char second = (char) ('a' + (i % 26));
+            String tag = "zz" + first + second;
+            assertEquals("Hello", source.getMessage("greeting", null, Locale.of(tag)));
+        }
+        assertEquals("Hello", source.getMessage("greeting", null, Locale.FRENCH));
+        assertEquals(1, resolverCalls.get(), "unknown valid locales must never invoke getResources() again");
     }
 }

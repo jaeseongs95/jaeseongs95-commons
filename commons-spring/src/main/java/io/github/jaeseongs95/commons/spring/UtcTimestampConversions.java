@@ -3,7 +3,7 @@
 
 package io.github.jaeseongs95.commons.spring;
 
-import org.springframework.boot.autoconfigure.AutoConfigureBefore;
+import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
 import org.springframework.boot.data.jdbc.autoconfigure.DataJdbcRepositoriesAutoConfiguration;
 import org.springframework.context.annotation.Bean;
@@ -21,8 +21,12 @@ import io.github.jaeseongs95.commons.database.content.ContentColumnCodec;
  * <p>This class is not registered for auto-configuration: an application that wants it names it with {@code @ImportAutoConfiguration}. It needs Spring Boot's Data JDBC module
  * ({@code spring-boot-data-jdbc}) on the application's class path.
  */
-@AutoConfigureBefore(DataJdbcRepositoriesAutoConfiguration.class)
+@AutoConfiguration(before = DataJdbcRepositoriesAutoConfiguration.class)
 public class UtcTimestampConversions {
+    /** Creates the auto-configuration for entity JDBC custom conversions. */
+    public UtcTimestampConversions() {
+    }
+
     /** {@code @Lazy}: the dialect may be asked from a connection that is not there while the context starts. */
     // @Bean: Spring Data's own class, made from the dialect the context has.
     @Bean

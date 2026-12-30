@@ -3,7 +3,10 @@
 
 package io.github.jaeseongs95.commons.process;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.time.Clock;
@@ -20,6 +23,7 @@ import java.util.stream.Stream;
 
 import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
+import org.jspecify.annotations.NullMarked;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -34,6 +38,7 @@ class ProcessTreeTest {
     private static final Instant T0 = Instant.parse("2026-12-06T00:00:00Z");
 
     /** The processes of one case, with the lookups {@link ProcessTree} makes of them (as the JDK makes them of the operating system's). */
+    @NullMarked
     @RequiredArgsConstructor(access = AccessLevel.PRIVATE)
     private static final class World implements ProcessTree.Processes {
         private final List<Fake> processes = new ArrayList<>();
@@ -337,6 +342,40 @@ class ProcessTreeTest {
         assertFalse(command.isAlive(), "the command is ended");
         assertFalse(helper.isAlive(), "the helper is ended by the second round");
         assertFalse(late[0].isAlive(), "what the helper started while it still ran is found below it by the second round");
+    }
+
+    @Test
+    void sparingRootSparesRootAndAllDescendants() {
+        World world = new World();
+        Fake command = world.start(100, 1, 0);
+        Fake child = world.start(200, 100, 1);
+        Fake grandchild = world.start(300, 200, 2);
+
+        end(command, world, () -> Optional.of(command));
+
+        assertTrue(command.isAlive(), "spared root remains alive");
+        assertTrue(child.isAlive(), "child of spared root remains alive");
+        assertTrue(grandchild.isAlive(), "grandchild of spared root remains alive");
+    }
+
+    @Test
+    void systemProcessesDelegatesToProcessHandle() {
+        ProcessHandle current = ProcessHandle.current();
+        assertEquals(Optional.of(current), ProcessTree.Processes.SYSTEM.of(current.pid()));
+        assertNotNull(ProcessTree.Processes.SYSTEM.children(current).toList());
+    }
+
+    @Test
+    void endRejectsInvalidArguments() {
+        World world = new World();
+        Fake root = world.start(100, 1, 0);
+        assertThrows(NullPointerException.class, () -> ProcessTree.end(null, Optional::empty, world, world.clock, Duration.ZERO, 1));
+        assertThrows(NullPointerException.class, () -> ProcessTree.end(root, null, world, world.clock, Duration.ZERO, 1));
+        assertThrows(NullPointerException.class, () -> ProcessTree.end(root, Optional::empty, null, world.clock, Duration.ZERO, 1));
+        assertThrows(NullPointerException.class, () -> ProcessTree.end(root, Optional::empty, world, null, Duration.ZERO, 1));
+        assertThrows(NullPointerException.class, () -> ProcessTree.end(root, Optional::empty, world, world.clock, null, 1));
+        assertThrows(IllegalArgumentException.class, () -> ProcessTree.end(root, Optional::empty, world, world.clock, Duration.ofMillis(-1), 1));
+        assertThrows(IllegalArgumentException.class, () -> ProcessTree.end(root, Optional::empty, world, world.clock, Duration.ZERO, 0));
     }
 
 }

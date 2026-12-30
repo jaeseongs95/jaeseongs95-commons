@@ -20,7 +20,6 @@ import java.util.List;
 import java.util.Objects;
 
 import lombok.AccessLevel;
-import lombok.NoArgsConstructor;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 
@@ -31,13 +30,17 @@ import org.jspecify.annotations.Nullable;
  * of them. Here the same folder is read the same way on every platform.
  *
  * <p>The events are those of the JDK's walk with links not followed: {@code preVisitDirectory} (after the folder was opened), then its entries, then {@code postVisitDirectory}; a
- * folder that cannot be opened is one {@code visitFileFailed}, with no pre or post visit. An entry whose attributes cannot be read is a {@code visitFileFailed}; a listing that fails
- * halfway ends in {@code postVisitDirectory} with the failure, after the entries that were listed before it. The results {@code SKIP_SUBTREE}, {@code SKIP_SIBLINGS} and
- * {@code TERMINATE} mean what they mean to the JDK's walk. The names of one folder are held in memory together, to be put in order, and the folders on the way down are kept on a stack of the walk's own.
+ * folder that cannot be opened is one {@code visitFileFailed}, with no pre or post visit. Links of either kind (symbolic links, Windows junctions and other reparse points) are visited
+ * as files ({@code visitFile}) and never descended into ({@link PlainFolders#isPlainFolder(BasicFileAttributes)}). An entry whose attributes cannot be read is a {@code visitFileFailed};
+ * a listing that fails halfway ends in {@code postVisitDirectory} with the failure, after the entries that were listed before it. The results {@code SKIP_SUBTREE}, {@code SKIP_SIBLINGS}
+ * and {@code TERMINATE} mean what they mean to the JDK's walk. The names of one folder are held in memory together, to be put in order, and the folders on the way down are kept on a stack
+ * of the walk's own.
  */
-@NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class SortedWalk {
     private static final Comparator<Path> BY_NAME = Comparator.comparing(entry -> String.valueOf(entry.getFileName()));
+
+    private SortedWalk() {
+    }
 
     /** One folder being walked: its entries in order, and how far the walk of them has come. */
     @RequiredArgsConstructor(access = AccessLevel.PRIVATE)
@@ -53,6 +56,8 @@ public final class SortedWalk {
      * Walks the tree at {@code start} (a file or a folder) without following links, and tells {@code visitor} what it meets, the entries of each folder in the order of their names.
      * The walk keeps its own stack of folders, so a tree as deep as the file system allows does not overflow the thread's.
      *
+     * @param start the starting file or directory
+     * @param visitor the file visitor invoked for each entry
      * @throws IOException when the visitor throws it
      */
     public static void walk(Path start, FileVisitor<? super Path> visitor) throws IOException {
@@ -97,7 +102,7 @@ public final class SortedWalk {
         } catch (IOException failure) {
             return visitor.visitFileFailed(entry, failure);
         }
-        if (!attributes.isDirectory()) {
+        if (!PlainFolders.isPlainFolder(attributes)) {
             return visitor.visitFile(entry, attributes);
         }
         DirectoryStream<Path> stream;
@@ -131,7 +136,11 @@ public final class SortedWalk {
         try {
             stream.close();
         } catch (IOException closeFailure) {
-            listingFailure = listingFailure == null ? closeFailure : listingFailure;
+            if (listingFailure == null) {
+                listingFailure = closeFailure;
+            } else {
+                listingFailure.addSuppressed(closeFailure);
+            }
         }
         if (before != FileVisitResult.CONTINUE) {
             return before == FileVisitResult.SKIP_SUBTREE ? FileVisitResult.CONTINUE : before;

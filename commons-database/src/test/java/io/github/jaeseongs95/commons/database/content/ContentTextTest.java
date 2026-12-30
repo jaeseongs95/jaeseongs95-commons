@@ -7,7 +7,10 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
+import java.util.List;
+
 import org.junit.jupiter.api.Test;
+import org.springframework.core.convert.converter.Converter;
 
 import io.github.jaeseongs95.commons.test.database.ReversedContent;
 
@@ -19,7 +22,12 @@ class ContentTextTest {
 
         assertEquals("cba", new ContentText.ToColumn(codec).convert(new ContentText("abc")));
         assertEquals(new ContentText("abc"), new ContentText.FromColumn(codec).convert("cba"));
-        assertEquals(2, ContentText.converters(codec).size());
+        List<Converter<?, ?>> converters = ContentText.converters(codec);
+        assertEquals(2, converters.size());
+        ContentText.ToColumn writer = (ContentText.ToColumn) converters.get(0);
+        ContentText.FromColumn reader = (ContentText.FromColumn) converters.get(1);
+        assertEquals("zyx", writer.convert(new ContentText("xyz")));
+        assertEquals(new ContentText("xyz"), reader.convert("zyx"));
     }
 
     @Test

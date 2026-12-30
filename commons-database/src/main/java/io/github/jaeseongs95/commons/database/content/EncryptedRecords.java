@@ -15,9 +15,10 @@ import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 
-import org.jspecify.annotations.NonNull;
+import org.jspecify.annotations.Nullable;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.jdbc.support.JdbcUtils;
 import org.springframework.stereotype.Component;
@@ -50,7 +51,7 @@ public final class EncryptedRecords {
     private static final String SCOPE_ENTRY = "scope";
     private static final ClassValue<Shape> SHAPES = new ClassValue<>() {
         @Override
-        protected Shape computeValue(@NonNull Class<?> type) {
+        protected Shape computeValue(Class<?> type) {
             return Shape.of(type);
         }
     };
@@ -60,6 +61,8 @@ public final class EncryptedRecords {
     private final ContentColumnCodec content;
 
     /**
+     * Creates a row-record sealing and content-codec helper.
+     *
      * @param sealers the application's {@link SecretSealer}; looked up at the first value, so a context that never stores an encrypted value needs none
      * @param content the application's form of the content columns
      */
@@ -68,12 +71,20 @@ public final class EncryptedRecords {
         this.content = content;
     }
 
-    /** The form of the content columns: a store encodes right before it writes one and decodes right after it reads one. */
+    /**
+     * The form of the content columns: a store encodes right before it writes one and decodes right after it reads one.
+     *
+     * @return the application's {@link ContentColumnCodec}
+     */
     public ContentColumnCodec content() {
         return content;
     }
 
-    /** Works out and keeps the declarations of this class, and refuses a wrong one with an {@link IllegalStateException}. A class that is no record or has no encrypted component is accepted. */
+    /**
+     * Works out and keeps the declarations of this class, and refuses a wrong one with an {@link IllegalStateException}. A class that is no record or has no encrypted component is accepted.
+     *
+     * @param type the row record class to validate and cache
+     */
     public void check(Class<?> type) {
         SHAPES.get(type);
     }
@@ -83,8 +94,15 @@ public final class EncryptedRecords {
         return SHAPES.get(type);
     }
 
-    /** The row as read from the database: its encrypted components opened. A row with none (or no row) is returned as it is. */
-    public <T> T open(T row, Class<T> type) {
+    /**
+     * The row as read from the database: its encrypted components opened. A row with none (or no row) is returned as it is.
+     *
+     * @param <T> the row type
+     * @param row the row read from the database, or {@code null}
+     * @param type the expected class of the row
+     * @return the row with encrypted components opened, or {@code null} when {@code row} is {@code null}
+     */
+    public <T> @Nullable T open(@Nullable T row, Class<T> type) {
         if (row == null) {
             return null;
         }
@@ -92,42 +110,59 @@ public final class EncryptedRecords {
         if (!shape.encrypted()) {
             return row;
         }
-        Object[] values = shape.read(row);
+        @Nullable Object[] values = shape.read(row);
         transform(shape, values, false);
         return type.cast(shape.create(values));
     }
 
-    /** The row with its encrypted components sealed, a {@code null} left {@code null}. */
+    /**
+     * The row with its encrypted components sealed, a {@code null} left {@code null}. A row with no encrypted component is returned as it is.
+     *
+     * @param <T> the row type
+     * @param row the row to seal
+     * @param type the expected class of the row
+     * @return the sealed row, or {@code row} unchanged when it has no encrypted components
+     */
     public <T> T seal(T row, Class<T> type) {
         Shape shape = shape(row.getClass());
-        Object[] values = shape.read(row);
+        if (!shape.encrypted()) {
+            return row;
+        }
+        @Nullable Object[] values = shape.read(row);
         transform(shape, values, true);
         return type.cast(shape.create(values));
     }
 
-    /** The row's columns by name, in the record's order, as they are written: the encrypted components sealed, a {@code null} left {@code null}. */
-    public Map<String, Object> columns(Object row) {
+    /**
+     * The row's columns by name, in the record's order, as they are written: the encrypted components sealed, a {@code null} left {@code null}.
+     *
+     * @param row the record instance to convert into column values
+     * @return ordered map of column names to stored values
+     */
+    public Map<String, @Nullable Object> columns(Object row) {
         Shape shape = shape(row.getClass());
         if (!row.getClass().isRecord()) {
             throw new IllegalArgumentException(row.getClass().getName() + " is not a record: a row is written from a record.");
         }
-        Object[] values = shape.read(row);
+        @Nullable Object[] values = shape.read(row);
         transform(shape, values, true);
-        Map<String, Object> columns = new LinkedHashMap<>();
+        Map<String, @Nullable Object> columns = new LinkedHashMap<>();
         for (Part part : shape.parts()) {
             columns.put(part.column(), values[part.index()]);
         }
         return columns;
     }
 
-    private void transform(Shape shape, Object[] values, boolean sealing) {
+    private void transform(Shape shape, @Nullable Object[] values, boolean sealing) {
         for (Part part : shape.parts()) {
-            if (part.encrypted() == null || values[part.index()] == null) {
+            Encrypted encrypted = part.encrypted();
+            Object raw = values[part.index()];
+            if (encrypted == null || raw == null) {
                 continue;
             }
             SecretName name = new SecretName(boundText(shape, part.nameIndex(), values));
-            Map<String, String> data = data(shape, part, values);
-            String text = (String) values[part.index()];
+            Map<String, String> data = data(shape, part, encrypted, values);
+            String text = (String) raw;
             values[part.index()] = sealing ? seal(text, name, data) : open(text, name, data);
         }
     }
@@ -158,16 +193,16 @@ public final class EncryptedRecords {
         return sealer;
     }
 
-    private static Map<String, String> data(Shape shape, Part part, Object[] values) {
+    private static Map<String, String> data(Shape shape, Part part, Encrypted encrypted, @Nullable Object[] values) {
         Map<String, String> data = new LinkedHashMap<>();
-        data.put(SCOPE_ENTRY, part.encrypted().scope());
+        data.put(SCOPE_ENTRY, encrypted.scope());
         for (int index : part.bindIndexes()) {
             data.put(shape.parts().get(index).name(), boundText(shape, index, values));
         }
         return data;
     }
 
-    private static String boundText(Shape shape, int index, Object[] values) {
+    private static String boundText(Shape shape, int index, @Nullable Object[] values) {
         Object value = values[index];
         if (value == null) {
             throw new IllegalArgumentException("The component " + shape.parts().get(index).name() + " of " + shape.type().getName() + " is null, and an encrypted value is bound to it.");
@@ -176,11 +211,11 @@ public final class EncryptedRecords {
     }
 
     /** One component of a record: its column and accessor and, when encrypted, the declaration with the indexes of the components it is bound to. */
-    record Part(int index, String name, String column, Method accessor, Encrypted encrypted, int nameIndex, List<Integer> bindIndexes) {
+    record Part(int index, String name, String column, Method accessor, @Nullable Encrypted encrypted, int nameIndex, List<Integer> bindIndexes) {
     }
 
     /** What is known of a class: its components in order and the canonical constructor (none for a class that is no record). */
-    record Shape(Class<?> type, List<Part> parts, Constructor<?> constructor, boolean encrypted) {
+    record Shape(Class<?> type, List<Part> parts, @Nullable Constructor<?> constructor, boolean encrypted) {
         static Shape of(Class<?> type) {
             if (!type.isRecord()) {
                 return new Shape(type, List.of(), null, false);
@@ -227,14 +262,12 @@ public final class EncryptedRecords {
             } catch (NoSuchMethodException cause) {
                 throw new IllegalStateException("The record " + type.getName() + " has no canonical constructor.", cause);
             }
-            if (encrypted) {
-                // A record that is not public (as a repository's entity often is) is read and built through reflection; that is allowed here, once, or refused here with
-                // its reason, not at the first row.
-                for (Part part : parts) {
-                    reachable(type, part.accessor());
-                }
-                reachable(type, constructor);
+            // A record that is not public (as a repository's entity often is) is read and built through reflection; that is allowed here, once, or refused here with
+            // its reason, not at the first row.
+            for (Part part : parts) {
+                reachable(type, part.accessor());
             }
+            reachable(type, constructor);
             return new Shape(type, List.copyOf(parts), constructor, encrypted);
         }
 
@@ -261,8 +294,8 @@ public final class EncryptedRecords {
         }
 
         /** The component values of the row, in order. */
-        Object[] read(Object row) {
-            Object[] values = new Object[parts.size()];
+        @Nullable Object[] read(Object row) {
+            @Nullable Object[] values = new @Nullable Object[parts.size()];
             for (Part part : parts) {
                 try {
                     values[part.index()] = part.accessor().invoke(row);
@@ -273,9 +306,9 @@ public final class EncryptedRecords {
             return values;
         }
 
-        Object create(Object[] values) {
+        Object create(@Nullable Object[] values) {
             try {
-                return constructor.newInstance(values);
+                return Objects.requireNonNull(constructor, "constructor").newInstance(values);
             } catch (InstantiationException | IllegalAccessException | InvocationTargetException cause) {
                 throw new IllegalStateException("The record " + type.getName() + " cannot be built.", cause);
             }

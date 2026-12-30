@@ -108,7 +108,7 @@ class HistoryRefusalTest {
     @Test
     void anOutcomeThatIsNotKnownStopsTheRun() throws SQLException {
         assertEquals(1, run(List.of(FIRST)));
-        jdbc.sql("UPDATE app.history SET outcome = 'DONE'").update();
+        jdbc.sql("UPDATE app.history SET outcome = 'DONE' WHERE version = 1").update();
 
         assertEquals(MigrationCode.FAILED, refusal(List.of(FIRST, SECOND)));
         assertEquals(1, madeTables());

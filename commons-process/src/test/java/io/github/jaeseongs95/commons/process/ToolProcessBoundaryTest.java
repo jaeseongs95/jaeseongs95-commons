@@ -13,7 +13,6 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
-import java.util.List;
 import java.util.stream.Stream;
 
 import lombok.AccessLevel;
@@ -67,7 +66,7 @@ class ToolProcessBoundaryTest {
                 ChildJvm.running(OutputRemover.class, "commons.test").arguments(scratchHome.toString()).command(),
                 ToolProcess.Stderr.DISCARD, LONG);
         ToolProcess.RunFailure failure = assertThrows(ToolProcess.RunFailure.class,
-                () -> ToolProcess.run(request, scratchHome, ScratchHomes.PREFIX));
+                () -> ToolProcess.run(request, scratchHome, ScratchHomes.PREFIX, Duration.ofSeconds(10)));
         assertTrue(failure.started(), "process had already started when output disappeared");
         assertEquals("Tool I/O failed after launch", failure.getMessage());
     }

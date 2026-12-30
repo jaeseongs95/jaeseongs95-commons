@@ -4,6 +4,7 @@
 package io.github.jaeseongs95.commons.gradle;
 
 import java.util.ArrayDeque;
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Deque;
 import java.util.HashSet;
@@ -13,13 +14,13 @@ import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.regex.Pattern;
-import org.gradle.work.DisableCachingByDefault;
 import org.gradle.api.DefaultTask;
 import org.gradle.api.GradleException;
 import org.gradle.api.Project;
 import org.gradle.api.artifacts.Configuration;
 import org.gradle.api.artifacts.DependencyConstraint;
 import org.gradle.api.artifacts.ExternalModuleDependency;
+import org.gradle.api.artifacts.VersionConstraint;
 import org.gradle.api.artifacts.component.ModuleComponentSelector;
 import org.gradle.api.artifacts.result.DependencyResult;
 import org.gradle.api.artifacts.result.ResolvedComponentResult;
@@ -31,6 +32,8 @@ import org.gradle.api.provider.ListProperty;
 import org.gradle.api.provider.MapProperty;
 import org.gradle.api.tasks.Input;
 import org.gradle.api.tasks.TaskAction;
+import org.gradle.work.DisableCachingByDefault;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Fails when a module declares a version for a library that a BOM it applies already manages. A Spring Boot release is a curated set of dependency versions (Spring Boot reference, Dependency
@@ -44,11 +47,23 @@ import org.gradle.api.tasks.TaskAction;
 public abstract class CheckManagedVersionsTask extends DefaultTask {
     private static final Pattern CVE_REASON = Pattern.compile("CVE-[0-9]{4}-[0-9]{4,}\\b");
 
-    /** The reason of every dependency and constraint the module declares with a version, by {@code group:name:version}; an empty text when it gives none. */
+    /** Creates the task; instantiated by Gradle. */
+    public CheckManagedVersionsTask() {
+    }
+
+    /**
+     * The reason of every dependency and constraint the module declares with a version, by {@code group:name:version}; an empty text when it gives none.
+     *
+     * @return map property from declared dependency coordinates with version to its stated reason
+     */
     @Input
     public abstract MapProperty<String, String> getDeclared();
 
-    /** The resolved class paths of the module, each by its root. */
+    /**
+     * The resolved class paths of the module, each by its root.
+     *
+     * @return list property of resolved root components for the inspected configurations
+     */
     @Input
     public abstract ListProperty<ResolvedComponentResult> getClassPaths();
 
@@ -60,6 +75,7 @@ public abstract class CheckManagedVersionsTask extends DefaultTask {
         }
     }
 
+    /** Verifies that no declared dependency repeats a BOM-managed version without a CVE reason, failing the build otherwise. */
     @TaskAction
     public void check() {
         List<String> problems = problems(getDeclared().get(), managed(getClassPaths().get()));
@@ -74,22 +90,49 @@ public abstract class CheckManagedVersionsTask extends DefaultTask {
         for (Configuration configuration : configurations) {
             configuration.getDependencies().withType(ExternalModuleDependency.class).forEach(dependency -> {
                 if (!isPlatform(dependency.getAttributes())) {
-                    put(declared, dependency.getGroup(), dependency.getName(), dependency.getVersion(), dependency.getReason());
+                    put(declared, dependency.getGroup(), dependency.getName(), declaredConstraint(dependency.getVersionConstraint(), dependency.getVersion()), dependency.getReason());
                 }
             });
             for (DependencyConstraint constraint : configuration.getDependencyConstraints()) {
                 if (!isPlatform(constraint.getAttributes())) {
-                    put(declared, constraint.getGroup(), constraint.getName(), constraint.getVersion(), constraint.getReason());
+                    put(declared, constraint.getGroup(), constraint.getName(), declaredConstraint(constraint.getVersionConstraint(), constraint.getVersion()), constraint.getReason());
                 }
             }
         }
         return declared;
     }
 
-    private static void put(Map<String, String> declared, String group, String name, String version, String reason) {
+    private static @Nullable String declaredConstraint(VersionConstraint constraint, @Nullable String fallback) {
+        List<String> parts = new ArrayList<>();
+        if (!constraint.getStrictVersion().isEmpty()) {
+            parts.add("strict=" + constraint.getStrictVersion());
+        } else if (!constraint.getRequiredVersion().isEmpty()) {
+            parts.add(constraint.getRequiredVersion());
+        }
+        if (!constraint.getPreferredVersion().isEmpty()) {
+            parts.add("prefer=" + constraint.getPreferredVersion());
+        }
+        if (!constraint.getRejectedVersions().isEmpty()) {
+            parts.add("reject=" + String.join(",", constraint.getRejectedVersions()));
+        }
+        if (!parts.isEmpty()) {
+            return String.join(";", parts);
+        }
+        return fallback;
+    }
+
+    private static void put(Map<String, String> declared, @Nullable String group, String name, @Nullable String version, @Nullable String reason) {
         if (version != null && !version.isEmpty()) {
-            // A version that one configuration gives a reason for and another does not is without one: the empty text sorts first.
-            declared.merge(group + ":" + name + ":" + version, reason == null ? "" : reason, (one, other) -> one.compareTo(other) < 0 ? one : other);
+            String normalized = reason == null ? "" : reason;
+            // A version that any configuration declares without a CVE reason must still be reported as a problem.
+            declared.merge(group + ":" + name + ":" + version, normalized, (one, other) -> {
+                boolean oneCve = CVE_REASON.matcher(one).lookingAt();
+                boolean otherCve = CVE_REASON.matcher(other).lookingAt();
+                if (oneCve != otherCve) {
+                    return oneCve ? other : one;
+                }
+                return one.compareTo(other) < 0 ? one : other;
+            });
         }
     }
 
@@ -119,7 +162,10 @@ public abstract class CheckManagedVersionsTask extends DefaultTask {
     static List<String> problems(Map<String, String> declared, Set<String> managed) {
         Set<String> problems = new TreeSet<>();
         declared.forEach((library, reason) -> {
-            if (managed.contains(library.substring(0, library.lastIndexOf(':'))) && !CVE_REASON.matcher(reason).lookingAt()) {
+            int firstColon = library.indexOf(':');
+            int secondColon = firstColon < 0 ? -1 : library.indexOf(':', firstColon + 1);
+            String coordinates = secondColon < 0 ? library : library.substring(0, secondColon);
+            if (managed.contains(coordinates) && !CVE_REASON.matcher(reason).lookingAt()) {
                 problems.add(library);
             }
         });

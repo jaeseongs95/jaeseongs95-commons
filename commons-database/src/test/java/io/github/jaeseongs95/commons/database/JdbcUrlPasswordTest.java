@@ -19,11 +19,15 @@ import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.NullAndEmptySource;
 import org.junit.jupiter.params.provider.ValueSource;
 
+import io.github.jaeseongs95.commons.test.VeridgerCase;
+import io.github.jaeseongs95.commons.test.VeridgerKind;
+
 /**
  * The one judgment of a password in a JDBC URL, against the form each product the {@link DatabaseProduct} list names documents for it. The documents are PostgreSQL
  * pgjdbc "Connection Parameters", MySQL Connector/J and MariaDB Connector/J "Connection URL", Microsoft JDBC "Building the connection URL", Oracle JDBC "Database URLs and
  * Database Specifiers", Db2 "IBM Data Server Driver for JDBC URL syntax" and H2 "Database URL Overview". Every product has a URL that carries one and a URL that does not.
  */
+@VeridgerKind("UNIT")
 class JdbcUrlPasswordTest {
     private static final Map<DatabaseProduct,List<String>> CARRYING = new EnumMap<>(DatabaseProduct.class);
     private static final Map<DatabaseProduct,List<String>> CLEAN = new EnumMap<>(DatabaseProduct.class);
@@ -36,7 +40,8 @@ class JdbcUrlPasswordTest {
                 "jdbc:postgresql://127.0.0.1:5432/app", "jdbc:postgresql://[::1]:5432/app?x=a@b", "jdbc:postgresql://h/app?user=u&sslmode=verify-full&sslrootcert=/etc/app/root.crt",
                 "jdbc:postgresql://h/passwords", "jdbc:postgresql://h/app?ApplicationName=password-check", "jdbc:postgresql://h/app?passwordless=true"));
         CARRYING.put(DatabaseProduct.MYSQL, List.of(
-                "jdbc:mysql://h:3306/db?user=u&password=secret", "jdbc:mysql://u:secret@h:3306/db", "jdbc:mysql://h/db?user=u&Password=secret"));
+                "jdbc:mysql://h:3306/db?user=u&password=secret", "jdbc:mysql://u:secret@h:3306/db", "jdbc:mysql://h/db?user=u&Password=secret",
+                "jdbc:mysql://h:3306/db?password1=secret", "jdbc:mysql://h:3306/db?password2=secret", "jdbc:mysql://h:3306/db?password3=secret"));
         CLEAN.put(DatabaseProduct.MYSQL, List.of("jdbc:mysql://h:3306/app?sslMode=VERIFY_IDENTITY", "jdbc:mysql://h/app?user=u"));
         CARRYING.put(DatabaseProduct.MARIADB, List.of(
                 "jdbc:mariadb://h:3306/db?user=u&password=secret", "jdbc:mariadb://u:secret@h:3306/db", "jdbc:mariadb://h/db?user=u&pwd=secret"));
@@ -48,6 +53,9 @@ class JdbcUrlPasswordTest {
         CARRYING.put(DatabaseProduct.ORACLE, List.of(
                 "jdbc:oracle:thin:scott/tiger@//h:1521/svc", "jdbc:oracle:thin:scott/tiger@h:1521:sid", "jdbc:oracle:oci:scott/tiger@db",
                 "jdbc:oracle:thin:@//h:1521/svc?password=secret",
+                "jdbc:oracle:thin:@//h:1521/svc?newPassword=secret",
+                "jdbc:oracle:thin:@//h:1521/svc?oracle.net.radius_password=secret",
+                "jdbc:oracle:thin:@//h:1521/svc?clientSecret=secret",
                 "jdbc:oracle:thin:@(DESCRIPTION=(ADDRESS=(PROTOCOL=tcp)(HOST=h)(PORT=1521))(CONNECT_DATA=(SERVICE_NAME=svc)))?oracle.jdbc.password=secret"));
         CLEAN.put(DatabaseProduct.ORACLE, List.of(
                 "jdbc:oracle:thin:@//h:1521/svc", "jdbc:oracle:thin:@h:1521:sid", "jdbc:oracle:thin:/@//h:1521/svc",
@@ -125,5 +133,27 @@ class JdbcUrlPasswordTest {
     @ValueSource(strings = {"%ZZ=1", "%0G=1", "%G0=1", "%", "%7"})
     void anUnfinishedPercentEncodingIsNoPassword(String unfinished) {
         assertFalse(JdbcUrlPassword.carriedBy("jdbc:postgresql://127.0.0.1:5432/db?" + unfinished));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "jdbc:sqlserver://host:1433;databaseName=db;user=a@b.com",
+            "jdbc:postgresql://host:5432?applicationName=a@b.com",
+            "jdbc:postgresql://host:5432#user:a@b",
+            "jdbc:h2:file:///C:/dir:1/file@2",
+            "jdbc:postgresql://host/db//a:b@c",
+            "jdbc:postgresql://127.0.0.1:5432/db?note=\uD83D\uDE00%20ok"})
+    void authorityBoundariesAndSurrogatePairsWithoutPasswordAreClean(String url) {
+        assertFalse(JdbcUrlPassword.carriedBy(url));
+    }
+
+    @ParameterizedTest
+    @VeridgerCase("CF-TC-UNIT-0014")
+    @ValueSource(strings = {
+            "jdbc:oracle:thin:scott/my pass@//host:1521/svc",
+            "jdbc:oracle:thin:\"user:name\"/secret@//host:1521/svc",
+            "jdbc:postgresql://127.0.0.1:5432/db?note=\uD83D\uDE00%20&%70assword=secret"})
+    void oracleSpacePasswordQuotedUsernameAndSurrogatePairsWithPasswordAreDetected(String url) {
+        assertTrue(JdbcUrlPassword.carriedBy(url));
     }
 }

@@ -15,8 +15,6 @@ import javax.security.auth.Destroyable;
 import com.fasterxml.jackson.annotation.JsonCreator;
 import com.fasterxml.jackson.annotation.JsonValue;
 import org.jspecify.annotations.Nullable;
-import lombok.AccessLevel;
-import lombok.RequiredArgsConstructor;
 
 /**
  * A secret (a password, a token, an API key, a signing key, a pepper) that does not appear when it is printed, logged, put in an exception message or written as JSON: {@link #toString()}
@@ -31,13 +29,23 @@ import lombok.RequiredArgsConstructor;
  *
  * <p>The bytes are held as bytes, so that a key that is no text (a pepper, a data key) is a secret too, and two secrets are compared in constant time ({@link MessageDigest#isEqual}).
  */
-@RequiredArgsConstructor(access = AccessLevel.PRIVATE)
 public final class SecretValue implements Destroyable {
 
     private final byte[] bytes;
     private volatile boolean destroyed;
 
-    /** A secret of the text (kept as its UTF-8 bytes), which is not empty. */
+    private SecretValue(byte[] bytes) {
+        this.bytes = bytes;
+    }
+
+    /**
+     * Wraps non-empty text as a secret stored in UTF-8 bytes.
+     *
+     * @param text the secret characters
+     * @return a new {@code SecretValue} holding the UTF-8 encoding of {@code text}
+     * @throws NullPointerException when {@code text} is {@code null}
+     * @throws IllegalArgumentException when {@code text} is empty
+     */
     public static SecretValue of(CharSequence text) {
         Objects.requireNonNull(text, "text");
         if (text.isEmpty()) {
@@ -50,7 +58,14 @@ public final class SecretValue implements Destroyable {
         return new SecretValue(copy);
     }
 
-    /** A secret of a copy of the bytes, which are not empty. The caller clears its own array. */
+    /**
+     * Wraps a defensive copy of non-empty bytes as a secret; the caller clears its own array.
+     *
+     * @param value the secret bytes
+     * @return a new {@code SecretValue} holding a copy of {@code value}
+     * @throws NullPointerException when {@code value} is {@code null}
+     * @throws IllegalArgumentException when {@code value} is empty
+     */
     public static SecretValue ofBytes(byte[] value) {
         Objects.requireNonNull(value, "value");
         if (value.length == 0) {
@@ -64,6 +79,10 @@ public final class SecretValue implements Destroyable {
      * is not refused here: what a person typed is checked where the request is validated (a constraint of at least one character), so that an empty one is a violation of
      * the field that names it and not a failure of reading the body. A value made any other way ({@link #of}, {@link #ofBytes}) is never empty, and a caller that takes a value from this
      * method hands it to that check before it uses it.
+     *
+     * @param text the JSON string value
+     * @return a {@code SecretValue} holding the UTF-8 encoding of {@code text}, possibly empty
+     * @throws NullPointerException when {@code text} is {@code null}
      */
     @JsonCreator(mode = JsonCreator.Mode.DELEGATING)
     public static SecretValue fromJson(String text) {
@@ -92,7 +111,12 @@ public final class SecretValue implements Destroyable {
         }
     }
 
-    /** A copy of the characters (the bytes read as UTF-8); the caller clears it when it is done. */
+    /**
+     * Returns a copy of the characters decoded as UTF-8; the caller clears it with {@link #clear(char[])} when done.
+     *
+     * @return a newly allocated character array containing the secret
+     * @throws IllegalStateException when this secret has been destroyed
+     */
     public synchronized char[] reveal() {
         requireLive();
         CharBuffer decoded = StandardCharsets.UTF_8.decode(ByteBuffer.wrap(bytes));
@@ -102,23 +126,40 @@ public final class SecretValue implements Destroyable {
         return copy;
     }
 
-    /** A copy of the bytes; the caller clears it when it is done. */
+    /**
+     * Returns a copy of the underlying bytes; the caller clears it with {@link #clear(byte[])} when done.
+     *
+     * @return a newly allocated byte array containing the secret
+     * @throws IllegalStateException when this secret has been destroyed
+     */
     public synchronized byte[] revealBytes() {
         requireLive();
         return bytes.clone();
     }
 
-    /** The number of bytes. */
+    /**
+     * Returns the number of bytes held by this secret.
+     *
+     * @return the byte length
+     */
     public int length() {
         return bytes.length;
     }
 
-    /** Overwrites a copy that {@link #reveal()} gave. */
+    /**
+     * Overwrites a copy that {@link #reveal()} gave.
+     *
+     * @param copy the character array to zero out
+     */
     public static void clear(char[] copy) {
         Arrays.fill(copy, '\0');
     }
 
-    /** Overwrites a copy that {@link #revealBytes()} gave. */
+    /**
+     * Overwrites a copy that {@link #revealBytes()} gave.
+     *
+     * @param copy the byte array to zero out
+     */
     public static void clear(byte[] copy) {
         Arrays.fill(copy, (byte) 0);
     }

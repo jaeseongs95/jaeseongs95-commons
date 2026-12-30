@@ -8,9 +8,6 @@ import java.nio.channels.FileChannel;
 import java.nio.channels.FileLock;
 import java.nio.channels.OverlappingFileLockException;
 
-import lombok.AccessLevel;
-import lombok.NoArgsConstructor;
-import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -18,10 +15,16 @@ import org.jspecify.annotations.Nullable;
  * made the same here. A lock that another process holds is answered by {@code null}; a lock that another channel of this JVM holds is answered by an
  * {@link OverlappingFileLockException}. Both mean that someone else holds it, so both are answered by {@code null}: a caller that waits, refuses or goes on has one question to ask.
  */
-@Slf4j
-@NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class FileLocks {
+    private static final System.Logger LOG = System.getLogger(FileLocks.class.getName());
+
+    private FileLocks() {
+    }
+
     /**
+     * Attempts to acquire an exclusive lock on the whole file without blocking.
+     *
+     * @param channel the open file channel to lock
      * @return the lock of the whole file, or {@code null} when another process or another channel of this JVM holds it
      * @throws IOException when the lock cannot be tried (the channel is closed, the file system has no lock)
      */
@@ -29,7 +32,7 @@ public final class FileLocks {
         try {
             return channel.tryLock();
         } catch (OverlappingFileLockException heldInThisJvm) {
-            LOG.debug("The lock is held by another channel of this JVM", heldInThisJvm);
+            LOG.log(System.Logger.Level.DEBUG, "The lock is held by another channel of this JVM", heldInThisJvm);
             return null;
         }
     }

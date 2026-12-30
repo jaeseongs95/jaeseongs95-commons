@@ -44,7 +44,13 @@ public final class CatalogPattern {
         this.indexed = indexed;
     }
 
-    /** @throws IllegalArgumentException when the pattern is not one {@code MessageFormat} reads, or has an argument form other than {@code {name}} and {@code {name,number}} */
+    /**
+     * Parses a named-argument catalog pattern.
+     *
+     * @param pattern the raw pattern text
+     * @return the parsed pattern
+     * @throws IllegalArgumentException when the pattern is not one {@code MessageFormat} reads, or has an argument form other than {@code {name}} and {@code {name,number}}
+     */
     public static CatalogPattern parse(String pattern) {
         List<String> names = new ArrayList<>();
         Set<String> numeric = new LinkedHashSet<>();
@@ -102,7 +108,11 @@ public final class CatalogPattern {
         return new IllegalArgumentException("Only {name} and {name,number} are read, not {" + argument + "}: " + pattern);
     }
 
-    /** The names written with the {@code number} format. */
+    /**
+     * The names written with the {@code number} format.
+     *
+     * @return unmodifiable set of numeric placeholder names
+     */
     public Set<String> numericNames() {
         return numeric;
     }

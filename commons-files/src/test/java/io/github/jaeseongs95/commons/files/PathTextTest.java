@@ -5,10 +5,12 @@ package io.github.jaeseongs95.commons.files;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Optional;
 
 import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.Test;
@@ -92,6 +94,70 @@ class PathTextTest {
         assertTrue(PathText.overlaps("src", "src/main"));
         assertFalse(PathText.overlaps("src", "srcx"));
         assertFalse(PathText.overlaps("src/a", "src/b"));
+    }
+
+    @Test
+    void overlapsHandlesRootAndSpecialPathBoundaries() {
+        assertTrue(PathText.overlaps(".", "."));
+        assertTrue(PathText.overlaps(".", "src"));
+        assertTrue(PathText.overlaps("src/main", "."));
+        assertTrue(PathText.overlaps(".", "..hidden"));
+        assertFalse(PathText.overlaps(".", ".."));
+        assertFalse(PathText.overlaps(".", "../a"));
+        assertFalse(PathText.overlaps(".", ""));
+        assertFalse(PathText.overlaps(".", "/"));
+        assertFalse(PathText.overlaps(".", "/a"));
+        assertFalse(PathText.overlaps(".", "C:/"));
+        assertFalse(PathText.overlaps(".", "C:/a"));
+        assertFalse(PathText.overlaps(".", "C:"));
+        assertFalse(PathText.overlaps(".", "//server/share"));
+
+        assertTrue(PathText.overlaps("/", "/"));
+        assertTrue(PathText.overlaps("/", "/a"));
+        assertTrue(PathText.overlaps("/a/b", "/"));
+        assertFalse(PathText.overlaps("/", "//server/share"));
+        assertFalse(PathText.overlaps("/", "//server/share/"));
+        assertFalse(PathText.overlaps("/", "a"));
+        assertFalse(PathText.overlaps("/", ""));
+
+        assertTrue(PathText.overlaps("C:/", "C:/"));
+        assertTrue(PathText.overlaps("C:/", "C:/work"));
+        assertTrue(PathText.overlaps("C:/work/a", "C:/"));
+        assertFalse(PathText.overlaps("C:/", "D:/work"));
+        assertFalse(PathText.overlaps("C:/", "C:"));
+        assertFalse(PathText.overlaps("C:", "C:/"));
+        assertFalse(PathText.overlaps("C:", "C:/work"));
+        assertTrue(PathText.overlaps("C:", "C:"));
+
+        assertTrue(PathText.overlaps("//server/share/", "//server/share/file.txt"));
+        assertTrue(PathText.overlaps("//server/share/file.txt", "//server/share/"));
+        assertTrue(PathText.overlaps("//server/share/", "//server/share"));
+        assertTrue(PathText.overlaps("//server/share", "//server/share/file.txt"));
+        assertFalse(PathText.overlaps("//server/share/", "//server/share2/file.txt"));
+        assertFalse(PathText.overlaps("//server/share", "//server/share2"));
+
+        assertTrue(PathText.overlaps("", ""));
+        assertFalse(PathText.overlaps("", "a"));
+        assertFalse(PathText.overlaps("", "/a"));
+        assertTrue(PathText.overlaps("..", "../a"));
+        assertFalse(PathText.overlaps("..", "..a"));
+
+        assertThrows(NullPointerException.class, () -> PathText.overlaps(null, "a"));
+        assertThrows(NullPointerException.class, () -> PathText.overlaps("a", null));
+    }
+
+    @Test
+    void aboveAndAncestorsExtractParentPrefixes() {
+        assertEquals(Optional.of("a/b"), PathText.above("a/b/c"));
+        assertEquals(Optional.of("a"), PathText.above("a/b"));
+        assertEquals(Optional.of(""), PathText.above("/a"));
+        assertEquals(Optional.empty(), PathText.above("a"));
+        assertEquals(Optional.empty(), PathText.above(""));
+
+        assertEquals(List.of("a", "a/b"), PathText.ancestors("a/b/c"));
+        assertEquals(List.of("a"), PathText.ancestors("a/b"));
+        assertEquals(List.of(), PathText.ancestors("a"));
+        assertEquals(List.of(), PathText.ancestors(""));
     }
 
     @Test

@@ -5,34 +5,53 @@ package io.github.jaeseongs95.commons.spring.message;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.math.BigDecimal;
+import java.math.BigInteger;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.HashMap;
 import java.util.Locale;
 import java.util.Map;
+import java.util.UUID;
 
 import org.jspecify.annotations.NullMarked;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.context.NoSuchMessageException;
 import org.springframework.context.support.DefaultMessageSourceResolvable;
-import org.springframework.core.io.ByteArrayResource;
-import org.springframework.core.io.Resource;
 import org.springframework.core.io.support.PathMatchingResourcePatternResolver;
 
 import tools.jackson.databind.json.JsonMapper;
 
+import io.github.jaeseongs95.commons.test.VeridgerCase;
+import io.github.jaeseongs95.commons.test.VeridgerKind;
+
 @NullMarked
+@VeridgerKind("UNIT")
 class CatalogMessageSourceContractTest {
+    @TempDir
+    Path tempDir;
+
     private CatalogMessageSource source(String english, @Nullable String korean) {
-        var resolver = new PathMatchingResourcePatternResolver() {
-            @Override public Resource[] getResources(String location) {
-                String value = location.contains("/en/") ? english : location.contains("/ko/") ? korean : null;
-                return value == null ? new Resource[0] : new Resource[] {new ByteArrayResource(value.getBytes(StandardCharsets.UTF_8))};
+        try {
+            Path root = tempDir.resolve(UUID.randomUUID().toString());
+            Files.createDirectories(root.resolve("en"));
+            Files.writeString(root.resolve("en/messages.json"), english, StandardCharsets.UTF_8);
+            if (korean != null) {
+                Files.createDirectories(root.resolve("ko"));
+                Files.writeString(root.resolve("ko/messages.json"), korean, StandardCharsets.UTF_8);
             }
-        };
-        return new CatalogMessageSource(resolver, JsonMapper.builder().build(), "classpath*:locales", _ -> false);
+            return new CatalogMessageSource(new PathMatchingResourcePatternResolver(), JsonMapper.builder().build(),
+                    root.toUri().toString(), _ -> false);
+        } catch (IOException cause) {
+            throw new UncheckedIOException(cause);
+        }
     }
 
     private static void assertRefusesAnEntry(Map<String, String> patterns) {
@@ -85,8 +104,31 @@ class CatalogMessageSourceContractTest {
         assertEquals("changed (one before).", said(catalog, "earlier", 1));
         assertEquals("changed (one before).", said(catalog, "earlier", 1L));
         assertEquals("changed (one before).", said(catalog, "earlier", 1.0), "one, however the number is held");
+        assertEquals("changed (one before).", said(catalog, "earlier", 1.0f));
+        assertEquals("changed (one before).", said(catalog, "earlier", new BigDecimal("1.00")));
+        assertEquals("changed.", said(catalog, "earlier", new BigDecimal("0.00")));
+        assertEquals("changed.", said(catalog, "earlier", -0.0));
+        assertEquals("changed.", said(catalog, "earlier", -0.0f));
         assertEquals("changed (2 before).", said(catalog, "earlier", 2));
         assertEquals("changed (1,234 before).", said(catalog, "earlier", 1234));
+    }
+
+    @Test
+    @VeridgerCase("CF-TC-UNIT-0024")
+    void nonFiniteFloatsAndDoublesSelectOtherWithoutThrowing() {
+        String catalog = "{\"said\":\"{n}\",\"said#n=0\":\"zero\",\"said#n=other\":\"other\"}";
+        assertEquals("other", said(catalog, "n", Double.NaN));
+        assertEquals("other", said(catalog, "n", Double.POSITIVE_INFINITY));
+        assertEquals("other", said(catalog, "n", Double.NEGATIVE_INFINITY));
+        assertEquals("other", said(catalog, "n", Float.NaN));
+        assertEquals("other", said(catalog, "n", Float.POSITIVE_INFINITY));
+        assertEquals("other", said(catalog, "n", Float.NEGATIVE_INFINITY));
+        assertEquals("other", said(catalog, "n", new BigDecimal("1E+100000000")));
+        assertEquals("other", said(catalog, "n", new BigDecimal("1E-100000000")));
+        assertEquals("other", said(catalog, "n", new BigDecimal("100E+2147483647")));
+        assertEquals("other", said(catalog, "n", new BigDecimal("-100E+2147483647")));
+        assertEquals("other", said(catalog, "n", new BigDecimal(BigInteger.TEN, Integer.MIN_VALUE)));
+        assertEquals("other", said(catalog, "n", new BigDecimal("100E-2147483647")));
     }
 
     @Test void aChoiceIsMadeByTheValueAndIsOtherForTheRest() {
@@ -102,6 +144,9 @@ class CatalogMessageSourceContractTest {
         var source = source("{\"text\":\"Hello {name}\",\"number\":\"{count,number} files\"}", null);
         assertEquals("Hello {name}", source.getMessage("text", new Object[] {Map.of()}, Locale.ENGLISH));
         assertThrows(IllegalArgumentException.class, () -> source.getMessage("number", new Object[] {Map.of()}, Locale.ENGLISH));
+        Map<String, @Nullable Object> nullCount = new HashMap<>();
+        nullCount.put("count", null);
+        assertThrows(IllegalArgumentException.class, () -> source.getMessage("number", new Object[] {nullCount}, Locale.ENGLISH));
     }
 
     @Test void aQuotedBraceIsABraceAndADoubledApostropheIsOne() {

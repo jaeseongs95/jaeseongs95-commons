@@ -6,6 +6,7 @@ package io.github.jaeseongs95.commons.base;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
@@ -61,6 +62,7 @@ class FrozenValuesTest {
         given.put("direct", container);
         given.put("nested", new ArrayList<>(List.of(container)));
         Map<String, Object> read = FrozenValues.freezeMap(given);
+        assertNotNull(read);
         change.run();
         given.put("injected", true);
 
@@ -80,6 +82,7 @@ class FrozenValuesTest {
         given.put("second", null);
         given.put("first", new LinkedHashSet<>(List.of("b", "a")));
         Map<String, Object> read = FrozenValues.freezeMap(given);
+        assertNotNull(read);
         assertEquals(List.of("second", "first"), List.copyOf(read.keySet()));
         assertNull(read.get("second"));
         assertArrayEquals(new Object[] {"b", "a"}, assertInstanceOf(Set.class, read.get("first")).toArray());
@@ -97,6 +100,7 @@ class FrozenValuesTest {
         dag.put("left", shared);
         dag.put("right", shared);
         Map<String, Object> frozenDag = FrozenValues.freezeMap(dag);
+        assertNotNull(frozenDag);
         shared.add("mutated");
         assertEquals(List.of("value"), frozenDag.get("left"));
         assertEquals(List.of("value"), frozenDag.get("right"));

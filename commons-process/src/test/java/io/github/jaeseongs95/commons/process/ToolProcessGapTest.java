@@ -14,7 +14,6 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
 
@@ -76,13 +75,13 @@ public class ToolProcessGapTest {
     }
 
     private static ToolProcess.Outcome run(ToolProcess.Request request, Path home) throws IOException, InterruptedException {
-        return ToolProcess.run(request, home, ScratchHomes.PREFIX);
+        return ToolProcess.run(request, home, ScratchHomes.PREFIX, Duration.ofSeconds(10));
     }
 
     @Test
     void stdioCloseWhileInterruptedKillsProcessAndPreservesInterruptFlag() throws Exception {
         Path pidFile = temporary.resolve("stdio-interrupt.pid");
-        ToolProcess.Stdio stdio = ToolProcess.startStdio(javaCommand(ToolProcessProbe.class, "sleep", pidFile.toString()), temporary, System.getenv());
+        ToolProcess.Stdio stdio = ToolProcess.startStdio(javaCommand(ToolProcessProbe.class, "sleep", pidFile.toString()), temporary, System.getenv(), Duration.ofSeconds(10));
         ProcessHandle child = ProcessHandle.of(Long.parseLong(Awaiting.textOf(pidFile, LONG))).orElseThrow();
         try {
             Thread.currentThread().interrupt();
@@ -110,7 +109,8 @@ public class ToolProcessGapTest {
                 .withInput("keep-open".getBytes(StandardCharsets.UTF_8));
         try {
             ToolProcess.Finished done = assertInstanceOf(ToolProcess.Finished.class, run(request, scratchHome));
-            assertEquals(0, done.exitCode(), () -> new String(done.output(), StandardCharsets.UTF_8));
+            byte[] output = done.output();
+            assertEquals(0, done.exitCode(), () -> new String(output, StandardCharsets.UTF_8));
             boolean posix = java.nio.file.FileSystems.getDefault().supportedFileAttributeViews().contains("posix");
             if (!posix) {
                 // Windows does not delete a file another process holds open: the run left the scratch files the grandchild holds for later instead of failing.

@@ -55,13 +55,14 @@ class ProcessWatchNotAChildTest {
         assertFalse(ProcessHandle.current().children().anyMatch(child -> child.pid() == handle.pid()), "the sleeper is no child of this JVM");
 
         CountDownLatch woken = new CountDownLatch(1);
-        ProcessWatch watch = ProcessWatch.bind(sleeper, Instant.now().toEpochMilli() + 60_000, woken::countDown);
-        // the start this JVM reads and the start the other JVM read are one birth, as a restored session asks
-        assertTrue(watch.sameBirth(storedByAnotherJvm), watch.startToken() + " and " + storedByAnotherJvm);
-        assertEquals(Optional.empty(), watch.endReason());
+        try (ProcessWatch watch = ProcessWatch.bind(sleeper, Instant.now().toEpochMilli() + 60_000, woken::countDown)) {
+            // the start this JVM reads and the start the other JVM read are one birth, as a restored session asks
+            assertTrue(watch.sameBirth(storedByAnotherJvm), watch.startToken() + " and " + storedByAnotherJvm);
+            assertEquals(Optional.empty(), watch.endReason());
 
-        handle.destroyForcibly();
-        assertTrue(woken.await(WAIT.toSeconds(), TimeUnit.SECONDS), "the end of a process that is no child is seen");
-        assertEquals(Optional.of(ProcessWatch.PROCESS_ENDED), watch.endReason());
+            handle.destroyForcibly();
+            assertTrue(woken.await(WAIT.toSeconds(), TimeUnit.SECONDS), "the end of a process that is no child is seen");
+            assertEquals(Optional.of(ProcessWatch.EndReason.PROCESS_ENDED), watch.endReason());
+        }
     }
 }

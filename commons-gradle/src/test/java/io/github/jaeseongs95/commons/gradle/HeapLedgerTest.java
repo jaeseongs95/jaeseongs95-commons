@@ -63,11 +63,21 @@ class HeapLedgerTest {
     @TempDir
     Path folder;
 
+    private final Object signal = new Object();
     private final List<String> messages = new CopyOnWriteArrayList<>();
     private final List<Process> children = new CopyOnWriteArrayList<>();
 
+    private void notifySignal() {
+        synchronized (signal) {
+            signal.notifyAll();
+        }
+    }
+
     private HeapLedger ledger(Duration wait) {
-        return new HeapLedger(folder, LIMIT_MIB, wait, Duration.ofMillis(50), messages::add);
+        return new HeapLedger(folder, LIMIT_MIB, wait, Duration.ofMillis(50), message -> {
+            messages.add(message);
+            notifySignal();
+        });
     }
 
     /**
@@ -102,13 +112,15 @@ class HeapLedgerTest {
     }
 
     private <T> CompletableFuture<T> async(Ask<T> ask) {
-        return CompletableFuture.supplyAsync(() -> {
+        CompletableFuture<T> future = CompletableFuture.supplyAsync(() -> {
             try {
                 return ask.get();
             } catch (InterruptedException e) {
                 throw new IllegalStateException(e);
             }
         }, requests);
+        future.whenComplete((_, _) -> notifySignal());
+        return future;
     }
 
     /**
@@ -182,7 +194,7 @@ class HeapLedgerTest {
     void aDeadHeadOfTheQueueIsSkipped() throws Exception {
         HeapLedger ledger = ledger(Duration.ofSeconds(60));
         HeapLedger.BuildReservation holder = request(ledger, "holder", 512);
-        External head = new External(2048, 1792, "head");
+        External head = new External(1792, "head");
         waitUntil(() -> head.saw("WAITING"), 60);
         CompletableFuture<HeapLedger.BuildReservation> small = async(() -> request(ledger, "small", 512));
         // 1536 are free and the small request needs 512: its refusal on the first try is the live head of the queue being older, observed.
@@ -210,11 +222,19 @@ class HeapLedgerTest {
         HeapLedger ledger = ledger(Duration.ofSeconds(30));
         try (HeapLedger.BuildReservation holder = request(ledger, "holder", 1800)) {
             assertNotNull(holder);
-            Future<HeapLedger.BuildReservation> interrupted = requests.submit(() -> request(ledger, "interrupted", 600));
+            CountDownLatch exited = new CountDownLatch(1);
+            Future<HeapLedger.BuildReservation> interrupted = requests.submit(() -> {
+                try {
+                    return request(ledger, "interrupted", 600);
+                } finally {
+                    exited.countDown();
+                }
+            });
             waitUntil(() -> waited("interrupted"), 10);
             assertEquals(1, ticketFiles(), "a waiter holds one ticket");
             assertTrue(interrupted.cancel(true));
-            waitUntil(() -> ticketFiles() == 0, 10);
+            assertTrue(exited.await(10, TimeUnit.SECONDS), "the interrupted waiter did not exit in time");
+            assertEquals(0, ticketFiles(), "the interrupted waiter left its ticket");
         }
         assertNextIsAdmitted();
     }
@@ -312,7 +332,7 @@ class HeapLedgerTest {
 
     @Test
     void aReservationOfAnotherLiveProcessIsCountedUntilItEnds() throws Exception {
-        External holder = new External(2048, 512, "old-build");
+        External holder = new External(512, "old-build");
         waitUntil(() -> holder.saw("ADMITTED"), 60);
         IllegalStateException failure = assertThrows(IllegalStateException.class, () -> request(ledger(Duration.ofMillis(300)), "new", 1600).close());
         assertTrue(failure.getMessage().contains("old-build daemon 512 MiB") && failure.getMessage().contains("new daemon waited") && failure.getMessage().contains("1600 MiB"),
@@ -439,7 +459,7 @@ class HeapLedgerTest {
             try (AutoCloseable _ = registerBuild(newLedger(first, Duration.ofSeconds(30)), "held", 1536L)) {
                 registerBuild(newLedger(second, Duration.ofSeconds(30)), "scanner", 100L).close();
 
-                other = new External(2048, 1024, "other");
+                other = new External(1024, "other");
                 waitUntil(() -> other.saw("WAITING") || other.saw("ADMITTED"), 60);
                 assertFalse(other.saw("ADMITTED"), "another process was admitted while the reservation of the first class loader was still held: its lock was lost");
             }
@@ -463,11 +483,11 @@ class HeapLedgerTest {
 
     @Test
     void processesAreAdmittedInTheOrderTheyAskedAsTheOnesBeforeThemEnd() throws Exception {
-        External first = new External(2048, 1536, "first");
+        External first = new External(1536, "first");
         waitUntil(() -> first.saw("ADMITTED"), 60);
-        External second = new External(2048, 1536, "second");
+        External second = new External(1536, "second");
         waitUntil(() -> second.saw("WAITING"), 60);
-        External third = new External(2048, 1536, "third");
+        External third = new External(1536, "third");
         waitUntil(() -> third.saw("WAITING"), 60);
         assertFalse(second.saw("ADMITTED"), "the first holds 1536 of 2048");
 
@@ -508,18 +528,20 @@ class HeapLedgerTest {
         final Process process;
         final List<String> lines = new CopyOnWriteArrayList<>();
 
-        External(long limit, long mib, String name) throws IOException {
+        External(long mib, String name) throws IOException {
             process = new ProcessBuilder(javaProgram().toString(), "-Xmx16m", "-cp", classpath(), Requester.class.getName(),
-                    folder.toString(), Long.toString(limit), Long.toString(mib), name).redirectErrorStream(true).start();
+                    folder.toString(), Long.toString(LIMIT_MIB), Long.toString(mib), name).redirectErrorStream(true).start();
             children.add(process);
             Thread reader = new Thread(() -> {
                 try (BufferedReader in = new BufferedReader(new InputStreamReader(process.getInputStream(), StandardCharsets.UTF_8))) {
                     String line;
                     while ((line = in.readLine()) != null) {
                         lines.add(line.startsWith("ADMITTED") ? "ADMITTED" : line);
+                        notifySignal();
                     }
                 } catch (IOException e) {
                     lines.add("READ-FAILED " + e);
+                    notifySignal();
                 }
             });
             reader.setDaemon(true);
@@ -577,14 +599,19 @@ class HeapLedgerTest {
         return count(".lock") - 1; // ledger.lock is the global lock file, which stays
     }
 
-    /** Asks on the thread of the test, so a condition that cannot be read ends the case with its own failure. */
-    private static void waitUntil(BooleanSupplier condition, int seconds) throws InterruptedException {
+    /** Waits on the test's signal monitor until {@code condition} holds or the deadline expires. */
+    private void waitUntil(BooleanSupplier condition, int seconds) throws InterruptedException {
         long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(seconds);
-        while (!condition.getAsBoolean()) {
-            if (System.nanoTime() - deadline >= 0) {
-                throw new AssertionError("the condition was not met in time");
+        synchronized (signal) {
+            while (!condition.getAsBoolean()) {
+                long remainingNanos = deadline - System.nanoTime();
+                if (remainingNanos <= 0L) {
+                    throw new AssertionError("the condition was not met in time");
+                }
+                long millis = TimeUnit.NANOSECONDS.toMillis(remainingNanos);
+                int nanos = (int) (remainingNanos - TimeUnit.MILLISECONDS.toNanos(millis));
+                signal.wait(millis, nanos);
             }
-            TimeUnit.MILLISECONDS.sleep(20);
         }
     }
 }

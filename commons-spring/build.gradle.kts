@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright (C) 2026 Jaeseong Song
+
 plugins {
     id("io.github.jaeseongs95.commons.library")
 }
@@ -21,5 +24,6 @@ dependencies {
     testImplementation(project(":commons-test"))
     testImplementation("org.springframework:spring-test")
     testImplementation("org.springframework.boot:spring-boot-test")
+    testImplementation("org.springframework.boot:spring-boot-data-jdbc")
     testImplementation("com.h2database:h2")
 }

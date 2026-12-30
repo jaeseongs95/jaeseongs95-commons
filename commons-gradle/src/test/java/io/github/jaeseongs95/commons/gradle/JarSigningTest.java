@@ -22,6 +22,9 @@ import java.util.jar.Attributes;
 import java.util.jar.JarEntry;
 import java.util.jar.JarOutputStream;
 import java.util.jar.Manifest;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipInputStream;
+import java.util.zip.ZipOutputStream;
 
 import org.gradle.api.GradleException;
 import org.gradle.api.Project;
@@ -30,10 +33,14 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+import io.github.jaeseongs95.commons.test.VeridgerCase;
+import io.github.jaeseongs95.commons.test.VeridgerKind;
+
 /**
  * The signing of a jar with the JDK's own programs: a key made here by {@code keytool}, the jar signed by {@link SignJarTask} and judged by the task that verifies.
  * Nothing of a real release key is used.
  */
+@VeridgerKind("SEC")
 class JarSigningTest {
     private static final String PASSWORD = "throwaway-test-password";
 
@@ -198,5 +205,150 @@ class JarSigningTest {
         GradleException refused = assertThrows(GradleException.class, () -> SignedJars.signature(folder.resolve("twice").resolve("product-6.0.0.jar")));
 
         assertTrue(refused.getMessage().contains("more than one signer"), refused.getMessage());
+    }
+
+    private static void renamePlaceholderEntryToMainClass(Path file) throws IOException {
+        byte[] raw = Files.readAllBytes(file);
+        byte[] needle = "a/Xain.class".getBytes(StandardCharsets.US_ASCII);
+        byte[] replacement = "a/Main.class".getBytes(StandardCharsets.US_ASCII);
+        for (int i = 0; i <= raw.length - needle.length; i++) {
+            boolean match = true;
+            for (int j = 0; j < needle.length; j++) {
+                if (raw[i + j] != needle[j]) {
+                    match = false;
+                    break;
+                }
+            }
+            if (match) {
+                System.arraycopy(replacement, 0, raw, i, replacement.length);
+            }
+        }
+        Files.write(file, raw);
+    }
+
+    @Test
+    void duplicateZipEntryIsRefused() throws IOException {
+        Path duplicate = folder.resolve("duplicate.jar");
+        try (OutputStream out = Files.newOutputStream(duplicate); ZipOutputStream zip = new ZipOutputStream(out)) {
+            zip.putNextEntry(new ZipEntry("a/Main.class"));
+            zip.write(new byte[] {1, 2, 3});
+            zip.closeEntry();
+            zip.putNextEntry(new ZipEntry("a/Xain.class"));
+            zip.write(new byte[] {4, 5, 6});
+            zip.closeEntry();
+        }
+        renamePlaceholderEntryToMainClass(duplicate);
+
+        GradleException refusedSig = assertThrows(GradleException.class, () -> SignedJars.signature(duplicate));
+        assertTrue(refusedSig.getMessage().contains("duplicate entry"), refusedSig.getMessage());
+        GradleException refusedSame = assertThrows(GradleException.class, () -> SignedJars.verifySameContent(unsigned, duplicate));
+        assertTrue(refusedSame.getMessage().contains("duplicate entry"), refusedSame.getMessage());
+
+        sign();
+        Path signedDuplicate = folder.resolve("signed-duplicate.jar");
+        try (ZipInputStream in = new ZipInputStream(Files.newInputStream(signed));
+                ZipOutputStream out = new ZipOutputStream(Files.newOutputStream(signedDuplicate))) {
+            for (ZipEntry entry = in.getNextEntry(); entry != null; entry = in.getNextEntry()) {
+                out.putNextEntry(new ZipEntry(entry.getName()));
+                in.transferTo(out);
+                out.closeEntry();
+            }
+            out.putNextEntry(new ZipEntry("a/Xain.class"));
+            out.write(new byte[] {4, 5, 6});
+            out.closeEntry();
+        }
+        renamePlaceholderEntryToMainClass(signedDuplicate);
+
+        GradleException refusedSignedSig = assertThrows(GradleException.class, () -> SignedJars.signature(signedDuplicate));
+        assertTrue(refusedSignedSig.getMessage().contains("duplicate entry"), refusedSignedSig.getMessage());
+        GradleException refusedSignedSame = assertThrows(GradleException.class, () -> SignedJars.verifySameContent(unsigned, signedDuplicate));
+        assertTrue(refusedSignedSame.getMessage().contains("duplicate entry"), refusedSignedSame.getMessage());
+    }
+
+    @Test
+    void unsignedMetaInfSigAndForgedSignatureEntriesAreRefused() throws IOException {
+        sign();
+        String[] injectedEntries = {
+                "SIG-EVIL.class",
+                "SIG-payload",
+                "SIG-payload.jar",
+                "SIG-payload.txt",
+                "SIG-FOO.BAR.TXT",
+                "EVIL.RSA",
+                "EVIL.SF"
+        };
+        for (int index = 0; index < injectedEntries.length; index++) {
+            String injected = injectedEntries[index];
+            Path tampered = folder.resolve("tampered-" + index + ".jar");
+            Files.copy(signed, tampered);
+            try (FileSystem zip = FileSystems.newFileSystem(tampered)) {
+                Files.write(zip.getPath("META-INF", injected), new byte[] {9, 9, 9});
+            }
+            assertThrows(GradleException.class, () -> SignedJars.signature(tampered), "signature() must reject META-INF/" + injected);
+            assertThrows(GradleException.class, () -> SignedJars.verifySameContent(unsigned, tampered), "verifySameContent() must reject META-INF/" + injected);
+        }
+
+        Path forgedPair = folder.resolve("forged-pair.jar");
+        Files.copy(signed, forgedPair);
+        try (FileSystem zip = FileSystems.newFileSystem(forgedPair)) {
+            Files.write(zip.getPath("META-INF", "EVIL.SF"), new byte[] {1, 2});
+            Files.write(zip.getPath("META-INF", "EVIL.RSA"), new byte[] {3, 4});
+        }
+        assertThrows(GradleException.class, () -> SignedJars.signature(forgedPair), "forged signature pair must be rejected");
+        assertThrows(GradleException.class, () -> SignedJars.verifySameContent(unsigned, forgedPair), "forged signature pair must be rejected");
+    }
+
+    @Test
+    void nonEmptyDirectoryEntryIsRefused() throws IOException {
+        Path badDir = folder.resolve("non-empty-dir.jar");
+        try (OutputStream out = Files.newOutputStream(badDir); ZipOutputStream zip = new ZipOutputStream(out)) {
+            zip.putNextEntry(new ZipEntry("META-INF/MANIFEST.MF"));
+            zip.write("Manifest-Version: 1.0\r\n\r\n".getBytes(StandardCharsets.US_ASCII));
+            zip.closeEntry();
+            zip.putNextEntry(new ZipEntry("dir/"));
+            zip.write(new byte[] {1, 2, 3});
+            zip.closeEntry();
+            zip.putNextEntry(new ZipEntry("a/Main.class"));
+            zip.write(new byte[] {1, 2, 3});
+            zip.closeEntry();
+        }
+
+        GradleException refusedSig = assertThrows(GradleException.class, () -> SignedJars.signature(badDir));
+        assertTrue(refusedSig.getMessage().contains("non-empty directory"), refusedSig.getMessage());
+        GradleException refusedSame = assertThrows(GradleException.class, () -> SignedJars.requireSameContent(unsigned, badDir));
+        assertTrue(refusedSame.getMessage().contains("non-empty directory"), refusedSame.getMessage());
+    }
+
+    @Test
+    @VeridgerCase("CF-TC-SEC-0018")
+    void signJarTaskRejectsLeadingDashControlFormatBypassAndSignedJarsRejectsForgedMetadata() throws IOException {
+        SignJarTask badKeystore = signTask("badKeystore", "-evil");
+        assertThrows(GradleException.class, badKeystore::sign);
+
+        String[] bypasses = {
+                "-evil", "\u0001-conf", "\u0001-debug", "\u0001-verify", "\u200B-conf", "\uFEFF-verify", " -conf",
+                "conf", " conf", "debug", "verify", "VERIFY", "de-bug", "c o n f", "storepass:env",
+                "\u0300-conf", "\u00A0-conf", "\u2000-debug", "conf\u0301"
+        };
+        for (int index = 0; index < bypasses.length; index++) {
+            String bypass = bypasses[index];
+            SignJarTask badAlias = signTask("badAlias_" + index, folder.resolve("test.p12").toString());
+            badAlias.getAlias().set(bypass);
+            assertThrows(GradleException.class, badAlias::sign, "alias must reject: " + bypass);
+
+            SignJarTask badStoreType = signTask("badStoreType_" + index, folder.resolve("test.p12").toString());
+            badStoreType.getStoreType().set(bypass);
+            assertThrows(GradleException.class, badStoreType::sign, "storeType must reject: " + bypass);
+        }
+
+        SignJarTask badTsaDash = signTask("badTsaDash", folder.resolve("test.p12").toString());
+        badTsaDash.getTimestampAuthority().set("-evil");
+        assertThrows(GradleException.class, badTsaDash::sign);
+
+        SignJarTask badTsaScheme = signTask("badTsaScheme", folder.resolve("test.p12").toString());
+        badTsaScheme.getTimestampAuthority().set("file:///tmp/tsa");
+        assertThrows(GradleException.class, badTsaScheme::sign);
+
+        unsignedMetaInfSigAndForgedSignatureEntriesAreRefused();
     }
 }

@@ -7,9 +7,6 @@ import java.util.Objects;
 import java.util.regex.Pattern;
 import java.util.regex.PatternSyntaxException;
 
-import lombok.AccessLevel;
-import lombok.RequiredArgsConstructor;
-
 /**
  * A glob over portable paths ({@code PortablePath.text()}: names joined by {@code /}), matched as text, so the answer is the same on every operating system. The default
  * file system's {@link java.nio.file.PathMatcher} is not used for this: it reads a path in the syntax of the machine it runs on (a {@code \} is a separator on one, an escape on
@@ -23,7 +20,6 @@ import lombok.RequiredArgsConstructor;
  *
  * <p>The match is case-sensitive unless {@code ignoreCase} is asked; whether a folder's file system folds case is {@link CaseSensitivity}'s question and the caller passes the answer.
  */
-@RequiredArgsConstructor(access = AccessLevel.PRIVATE)
 public final class PortableGlob {
     private static final String REGEX_META = ".^$+{[]|()";
     private static final String GLOB_META = "\\*?[{";
@@ -33,13 +29,29 @@ public final class PortableGlob {
     private final boolean ignoreCase;
     private final Pattern pattern;
 
-    /** A case-sensitive glob. */
+    private PortableGlob(String glob, boolean ignoreCase, Pattern pattern) {
+        this.glob = glob;
+        this.ignoreCase = ignoreCase;
+        this.pattern = pattern;
+    }
+
+    /**
+     * Compiles a case-sensitive glob pattern.
+     *
+     * @param glob the glob expression
+     * @return the compiled {@code PortableGlob}
+     * @throws PatternSyntaxException when the glob is malformed
+     */
     public static PortableGlob compile(String glob) {
         return compile(glob, false);
     }
 
     /**
+     * Compiles a glob pattern with the requested case-matching behavior.
+     *
+     * @param glob the glob expression
      * @param ignoreCase whether names that differ by case only match each other (Unicode simple case folding)
+     * @return the compiled {@code PortableGlob}
      * @throws PatternSyntaxException when the glob is malformed (an escape with nothing after it, an unclosed class or group, a nested group, a {@code /} or a bad range in a class)
      */
     public static PortableGlob compile(String glob, boolean ignoreCase) {
@@ -48,16 +60,32 @@ public final class PortableGlob {
         return new PortableGlob(glob, ignoreCase, Pattern.compile(toRegex(glob), flags));
     }
 
-    /** A case-sensitive glob of everything below the folders the glob {@code folder} names. */
+    /**
+     * Compiles a case-sensitive glob matching everything below the folders matched by {@code folder}.
+     *
+     * @param folder the folder glob prefix
+     * @return the compiled {@code PortableGlob} for {@code folder + "/**"}
+     * @throws PatternSyntaxException when the resulting glob is malformed
+     */
     public static PortableGlob below(String folder) {
         return compile(folder + "/**");
     }
 
-    /** Whether the whole text matches. The text is a portable path ({@code a/b/c}); no other separator is read. */
+    /**
+     * Returns whether the whole text matches. The text is a portable path ({@code a/b/c}); no other separator is read.
+     *
+     * @param portablePath the portable path text to test
+     * @return {@code true} when {@code portablePath} matches this glob
+     */
     public boolean matches(String portablePath) {
         return pattern.matcher(portablePath).matches();
     }
 
+    /**
+     * Returns whether this glob ignores character case when matching.
+     *
+     * @return {@code true} when matching is case-insensitive
+     */
     public boolean ignoresCase() {
         return ignoreCase;
     }
@@ -162,10 +190,7 @@ public final class PortableGlob {
             if (c == '/') {
                 throw new PatternSyntaxException("Explicit 'name separator' in class", glob, i - 1);
             }
-            if (c == '\\' || c == '[' || c == '&' && peek(glob, i) == '&') {
-                regex.append('\\');
-            }
-            regex.append(c);
+            appendClassChar(glob, i, c, regex);
             if (c == '-') {
                 if (!hasRangeStart) {
                     throw new PatternSyntaxException("Invalid range", glob, i - 1);
@@ -174,10 +199,13 @@ public final class PortableGlob {
                 if (c == EOL || c == ']') {
                     break;
                 }
+                if (c == '/') {
+                    throw new PatternSyntaxException("Explicit 'name separator' in class", glob, i - 1);
+                }
                 if (c < last) {
                     throw new PatternSyntaxException("Invalid range", glob, i - 3);
                 }
-                regex.append(c);
+                appendClassChar(glob, i, c, regex);
                 hasRangeStart = false;
             } else {
                 hasRangeStart = true;
@@ -189,6 +217,13 @@ public final class PortableGlob {
         }
         regex.append("]]");
         return i;
+    }
+
+    private static void appendClassChar(String glob, int nextIndex, char c, StringBuilder regex) {
+        if (c == '\\' || c == '[' || c == '&' && peek(glob, nextIndex) == '&') {
+            regex.append('\\');
+        }
+        regex.append(c);
     }
 
     private static char peek(String text, int index) {

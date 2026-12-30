@@ -13,6 +13,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.AccessDeniedException;
+import java.nio.file.FileSystem;
 import java.nio.file.Files;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
@@ -26,6 +27,9 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.stream.Stream;
+
+import com.google.common.jimfs.Configuration;
+import com.google.common.jimfs.Jimfs;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.DisabledIf;
@@ -65,9 +69,10 @@ class AtomicFilesTest {
 
     @Test
     void aRelativeTargetGetsItsDraftInTheWorkingDirectory() throws IOException {
-        Path draft = AtomicFiles.createDraft(Path.of("settings.json"));
+        Path target = Path.of("settings.json");
+        Path draft = AtomicFiles.createDraft(target);
         try {
-            assertEquals(Path.of("settings.json").toAbsolutePath().getParent(), draft.toAbsolutePath().getParent());
+            assertEquals(target.toAbsolutePath().getParent(), draft.toAbsolutePath().getParent());
         } finally {
             Files.delete(draft);
         }
@@ -205,5 +210,27 @@ class AtomicFilesTest {
             assertEquals("old", new String(reader.readAllBytes(), StandardCharsets.UTF_8));
         }
         assertEquals("new", Files.readString(target, StandardCharsets.UTF_8));
+    }
+
+    @Test
+    void createNewRefusesARootTargetAndDiscardsTheDraft() throws IOException {
+        Path draft = draftWith(folder.resolve("seed.txt"), "data");
+        assertThrows(IllegalArgumentException.class, () -> AtomicFiles.createNew(draft, folder.getRoot()));
+        assertFalse(Files.exists(draft), "the draft is discarded even when target is a root");
+    }
+
+    @Test
+    void replaceReplacesAnExistingFileOnJimfsWithAtomicMoveAndReplaceExisting() throws IOException {
+        try (FileSystem fs = Jimfs.newFileSystem(Configuration.unix())) {
+            Path dir = Files.createDirectories(fs.getPath("/work/sub"));
+            Path target = Files.writeString(dir.resolve("state.json"), "old", StandardCharsets.UTF_8);
+            Path draft = AtomicFiles.createDraft(target);
+            Files.writeString(draft, "new", StandardCharsets.UTF_8);
+
+            AtomicFiles.replace(draft, target);
+
+            assertEquals("new", Files.readString(target, StandardCharsets.UTF_8));
+            assertFalse(Files.exists(draft));
+        }
     }
 }

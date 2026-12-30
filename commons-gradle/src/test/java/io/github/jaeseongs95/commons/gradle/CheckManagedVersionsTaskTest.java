@@ -12,10 +12,10 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import org.gradle.api.Project;
+import org.gradle.api.artifacts.ExternalModuleDependency;
 import org.gradle.testfixtures.ProjectBuilder;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.CleanupMode;
 import org.junit.jupiter.api.io.TempDir;
 
 /**
@@ -27,11 +27,9 @@ class CheckManagedVersionsTaskTest {
     Path folder;
 
     /**
-     * The Gradle user home of the project. Resolving a configuration keeps a file of the results open there ({@code .tmp/gradle*.bin}) until the build session ends, which the session of a
-     * {@link ProjectBuilder} project never does: a folder that is not removed after the case, so that a system which keeps an open file from being deleted does not fail it.
+     * Shared Gradle user home for {@link ProjectBuilder} projects so open cache files do not leave orphaned temporary directories in the OS temp folder.
      */
-    @TempDir(cleanup = CleanupMode.NEVER)
-    Path gradleUserHome;
+    private static final Path GRADLE_USER_HOME = Path.of(System.getProperty("commons.test.projectBuilderUserHome", "build/tmp/project-builder-home")).toAbsolutePath();
 
     private Project project;
 
@@ -43,7 +41,7 @@ class CheckManagedVersionsTaskTest {
         pom("other", "deep", "");
         pom("other", "unmanaged", "");
         project = ProjectBuilder.builder().withProjectDir(Files.createDirectory(folder.resolve("project")).toFile())
-                .withGradleUserHomeDir(gradleUserHome.toFile()).build();
+                .withGradleUserHomeDir(GRADLE_USER_HOME.toFile()).build();
         project.getPluginManager().apply("java-library");
         project.getRepositories().maven(repository -> repository.setUrl(folder.resolve("repository").toUri()));
         project.getDependencies().add("implementation", project.getDependencies().platform("example:bom:1"));
@@ -74,6 +72,37 @@ class CheckManagedVersionsTaskTest {
         Map<String, String> declared = Map.of("example:library:1", "", "example:named:1", "newer than the BOM's", "other:deep:2", "CVE-2025-48924: fixed in 2", "other:unmanaged:1", "");
 
         assertEquals(List.of("example:library:1", "example:named:1"), CheckManagedVersionsTask.problems(declared, Set.of("example:library", "example:named", "other:deep")));
+    }
+
+    @Test
+    void richVersionConstraintsOnDependenciesAndConstraintsAreDetected() {
+        ExternalModuleDependency preferred = (ExternalModuleDependency) project.getDependencies().create("example:library");
+        preferred.version(v -> v.prefer("1.0"));
+        project.getDependencies().add("implementation", preferred);
+
+        ExternalModuleDependency strict = (ExternalModuleDependency) project.getDependencies().create("other:deep");
+        strict.version(v -> v.strictly("2.0"));
+        project.getDependencies().add("runtimeOnly", strict);
+
+        project.getDependencies().getConstraints().add("implementation", "example:rejected", constraint -> constraint.version(v -> v.reject("0.9")));
+
+        Map<String, String> declared = CheckManagedVersionsTask.declaredVersions(project.getConfigurations());
+        assertEquals("", declared.get("example:library:prefer=1.0"));
+        assertEquals("", declared.get("other:deep:strict=2.0"));
+        assertEquals("", declared.get("example:rejected:reject=0.9"));
+        assertEquals(
+                List.of("example:library:prefer=1.0", "example:rejected:reject=0.9", "other:deep:strict=2.0"),
+                CheckManagedVersionsTask.problems(declared, Set.of("example:library", "other:deep", "example:rejected")));
+    }
+
+    @Test
+    void nonCveReasonWinsOverCveReasonWhenSameDependencyIsDeclaredInMultipleConfigurations() {
+        project.getDependencies().getConstraints().add("implementation", "other:deep:2", constraint -> constraint.because("CVE-2026-1234"));
+        project.getDependencies().getConstraints().add("runtimeOnly", "other:deep:2", constraint -> constraint.because("temporary bump"));
+
+        Map<String, String> declared = CheckManagedVersionsTask.declaredVersions(project.getConfigurations());
+        assertEquals("temporary bump", declared.get("other:deep:2"));
+        assertEquals(List.of("other:deep:2"), CheckManagedVersionsTask.problems(declared, Set.of("other:deep")));
     }
 
     private void pom(String group, String name, String content) throws IOException {

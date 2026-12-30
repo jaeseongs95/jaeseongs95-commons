@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright (C) 2026 Jaeseong Song
+
 plugins {
     id("io.github.jaeseongs95.commons.library")
 }
@@ -10,5 +13,6 @@ dependencies {
     implementation(project(":commons-crypto"))
     implementation("org.slf4j:slf4j-api")
     testImplementation("com.h2database:h2")
+    testImplementation("org.mockito:mockito-core")
     testImplementation(project(":commons-test"))
 }

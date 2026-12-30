@@ -12,16 +12,15 @@ import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.util.concurrent.TimeUnit;
 
-import lombok.AccessLevel;
-import lombok.NoArgsConstructor;
-
 /**
  * What the file system and the machine of a test do, asked of them and never read from the name of an operating system: a test that needs a behaviour names it, and runs wherever
  * that behaviour is. The text constants are the conditions of {@code @EnabledIf} and {@code @DisabledIf} (<a href="https://docs.junit.org/current/user-guide/#writing-tests-conditional-execution">JUnit, conditional test execution</a>).
  */
-@NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class FileSystemFeatures {
     private static final String HERE = "io.github.jaeseongs95.commons.test.FileSystemFeatures#";
+
+    private FileSystemFeatures() {
+    }
 
     /** A drive text ({@code C:\}) is an absolute path. */
     public static final String DRIVES = HERE + "drives";
@@ -48,26 +47,56 @@ public final class FileSystemFeatures {
 
     private static final long SHELL_SECONDS = 60;
 
+    /**
+     * Returns whether drive letters ({@code C:\}) are treated as absolute roots.
+     *
+     * @return {@code true} if drive-letter roots are recognized as absolute paths
+     */
     public static boolean drives() {
         return Path.of("C:\\").isAbsolute();
     }
 
+    /**
+     * Returns whether UNC share roots ({@code //server/share}) are recognized as path roots.
+     *
+     * @return {@code true} if UNC share paths are recognized as roots
+     */
     public static boolean shares() {
         return Path.of("//server/share/name").getNameCount() == 1;
     }
 
+    /**
+     * Returns whether backslashes act as path separators.
+     *
+     * @return {@code true} if {@code \} separates path segments
+     */
     public static boolean backslashSeparates() {
         return Path.of("a\\b").getNameCount() == 2;
     }
 
+    /**
+     * Returns whether trailing dots in file names are ignored by the file system.
+     *
+     * @return {@code true} if trailing dots are stripped according to Win32 naming rules
+     */
     public static boolean win32Names() {
         return inScratch(folder -> Files.exists(folder.resolve("probe.")));
     }
 
+    /**
+     * Returns whether the file system folds letter case in file names.
+     *
+     * @return {@code true} if names differing only in case refer to the same entry
+     */
     public static boolean foldsCase() {
         return inScratch(folder -> Files.exists(folder.resolve("PROBE")));
     }
 
+    /**
+     * Returns whether file locks prevent other readers from reading a locked file.
+     *
+     * @return {@code true} if file locks are enforced against readers
+     */
     public static boolean mandatoryLocks() {
         return inScratch(folder -> {
             Path file = folder.resolve("probe");
@@ -77,18 +106,38 @@ public final class FileSystemFeatures {
         });
     }
 
+    /**
+     * Returns whether the default file system supports POSIX file attribute views.
+     *
+     * @return {@code true} if the default file system supports {@code posix} views
+     */
     public static boolean posix() {
         return FileSystems.getDefault().supportedFileAttributeViews().contains("posix");
     }
 
+    /**
+     * Returns whether {@code cmd.exe} can be started on this machine.
+     *
+     * @return {@code true} if {@code cmd.exe} can be executed
+     */
     public static boolean cmdShell() {
         return starts("cmd.exe", "/d", "/c", "exit 0");
     }
 
+    /**
+     * Returns whether a POSIX {@code sh} shell can be started on this machine.
+     *
+     * @return {@code true} if {@code sh} can be executed
+     */
     public static boolean posixShell() {
         return starts("sh", "-c", "exit 0");
     }
 
+    /**
+     * Returns whether Windows PowerShell can be started on this machine.
+     *
+     * @return {@code true} if {@code powershell} can be executed
+     */
     public static boolean powerShell() {
         return starts("powershell", "-NoProfile", "-NonInteractive", "-Command", "exit 0");
     }
@@ -116,6 +165,11 @@ public final class FileSystemFeatures {
         return true;
     }
 
+    /**
+     * Returns whether {@code /proc/self/fd} is available as a directory.
+     *
+     * @return {@code true} if {@code /proc/self/fd} exists as a directory
+     */
     public static boolean procDescriptors() {
         return Files.isDirectory(Path.of("/proc/self/fd"));
     }

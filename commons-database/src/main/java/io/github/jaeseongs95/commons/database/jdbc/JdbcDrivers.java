@@ -45,7 +45,11 @@ public class JdbcDrivers implements AutoCloseable {
     private boolean closed;
     private final String loaderName;
 
-    /** @param loaderName the name of the class loaders of the driver locations ({@link ClassLoader#getName()}), which stack traces and dumps show */
+    /**
+     * Creates a driver loader registry.
+     *
+     * @param loaderName the name of the class loaders of the driver locations ({@link ClassLoader#getName()}), which stack traces and dumps show
+     */
     public JdbcDrivers(String loaderName) {
         this.loaderName = loaderName;
     }
@@ -53,6 +57,9 @@ public class JdbcDrivers implements AutoCloseable {
     /**
      * The driver at {@code location} that accepts {@code url}.
      *
+     * @param location the driver jar or directory of jars
+     * @param url the JDBC URL to match
+     * @return the matching JDBC driver
      * @throws DatabaseException DB_DRIVER_NOT_FOUND when the location holds no driver, DB_DRIVER_REJECTS_URL when the drivers it holds do not take this URL
      */
     public synchronized Driver find(Path location, String url) {
@@ -73,7 +80,16 @@ public class JdbcDrivers implements AutoCloseable {
     }
 
     private List<Driver> drivers(Path location) {
-        DriverLoader loader = loader(location);
+        if (closed) {
+            throw new IllegalStateException("The JDBC drivers are closed: a class loader opened now would never be closed.");
+        }
+        Path key = location.toAbsolutePath().normalize();
+        DriverLoader existing = loaders.get(key);
+        boolean newlyOpened = existing == null;
+        DriverLoader loader = newlyOpened ? open(loaderName, key) : existing;
+        if (newlyOpened) {
+            loaders.put(key, loader);
+        }
         loader.driversRead = true; // set before the first driver class is loaded: a driver whose loading fails half way may have registered already
         List<Driver> found = new ArrayList<>();
         try {
@@ -81,20 +97,30 @@ public class JdbcDrivers implements AutoCloseable {
                 found.add(driver);
             }
         } catch (ServiceConfigurationError broken) {
-            throw new DatabaseException(DatabaseFailure.DB_DRIVER_NOT_FOUND, "A JDBC driver at " + location + " could not be loaded.", broken);
+            DatabaseException failure = new DatabaseException(DatabaseFailure.DB_DRIVER_NOT_FOUND, "A JDBC driver at " + location + " could not be loaded.", broken);
+            if (newlyOpened) {
+                discard(key, loader, failure);
+            }
+            throw failure;
         }
         if (found.isEmpty()) {
-            throw new DatabaseException(DatabaseFailure.DB_DRIVER_NOT_FOUND,
+            DatabaseException failure = new DatabaseException(DatabaseFailure.DB_DRIVER_NOT_FOUND,
                     "No JDBC driver is at " + location + ": a jar or a folder of jars that holds a java.sql.Driver service (META-INF/services/java.sql.Driver) is needed.");
+            if (newlyOpened) {
+                discard(key, loader, failure);
+            }
+            throw failure;
         }
         return found;
     }
 
-    private DriverLoader loader(Path location) {
-        if (closed) {
-            throw new IllegalStateException("The JDBC drivers are closed: a class loader opened now would never be closed.");
+    private void discard(Path key, DriverLoader loader, DatabaseException failure) {
+        loaders.remove(key, loader);
+        try {
+            close(loader, key);
+        } catch (DatabaseException closeFailed) {
+            failure.addSuppressed(closeFailed);
         }
-        return loaders.computeIfAbsent(location.toAbsolutePath().normalize(), path -> open(loaderName, path));
     }
 
     private static DriverLoader open(String loaderName, Path location) {

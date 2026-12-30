@@ -16,29 +16,47 @@ import java.util.Set;
 import java.util.function.UnaryOperator;
 
 import org.jspecify.annotations.Nullable;
-import lombok.AccessLevel;
-import lombok.NoArgsConstructor;
 
 /**
  * Deeply snapshots mutable containers (maps, lists, sets, other collections and arrays) into unmodifiable views while preserving
  * insertion order and {@code null} elements or values. Pure JDK so domain types can enforce immutability without framework imports.
  */
-@NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class FrozenValues {
+    private FrozenValues() {
+    }
+
     /**
      * Deeply freezes {@code value}, applying {@code transform} before container inspection so boundary layers can convert
      * library-specific mutable trees (such as JSON nodes) into standard collections or scalars.
+     *
+     * @param value the value to snapshot, or {@code null}
+     * @param transform an operator applied repeatedly until stable before freezing containers
+     * @return the deeply unmodifiable snapshot, or {@code null} when {@code value} is {@code null} or transforms to {@code null}
+     * @throws IllegalArgumentException when {@code value} contains a cyclic container or {@code transform} cycles
      */
     public static @Nullable Object freeze(@Nullable Object value, UnaryOperator<@Nullable Object> transform) {
         return freeze(value, transform, new IdentityHashMap<>());
     }
 
-    /** Deeply freezes a string-keyed map, preserving {@code null} input as {@code null} and keeping entry order and {@code null} values. */
+    /**
+     * Deeply freezes a string-keyed map, preserving {@code null} input as {@code null} and keeping entry order and {@code null} values.
+     *
+     * @param values the map to snapshot, or {@code null}
+     * @return an unmodifiable deep snapshot of {@code values}, or {@code null} when {@code values} is {@code null}
+     * @throws IllegalArgumentException when a nested container cycles
+     */
     public static @Nullable Map<String, @Nullable Object> freezeMap(@Nullable Map<String, ?> values) {
         return freezeMap(values, UnaryOperator.identity());
     }
 
-    /** Deeply freezes a string-keyed map using {@code transform} for non-JDK values; {@code null} input stays {@code null}. */
+    /**
+     * Deeply freezes a string-keyed map using {@code transform} for non-JDK values; {@code null} input stays {@code null}.
+     *
+     * @param values the map to snapshot, or {@code null}
+     * @param transform an operator applied before inspecting each nested value
+     * @return an unmodifiable deep snapshot of {@code values}, or {@code null} when {@code values} is {@code null}
+     * @throws IllegalArgumentException when a nested container or {@code transform} cycles
+     */
     public static @Nullable Map<String, @Nullable Object> freezeMap(@Nullable Map<String, ?> values, UnaryOperator<@Nullable Object> transform) {
         if (values == null) {
             return null;
@@ -70,10 +88,10 @@ public final class FrozenValues {
     }
 
     private static @Nullable Object unwrap(Object value, UnaryOperator<@Nullable Object> transform) {
-        @Nullable Object current = value;
+        Object current = value;
         IdentityHashMap<Object, Boolean> seen = null;
         while (current != null) {
-            @Nullable Object next = transform.apply(current);
+            Object next = transform.apply(current);
             if (next == current) {
                 return current;
             }
@@ -99,31 +117,31 @@ public final class FrozenValues {
         }
     }
 
-    private static Map<Object, Object> freezeMapEntries(Map<?, ?> map, UnaryOperator<@Nullable Object> transform, IdentityHashMap<Object, Boolean> visiting) {
-        Map<Object, Object> copy = LinkedHashMap.newLinkedHashMap(map.size());
+    private static Map<@Nullable Object, @Nullable Object> freezeMapEntries(Map<?, ?> map, UnaryOperator<@Nullable Object> transform, IdentityHashMap<Object, Boolean> visiting) {
+        Map<@Nullable Object, @Nullable Object> copy = LinkedHashMap.newLinkedHashMap(map.size());
         map.forEach((key, item) -> copy.put(freeze(key, transform, visiting), freeze(item, transform, visiting)));
         return Collections.unmodifiableMap(copy);
     }
 
-    private static List<Object> freezeList(Collection<?> collection, UnaryOperator<@Nullable Object> transform, IdentityHashMap<Object, Boolean> visiting) {
-        List<Object> copy = new ArrayList<>(collection.size());
+    private static List<@Nullable Object> freezeList(Collection<?> collection, UnaryOperator<@Nullable Object> transform, IdentityHashMap<Object, Boolean> visiting) {
+        List<@Nullable Object> copy = new ArrayList<>(collection.size());
         for (Object item : collection) {
             copy.add(freeze(item, transform, visiting));
         }
         return Collections.unmodifiableList(copy);
     }
 
-    private static Set<Object> freezeSet(Set<?> set, UnaryOperator<@Nullable Object> transform, IdentityHashMap<Object, Boolean> visiting) {
-        Set<Object> copy = LinkedHashSet.newLinkedHashSet(set.size());
+    private static Set<@Nullable Object> freezeSet(Set<?> set, UnaryOperator<@Nullable Object> transform, IdentityHashMap<Object, Boolean> visiting) {
+        Set<@Nullable Object> copy = LinkedHashSet.newLinkedHashSet(set.size());
         for (Object item : set) {
             copy.add(freeze(item, transform, visiting));
         }
         return Collections.unmodifiableSet(copy);
     }
 
-    private static List<Object> freezeArray(Object array, UnaryOperator<@Nullable Object> transform, IdentityHashMap<Object, Boolean> visiting) {
+    private static List<@Nullable Object> freezeArray(Object array, UnaryOperator<@Nullable Object> transform, IdentityHashMap<Object, Boolean> visiting) {
         int length = Array.getLength(array);
-        List<Object> copy = new ArrayList<>(length);
+        List<@Nullable Object> copy = new ArrayList<>(length);
         for (int index = 0; index < length; index++) {
             copy.add(freeze(Array.get(array, index), transform, visiting));
         }

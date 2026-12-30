@@ -4,20 +4,26 @@
 package io.github.jaeseongs95.commons.gradle;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import info.solidsoft.gradle.pitest.PitestTask;
+import java.io.File;
 import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
 import java.util.stream.Stream;
+import org.gradle.api.Project;
+import org.gradle.testfixtures.ProjectBuilder;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 class HeapLedgerBoundaryTest {
     @TempDir Path folder;
@@ -71,5 +77,92 @@ class HeapLedgerBoundaryTest {
         UncheckedIOException error = assertThrows(UncheckedIOException.class, () -> ledger().registerBuild("build", 1, 1).close());
         assertTrue(error.getCause().getMessage().contains("Invalid heap ticket name"));
         assertEquals("unknown", Files.readString(invalid));
+    }
+
+    @Test
+    void nonNumericReservationFileThrowsCheckedIoWrappedInUncheckedIo() throws Exception {
+        try (var holder = ledger().registerBuild("holder", 10, 10)) {
+            assertNotNull(holder);
+            Path data;
+            try (Stream<Path> files = Files.list(folder)) {
+                data = files.filter(file -> file.getFileName().toString().endsWith(".reservation")).findFirst().orElseThrow();
+            }
+            Files.writeString(data, "not-a-number\tholder\tgroup\t10");
+
+            UncheckedIOException error = assertThrows(UncheckedIOException.class, () -> ledger().registerBuild("build", 1, 1).close());
+            assertTrue(error.getCause().getMessage().contains("Invalid heap reservation"), error.getCause().getMessage());
+        }
+    }
+
+    @Test
+    void constructorValidatesLimitAndDurations() {
+        assertThrows(IllegalArgumentException.class, () -> new HeapLedger(folder, 0, Duration.ofSeconds(1), Duration.ofMillis(1), _ -> { }));
+        assertThrows(IllegalArgumentException.class, () -> new HeapLedger(folder, -10, Duration.ofSeconds(1), Duration.ofMillis(1), _ -> { }));
+        assertThrows(IllegalArgumentException.class, () -> new HeapLedger(folder, 100, Duration.ofMillis(-1), Duration.ofMillis(1), _ -> { }));
+        assertThrows(IllegalArgumentException.class, () -> new HeapLedger(folder, 100, Duration.ofSeconds(1), Duration.ZERO, _ -> { }));
+        assertThrows(IllegalArgumentException.class, () -> new HeapLedger(folder, 100, Duration.ofSeconds(1), Duration.ofNanos(500_000), _ -> { }));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"", "   ", "bad\towner", "bad\nowner", "bad\rowner"})
+    void blankOrControlCharacterOwnersAreRefused(String owner) {
+        assertThrows(IllegalArgumentException.class, () -> ledger().registerBuild(owner, 10, 10).close());
+    }
+
+    @Test
+    void veryLargeMaxWaitDoesNotOverflow() throws Exception {
+        HeapLedger hugeWait = new HeapLedger(folder, 100, Duration.ofDays(200_000), Duration.ofMillis(1), _ -> { });
+        try (var reservation = hugeWait.registerBuild("build", 10, 10)) {
+            assertNotNull(reservation);
+        }
+    }
+
+    @Test
+    void ownerNameUsesRootDirNameAndSanitizesControlCharacters() {
+        assertEquals("my-project", HeapLedgerPlugin.ownerName(new File("my-project")));
+        assertEquals("a_b_c", HeapLedgerPlugin.ownerName(new File("a\tb\nc")));
+        Path root = folder.toAbsolutePath().getRoot();
+        String rootOwner = HeapLedgerPlugin.ownerName(root.toFile());
+        assertFalse(rootOwner.isBlank(), "filesystem root must produce a non-blank owner");
+    }
+
+    @Test
+    void pitestClaimIncludesMainJvmAndAllMinionThreadsWithChildren() throws Exception {
+        Project project = ProjectBuilder.builder().withProjectDir(Files.createDirectory(folder.resolve("pit-project")).toFile()).build();
+        PitestTask pitest = project.getTasks().register("pitest", PitestTask.class).get();
+        pitest.setMaxHeapSize("512m");
+        pitest.getThreads().set(2);
+        HeapSizes sizes = new HeapSizes(
+                project.provider(() -> "256m"),
+                project.provider(() -> "256m"),
+                project.provider(() -> "128m"),
+                project.provider(() -> "512m"),
+                384L);
+
+        // main 512 + 2 * (minion 256 + max(2*128, 384)) = 512 + 2 * (256 + 384) = 1792
+        assertEquals(1792L, HeapLedgerPlugin.claimMiB(pitest, sizes));
+    }
+
+    @Test
+    void heapReservationServiceCloseReleasesAllReservationsAndRejectsReuse() throws Exception {
+        Project project = ProjectBuilder.builder().withProjectDir(Files.createDirectory(folder.resolve("svc-project")).toFile()).build();
+        Path ledgerDir = Files.createDirectory(folder.resolve("svc-ledger"));
+        var registration = project.getGradle().getSharedServices().registerIfAbsent("testHeapReservation", HeapReservationService.class, spec -> {
+            HeapReservationService.Parameters p = spec.getParameters();
+            p.getLedgerFolder().set(ledgerDir.toString());
+            p.getLimitMiB().set(Math.max(100_000L, HeapBudget.currentJvmMiB() + 1024L));
+            p.getClaims().put(":a", 128L);
+            p.getMaxWaitMinutes().set(1L);
+            p.getOwner().set("svc-owner");
+        });
+        HeapReservationService service = registration.get();
+        service.register();
+        service.reserveTest(":a:test", 64L);
+        service.close();
+
+        assertThrows(IllegalStateException.class, service::register);
+        try (Stream<Path> files = Files.list(ledgerDir)) {
+            assertEquals(List.of("ledger.lock"), files.map(path -> path.getFileName().toString()).toList());
+        }
     }
 }

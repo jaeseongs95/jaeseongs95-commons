@@ -14,6 +14,7 @@ import java.time.Instant;
 import java.util.Arrays;
 import java.util.Base64;
 import java.util.HexFormat;
+import java.util.Objects;
 import java.util.Optional;
 
 import javax.crypto.Mac;
@@ -36,19 +37,43 @@ public final class Challenges {
     private final Clock clock;
     private final Duration lifetime;
 
+    /**
+     * Creates a stateless challenge issuer and verifier with a fresh process-local HMAC key.
+     *
+     * @param clock the clock used to stamp and validate challenge expiration
+     * @param lifetime how long an issued challenge remains valid; must not be negative
+     * @throws NullPointerException when {@code clock} or {@code lifetime} is null
+     * @throws IllegalArgumentException when {@code lifetime} is negative
+     */
     public Challenges(Clock clock, Duration lifetime) {
-        this.clock = clock;
-        this.lifetime = lifetime;
+        this.clock = Objects.requireNonNull(clock, "clock");
+        this.lifetime = Objects.requireNonNull(lifetime, "lifetime");
+        if (lifetime.isNegative()) {
+            throw new IllegalArgumentException("Challenge lifetime is not negative: " + lifetime);
+        }
         byte[] secret = new byte[MAC];
         random.nextBytes(secret);
         this.key = new SecretKeySpec(secret, ALGORITHM);
     }
 
-    /** What the server knows of a challenge it made. */
+    /**
+     * What the server knows of a challenge it made.
+     *
+     * @param nonceHash lowercase hex SHA-256 hash of the challenge's random nonce
+     * @param expiresAt the instant (whole seconds) at which the challenge expires
+     */
     public record Challenge(String nonceHash, Instant expiresAt) {
     }
 
+    /**
+     * Issues a new URL-safe Base64 challenge bound to {@code purpose}.
+     *
+     * @param purpose domain separator binding the challenge to a single operation
+     * @return the sealed challenge token
+     * @throws NullPointerException when {@code purpose} is null
+     */
     public String issue(String purpose) {
+        Objects.requireNonNull(purpose, "purpose");
         byte[] nonce = new byte[NONCE];
         random.nextBytes(nonce);
         byte[] body = ByteBuffer.allocate(NONCE + Long.BYTES).put(nonce).putLong(clock.instant().plus(lifetime).getEpochSecond()).array();
@@ -56,8 +81,17 @@ public final class Challenges {
         return Base64.getUrlEncoder().withoutPadding().encodeToString(sealed);
     }
 
-    /** The challenge, when this process made it for this purpose and it has not ended; empty otherwise. */
+    /**
+     * Verifies and extracts the challenge when this process made it for {@code purpose} and it has not expired; empty otherwise.
+     *
+     * @param text the encoded challenge text
+     * @param purpose the expected purpose
+     * @return the verified {@link Challenge}, or empty if invalid, altered, wrong purpose, or expired
+     * @throws NullPointerException when {@code text} or {@code purpose} is null
+     */
     public Optional<Challenge> read(String text, String purpose) {
+        Objects.requireNonNull(text, "text");
+        Objects.requireNonNull(purpose, "purpose");
         byte[] sealed;
         try {
             sealed = Base64.getUrlDecoder().decode(text);

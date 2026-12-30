@@ -7,6 +7,8 @@ import java.util.HashMap;
 import java.util.Map;
 import java.util.function.Supplier;
 
+import org.jspecify.annotations.NonNull;
+import org.jspecify.annotations.Nullable;
 import org.springframework.transaction.support.ResourceHolderSupport;
 import org.springframework.transaction.support.ResourceHolderSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
@@ -19,8 +21,20 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
  * <p>Only for a value that this transaction may see as it was at its first read; the owner of the value forgets it ({@link #forget}) where it writes it or takes a lock to read it anew.
  */
 public final class TransactionMemo {
-    /** The answer of {@code read}, which runs on the first call for {@code key} in this transaction. An answer of null is not kept. */
-    public <T> T get(Object key, Class<T> type, Supplier<T> read) {
+    /** Creates a transaction-scoped memo. */
+    public TransactionMemo() {
+    }
+
+    /**
+     * The answer of {@code read}, which runs on the first call for {@code key} in this transaction. An answer of null is not kept.
+     *
+     * @param <T> the value type
+     * @param key the lookup key within the transaction
+     * @param type the non-null runtime class of the value
+     * @param read the supplier executed on a cache miss
+     * @return the cached or freshly read value
+     */
+    public <T extends @Nullable Object> T get(Object key, Class<@NonNull T> type, Supplier<T> read) {
         Values values = values();
         if (values == null) {
             return read.get();
@@ -36,7 +50,12 @@ public final class TransactionMemo {
         return answer;
     }
 
-    /** Runs {@code action} unless it already ran to its end for {@code key} in this transaction. */
+    /**
+     * Runs {@code action} unless it already ran to its end for {@code key} in this transaction.
+     *
+     * @param key the deduplication key within the transaction
+     * @param action the action to run at most once per transaction
+     */
     public void once(Object key, Runnable action) {
         get(key, Boolean.class, () -> {
             action.run();
@@ -51,7 +70,7 @@ public final class TransactionMemo {
         }
     }
 
-    private Values values() {
+    private @Nullable Values values() {
         if (TransactionSynchronizationManager.getResource(this) instanceof Values bound) {
             return bound;
         }

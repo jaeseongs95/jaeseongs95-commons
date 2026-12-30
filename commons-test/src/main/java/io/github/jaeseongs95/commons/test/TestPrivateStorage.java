@@ -26,7 +26,15 @@ import io.github.jaeseongs95.commons.files.AtomicFiles;
 public final class TestPrivateStorage implements PrivateStorage {
     private final List<String> calls = new CopyOnWriteArrayList<>();
 
-    /** The calls taken so far, in order, as {@code createFolder <path>}, {@code createFile <path>}, {@code createDraft <path>}, {@code requireSafeFolder <path>}, {@code readSecret <path>}. */
+    /** Creates an empty call-recording stand-in storage. */
+    public TestPrivateStorage() {
+    }
+
+    /**
+     * The calls taken so far, in order, as {@code createFolder <path>}, {@code createFile <path>}, {@code createDraft <path>}, {@code requireSafeFolder <path>}, {@code readSecret <path>}.
+     *
+     * @return immutable snapshot of recorded calls in invocation order
+     */
     public List<String> calls() {
         return List.copyOf(calls);
     }

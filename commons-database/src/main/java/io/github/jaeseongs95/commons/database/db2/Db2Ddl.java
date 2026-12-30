@@ -4,9 +4,10 @@
 package io.github.jaeseongs95.commons.database.db2;
 
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
-import java.util.StringJoiner;
+import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -35,6 +36,7 @@ import io.github.jaeseongs95.commons.database.syntax.DdlSyntax;
  * <a href="https://www.ibm.com/docs/en/db2/12.1.x?topic=views-syscatschemata">SYSCAT.SCHEMATA</a>.
  */
 public final class Db2Ddl implements DdlSyntax {
+    /** Singleton instance for Db2 DDL syntax. */
     public static final Db2Ddl INSTANCE = new Db2Ddl();
 
     private static final Pattern IDENTITY = Pattern.compile("\\bAS\\s+IDENTITY\\b", Pattern.CASE_INSENSITIVE);
@@ -44,7 +46,20 @@ public final class Db2Ddl implements DdlSyntax {
     }
 
     @Override
-    public List<String> addColumns(@Untainted String table, List<Column> columns) {
+    public boolean rebuildsOnColumnChange() {
+        return true;
+    }
+
+    @Override
+    public boolean needsColumnMetadataForSetNotNull() {
+        return true;
+    }
+
+    @Override
+    public List<@Untainted String> addColumns(@Untainted String table, List<Column> columns) {
+        if (columns.isEmpty()) {
+            return List.of();
+        }
         StringBuilder sql = new StringBuilder("ALTER TABLE ").append(table);
         for (Column column : columns) {
             sql.append(" ADD COLUMN ").append(column.name()).append(' ').append(column.definition());
@@ -53,21 +68,43 @@ public final class Db2Ddl implements DdlSyntax {
     }
 
     @Override
-    public List<String> dropColumns(@Untainted String table, List<@Untainted String> columns, List<Column> currentColumns, List<@Untainted String> currentIndexes) {
-        // A name the table has not would be passed over by the copy, where DROP COLUMN refuses it.
-        for (String dropped : columns) {
-            if (currentColumns.stream().noneMatch(column -> column.name().equalsIgnoreCase(dropped))) {
-                throw new IllegalArgumentException("The table " + table + " has no column " + dropped);
-            }
+    public List<@Untainted String> dropColumns(@Untainted String table, List<@Untainted String> columns, List<Column> currentColumns, List<@Untainted String> currentIndexes) {
+        if (columns.isEmpty()) {
+            return List.of();
         }
-        List<Column> kept = currentColumns.stream().filter(column -> columns.stream().noneMatch(column.name()::equalsIgnoreCase)).toList();
-        @Untainted String rebuilt = table + "_rebuild";
-        StringJoiner definitions = new StringJoiner(", ", "CREATE TABLE " + rebuilt + " (", ")");
-        StringJoiner names = new StringJoiner(", ");
-        List<String> restarts = new ArrayList<>();
-        for (Column column : kept) {
-            definitions.add(column.name() + " " + column.definition());
-            names.add(column.name());
+        // A name the table has not would be passed over by the copy, where DROP COLUMN refuses it.
+        Set<Column> droppedColumns = new HashSet<>();
+        for (String dropped : columns) {
+            droppedColumns.add(DdlSyntax.columnNamed(table, dropped, currentColumns));
+        }
+        List<Column> kept = currentColumns.stream().filter(column -> !droppedColumns.contains(column)).toList();
+        return rebuild(table, kept, currentIndexes);
+    }
+
+    /** {@code SET NOT NULL} leaves the table waiting for a reorganisation as {@code DROP COLUMN} does, so the table is made anew with the column's new definition. */
+    @Override
+    public List<@Untainted String> setNotNull(@Untainted String table, @Untainted String column, List<Column> currentColumns, List<@Untainted String> currentIndexes) {
+        Column changed = DdlSyntax.columnNamed(table, column, currentColumns);
+        if (DdlSyntax.hasNotNull(changed.definition())) {
+            return List.of();
+        }
+        List<Column> columns = currentColumns.stream().map(each -> each.equals(changed) ? new Column(each.name(), each.definition() + " NOT NULL", each.type()) : each).toList();
+        return rebuild(table, columns, currentIndexes);
+    }
+
+    private List<@Untainted String> rebuild(@Untainted String table, List<Column> kept, List<@Untainted String> currentIndexes) {
+        @Untainted String rebuilt = rebuildTableName(table);
+        StringBuilder definitions = new StringBuilder("CREATE TABLE ").append(rebuilt).append(" (");
+        StringBuilder names = new StringBuilder();
+        List<@Untainted String> restarts = new ArrayList<>();
+        for (int i = 0; i < kept.size(); i++) {
+            Column column = kept.get(i);
+            if (i > 0) {
+                definitions.append(", ");
+                names.append(", ");
+            }
+            definitions.append(column.name()).append(' ').append(column.definition());
+            names.append(column.name());
             if (IDENTITY.matcher(column.definition()).find()) {
                 Matcher start = START_WITH.matcher(column.definition());
                 if (!start.find()) {
@@ -76,22 +113,45 @@ public final class Db2Ddl implements DdlSyntax {
                 identityRestart(rebuilt, column.name(), Long.parseLong(start.group(1))).ifPresent(restarts::add);
             }
         }
-        List<String> statements = new ArrayList<>();
+        definitions.append(')');
+        @Untainted String columnList = names.toString();
+        List<@Untainted String> statements = new ArrayList<>();
         statements.add(definitions.toString());
-        statements.add("INSERT INTO " + rebuilt + " (" + names + ") SELECT " + names + " FROM " + table);
+        statements.add("INSERT INTO " + rebuilt + " (" + columnList + ") SELECT " + columnList + " FROM " + table);
         statements.addAll(restarts);
         statements.add("DROP TABLE " + table);
-        statements.add("RENAME TABLE " + rebuilt + " TO " + table.substring(table.lastIndexOf('.') + 1));
+        statements.add("RENAME TABLE " + rebuilt + " TO " + unqualifiedTableName(table));
         statements.addAll(currentIndexes);
         return statements;
     }
 
-    /** {@code SET NOT NULL} leaves the table waiting for a reorganisation as {@code DROP COLUMN} does, so the table is made anew with the column's new definition. */
-    @Override
-    public List<String> setNotNull(@Untainted String table, @Untainted String column, List<Column> currentColumns, List<@Untainted String> currentIndexes) {
-        Column changed = DdlSyntax.columnNamed(table, column, currentColumns);
-        List<Column> columns = currentColumns.stream().map(each -> each.equals(changed) ? new Column(each.name(), each.definition() + " NOT NULL", each.type()) : each).toList();
-        return dropColumns(table, List.of(), columns, currentIndexes);
+    private static @Untainted String rebuildTableName(@Untainted String table) {
+        if (table.endsWith("\"")) {
+            return table.substring(0, table.length() - 1) + "_rebuild\"";
+        }
+        return table + "_rebuild";
+    }
+
+    private static @Untainted String unqualifiedTableName(@Untainted String table) {
+        int lastUnquotedDot = -1;
+        boolean inQuotes = false;
+        for (int i = 0; i < table.length(); i++) {
+            char c = table.charAt(i);
+            if (inQuotes) {
+                if (c == '"') {
+                    if (i + 1 < table.length() && table.charAt(i + 1) == '"') {
+                        i++;
+                    } else {
+                        inQuotes = false;
+                    }
+                }
+            } else if (c == '"') {
+                inQuotes = true;
+            } else if (c == '.') {
+                lastUnquotedDot = i;
+            }
+        }
+        return lastUnquotedDot < 0 ? table : table.substring(lastUnquotedDot + 1);
     }
 
     @Override
@@ -130,7 +190,12 @@ public final class Db2Ddl implements DdlSyntax {
     }
 
     @Override
-    public Optional<String> identityRestart(String table, String column, long next) {
-        return Optional.of("ALTER TABLE " + table + " ALTER COLUMN " + column + " RESTART WITH " + next);
+    public Optional<@Untainted String> identityNextValueQuery() {
+        return Optional.of("SELECT NEXTCACHEFIRSTVALUE FROM SYSCAT.COLIDENTATTRIBUTES WHERE TABSCHEMA = UPPER(?) AND TABNAME = UPPER(?) AND COLNAME = UPPER(?)");
+    }
+
+    @Override
+    public Optional<@Untainted String> identityRestart(@Untainted String table, @Untainted String column, long next) {
+        return Optional.of(new StringBuilder("ALTER TABLE ").append(table).append(" ALTER COLUMN ").append(column).append(" RESTART WITH ").append(next).toString());
     }
 }

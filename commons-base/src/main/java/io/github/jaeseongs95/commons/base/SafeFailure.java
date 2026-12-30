@@ -13,6 +13,7 @@ import org.jspecify.annotations.Nullable;
 public final class SafeFailure extends RuntimeException {
     @Serial
     private static final long serialVersionUID = 1L;
+    /** Sanitized snapshot of the original cause, or {@code null} when there is none. */
     private @Nullable SafeFailure capturedCause;
 
     private SafeFailure(Throwable source) {
@@ -25,7 +26,14 @@ public final class SafeFailure extends RuntimeException {
         return capturedCause;
     }
 
-    /** Preserves shared nodes and cycles without retaining any original Throwable or invoking its message/toString. */
+    /**
+     * Captures a logging-only snapshot of {@code failure}, preserving shared nodes and cycles without retaining any original
+     * {@link Throwable} or invoking its message or {@code toString()}.
+     *
+     * @param failure the failure graph to capture
+     * @return the sanitized snapshot of {@code failure}
+     * @throws NullPointerException when {@code failure} is {@code null}
+     */
     public static SafeFailure capture(Throwable failure) {
         Objects.requireNonNull(failure);
         var snapshots = new IdentityHashMap<Throwable, SafeFailure>();

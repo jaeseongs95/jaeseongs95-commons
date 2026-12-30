@@ -1,8 +1,15 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright (C) 2026 Jaeseong Song
+
 plugins {
     `java-gradle-plugin`
 }
 
 group = "io.github.jaeseongs95.commons"
+
+repositories {
+    mavenCentral()
+}
 
 gradlePlugin {
     plugins {

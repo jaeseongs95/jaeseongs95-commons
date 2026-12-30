@@ -9,5 +9,10 @@ package io.github.jaeseongs95.commons.database.transaction;
  */
 @FunctionalInterface
 public interface DatabaseTransactionBinding {
+    /**
+     * Checks whether the calling thread currently holds an active transaction bound to the store's data source.
+     *
+     * @return {@code true} if an active transaction is bound to the store resource
+     */
     boolean isActive();
 }

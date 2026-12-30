@@ -98,4 +98,40 @@ class MigrationScriptTest {
         assertFalse(text.contains("private"), text);
         assertTrue(text.contains("V7__example.sql"), text);
     }
+
+    @Test
+    void validatesRecordInvariantsAndDefensivelyCopiesBytes() {
+        byte[] raw = "SELECT 1;".getBytes(StandardCharsets.UTF_8);
+        assertThrows(IllegalArgumentException.class, () -> new MigrationScript(0, "V0__zero.sql", raw, "d", "s"));
+        assertThrows(IllegalArgumentException.class, () -> new MigrationScript(-1, "V1__neg.sql", raw, "d", "s"));
+        assertThrows(NullPointerException.class, () -> new MigrationScript(1, null, raw, "d", "s"));
+        assertThrows(NullPointerException.class, () -> new MigrationScript(1, "V1__a.sql", null, "d", "s"));
+        assertThrows(NullPointerException.class, () -> new MigrationScript(1, "V1__a.sql", raw, null, "s"));
+        assertThrows(NullPointerException.class, () -> new MigrationScript(1, "V1__a.sql", raw, "d", null));
+
+        byte[] input = "SELECT 1;".getBytes(StandardCharsets.UTF_8);
+        MigrationScript script = new MigrationScript(1, "V1__a.sql", input, "d", "s");
+        input[0] = 'X';
+        assertEquals("SELECT 1;", new String(script.bytes(), StandardCharsets.UTF_8));
+        byte[] exposed = script.bytes();
+        exposed[0] = 'Y';
+        assertEquals("SELECT 1;", new String(script.bytes(), StandardCharsets.UTF_8));
+    }
+
+    @Test
+    void rejectsBlankOrWildcardLocationsAndInvalidVersionsWhenLoading() throws IOException {
+        MigrationScript script = new MigrationScript(1, "V1__a.sql", SQL.getBytes(StandardCharsets.UTF_8), "d", "s");
+        for (String bad : List.of("", "   ", "db/*", "db/?", "db/{a,b}", "db/a}")) {
+            assertThrows(IllegalArgumentException.class, () -> MigrationScript.load(bad));
+            assertThrows(IllegalArgumentException.class, () -> script.loadedFrom(bad));
+        }
+        assertThrows(IllegalArgumentException.class, () -> MigrationScript.load(null));
+        assertThrows(IllegalArgumentException.class, () -> script.loadedFrom(null));
+
+        write("db/zero/V0__zero.sql", SQL);
+        assertEquals(MigrationCode.FAILED, assertThrows(MigrationException.class, () -> withRoot(() -> MigrationScript.load("db/zero"))).code());
+
+        write("db/overflow/V9999999999999999999999999__huge.sql", SQL);
+        assertEquals(MigrationCode.FAILED, assertThrows(MigrationException.class, () -> withRoot(() -> MigrationScript.load("db/overflow"))).code());
+    }
 }

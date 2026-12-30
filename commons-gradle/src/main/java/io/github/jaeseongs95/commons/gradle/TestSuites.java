@@ -35,6 +35,11 @@ public abstract class TestSuites {
 
     private final Project project;
 
+    /**
+     * Creates the extension for a project's test suites; instantiated by Gradle.
+     *
+     * @param project the Gradle project to which this extension belongs
+     */
     @Inject
     public TestSuites(Project project) {
         this.project = project;
@@ -43,32 +48,60 @@ public abstract class TestSuites {
     /**
      * The files the tests of a suite read that a task of the build makes (jars, folders). They are an input of every task that runs these tests, a PIT run included, so each of them has them
      * made first.
+     *
+     * @return configurable file collection of build-produced files read by test suites
      */
     public abstract ConfigurableFileCollection getReads();
 
-    /** Whether the temporary folder of the suites must be private to its owner. False unless stated. */
+    /**
+     * Whether the temporary folder of the suites must be private to its owner. False unless stated.
+     *
+     * @return property controlling whether each suite uses a private temporary folder
+     */
     public abstract Property<Boolean> getPrivateTemporaryFolder();
 
     /** The classes a part of a suite takes, as patterns of test names. */
     public interface Part {
-        /** The classes the part takes; all of the suite's when it names none. */
+        /**
+         * The classes the part takes; all of the suite's when it names none.
+         *
+         * @return list property of test-name include patterns
+         */
         ListProperty<String> getInclude();
 
-        /** The classes it leaves out of those. */
+        /**
+         * The classes it leaves out of those.
+         *
+         * @return list property of test-name exclude patterns
+         */
         ListProperty<String> getExclude();
     }
 
-    /** The suite a task runs: its own name, or for a part of a suite ({@code testPart2}) the suite's. */
+    /**
+     * The suite a task runs: its own name, or for a part of a suite ({@code testPart2}) the suite's.
+     *
+     * @param taskName the Gradle test task name
+     * @return the base suite name without any trailing {@code Part<n>} suffix
+     */
     public static String suiteOf(String taskName) {
         return PART.matcher(taskName).replaceFirst("");
     }
 
-    /** The Test tasks that run a suite of this module or a part of one. */
+    /**
+     * The Test tasks that run a suite of this module or a part of one.
+     *
+     * @return collection of suite and suite-part test tasks
+     */
     public TaskCollection<Test> tasks() {
         return project.getTasks().withType(Test.class).named(name -> isSuite(suiteOf(name)));
     }
 
-    /** The Test tasks that run one suite or a part of it. */
+    /**
+     * The Test tasks that run one suite or a part of it.
+     *
+     * @param suite the base suite name
+     * @return collection of test tasks belonging to {@code suite}
+     */
     public TaskCollection<Test> tasks(String suite) {
         return project.getTasks().withType(Test.class).named(name -> suite.equals(suiteOf(name)));
     }
@@ -84,6 +117,7 @@ public abstract class TestSuites {
      * suite's (a reader of the results reads a part name as its suite).
      *
      * @param name the suite's name followed by {@code Part} and a number
+     * @param classes configures the include and exclude test-name patterns for this part
      */
     public void part(String name, Action<? super Part> classes) {
         ConsumerSettings settings = new ConsumerSettings(project.getProviders());
@@ -100,11 +134,17 @@ public abstract class TestSuites {
         });
         project.getTasks().named(suite, Test.class, test -> {
             test.dependsOn(registered);
-            test.onlyIf("its parts run its tests (-P" + settings.name("test.parts") + "=true)", _ -> false);
+            // Its parts run its tests (-P<prefix>.test.parts=true).
+            test.onlyIf(_ -> false);
         });
     }
 
-    /** Isolates the JVM of a task that is no Test task but runs test classes, as the tests' JVMs are. */
+    /**
+     * Isolates the JVM of a task that is no Test task but runs test classes, as the tests' JVMs are.
+     *
+     * @param <T> the task type implementing {@link JavaForkOptions}
+     * @param task the task whose forked JVM environment and directories are isolated
+     */
     public <T extends Task & JavaForkOptions> void isolate(T task) {
         TestIsolation.isolate(project, task, project.getProviders().provider(() -> false));
     }

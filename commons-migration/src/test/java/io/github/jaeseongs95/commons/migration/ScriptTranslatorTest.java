@@ -15,8 +15,11 @@ import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
 
 import io.github.jaeseongs95.commons.database.DatabaseProduct;
+import io.github.jaeseongs95.commons.test.VeridgerCase;
+import io.github.jaeseongs95.commons.test.VeridgerKind;
 
 /** The phrases of the scripts that a product refuses reach it in its own spelling. */
+@VeridgerKind("MIG")
 class ScriptTranslatorTest {
     private static ScriptTranslator translator(DatabaseProduct product) {
         return new ScriptTranslator(product.columnTypes(), product.ddl(), Set.of("title", "admin_title", "file_name", "summary"));
@@ -145,5 +148,61 @@ class ScriptTranslatorTest {
         ScriptTranslator.NotNull change = changes.getFirst();
         assertEquals("s.t a", change.table() + " " + change.column());
         assertEquals("ALTER TABLE s.t ALTER COLUMN a SET NOT NULL;", sql.substring(change.start(), change.end()));
+    }
+
+    @Test
+    @VeridgerCase("CF-TC-MIG-0003")
+    void literalsQuotedIdentifiersAndCommentsAreNeverModified() {
+        String sql = """
+                -- BOOLEAN BIGINT TIMESTAMP ${long_text} OCTET_LENGTH(x) POSITION('a' IN x) SUBSTRING(x FROM 1 FOR 2)
+                /* NOT NULL DEFAULT 'a' ON DELETE CASCADE VARCHAR(10) */
+                CREATE TABLE t ("TIMESTAMP" TIMESTAMP, "BOOLEAN" BOOLEAN, note VARCHAR(20) DEFAULT 'BOOLEAN TIMESTAMP BIGINT ${long_text}');
+                INSERT INTO t VALUES (TIMESTAMP '2026-01-01 00:00:00', TRUE, 'it''s OCTET_LENGTH(x) and ${boolean}');
+                """;
+        String translated = translator(DatabaseProduct.SQLSERVER).translate(sql);
+        assertEquals("""
+                -- BOOLEAN BIGINT TIMESTAMP ${long_text} OCTET_LENGTH(x) POSITION('a' IN x) SUBSTRING(x FROM 1 FOR 2)
+                /* NOT NULL DEFAULT 'a' ON DELETE CASCADE VARCHAR(10) */
+                CREATE TABLE t ("TIMESTAMP" DATETIME2(3), "BOOLEAN" BIT, note VARCHAR(20) DEFAULT 'BOOLEAN TIMESTAMP BIGINT ${long_text}');
+                INSERT INTO t VALUES (TIMESTAMP '2026-01-01 00:00:00', TRUE, 'it''s OCTET_LENGTH(x) and ${boolean}');
+                """, translated);
+    }
+
+    @Test
+    void ansiTimestampLiteralIsPreservedWhileColumnTypeIsTranslated() {
+        String sql = "CREATE TABLE t (at TIMESTAMP); INSERT INTO t VALUES (TIMESTAMP '2026-03-04 05:06:07');";
+        assertEquals("CREATE TABLE t (at DATETIME(3)); INSERT INTO t VALUES (TIMESTAMP '2026-03-04 05:06:07');",
+                translator(DatabaseProduct.MARIADB).translate(sql));
+        assertEquals("CREATE TABLE t (at DATETIME2(3)); INSERT INTO t VALUES (TIMESTAMP '2026-03-04 05:06:07');",
+                translator(DatabaseProduct.SQLSERVER).translate(sql));
+    }
+
+    @Test
+    void timestampWithAndWithoutTimeZoneAndCommentedPrecisionAreNeverCorrupted() {
+        String sql = "CREATE TABLE t (a TIMESTAMP, b TIMESTAMP WITH TIME ZONE, c TIMESTAMP WITHOUT TIME ZONE, "
+                + "d TIMESTAMP /* tz */ WITH TIME ZONE, e TIMESTAMP WITH LOCAL TIME ZONE, "
+                + "f TIMESTAMP /* c */ WITH /* c */ LOCAL /* c */ TIME /* c */ ZONE, g TIMESTAMP /* c */ (3));";
+        assertEquals("CREATE TABLE t (a DATETIME2(3), b TIMESTAMP WITH TIME ZONE, c TIMESTAMP WITHOUT TIME ZONE, "
+                + "d TIMESTAMP /* tz */ WITH TIME ZONE, e TIMESTAMP WITH LOCAL TIME ZONE, "
+                + "f TIMESTAMP /* c */ WITH /* c */ LOCAL /* c */ TIME /* c */ ZONE, g TIMESTAMP /* c */ (3));",
+                translator(DatabaseProduct.SQLSERVER).translate(sql));
+        assertEquals("CREATE TABLE t (a DATETIME(3), b TIMESTAMP WITH TIME ZONE, c TIMESTAMP WITHOUT TIME ZONE, "
+                + "d TIMESTAMP /* tz */ WITH TIME ZONE, e TIMESTAMP WITH LOCAL TIME ZONE, "
+                + "f TIMESTAMP /* c */ WITH /* c */ LOCAL /* c */ TIME /* c */ ZONE, g TIMESTAMP /* c */ (3));",
+                translator(DatabaseProduct.MYSQL).translate(sql));
+        assertEquals("CREATE TABLE t (a DATETIME(3), b TIMESTAMP WITH TIME ZONE, c TIMESTAMP WITHOUT TIME ZONE, "
+                + "d TIMESTAMP /* tz */ WITH TIME ZONE, e TIMESTAMP WITH LOCAL TIME ZONE, "
+                + "f TIMESTAMP /* c */ WITH /* c */ LOCAL /* c */ TIME /* c */ ZONE, g TIMESTAMP /* c */ (3));",
+                translator(DatabaseProduct.MARIADB).translate(sql));
+    }
+
+    @Test
+    void positionSupportsEscapedSingleQuotes() {
+        assertEquals("SELECT CHARINDEX('''', col) FROM t;",
+                translator(DatabaseProduct.SQLSERVER).translate("SELECT POSITION('''' IN col) FROM t;"));
+        assertEquals("SELECT INSTR(col, '''') FROM t;",
+                translator(DatabaseProduct.ORACLE).translate("SELECT POSITION('''' IN col) FROM t;"));
+        assertEquals("SELECT CHARINDEX('it''s', col) FROM t;",
+                translator(DatabaseProduct.SQLSERVER).translate("SELECT POSITION('it''s' IN col) FROM t;"));
     }
 }

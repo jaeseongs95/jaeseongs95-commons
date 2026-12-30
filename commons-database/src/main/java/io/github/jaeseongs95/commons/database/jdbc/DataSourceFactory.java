@@ -70,7 +70,9 @@ public class DataSourceFactory {
         // HikariCP hands out a pool once its first connection is open and opens the others afterwards, one after the other: a call that needed one of them waited for the opening
         // within its own borrow wait. With this property of HikariCP (read by each new pool; it has no setting of HikariConfig) the pool opens them side by side and is handed out once
         // it holds minimumIdle of them, or once initializationFailTimeout has passed again. It waits only in a pool whose initializationFailTimeout is above the default 1.
-        System.setProperty("com.zaxxer.hikari.blockUntilFilled", "true");
+        if (System.getProperty("com.zaxxer.hikari.blockUntilFilled") == null) {
+            System.setProperty("com.zaxxer.hikari.blockUntilFilled", "true");
+        }
     }
 
     private final JdbcDrivers drivers;
@@ -79,6 +81,9 @@ public class DataSourceFactory {
     private final PoolSettings settings;
 
     /**
+     * Creates a data source factory.
+     *
+     * @param drivers the user-provided JDBC driver loader
      * @param isolation the isolation level of the transactions, in Spring's {@link Isolation}. {@link Isolation#DEFAULT} leaves the level to
      *     the database
      * @param storages the port of the storage of secrets, through which the password file is read
@@ -91,7 +96,12 @@ public class DataSourceFactory {
         this.settings = settings;
     }
 
-    /** The checked pool of the one account; a failed start-up check (the driver, the encoding, the login) is a {@code DatabaseException}. */
+    /**
+     * The checked pool of the one account; a failed start-up check (the driver, the encoding, the login) is a {@code DatabaseException}.
+     *
+     * @param config the verified database connection configuration
+     * @return the initialized connection pool
+     */
     public HikariDataSource create(DatabaseConnectionConfig config) {
         SimpleDriverDataSource direct = direct(config);
         try (Connection check = direct.getConnection()) {
@@ -109,6 +119,8 @@ public class DataSourceFactory {
     /**
      * Connections of the one account that no pool owns (the migrations and the account's own commands): the user's driver, the URL, the user and the password read from its file.
      *
+     * @param config the verified database connection configuration
+     * @return a direct, unpooled data source
      * @throws DatabaseException DB_DRIVER_NOT_FOUND or DB_DRIVER_REJECTS_URL when the driver at the user's path cannot serve the URL, DB_CREDENTIAL_UNREADABLE for the password file
      */
     public SimpleDriverDataSource direct(DatabaseConnectionConfig config) {
@@ -223,6 +235,9 @@ public class DataSourceFactory {
      * character type. A database that cannot take the text (the statement fails), one that does not read it as UTF-8 (PostgreSQL's SQL_ASCII counts its bytes) and one whose type loses
      * a character (the value comes back changed) are refused. MariaDB and MySQL cast in the connection's character set, so their schema's and the server's default character sets are asked as
      * well ({@link SqlDialect#schemaCharsetProbe}).
+     *
+     * @param connection the open JDBC connection to check
+     * @throws SQLException when metadata inspection or rollback fails
      */
     public static void verifyEncoding(Connection connection) throws SQLException {
         SqlDialect dialect = DatabaseProduct.ofProductName(connection.getMetaData().getDatabaseProductName()).dialect();
@@ -258,9 +273,11 @@ public class DataSourceFactory {
      * Before the migrations: a database whose pages are too small for the keys of the tables is refused with what to do, before a script fails half way. Nothing is asked of a product
      * whose keys do not depend on the page size.
      *
+     * @param connection the open JDBC connection to check
      * @param minimumPageBytes the page size a database whose product asks for one ({@link SqlDialect#pageSizeProbe}) must have at least: the longest keys of the schema
      *     need it
      * @throws DatabaseException DB_PAGE_SIZE_TOO_SMALL
+     * @throws SQLException when metadata inspection or rollback fails
      */
     public static void verifyPageSize(Connection connection, int minimumPageBytes) throws SQLException {
         Optional<String> probe = DatabaseProduct.ofProductName(connection.getMetaData().getDatabaseProductName()).dialect().pageSizeProbe();

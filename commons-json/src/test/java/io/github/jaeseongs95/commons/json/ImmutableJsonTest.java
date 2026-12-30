@@ -5,6 +5,7 @@ package io.github.jaeseongs95.commons.json;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
@@ -51,6 +52,7 @@ class ImmutableJsonTest {
     void aTreeWithinAMapIsKeptAsWell() {
         ObjectNode tree = tree();
         Map<String, Object> kept = ImmutableJson.freezeMap(Map.of("tree", tree));
+        assertNotNull(kept);
         tree.put("text", "changed");
 
         assertEquals("hello", assertInstanceOf(Map.class, kept.get("tree")).get("text"));

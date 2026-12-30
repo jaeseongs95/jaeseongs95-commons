@@ -53,9 +53,11 @@ public final class PortablePath implements Comparable<PortablePath> {
     }
 
     /**
-     * Reads the text of the form ({@code a/b/c}, or {@code .} for the work folder). The text is read by {@code /} only: a backslash is a letter here, so text written for another
+     * Parses a portable path text ({@code a/b/c}, or {@code .} for the work folder). The text is read by {@code /} only: a backslash is a letter here, so text written for another
      * platform has to be converted first ({@link PathText}).
      *
+     * @param text the portable path text to parse
+     * @return the parsed {@code PortablePath}
      * @throws PortablePathException when the text is empty, starts with {@code /}, or has an empty, {@code .} or {@code ..} part, or a NUL
      */
     public static PortablePath parse(String text) {
@@ -76,7 +78,12 @@ public final class PortablePath implements Comparable<PortablePath> {
         return new PortablePath(List.copyOf(parts));
     }
 
-    /** Like {@link #parse(String)}, with the refusal as an empty result. */
+    /**
+     * Parses a portable path text like {@link #parse(String)}, returning empty instead of throwing on invalid syntax.
+     *
+     * @param text the portable path text to parse
+     * @return the parsed {@code PortablePath}, or empty when {@code text} is invalid
+     */
     public static Optional<PortablePath> tryParse(String text) {
         try {
             return Optional.of(parse(text));
@@ -87,8 +94,10 @@ public final class PortablePath implements Comparable<PortablePath> {
     }
 
     /**
-     * The form of a relative {@link Path}, from its names. The path is normalized first ({@code a/./b}, {@code a/../b}); an empty path is the work folder.
+     * Builds a portable path from the names of a relative {@link Path}. The path is normalized first ({@code a/./b}, {@code a/../b}); an empty path is the work folder.
      *
+     * @param relative the relative host path to convert
+     * @return the corresponding {@code PortablePath}
      * @throws PortablePathException when the path is absolute or still starts with {@code ..} after normalizing
      */
     public static PortablePath of(Path relative) {
@@ -108,9 +117,12 @@ public final class PortablePath implements Comparable<PortablePath> {
     }
 
     /**
-     * The path of {@code target} under {@code root}, both lexical (neither is resolved on disk, so a link is not followed): the names of {@code target} below {@code root}.
-     * Both are made absolute and normalized first.
+     * Computes the portable path of {@code target} under {@code root}, lexically (neither is resolved on disk, so links are not followed).
+     * Both paths are made absolute and normalized first.
      *
+     * @param root the base work folder path
+     * @param target the target path under {@code root}
+     * @return the relative {@code PortablePath} from {@code root} to {@code target}
      * @throws PortablePathException with {@link Reason#OUTSIDE_ROOT} when {@code target} is not {@code root} or under it
      */
     public static PortablePath relativize(Path root, Path target) {
@@ -125,9 +137,11 @@ public final class PortablePath implements Comparable<PortablePath> {
     }
 
     /**
-     * The path joined to {@code root}: each name is turned into a {@link Path} on its own and must be one name of root's file system, so a text that this file system would read as
+     * Resolves this portable path under {@code root}: each name is turned into a {@link Path} on its own and must be one name of {@code root}'s file system, so a text that this file system would read as
      * more than one name, as a drive or as a way up ({@code a\..\b} on Windows, {@code C:} on Windows) is refused, and the result is always {@code root} or under it.
      *
+     * @param root the root folder path on the target file system
+     * @return the resolved {@link Path} under {@code root}
      * @throws PortablePathException with {@link Reason#NOT_A_NAME_OF_THIS_FILE_SYSTEM} when a part is not a name of that file system
      */
     public Path resolveIn(Path root) {
@@ -143,11 +157,22 @@ public final class PortablePath implements Comparable<PortablePath> {
         return result;
     }
 
+    /**
+     * Returns whether this portable path represents the work folder itself ({@link #ROOT}).
+     *
+     * @return {@code true} when this path has no components
+     */
     public boolean isRoot() {
         return names.isEmpty();
     }
 
-    /** The path with one more name. The name is checked as a part of a path is (no {@code /}, not empty, {@code .} or {@code ..}). */
+    /**
+     * Returns this path with one more child name appended. The name is validated as a portable path component (no {@code /}, not empty, {@code .}, {@code ..}, or NUL).
+     *
+     * @param name the child entry name
+     * @return the child {@code PortablePath}
+     * @throws PortablePathException when {@code name} is not a valid portable component
+     */
     public PortablePath child(String name) {
         Objects.requireNonNull(name, "name");
         if (name.indexOf(SEPARATOR) >= 0) {
@@ -158,23 +183,41 @@ public final class PortablePath implements Comparable<PortablePath> {
         return new PortablePath(List.copyOf(longer));
     }
 
-    /** The folder above, or empty for the work folder itself. */
+    /**
+     * Returns the parent folder, or empty for the work folder itself.
+     *
+     * @return the parent {@code PortablePath}, or empty when {@link #isRoot()}
+     */
     public Optional<PortablePath> parent() {
         return names.isEmpty() ? Optional.empty() : Optional.of(new PortablePath(names.subList(0, names.size() - 1)));
     }
 
-    /** The last name, or empty for the work folder itself. */
+    /**
+     * Returns the last name component, or empty for the work folder itself.
+     *
+     * @return the last component name, or empty when {@link #isRoot()}
+     */
     public Optional<String> fileName() {
         return names.isEmpty() ? Optional.empty() : Optional.of(names.getLast());
     }
 
-    /** Whether the other path is this one or lies under it, on whole names ({@code a/b} covers {@code a/b/c} and not {@code a/bc}). The work folder covers everything. */
+    /**
+     * Returns whether {@code other} is this path or lies under it on whole names ({@code a/b} covers {@code a/b/c} and not {@code a/bc}). The work folder covers everything.
+     *
+     * @param other the path to test
+     * @return {@code true} when this path covers {@code other}
+     */
     public boolean covers(PortablePath other) {
         Objects.requireNonNull(other, "other");
         return other.names.size() >= names.size() && other.names.subList(0, names.size()).equals(names);
     }
 
-    /** Whether either path covers the other. */
+    /**
+     * Returns whether either path covers the other.
+     *
+     * @param other the path to compare with
+     * @return {@code true} when this path covers {@code other} or {@code other} covers this path
+     */
     public boolean overlaps(PortablePath other) {
         return covers(other) || other.covers(this);
     }

@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright (C) 2026 Jaeseong Song
+
 plugins {
     id("io.github.jaeseongs95.commons.library")
 }
@@ -5,8 +8,8 @@ plugins {
 description = "Operating-system-neutral file handling: atomic publication, owner-only files, portable paths, case and normalization probes, locks and sorted walks."
 
 dependencies {
-    // FileLocks reports a lock held by this JVM through SLF4J (version from the Spring Boot BOM).
-    implementation("org.slf4j:slf4j-api")
     testImplementation(project(":commons-test"))
     testImplementation("org.mockito:mockito-core")
+    testImplementation(libs.jimfs)
+    testImplementation(libs.guava) { because("CVE-2026-102554: jimfs 1.3.2 asks for 33.7.1-jre") }
 }

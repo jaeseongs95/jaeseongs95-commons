@@ -20,6 +20,10 @@ import java.util.List;
  * a public constructor, because the copy is in another runtime package than {@link JdbcDrivers}.
  */
 public final class DriverDeregistration implements Runnable {
+    /** Creates a driver deregistration task for invocation inside a driver class loader. */
+    public DriverDeregistration() {
+    }
+
     /** Takes off every registered driver whose class this class's own class loader defined. */
     @Override
     public void run() {

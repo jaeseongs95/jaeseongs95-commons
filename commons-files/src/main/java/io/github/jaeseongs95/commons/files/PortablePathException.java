@@ -38,6 +38,11 @@ public final class PortablePathException extends IllegalArgumentException {
         this.reason = Objects.requireNonNull(reason, "reason");
     }
 
+    /**
+     * Returns the structured reason why the path was refused.
+     *
+     * @return the refusal {@link Reason}
+     */
     public Reason reason() {
         return reason;
     }

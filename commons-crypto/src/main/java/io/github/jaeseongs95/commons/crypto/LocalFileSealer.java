@@ -4,9 +4,14 @@
 package io.github.jaeseongs95.commons.crypto;
 
 import java.io.IOException;
+import java.nio.ByteBuffer;
+import java.nio.CharBuffer;
+import java.nio.charset.CharacterCodingException;
+import java.nio.charset.CodingErrorAction;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
+import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.security.GeneralSecurityException;
@@ -19,6 +24,7 @@ import java.util.TreeMap;
 import java.util.regex.Pattern;
 
 import lombok.extern.slf4j.Slf4j;
+import org.jspecify.annotations.Nullable;
 
 import javax.crypto.Cipher;
 import javax.crypto.spec.GCMParameterSpec;
@@ -37,7 +43,8 @@ import io.github.jaeseongs95.commons.files.AtomicFiles;
  * <p>Stored form: {@code v1.<iv>.<ciphertext and tag>}, base64url.
  *
  * <p>The additional data is the prefix given to the constructor, a NUL, the form tag, a NUL, the name and then every entry of the caller's data. The prefix is therefore part of
- * every sealed value: <strong>a value sealed under one prefix does not open under another</strong>, so a product must keep passing the same prefix for as long as it has sealed values. */
+ * every sealed value: <strong>a value sealed under one prefix does not open under another</strong>, so a product must keep passing the same prefix for as long as it has sealed values.
+ */
 @Slf4j
 public final class LocalFileSealer implements SecretSealer {
     /** The stored forms of a sealed value: the first part of its text says which one it is. */
@@ -56,21 +63,10 @@ public final class LocalFileSealer implements SecretSealer {
     private static final Format FORMAT = Format.V1;
     private static final int KEY_BYTES = 32;
     private static final int IV_BYTES = 12;
+    /** Base64url length without padding of a 12-byte (96-bit) IV. */
+    private static final int ENCODED_IV_LENGTH = 16;
     private static final int TAG_BITS = 128;
     private static final Pattern PARTS = Pattern.compile("\\.");
-
-    /** The two codes a failure of this sealer carries; {@code SecretSealException} is the sealer API's type, which takes its code as text. */
-    private enum Refusal {
-        SECRET_KEY_UNAVAILABLE, SECRET_UNREADABLE;
-
-        SecretSealException failure() {
-            return new SecretSealException(name());
-        }
-
-        SecretSealException failure(Throwable cause) {
-            return new SecretSealException(name(), cause);
-        }
-    }
 
     private final Path keyFile;
     private final SecureRandom random;
@@ -78,31 +74,41 @@ public final class LocalFileSealer implements SecretSealer {
     private final String aadPrefix;
 
     /**
+     * Creates a sealer backed by a local 256-bit key file managed through {@code storages}.
+     *
+     * @param keyFile the path to the local 32-byte key file
      * @param random the process's {@link SecureRandom}, which makes every IV and the key
      * @param storages creates the key file owner-only and reads it: the port of the storage of secrets, which refuses a key file that is not a regular file or is empty
      * @param aadPrefix the first part of the additional data of every value; there is no default. Changing it makes every value sealed before unreadable
+     * @throws NullPointerException when any argument is {@code null}
+     * @throws IllegalArgumentException when {@code aadPrefix} contains a NUL character
      */
     public LocalFileSealer(Path keyFile, SecureRandom random, PrivateStorage storages, String aadPrefix) {
-        this.keyFile = keyFile;
-        this.random = random;
-        this.storages = storages;
+        this.keyFile = Objects.requireNonNull(keyFile, "keyFile");
+        this.random = Objects.requireNonNull(random, "random");
+        this.storages = Objects.requireNonNull(storages, "storages");
         this.aadPrefix = Objects.requireNonNull(aadPrefix, "aadPrefix");
+        if (aadPrefix.indexOf('\u0000') >= 0) {
+            throw new IllegalArgumentException("aadPrefix must not contain NUL");
+        }
     }
 
     @Override
     public SealedValue seal(SecretName name, byte[] plaintext, Map<String, String> aad) {
+        Objects.requireNonNull(plaintext, "plaintext");
+        byte[] additional = additionalData(name, aad);
         byte[] iv = new byte[IV_BYTES];
         random.nextBytes(iv);
         byte[] key = key(true);
         try {
             Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
             cipher.init(Cipher.ENCRYPT_MODE, new SecretKeySpec(key, "AES"), new GCMParameterSpec(TAG_BITS, iv));
-            cipher.updateAAD(additionalData(name, aad));
+            cipher.updateAAD(additional);
             byte[] sealed = cipher.doFinal(plaintext);
             Base64.Encoder encoder = Base64.getUrlEncoder().withoutPadding();
             return new SealedValue(FORMAT.tag + "." + encoder.encodeToString(iv) + "." + encoder.encodeToString(sealed));
         } catch (GeneralSecurityException cause) {
-            throw Refusal.SECRET_KEY_UNAVAILABLE.failure(cause);
+            throw new SecretSealException(SecretSealFailure.SECRET_KEY_UNAVAILABLE, cause);
         } finally {
             SecretValue.clear(key);
         }
@@ -110,20 +116,28 @@ public final class LocalFileSealer implements SecretSealer {
 
     @Override
     public byte[] open(SealedValue sealed, SecretName name, Map<String, String> aad) {
+        Objects.requireNonNull(sealed, "sealed");
+        byte[] additional = additionalData(name, aad);
         String[] parts = PARTS.split(sealed.text(), -1);
         if (parts.length != 3 || !FORMAT.isTaggedAs(parts[0])) {
-            throw Refusal.SECRET_UNREADABLE.failure();
+            throw new SecretSealException(SecretSealFailure.SECRET_UNREADABLE);
         }
         byte[] key = key(false);
         try {
+            if (parts[1].length() != ENCODED_IV_LENGTH) {
+                throw new SecretSealException(SecretSealFailure.SECRET_UNREADABLE);
+            }
             Base64.Decoder decoder = Base64.getUrlDecoder();
             byte[] iv = decoder.decode(parts[1]);
+            if (iv.length != IV_BYTES) {
+                throw new SecretSealException(SecretSealFailure.SECRET_UNREADABLE);
+            }
             Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
             cipher.init(Cipher.DECRYPT_MODE, new SecretKeySpec(key, "AES"), new GCMParameterSpec(TAG_BITS, iv));
-            cipher.updateAAD(additionalData(name, aad));
+            cipher.updateAAD(additional);
             return cipher.doFinal(decoder.decode(parts[2]));
         } catch (GeneralSecurityException | IllegalArgumentException cause) {
-            throw Refusal.SECRET_UNREADABLE.failure(cause);
+            throw new SecretSealException(SecretSealFailure.SECRET_UNREADABLE, cause);
         } finally {
             SecretValue.clear(key);
         }
@@ -131,11 +145,39 @@ public final class LocalFileSealer implements SecretSealer {
 
     /** name, then every entry of the data in key order, each separated by a NUL so one field cannot run into the next. */
     private byte[] additionalData(SecretName name, Map<String, String> aad) {
+        Objects.requireNonNull(name, "name");
+        Objects.requireNonNull(aad, "aad");
+        TreeMap<String, String> sorted = new TreeMap<>();
+        for (Map.Entry<String, String> entry : aad.entrySet()) {
+            String key = entry.getKey();
+            String value = entry.getValue();
+            if (key == null || value == null) {
+                throw new IllegalArgumentException("AAD keys and values must not be null");
+            }
+            if (key.indexOf('\u0000') >= 0 || value.indexOf('\u0000') >= 0) {
+                throw new IllegalArgumentException("AAD keys and values must not contain NUL");
+            }
+            sorted.put(key, value);
+        }
         StringBuilder text = new StringBuilder(aadPrefix).append('\u0000').append(FORMAT.tag).append('\u0000').append(name.value());
-        for (Map.Entry<String, String> entry : new TreeMap<>(aad).entrySet()) {
+        for (Map.Entry<String, String> entry : sorted.entrySet()) {
             text.append('\u0000').append(entry.getKey()).append('\u0000').append(entry.getValue());
         }
-        return text.toString().getBytes(StandardCharsets.UTF_8);
+        return strictUtf8(text.toString());
+    }
+
+    private static byte[] strictUtf8(String value) {
+        try {
+            ByteBuffer encoded = StandardCharsets.UTF_8.newEncoder()
+                    .onMalformedInput(CodingErrorAction.REPORT)
+                    .onUnmappableCharacter(CodingErrorAction.REPORT)
+                    .encode(CharBuffer.wrap(value));
+            byte[] out = new byte[encoded.remaining()];
+            encoded.get(out);
+            return out;
+        } catch (CharacterCodingException invalid) {
+            throw new IllegalArgumentException("AAD text must be valid UTF-16 without unpaired surrogates", invalid);
+        }
     }
 
     /**
@@ -149,7 +191,7 @@ public final class LocalFileSealer implements SecretSealer {
             return existing;
         }
         if (!create) {
-            throw Refusal.SECRET_KEY_UNAVAILABLE.failure();
+            throw new SecretSealException(SecretSealFailure.SECRET_KEY_UNAVAILABLE);
         }
         try {
             Path folder = keyFile.toAbsolutePath().getParent();
@@ -166,11 +208,11 @@ public final class LocalFileSealer implements SecretSealer {
                 discard(temporary);
             }
         } catch (IOException cause) {
-            throw Refusal.SECRET_KEY_UNAVAILABLE.failure(cause);
+            throw new SecretSealException(SecretSealFailure.SECRET_KEY_UNAVAILABLE, cause);
         }
         byte[] created = readKey();
         if (created == null) {
-            throw Refusal.SECRET_KEY_UNAVAILABLE.failure();
+            throw new SecretSealException(SecretSealFailure.SECRET_KEY_UNAVAILABLE);
         }
         return created;
     }
@@ -194,28 +236,30 @@ public final class LocalFileSealer implements SecretSealer {
         }
     }
 
-    private byte[] readKey() {
-        if (!Files.exists(keyFile, LinkOption.NOFOLLOW_LINKS)) {
-            return null;
-        }
+    private byte @Nullable [] readKey() {
         try {
             // The key file is read only through the port of the storage of secrets (a file that is not a regular file is a SecretStorageException, not caught here).
             SecretValue key = storages.readSecret(keyFile);
             try {
                 if (key.length() != KEY_BYTES) {
-                    throw Refusal.SECRET_KEY_UNAVAILABLE.failure();
+                    throw new SecretSealException(SecretSealFailure.SECRET_KEY_UNAVAILABLE);
                 }
                 return key.revealBytes();
             } finally {
                 key.destroy(); // the value read from the file is an intermediate; the caller clears the copy it is given
             }
+        } catch (NoSuchFileException missing) {
+            if (Files.exists(keyFile, LinkOption.NOFOLLOW_LINKS)) {
+                throw new SecretSealException(SecretSealFailure.SECRET_KEY_UNAVAILABLE, missing);
+            }
+            return null;
         } catch (IOException cause) {
-            throw Refusal.SECRET_KEY_UNAVAILABLE.failure(cause);
+            throw new SecretSealException(SecretSealFailure.SECRET_KEY_UNAVAILABLE, cause);
         } catch (SecretStorageException refusal) {
             if (refusal.failure() != SecretStorageFailure.PRIVATE_STORAGE_EMPTY) {
                 throw refusal; // a path that is not a regular file is the port's refusal, named by its own code
             }
-            throw Refusal.SECRET_KEY_UNAVAILABLE.failure(refusal);
+            throw new SecretSealException(SecretSealFailure.SECRET_KEY_UNAVAILABLE, refusal);
         }
     }
 }

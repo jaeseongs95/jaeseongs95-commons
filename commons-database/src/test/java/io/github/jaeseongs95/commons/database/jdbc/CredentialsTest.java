@@ -18,6 +18,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.stream.Stream;
 
+import org.jspecify.annotations.NullMarked;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -49,35 +50,7 @@ class CredentialsTest {
     void theValueReadFromThePasswordFileIsDestroyed() throws Exception {
         Path file = Files.writeString(folder.resolve("password"), "secret-value\n", StandardCharsets.UTF_8);
         List<SecretValue> read = new ArrayList<>();
-        TestPrivateStorage inner = new TestPrivateStorage();
-        PrivateStorage recording = new PrivateStorage() {
-            @Override
-            public void createFolder(Path path) throws IOException {
-                inner.createFolder(path);
-            }
-
-            @Override
-            public void createFile(Path path) throws IOException {
-                inner.createFile(path);
-            }
-
-            @Override
-            public Path createDraft(Path target) throws IOException {
-                return inner.createDraft(target);
-            }
-
-            @Override
-            public void requireSafeFolder(Path path) throws IOException {
-                inner.requireSafeFolder(path);
-            }
-
-            @Override
-            public SecretValue readSecret(Path path) throws IOException {
-                SecretValue value = inner.readSecret(path);
-                read.add(value);
-                return value;
-            }
-        };
+        PrivateStorage recording = new RecordingPrivateStorage(new TestPrivateStorage(), read);
 
         SecretValue password = Credentials.read(file, recording);
 
@@ -147,5 +120,35 @@ class CredentialsTest {
     /** Both byte orders, each with and without the mark in front. */
     static Stream<Arguments> utf16Files() {
         return Stream.of(StandardCharsets.UTF_16LE, StandardCharsets.UTF_16BE).flatMap(charset -> Stream.of("", "\uFEFF").map(mark -> Arguments.of(charset, mark)));
+    }
+
+    @NullMarked
+    private record RecordingPrivateStorage(PrivateStorage inner, List<SecretValue> read) implements PrivateStorage {
+        @Override
+        public void createFolder(Path path) throws IOException {
+            inner.createFolder(path);
+        }
+
+        @Override
+        public void createFile(Path path) throws IOException {
+            inner.createFile(path);
+        }
+
+        @Override
+        public Path createDraft(Path target) throws IOException {
+            return inner.createDraft(target);
+        }
+
+        @Override
+        public void requireSafeFolder(Path path) throws IOException {
+            inner.requireSafeFolder(path);
+        }
+
+        @Override
+        public SecretValue readSecret(Path path) throws IOException {
+            SecretValue value = inner.readSecret(path);
+            read.add(value);
+            return value;
+        }
     }
 }

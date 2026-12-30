@@ -17,5 +17,10 @@ import java.lang.annotation.Target;
 @Retention(RetentionPolicy.SOURCE)
 @Target(ElementType.METHOD)
 public @interface VeridgerCase {
+    /**
+     * The test case identifiers covered by this test method.
+     *
+     * @return test case identifiers covered by this test method
+     */
     String[] value();
 }

@@ -11,6 +11,7 @@ import java.util.function.Function;
 
 import javax.sql.DataSource;
 
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.extension.BeforeAllCallback;
 import org.junit.jupiter.api.extension.ExtensionContext;
 import org.junit.jupiter.api.extension.ExtensionContext.Namespace;
@@ -61,9 +62,9 @@ public final class TestDatabaseExtension implements BeforeAllCallback {
     public static final int POOL_SIZE = ACCOUNT_CONNECTION_LIMIT - RESERVED_CONNECTIONS - 1;
     private static final Namespace NAMESPACE = Namespace.create(TestDatabaseExtension.class);
     private static final String CLONES = "clones";
-    private static volatile ExtensionContext root;
-    private static HikariDataSource pool;
-    private static JdbcDrivers drivers;
+    private static volatile @Nullable ExtensionContext root;
+    private static @Nullable HikariDataSource pool;
+    private static @Nullable JdbcDrivers drivers;
 
     /** The engine instantiates the extension; it holds nothing of its own. */
     public TestDatabaseExtension() {
@@ -79,7 +80,11 @@ public final class TestDatabaseExtension implements BeforeAllCallback {
         return root != null;
     }
 
-    /** The pool of this JVM, made on the first call, to borrow from and never to close. A call before any test class has started is a failure: only a test run has a pool. */
+    /**
+     * The pool of this JVM, made on the first call, to borrow from and never to close. A call before any test class has started is a failure: only a test run has a pool.
+     *
+     * @return the shared test {@link DataSource}
+     */
     public static DataSource pool() {
         return hikari();
     }
@@ -101,7 +106,11 @@ public final class TestDatabaseExtension implements BeforeAllCallback {
 
     /** The copies of the migrated database this run of the engine uses, made on the first call and dropped by the root store when the run ends. */
     static TestDatabase.Clones clones() {
-        return root.getStore(NAMESPACE).computeIfAbsent(CLONES, _ -> TestDatabase.Clones.make(dataSources()), TestDatabase.Clones.class);
+        ExtensionContext current = root;
+        if (current == null) {
+            throw new IllegalStateException("TestDatabaseExtension has not started.");
+        }
+        return current.getStore(NAMESPACE).computeIfAbsent(CLONES, _ -> TestDatabase.Clones.make(dataSources()), TestDatabase.Clones.class);
     }
 
     private static synchronized HikariDataSource hikari() {
@@ -109,35 +118,50 @@ public final class TestDatabaseExtension implements BeforeAllCallback {
             throw new IllegalStateException("The business pool is asked for outside a test run: the extension TestDatabaseExtension has not seen a test class "
                     + "(META-INF/services/org.junit.jupiter.api.extension.Extension and junit.jupiter.extensions.autodetection.enabled=true).");
         }
-        if (pool == null) {
-            pool = make();
+        HikariDataSource current = pool;
+        if (current == null) {
+            current = make();
+            pool = current;
         }
-        return pool;
+        return current;
     }
 
     /** The one {@link JdbcDrivers} of this JVM, and with its making the hook that ends what lives as long as the JVM: the pool, then the drivers it was made from. */
     private static synchronized JdbcDrivers drivers() {
-        if (drivers == null) {
-            drivers = TestDatabase.profile().newDrivers();
+        JdbcDrivers current = drivers;
+        if (current == null) {
+            current = TestDatabase.profile().newDrivers();
+            drivers = current;
             Runtime.getRuntime().addShutdownHook(new Thread(TestDatabaseExtension::closeForTheJvm, "test-database-close"));
         }
-        return drivers;
+        return current;
     }
 
     private static synchronized void closeForTheJvm() {
-        try (var _ = drivers) {
-            if (pool != null) {
-                pool.close();
+        JdbcDrivers currentDrivers = drivers;
+        HikariDataSource currentPool = pool;
+        try (var _ = currentDrivers) {
+            if (currentPool != null) {
+                currentPool.close();
             }
         }
     }
 
-    /** The product's way to a connection, over the one {@link JdbcDrivers} of this JVM: the user's driver jar is read by one class loader. */
+    /**
+     * The product's way to a connection, over the one {@link JdbcDrivers} of this JVM: the user's driver jar is read by one class loader.
+     *
+     * @return shared {@link DataSourceFactory} with {@link Isolation#READ_COMMITTED}
+     */
     public static DataSourceFactory dataSources() {
         return dataSources(Isolation.READ_COMMITTED);
     }
 
-    /** The same, for an edition whose setting is {@code isolation}. */
+    /**
+     * The same, for an edition whose setting is {@code isolation}.
+     *
+     * @param isolation transaction isolation level for pools created by the returned factory
+     * @return {@link DataSourceFactory} configured with {@code isolation}
+     */
     public static DataSourceFactory dataSources(Isolation isolation) {
         if (root == null) {
             throw new IllegalStateException("The business data sources are asked for outside a test run: the extension TestDatabaseExtension has not seen a test class.");

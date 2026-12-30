@@ -3,32 +3,50 @@
 
 package io.github.jaeseongs95.commons.server;
 
-import java.security.GeneralSecurityException;
+import java.security.InvalidKeyException;
 import java.security.KeyFactory;
+import java.security.NoSuchAlgorithmException;
 import java.security.PublicKey;
 import java.security.Signature;
+import java.security.SignatureException;
+import java.security.spec.InvalidKeySpecException;
 import java.security.spec.X509EncodedKeySpec;
 import java.util.Base64;
+import java.util.Objects;
 
-import lombok.AccessLevel;
-import lombok.NoArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 
 /** The Ed25519 keys of installations (JDK providers only). A key or a signature that cannot be read proves nothing. */
-@NoArgsConstructor(access = AccessLevel.PRIVATE)
 @Slf4j
 public final class InstallationKeys {
     private static final String ALGORITHM = "Ed25519";
 
-    /** @param publicKey the Base64 of the X.509 encoding; @param signature the Base64 of the signature of the message */
+    private InstallationKeys() {
+    }
+
+    /**
+     * Verifies an Ed25519 signature over {@code message} using the X.509-encoded public key.
+     *
+     * @param publicKey the Base64 of the X.509 encoding of the Ed25519 public key
+     * @param message   the signed message bytes
+     * @param signature the Base64 of the Ed25519 signature over {@code message}
+     * @return {@code true} if {@code publicKey} and {@code signature} decode cleanly and verify {@code message}; {@code false} otherwise
+     * @throws NullPointerException when {@code publicKey}, {@code message}, or {@code signature} is null
+     * @throws IllegalStateException when the Java runtime does not provide Ed25519
+     */
     public static boolean verifies(String publicKey, byte[] message, String signature) {
+        Objects.requireNonNull(publicKey, "publicKey");
+        Objects.requireNonNull(message, "message");
+        Objects.requireNonNull(signature, "signature");
         try {
             PublicKey key = KeyFactory.getInstance(ALGORITHM).generatePublic(new X509EncodedKeySpec(Base64.getDecoder().decode(publicKey)));
             Signature verifier = Signature.getInstance(ALGORITHM);
             verifier.initVerify(key);
             verifier.update(message);
             return verifier.verify(Base64.getDecoder().decode(signature));
-        } catch (GeneralSecurityException | IllegalArgumentException unreadable) {
+        } catch (NoSuchAlgorithmException missing) {
+            throw new IllegalStateException("The Java runtime has no " + ALGORITHM + ".", missing);
+        } catch (InvalidKeySpecException | InvalidKeyException | SignatureException | IllegalArgumentException unreadable) {
             LOG.debug("A key or a signature that cannot be read proves nothing", unreadable);
             return false;
         }

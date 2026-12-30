@@ -17,6 +17,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.jdbc.datasource.SingleConnectionDataSource;
 
+import io.github.jaeseongs95.commons.database.content.StoredValues;
 import io.github.jaeseongs95.commons.database.syntax.ColumnTypes;
 import io.github.jaeseongs95.commons.test.VeridgerCase;
 import io.github.jaeseongs95.commons.test.VeridgerKind;
@@ -28,6 +29,7 @@ import io.github.jaeseongs95.commons.test.database.TestDatabase;
 @VeridgerKind("INT")
 class SqlMergeTest {
     private static final String TABLE = "sql_merge_receipt";
+    private static final String QUALIFIED = TestTables.SCHEMA + "." + TABLE;
     private static final LocalDateTime FIRST = LocalDateTime.of(2026, 3, 4, 5, 6, 7);
     private static final Row OTHER = new Row("other", "o".repeat(64), "other", FIRST);
 
@@ -40,10 +42,12 @@ class SqlMergeTest {
     @BeforeEach
     void anotherRowOfTheSameToolAndScope() throws SQLException {
         connection = TestDatabase.connect();
+        TestTables.ensureSchema(connection);
+        TestTables.drop(connection, TABLE);
         jdbc = JdbcClient.create(new SingleConnectionDataSource(connection, true));
         ColumnTypes types = TestDatabase.product().columnTypes();
-        jdbc.sql("CREATE TABLE " + TABLE + " (tool " + types.textType(64) + " NOT NULL, scope " + types.textType(128) + " NOT NULL, operation_key " + types.textType(128)
-                + " NOT NULL, request_digest " + types.textType(64) + " NOT NULL, response " + types.longTextType() + " NOT NULL, created_at " + types.timestampType()
+        jdbc.sql("CREATE TABLE " + QUALIFIED + " (tool " + types.textType(64) + " NOT NULL, scope " + types.textType(128) + " NOT NULL, operation_key " + types.textType(128)
+                + " NOT NULL, request_digest " + types.textType(64) + " NOT NULL, response " + types.longTextType() + ", created_at " + types.timestampType()
                 + " NOT NULL, PRIMARY KEY (tool, scope, operation_key))").update();
         connection.setAutoCommit(false);
         merge(OTHER).upsert(jdbc, UnaryOperator.identity());
@@ -51,15 +55,20 @@ class SqlMergeTest {
 
     @AfterEach
     void close() throws SQLException {
+        if (connection == null) {
+            return;
+        }
         try (Connection closed = connection) {
-            closed.rollback();
-            closed.setAutoCommit(true);
-            jdbc.sql("DROP TABLE " + TABLE).update();
+            if (!closed.getAutoCommit()) {
+                closed.rollback();
+                closed.setAutoCommit(true);
+            }
+            TestTables.drop(closed, TABLE);
         }
     }
 
     private static SqlMerge key(String key) {
-        return SqlMerge.into(TABLE).key("tool", "t").key("scope", "s").key("operation_key", key);
+        return SqlMerge.into(QUALIFIED).key("tool", "t").key("scope", "s").key("operation_key", key);
     }
 
     private static SqlMerge merge(Row row) {
@@ -71,7 +80,7 @@ class SqlMergeTest {
     }
 
     private List<Row> rows() {
-        return jdbc.sql("SELECT operation_key, request_digest, response, created_at FROM " + TABLE + " WHERE tool = 't' ORDER BY operation_key").query(Row.class).list();
+        return jdbc.sql("SELECT operation_key, request_digest, response, created_at FROM " + QUALIFIED + " WHERE tool = 't' ORDER BY operation_key").query(Row.class).list();
     }
 
     @Test
@@ -81,6 +90,16 @@ class SqlMergeTest {
         assertEquals(List.of(row("a", "first", FIRST), OTHER), rows());
         assertEquals(1, merge(row("b", "second", FIRST.plusDays(1))).upsert(jdbc, UnaryOperator.identity()));
         assertEquals(List.of(row("b", "second", FIRST), OTHER), rows());
+    }
+
+    @Test
+    void anIdempotentReUpsertWithSameValuesAndStoredValuesBindSucceeds() {
+        Row same = row("a", null, FIRST);
+        assertEquals(1, merge(same).upsert(jdbc, StoredValues::bind));
+        assertEquals(List.of(same, OTHER), rows());
+        // Re-upserting the exact same values must not be mistaken for a missing row.
+        merge(same).upsert(jdbc, StoredValues::bind);
+        assertEquals(List.of(same, OTHER), rows());
     }
 
     @Test

@@ -42,7 +42,7 @@ class ToolProcessRequestTextTest {
 
         // a NUL is refused by every system, and the JDK's own message quotes the refused value
         IllegalArgumentException refused = assertThrows(IllegalArgumentException.class, () -> {
-            try (ToolProcess.Stdio _ = ToolProcess.startStdio(List.of("tool"), temporary, Map.of("TOKEN", SECRET + '\0'))) {
+            try (ToolProcess.Stdio _ = ToolProcess.startStdio(List.of("tool"), temporary, Map.of("TOKEN", SECRET + '\0'), Duration.ofSeconds(10))) {
                 fail("startStdio should have rejected NUL in environment value");
             }
         });

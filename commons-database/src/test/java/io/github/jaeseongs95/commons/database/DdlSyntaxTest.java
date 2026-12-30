@@ -4,7 +4,9 @@
 package io.github.jaeseongs95.commons.database;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.List;
 import java.util.Optional;
@@ -16,8 +18,11 @@ import org.junit.jupiter.params.provider.EnumSource;
 
 import io.github.jaeseongs95.commons.database.syntax.DdlSyntax.Column;
 import io.github.jaeseongs95.commons.database.syntax.DdlSyntax;
+import io.github.jaeseongs95.commons.test.VeridgerCase;
+import io.github.jaeseongs95.commons.test.VeridgerKind;
 
 /** Cases: what each of the seven products' DDL syntax writes, method by method. */
+@VeridgerKind("UNIT")
 class DdlSyntaxTest {
     private static final List<Column> TWO = List.of(new Column("a", "INTEGER"), new Column("b", "VARCHAR(8)"));
     private static final String INFORMATION_SCHEMA_CHECKS = "SELECT tc.table_name, tc.constraint_name, cc.check_clause FROM information_schema.table_constraints tc "
@@ -228,12 +233,24 @@ class DdlSyntaxTest {
     void asksTheCatalogForTheNextIdentityValueOnDb2() {
         assertEquals(Optional.of("SELECT NEXTCACHEFIRSTVALUE FROM SYSCAT.COLIDENTATTRIBUTES WHERE TABSCHEMA = UPPER('s') AND TABNAME = UPPER('t') AND COLNAME = UPPER('id')"),
                 DatabaseProduct.DB2.ddl().identityNextValueQuery("s", "t", "id"));
+        assertEquals(Optional.of("SELECT NEXTCACHEFIRSTVALUE FROM SYSCAT.COLIDENTATTRIBUTES WHERE TABSCHEMA = UPPER(?) AND TABNAME = UPPER(?) AND COLNAME = UPPER(?)"),
+                DatabaseProduct.DB2.ddl().identityNextValueQuery());
+        assertTrue(DatabaseProduct.MYSQL.ddl().columnDefaultsQuery("s", "t").orElseThrow().contains("WHERE TABLE_SCHEMA = 's' AND TABLE_NAME = 't'"));
+        assertTrue(DatabaseProduct.MYSQL.ddl().columnDefaultsQuery().orElseThrow().contains("WHERE TABLE_SCHEMA = ? AND TABLE_NAME = ?"));
     }
 
     @ParameterizedTest
     @EnumSource(mode = EnumSource.Mode.EXCLUDE, names = "DB2")
     void asksNoCatalogForTheNextIdentityValueWhereNoTableIsRebuilt(DatabaseProduct product) {
         assertEquals(Optional.empty(), product.ddl().identityNextValueQuery("s", "t", "id"));
+        assertEquals(Optional.empty(), product.ddl().identityNextValueQuery());
+    }
+
+    @ParameterizedTest
+    @EnumSource(mode = EnumSource.Mode.EXCLUDE, names = "MYSQL")
+    void asksNoColumnDefaultsQueryWhereJdbcMetadataSuffices(DatabaseProduct product) {
+        assertEquals(Optional.empty(), product.ddl().columnDefaultsQuery("s", "t"));
+        assertEquals(Optional.empty(), product.ddl().columnDefaultsQuery());
     }
 
     @ParameterizedTest
@@ -246,5 +263,60 @@ class DdlSyntaxTest {
     void switchesIdentityInsertOnSqlServer() {
         assertEquals(Optional.of("SET IDENTITY_INSERT t ON"), DatabaseProduct.SQLSERVER.ddl().identityInsert("t", true));
         assertEquals(Optional.of("SET IDENTITY_INSERT t OFF"), DatabaseProduct.SQLSERVER.ddl().identityInsert("t", false));
+    }
+
+    @ParameterizedTest
+    @EnumSource
+    void addColumnsReturnsEmptyListWhenColumnsListIsEmpty(DatabaseProduct product) {
+        assertEquals(List.of(), product.ddl().addColumns("t", List.of()));
+    }
+
+    @Test
+    void handlesQuotedTableNamesOnDb2AndQuotedIdentifiersOnSqlServer() {
+        List<Column> columns = List.of(new Column("\"ID\"", "BIGINT NOT NULL"), new Column("\"BODY\"", "CLOB(2147483647)"));
+        List<String> db2Drop = DatabaseProduct.DB2.ddl().dropColumns("\"my.s\".\"my.t\"", List.of("\"BODY\""), columns, List.of());
+        assertEquals("CREATE TABLE \"my.s\".\"my.t_rebuild\" (\"ID\" BIGINT NOT NULL)", db2Drop.get(0));
+        assertEquals("RENAME TABLE \"my.s\".\"my.t_rebuild\" TO \"my.t\"", db2Drop.get(3));
+
+        List<String> db2SimpleQuoted = DatabaseProduct.DB2.ddl().dropColumns("\"S\".\"T\"", List.of("body"), columns, List.of());
+        assertEquals("CREATE TABLE \"S\".\"T_rebuild\" (\"ID\" BIGINT NOT NULL)", db2SimpleQuoted.getFirst());
+        assertEquals("RENAME TABLE \"S\".\"T_rebuild\" TO \"T\"", db2SimpleQuoted.get(3));
+
+        List<String> sqlServerDrop = DatabaseProduct.SQLSERVER.ddl().dropColumns("[dbo].[my'table]", List.of("[my'col]", "\"quoted\""), List.of(), List.of());
+        assertTrue(sqlServerDrop.getFirst().contains("OBJECT_ID(N'[dbo].[my''table]')"), sqlServerDrop.getFirst());
+        assertTrue(sqlServerDrop.getFirst().contains("c.name = N'my''col'"), sqlServerDrop.getFirst());
+        assertTrue(sqlServerDrop.getFirst().contains("N'ALTER TABLE [dbo].[my''table] DROP CONSTRAINT '"), sqlServerDrop.getFirst());
+        assertEquals("ALTER TABLE [dbo].[my'table] DROP COLUMN [my'col]", sqlServerDrop.get(1));
+        assertTrue(sqlServerDrop.get(2).contains("c.name = N'quoted'"), sqlServerDrop.get(2));
+    }
+
+    @ParameterizedTest
+    @VeridgerCase("CF-TC-UNIT-0017")
+    @EnumSource(names = {"DB2", "SQLSERVER", "MARIADB", "MYSQL", "ORACLE"})
+    void setNotNullIsIdempotentWhenAlreadyNotNullAndRespectsStringLiterals(DatabaseProduct product) {
+        String type = product.columnTypes().textType(10);
+        List<Column> alreadyNotNull = List.of(new Column("note", type + " DEFAULT 'x' NOT NULL", type));
+        assertEquals(List.of(), product.ddl().setNotNull("s.t", "note", alreadyNotNull, List.of()));
+
+        List<Column> literalOnly = List.of(new Column("note", type + " DEFAULT 'NOT NULL'", type));
+        assertFalse(product.ddl().setNotNull("s.t", "note", literalOnly, List.of()).isEmpty());
+    }
+
+    @Test
+    void hasNotNullIgnoresQuotedStringLiterals() {
+        assertFalse(DdlSyntax.hasNotNull("VARCHAR(10) DEFAULT 'NOT NULL'"));
+        assertFalse(DdlSyntax.hasNotNull("VARCHAR(10) DEFAULT 'it''s NOT NULL'"));
+        assertFalse(DdlSyntax.hasNotNull("VARCHAR(10) NOT 'x' NULL"));
+        assertTrue(DdlSyntax.hasNotNull("VARCHAR(10) DEFAULT 'NOT NULL' NOT NULL"));
+        assertTrue(DdlSyntax.hasNotNull("VARCHAR(10) not\t null"));
+    }
+
+    @ParameterizedTest
+    @EnumSource
+    void reportsRebuildAndMetadataFlagsAccurately(DatabaseProduct product) {
+        assertEquals(product == DatabaseProduct.DB2, product.ddl().rebuildsOnColumnChange());
+        boolean expectedMeta = product == DatabaseProduct.DB2 || product == DatabaseProduct.SQLSERVER
+                || product == DatabaseProduct.MARIADB || product == DatabaseProduct.MYSQL || product == DatabaseProduct.ORACLE;
+        assertEquals(expectedMeta, product.ddl().needsColumnMetadataForSetNotNull());
     }
 }
