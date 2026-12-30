@@ -171,8 +171,9 @@ public abstract class SignJarTask extends DefaultTask {
                 throw new GradleException(settings.name("sign.tsa") + " must be a valid https or http URL, not '" + timestampAuthority + "'", invalid);
             }
             String scheme = tsaUri.getScheme();
+            String host = tsaUri.getHost();
             if ((!"https".equalsIgnoreCase(scheme) && !"http".equalsIgnoreCase(scheme))
-                    || tsaUri.getRawAuthority() == null || tsaUri.getRawAuthority().isEmpty()) {
+                    || host == null || host.isBlank() || tsaUri.getRawUserInfo() != null) {
                 throw new GradleException(settings.name("sign.tsa") + " must be an https or http URL with a host, not '" + timestampAuthority + "'");
             }
         }

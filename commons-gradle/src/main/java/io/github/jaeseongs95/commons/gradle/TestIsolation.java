@@ -158,8 +158,10 @@ final class TestIsolation {
         if (relativePath.isAbsolute()) {
             throw new GradleException(property + " folder must be a relative path inside the task's isolated directory, not '" + relative + "'");
         }
-        for (Path segment : relativePath) {
-            String segmentName = segment.toString();
+        for (String segmentName : relative.split("[/\\\\]", -1)) {
+            if (segmentName.isEmpty()) {
+                continue;
+            }
             int end = segmentName.length();
             while (end > 0 && (segmentName.charAt(end - 1) == '.' || segmentName.charAt(end - 1) == ' ')) {
                 end--;

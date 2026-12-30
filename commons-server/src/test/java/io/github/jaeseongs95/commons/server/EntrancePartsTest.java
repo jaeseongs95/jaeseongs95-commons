@@ -10,7 +10,6 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.Serial;
-import java.lang.reflect.Field;
 import java.lang.reflect.Proxy;
 import java.math.BigInteger;
 import java.security.MessageDigest;
@@ -26,7 +25,6 @@ import java.util.Arrays;
 import java.util.Base64;
 import java.util.HexFormat;
 import java.util.List;
-import java.util.Map;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -41,8 +39,8 @@ import org.springframework.security.oauth2.jose.jws.SignatureAlgorithm;
 import org.springframework.security.oauth2.jwt.Jwt;
 
 import io.github.jaeseongs95.commons.base.SecretValue;
-import io.github.jaeseongs95.commons.test.VeridgerCase;
-import io.github.jaeseongs95.commons.test.VeridgerKind;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import jakarta.validation.ConstraintValidatorContext;
 
 /** The refusals of the entrance's small parts: what a text, a key of an attempt or a token must be. */
@@ -158,15 +156,13 @@ class EntrancePartsTest {
         assertTrue(limiter.tryAcquire("one-too-many"), "ended windows make room");
     }
 
-    private static int trackedKeys(AttemptLimiter limiter) throws ReflectiveOperationException {
-        Field field = AttemptLimiter.class.getDeclaredField("windows");
-        field.setAccessible(true);
-        return ((Map<?, ?>) field.get(limiter)).size();
+    private static int trackedKeys(AttemptLimiter limiter) {
+        return limiter.trackedKeys();
     }
 
     @Test
     @VeridgerCase("CF-TC-SEC-0017")
-    void saturatedLimiterEvictsInInsertionOrderAndRejectsUnknownKeyFloodInConstantTime() throws ReflectiveOperationException {
+    void saturatedLimiterEvictsInInsertionOrderAndRejectsUnknownKeyFloodInConstantTime() {
         Hands clock = new Hands();
         AttemptLimiter ordered = new AttemptLimiter(clock, 2, Duration.ofSeconds(10), 2);
         assertTrue(ordered.tryAcquire("first"));
