@@ -137,9 +137,7 @@ public final class CatalogMessageSource extends AbstractMessageSource {
         if (!discovered().containsKey(language)) {
             return Map.of();
         }
-        Map<String, Sentence> loaded = load(language);
-        Map<String, Sentence> existing = catalogs.putIfAbsent(language, loaded);
-        return existing != null ? existing : loaded;
+        return catalogs.computeIfAbsent(language, this::load);
     }
 
     /**
@@ -179,9 +177,7 @@ public final class CatalogMessageSource extends AbstractMessageSource {
         if (!discovered().containsKey(language)) {
             return Map.of();
         }
-        Map<String, String> loaded = read(language);
-        Map<String, String> existing = rawCatalogs.putIfAbsent(language, loaded);
-        return existing != null ? existing : loaded;
+        return rawCatalogs.computeIfAbsent(language, this::read);
     }
 
     private Map<String, String> read(String language) {

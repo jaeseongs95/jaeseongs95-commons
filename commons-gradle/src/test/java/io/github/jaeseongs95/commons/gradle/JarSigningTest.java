@@ -12,11 +12,13 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
 import java.io.OutputStream;
+import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.FileSystem;
 import java.nio.file.FileSystems;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.text.Normalizer;
 import java.util.Locale;
 import java.util.jar.Attributes;
 import java.util.jar.JarEntry;
@@ -33,6 +35,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+import io.github.jaeseongs95.commons.test.LinkFixtures;
 import io.github.jaeseongs95.commons.test.VeridgerCase;
 import io.github.jaeseongs95.commons.test.VeridgerKind;
 
@@ -321,14 +324,15 @@ class JarSigningTest {
 
     @Test
     @VeridgerCase("CF-TC-SEC-0018")
-    void signJarTaskRejectsLeadingDashControlFormatBypassAndSignedJarsRejectsForgedMetadata() throws IOException {
+    void signJarTaskRejectsLeadingDashControlFormatBypassAndSignedJarsRejectsForgedMetadata() throws IOException, InterruptedException {
         SignJarTask badKeystore = signTask("badKeystore", "-evil");
         assertThrows(GradleException.class, badKeystore::sign);
 
+        String middleDot = Character.toString(0x00B7);
         String[] bypasses = {
                 "-evil", "\u0001-conf", "\u0001-debug", "\u0001-verify", "\u200B-conf", "\uFEFF-verify", " -conf",
                 "conf", " conf", "debug", "verify", "VERIFY", "de-bug", "c o n f", "storepass:env",
-                "\u0300-conf", "\u00A0-conf", "\u2000-debug", "conf\u0301"
+                "\u0300-conf", "\u00A0-conf", "\u2000-debug", "conf\u0301", middleDot + "conf", middleDot + "debug"
         };
         for (int index = 0; index < bypasses.length; index++) {
             String bypass = bypasses[index];
@@ -340,6 +344,8 @@ class JarSigningTest {
             badStoreType.getStoreType().set(bypass);
             assertThrows(GradleException.class, badStoreType::sign, "storeType must reject: " + bypass);
         }
+        assertThrows(GradleException.class, () -> SignJarTask.requireSafeOptionValue("alias", middleDot + "conf"));
+        assertThrows(GradleException.class, () -> SignJarTask.requireSafeOptionValue("alias", middleDot + "debug"));
 
         SignJarTask badTsaDash = signTask("badTsaDash", folder.resolve("test.p12").toString());
         badTsaDash.getTimestampAuthority().set("-evil");
@@ -349,6 +355,88 @@ class JarSigningTest {
         badTsaScheme.getTimestampAuthority().set("file:///tmp/tsa");
         assertThrows(GradleException.class, badTsaScheme::sign);
 
+        // File paths accept decomposed Unicode combining marks (e.g., macOS NFD paths) while rejecting control, format, leading dash, non-ASCII spaces, and colliding option names.
+        String nfdHangul = Normalizer.normalize("한글", Normalizer.Form.NFD);
+        assertDoesNotThrow(() -> SignJarTask.requireSafeFilePath("keystore path", "/Users/user/Cafe\u0301/app.jar"));
+        assertDoesNotThrow(() -> SignJarTask.requireSafeFilePath("keystore path", "/Users/my user/Cafe\u0301/app.jar"));
+        assertDoesNotThrow(() -> SignJarTask.requireSafeFilePath("keystore path", "/Users/user/" + nfdHangul + "/app.jar"));
+        assertThrows(GradleException.class, () -> SignJarTask.requireSafeFilePath("keystore path", "-evil"));
+        assertThrows(GradleException.class, () -> SignJarTask.requireSafeFilePath("keystore path", "\u0001-conf"));
+        assertThrows(GradleException.class, () -> SignJarTask.requireSafeFilePath("keystore path", "\u200B-conf"));
+        assertThrows(GradleException.class, () -> SignJarTask.requireSafeFilePath("keystore path", "\u00A0-conf"));
+        assertThrows(GradleException.class, () -> SignJarTask.requireSafeFilePath("keystore path", "conf"));
+        assertThrows(GradleException.class, () -> SignJarTask.requireSafeFilePath("keystore path", "conf\u0301"));
+
+        if (nativeCharset().newEncoder().canEncode("Cafe\u0301")) {
+            Path nfdDir = Files.createDirectories(folder.resolve("Cafe\u0301"));
+            Path nfdKeystore = Files.copy(folder.resolve("test.p12"), nfdDir.resolve("test.p12"));
+            Path nfdUnsigned = Files.copy(unsigned, nfdDir.resolve("nfd-product.jar"));
+            Path nfdOutDir = Files.createDirectories(nfdDir.resolve("out"));
+            SignJarTask nfdSign = signTask("signNfd", nfdKeystore.toString());
+            nfdSign.getUnsignedJar().set(nfdUnsigned.toFile());
+            nfdSign.getOutputDirectory().set(nfdOutDir.toFile());
+            nfdSign.sign();
+            Path nfdSigned = nfdOutDir.resolve("nfd-product.jar");
+            VerifySignedJarTask nfdVerify = project.getTasks().register("verifyNfd", VerifySignedJarTask.class).get();
+            nfdVerify.getSignedJar().set(nfdSigned.toFile());
+            nfdVerify.getUnsignedJar().set(nfdUnsigned.toFile());
+            nfdVerify.getExpectedCertificateSha256().set("");
+            assertDoesNotThrow(nfdVerify::verify);
+        }
+
+        // Child jarsigner JVM is pinned to en_US, so aliases that collide with options in other locales (such as "veryfy" in lt_LT) sign and verify cleanly.
+        newKey("veryfy");
+        Path veryfyOutDir = Files.createDirectories(folder.resolve("veryfy-out"));
+        SignJarTask veryfySign = signTask("signVeryfy", folder.resolve("test.p12").toString());
+        veryfySign.getAlias().set("veryfy");
+        veryfySign.getOutputDirectory().set(veryfyOutDir.toFile());
+        veryfySign.sign();
+        Path veryfySigned = veryfyOutDir.resolve(unsigned.getFileName());
+        assertFalse(SignedJars.signature(veryfySigned).certificateSha256().isBlank());
+        VerifySignedJarTask veryfyVerify = project.getTasks().register("verifyVeryfy", VerifySignedJarTask.class).get();
+        veryfyVerify.getSignedJar().set(veryfySigned.toFile());
+        veryfyVerify.getUnsignedJar().set(unsigned.toFile());
+        veryfyVerify.getExpectedCertificateSha256().set("");
+        assertDoesNotThrow(veryfyVerify::verify);
+
         unsignedMetaInfSigAndForgedSignatureEntriesAreRefused();
+    }
+
+    @Test
+    @VeridgerCase("CF-TC-SEC-0020")
+    void signJarTaskRefusesToOverwriteUnsignedJarDirectlyOrThroughDirectoryLink() throws IOException {
+        Path inputDir = Files.createDirectory(folder.resolve("unsigned-input"));
+        Path inputJar = Files.copy(unsigned, inputDir.resolve("product-6.0.0.jar"));
+        byte[] originalBytes = Files.readAllBytes(inputJar);
+
+        SignJarTask sameDirTask = signTask("signSameDir", folder.resolve("test.p12").toString());
+        sameDirTask.getUnsignedJar().set(inputJar.toFile());
+        sameDirTask.getOutputDirectory().set(inputJar.getParent().toFile());
+        GradleException directRefused = assertThrows(GradleException.class, sameDirTask::sign);
+        assertTrue(directRefused.getMessage().contains("must not overwrite the unsigned jar"), directRefused.getMessage());
+        assertTrue(Files.exists(inputJar), "unsigned jar must remain intact when outputDirectory matches input parent");
+        assertArrayEquals(originalBytes, Files.readAllBytes(inputJar));
+
+        Path linkedOutput = folder.resolve("linked-output");
+        LinkFixtures.directoryLink(linkedOutput, inputJar.getParent());
+        try {
+            SignJarTask linkedDirTask = signTask("signLinkedDir", folder.resolve("test.p12").toString());
+            linkedDirTask.getUnsignedJar().set(inputJar.toFile());
+            linkedDirTask.getOutputDirectory().set(linkedOutput.toFile());
+            GradleException linkedRefused = assertThrows(GradleException.class, linkedDirTask::sign);
+            assertTrue(linkedRefused.getMessage().contains("must not overwrite the unsigned jar"), linkedRefused.getMessage());
+            assertTrue(Files.exists(inputJar), "unsigned jar must remain intact when outputDirectory links to input parent");
+            assertArrayEquals(originalBytes, Files.readAllBytes(inputJar));
+        } finally {
+            Files.deleteIfExists(linkedOutput);
+        }
+    }
+
+    private static Charset nativeCharset() {
+        String name = System.getProperty("native.encoding");
+        if (name != null && Charset.isSupported(name)) {
+            return Charset.forName(name);
+        }
+        return Charset.defaultCharset();
     }
 }

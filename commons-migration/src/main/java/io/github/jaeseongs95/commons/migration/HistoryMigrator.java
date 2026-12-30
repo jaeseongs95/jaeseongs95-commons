@@ -189,7 +189,10 @@ public final class HistoryMigrator {
          * @param script the script whose claim collided
          * @return {@code true} if read failures should preserve the duplicate claim as suppressed and roll back
          */
-        default boolean handlesReadFailure(MigrationScript script) { return false; }
+        default boolean handlesReadFailure(MigrationScript script) {
+            Objects.requireNonNull(script, "script");
+            return false;
+        }
     }
 
     private record HistoryRow(long version, int attempt, String script, String digest, Outcome outcome) {

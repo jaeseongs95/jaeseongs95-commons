@@ -8,6 +8,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
+import java.util.StringJoiner;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -196,6 +197,6 @@ public final class Db2Ddl implements DdlSyntax {
 
     @Override
     public Optional<@Untainted String> identityRestart(@Untainted String table, @Untainted String column, long next) {
-        return Optional.of(new StringBuilder("ALTER TABLE ").append(table).append(" ALTER COLUMN ").append(column).append(" RESTART WITH ").append(next).toString());
+        return Optional.of(new StringJoiner(" ").add("ALTER TABLE").add(table).add("ALTER COLUMN").add(column).add("RESTART WITH").add(Long.toString(next)).toString());
     }
 }

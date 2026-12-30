@@ -24,9 +24,12 @@ import java.sql.Types;
 import java.util.List;
 import java.util.Map;
 
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.jdbc.datasource.embedded.EmbeddedDatabase;
 import org.springframework.jdbc.datasource.embedded.EmbeddedDatabaseBuilder;
 import org.springframework.jdbc.datasource.embedded.EmbeddedDatabaseType;
@@ -249,20 +252,6 @@ class SchemaMetadataTest {
             assertEquals("VARCHAR (32) FOR BIT DATA",
                     metadata.tableColumnsOf("t", DatabaseProduct.DB2.columnTypes(), null).getFirst().column().type());
 
-            ResultSet mysqlQuotedDef = mock(ResultSet.class);
-            when(unsafeMeta.getColumns(any(), any(), anyString(), anyString())).thenReturn(mysqlQuotedDef);
-            when(mysqlQuotedDef.next()).thenReturn(true, false);
-            when(mysqlQuotedDef.getString("TABLE_NAME")).thenReturn("t");
-            when(mysqlQuotedDef.getString("COLUMN_NAME")).thenReturn("note");
-            when(mysqlQuotedDef.getInt("DATA_TYPE")).thenReturn(Types.VARCHAR);
-            when(mysqlQuotedDef.getString("TYPE_NAME")).thenReturn("VARCHAR");
-            when(mysqlQuotedDef.getInt("COLUMN_SIZE")).thenReturn(32);
-            when(mysqlQuotedDef.getInt("NULLABLE")).thenReturn(DatabaseMetaData.columnNullable);
-            when(mysqlQuotedDef.getString("COLUMN_DEF")).thenReturn("'it\\'s'");
-            when(mysqlQuotedDef.getString("IS_AUTOINCREMENT")).thenReturn("NO");
-            assertEquals("VARCHAR(32) DEFAULT 'it\\'s'",
-                    metadata.tableColumnsOf("t", DatabaseProduct.MYSQL.columnTypes(), null).getFirst().column().definition());
-
             ResultSet escapedBreakout = mock(ResultSet.class);
             when(unsafeMeta.getColumns(any(), any(), anyString(), anyString())).thenReturn(escapedBreakout);
             when(escapedBreakout.next()).thenReturn(true, false);
@@ -276,5 +265,171 @@ class SchemaMetadataTest {
             when(escapedBreakout.getString("IS_AUTOINCREMENT")).thenReturn("NO");
             assertThrows(IllegalArgumentException.class, () -> metadata.tableColumnsOf("t", DatabaseProduct.MYSQL.columnTypes(), null));
         }
+
+        try (Connection mysqlConn = mock(Connection.class)) {
+            DatabaseMetaData mysqlMeta = mock(DatabaseMetaData.class);
+            ResultSet mysqlQuotedDef = mock(ResultSet.class);
+            when(mysqlConn.getMetaData()).thenReturn(mysqlMeta);
+            when(mysqlMeta.getDatabaseProductName()).thenReturn("MySQL");
+            when(mysqlMeta.supportsSchemasInTableDefinitions()).thenReturn(false);
+            when(mysqlMeta.getSearchStringEscape()).thenReturn("\\");
+            when(mysqlMeta.getColumns(any(), any(), anyString(), anyString())).thenReturn(mysqlQuotedDef);
+            when(mysqlQuotedDef.next()).thenReturn(true, false);
+            when(mysqlQuotedDef.getString("TABLE_NAME")).thenReturn("t");
+            when(mysqlQuotedDef.getString("COLUMN_NAME")).thenReturn("note");
+            when(mysqlQuotedDef.getInt("DATA_TYPE")).thenReturn(Types.VARCHAR);
+            when(mysqlQuotedDef.getString("TYPE_NAME")).thenReturn("VARCHAR");
+            when(mysqlQuotedDef.getInt("COLUMN_SIZE")).thenReturn(32);
+            when(mysqlQuotedDef.getInt("NULLABLE")).thenReturn(DatabaseMetaData.columnNullable);
+            when(mysqlQuotedDef.getString("COLUMN_DEF")).thenReturn("'it\\'s'");
+            when(mysqlQuotedDef.getString("IS_AUTOINCREMENT")).thenReturn("NO");
+            SchemaMetadata mysqlSchema = new SchemaMetadata(mysqlConn, "app");
+            assertEquals("VARCHAR(32) DEFAULT 'it''s'",
+                    mysqlSchema.tableColumnsOf("t", DatabaseProduct.MYSQL.columnTypes(), null).getFirst().column().definition());
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"PostgreSQL", "DB2/LINUXX8664", "Oracle", "Microsoft SQL Server", "H2"})
+    void ansiProductsRejectBackslashBreakoutAndAcceptLiteralTrailingBackslash(String productName) throws SQLException {
+        try (Connection mockConn = mock(Connection.class)) {
+            DatabaseMetaData meta = mock(DatabaseMetaData.class);
+            when(mockConn.getMetaData()).thenReturn(meta);
+            when(meta.getDatabaseProductName()).thenReturn(productName);
+            when(meta.supportsSchemasInTableDefinitions()).thenReturn(true);
+            when(meta.getSearchStringEscape()).thenReturn("\\");
+            when(mockConn.getCatalog()).thenReturn("db");
+            SchemaMetadata schema = new SchemaMetadata(mockConn, "app");
+
+            ResultSet breakout = singleColumnResultSet("note", Types.VARCHAR, "VARCHAR", 64, "'\\'; DROP TABLE users; -- '");
+            when(meta.getColumns(any(), any(), anyString(), anyString())).thenReturn(breakout);
+            assertThrows(IllegalArgumentException.class, () -> schema.tableColumnsOf("t", DatabaseProduct.POSTGRESQL.columnTypes(), null));
+
+            ResultSet drivePath = singleColumnResultSet("path", Types.VARCHAR, "VARCHAR", 64, "'C:\\'");
+            when(meta.getColumns(any(), any(), anyString(), anyString())).thenReturn(drivePath);
+            assertEquals("VARCHAR(64) DEFAULT 'C:\\'",
+                    schema.tableColumnsOf("t", DatabaseProduct.POSTGRESQL.columnTypes(), null).getFirst().column().definition());
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "0 #",
+            "(SELECT 1)",
+            "pg_read_file('/etc/passwd')",
+            "0, evil INT",
+            "0) DROP TABLE t (",
+            "0; DROP TABLE t",
+            "'a' || (SELECT 1)"})
+    void unsafeDefaultExpressionsAreRejectedByAllowlist(String unsafeDefault) throws SQLException {
+        try (Connection mockConn = mock(Connection.class)) {
+            DatabaseMetaData meta = mock(DatabaseMetaData.class);
+            when(mockConn.getMetaData()).thenReturn(meta);
+            when(meta.getDatabaseProductName()).thenReturn("PostgreSQL");
+            when(meta.supportsSchemasInTableDefinitions()).thenReturn(true);
+            when(meta.getSearchStringEscape()).thenReturn("\\");
+            when(mockConn.getCatalog()).thenReturn("db");
+            ResultSet cols = singleColumnResultSet("c", Types.INTEGER, "INTEGER", 10, unsafeDefault);
+            when(meta.getColumns(any(), any(), anyString(), anyString())).thenReturn(cols);
+            SchemaMetadata schema = new SchemaMetadata(mockConn, "app");
+            assertThrows(IllegalArgumentException.class, () -> schema.tableColumnsOf("t", DatabaseProduct.POSTGRESQL.columnTypes(), null));
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "0",
+            "'active'",
+            "CURRENT_TIMESTAMP",
+            "current_timestamp()",
+            "((0))",
+            "(N'abc')",
+            "(getdate())",
+            "nextval('seq'::regclass)",
+            "TIMESTAMP '2026-01-01 00:00:00'",
+            "'active'::character varying",
+            "(-1)::integer"})
+    void legitimateDefaultExpressionsAreAccepted(String validDefault) throws SQLException {
+        try (Connection mockConn = mock(Connection.class)) {
+            DatabaseMetaData meta = mock(DatabaseMetaData.class);
+            when(mockConn.getMetaData()).thenReturn(meta);
+            when(meta.getDatabaseProductName()).thenReturn("PostgreSQL");
+            when(meta.supportsSchemasInTableDefinitions()).thenReturn(true);
+            when(meta.getSearchStringEscape()).thenReturn("\\");
+            when(mockConn.getCatalog()).thenReturn("db");
+            ResultSet cols = singleColumnResultSet("c", Types.INTEGER, "INTEGER", 10, validDefault);
+            when(meta.getColumns(any(), any(), anyString(), anyString())).thenReturn(cols);
+            SchemaMetadata schema = new SchemaMetadata(mockConn, "app");
+            assertEquals("INTEGER DEFAULT " + validDefault,
+                    schema.tableColumnsOf("t", DatabaseProduct.POSTGRESQL.columnTypes(), null).getFirst().column().definition());
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "INTERVAL DAY(2) TO SECOND(6)",
+            "INTERVAL YEAR(2) TO MONTH",
+            "TIMESTAMP(6) WITH LOCAL TIME ZONE",
+            "TIMESTAMP(6) WITH TIME ZONE",
+            "_text",
+            "_int4",
+            "integer[]",
+            "character varying(50)[]",
+            "text[][]",
+            "ENUM('a','b')",
+            "SET('x','y')",
+            "int unsigned",
+            "VARCHAR () FOR BIT DATA",
+            "CHAR () FOR BIT DATA"})
+    void legitimateDatabaseTypeNamesAcrossAllProductsAreAccepted(String typeName) throws SQLException {
+        try (Connection mockConn = mock(Connection.class)) {
+            DatabaseMetaData meta = mock(DatabaseMetaData.class);
+            when(mockConn.getMetaData()).thenReturn(meta);
+            when(meta.supportsSchemasInTableDefinitions()).thenReturn(true);
+            when(meta.getSearchStringEscape()).thenReturn("\\");
+            when(mockConn.getCatalog()).thenReturn("db");
+            ResultSet cols = singleColumnResultSet("c", Types.OTHER, typeName, 0, null);
+            when(meta.getColumns(any(), any(), anyString(), anyString())).thenReturn(cols);
+            SchemaMetadata schema = new SchemaMetadata(mockConn, "app");
+            assertEquals(typeName, schema.tableColumnsOf("t", DatabaseProduct.POSTGRESQL.columnTypes(), null).getFirst().column().type());
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "INT; DROP TABLE t",
+            "ENUM('a'); DROP TABLE t",
+            "INT -- c",
+            "INT /* c */",
+            "INT # c",
+            "ENUM('a\\')",
+            "INT((1))",
+            "INT DROP TABLE t"})
+    void unsafeDatabaseTypeNamesAreRejected(String badTypeName) throws SQLException {
+        try (Connection mockConn = mock(Connection.class)) {
+            DatabaseMetaData meta = mock(DatabaseMetaData.class);
+            when(mockConn.getMetaData()).thenReturn(meta);
+            when(meta.supportsSchemasInTableDefinitions()).thenReturn(true);
+            when(meta.getSearchStringEscape()).thenReturn("\\");
+            when(mockConn.getCatalog()).thenReturn("db");
+            ResultSet cols = singleColumnResultSet("c", Types.OTHER, badTypeName, 0, null);
+            when(meta.getColumns(any(), any(), anyString(), anyString())).thenReturn(cols);
+            SchemaMetadata schema = new SchemaMetadata(mockConn, "app");
+            assertThrows(IllegalArgumentException.class, () -> schema.tableColumnsOf("t", DatabaseProduct.POSTGRESQL.columnTypes(), null));
+        }
+    }
+
+    private static ResultSet singleColumnResultSet(String columnName, int jdbcType, String typeName, int size, @Nullable String defaultExpr) throws SQLException {
+        ResultSet cols = mock(ResultSet.class);
+        when(cols.next()).thenReturn(true, false);
+        when(cols.getString("TABLE_NAME")).thenReturn("t");
+        when(cols.getString("COLUMN_NAME")).thenReturn(columnName);
+        when(cols.getInt("DATA_TYPE")).thenReturn(jdbcType);
+        when(cols.getString("TYPE_NAME")).thenReturn(typeName);
+        when(cols.getInt("COLUMN_SIZE")).thenReturn(size);
+        when(cols.getInt("NULLABLE")).thenReturn(DatabaseMetaData.columnNullable);
+        when(cols.getString("COLUMN_DEF")).thenReturn(defaultExpr);
+        when(cols.getString("IS_AUTOINCREMENT")).thenReturn("NO");
+        return cols;
     }
 }

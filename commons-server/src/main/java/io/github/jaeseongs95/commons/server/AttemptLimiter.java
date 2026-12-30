@@ -80,6 +80,7 @@ public final class AttemptLimiter {
         Instant now = monotonicNow();
         Window current = windows.get(key);
         if (current == null || !now.isBefore(current.end())) {
+            Instant nextEnd = now.plus(window);
             if (current == null && windows.size() >= maxKeys) {
                 evictOneExpiredHead(now);
                 if (windows.size() >= maxKeys) {
@@ -89,7 +90,7 @@ public final class AttemptLimiter {
                 // Re-insert at the tail so insertion order continues to reflect expiration order.
                 windows.remove(key);
             }
-            windows.put(key, new Window(now.plus(window), 1));
+            windows.put(key, new Window(nextEnd, 1));
             return true;
         }
         if (current.count() >= allowed) {

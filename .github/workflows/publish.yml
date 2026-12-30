@@ -124,7 +124,7 @@ jobs:
             sha256sum -c ../staging-repository.sha256
           )
           escaped_version="${VERSION//./\\.}"
-          lib_pattern="^io/github/jaeseongs95/commons/(commons-[a-z0-9-]+)/${escaped_version}/(commons-[a-z0-9-]+)-${escaped_version}(-sources|-javadoc)?\.(jar|pom|module)(\.(md5|sha1|sha256|sha512))?$"
+          lib_pattern="^io/github/jaeseongs95/commons/(commons-[a-z0-9-]+)/${escaped_version}/(commons-[a-z0-9-]+)-${escaped_version}((-sources|-javadoc)\.jar|\.(jar|pom|module))(\.(md5|sha1|sha256|sha512))?$"
           marker_pattern="^io/github/jaeseongs95/commons/([a-z0-9-]+)/(io\.github\.jaeseongs95\.commons\.[a-z0-9-]+\.gradle\.plugin)/${escaped_version}/(io\.github\.jaeseongs95\.commons\.[a-z0-9-]+\.gradle\.plugin)-${escaped_version}\.pom(\.(md5|sha1|sha256|sha512))?$"
           is_allowed_path() {
             local rel="$1"

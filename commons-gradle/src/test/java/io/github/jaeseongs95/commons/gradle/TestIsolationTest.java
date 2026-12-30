@@ -77,7 +77,10 @@ class TestIsolationTest {
 
     @ParameterizedTest
     @VeridgerCase("CF-TC-CLI-0002")
-    @ValueSource(strings = {"", "   ", ".", "..", "../escape", "nested/../../escape", "/etc/passwd", "\\\\server\\share", "C:\\evil", "a:b"})
+    @ValueSource(strings = {
+            "", "   ", ".", "..", "../escape", "nested/../../escape", "/etc/passwd", "\\\\server\\share", "C:\\evil", "a:b",
+            "CON", "nul", "aux.txt", "nested/COM1", "nested/lpt9.dir", "prn "
+    })
     void isolatedFoldersRejectTraversalAbsoluteAndInvalidPaths(String relative) {
         File taskRoot = folder.resolve("isolated/probe").toFile();
         assertThrows(GradleException.class, () -> TestIsolation.resolveIsolatedFolder("commons.test.isolation.folders", taskRoot, relative));

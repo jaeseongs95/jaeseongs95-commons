@@ -179,20 +179,22 @@ class ScriptTranslatorTest {
 
     @Test
     void timestampWithAndWithoutTimeZoneAndCommentedPrecisionAreNeverCorrupted() {
-        String sql = "CREATE TABLE t (a TIMESTAMP, b TIMESTAMP WITH TIME ZONE, c TIMESTAMP WITHOUT TIME ZONE, "
-                + "d TIMESTAMP /* tz */ WITH TIME ZONE, e TIMESTAMP WITH LOCAL TIME ZONE, "
-                + "f TIMESTAMP /* c */ WITH /* c */ LOCAL /* c */ TIME /* c */ ZONE, g TIMESTAMP /* c */ (3));";
-        assertEquals("CREATE TABLE t (a DATETIME2(3), b TIMESTAMP WITH TIME ZONE, c TIMESTAMP WITHOUT TIME ZONE, "
-                + "d TIMESTAMP /* tz */ WITH TIME ZONE, e TIMESTAMP WITH LOCAL TIME ZONE, "
-                + "f TIMESTAMP /* c */ WITH /* c */ LOCAL /* c */ TIME /* c */ ZONE, g TIMESTAMP /* c */ (3));",
+        String suffix = """
+                , b TIMESTAMP WITH TIME ZONE, c TIMESTAMP WITHOUT TIME ZONE, \
+                d TIMESTAMP /* tz */ WITH TIME ZONE, e TIMESTAMP WITH LOCAL TIME ZONE, \
+                f TIMESTAMP /* c */ WITH /* c */ LOCAL /* c */ TIME /* c */ ZONE, g TIMESTAMP /* c */ (3), \
+                h TIMESTAMP(6) WITH LOCAL TIME ZONE, i TIMESTAMP(3) WITH TIME ZONE, \
+                j TIMESTAMP
+                -- tz
+                WITH TIME ZONE, \
+                k timestamp(3) with time zone, l timestamp with local time zone); \
+                INSERT INTO t VALUES (timestamp '2026-01-01 00:00:00');""";
+        String sql = "CREATE TABLE t (a TIMESTAMP" + suffix;
+        assertEquals("CREATE TABLE t (a DATETIME2(3)" + suffix,
                 translator(DatabaseProduct.SQLSERVER).translate(sql));
-        assertEquals("CREATE TABLE t (a DATETIME(3), b TIMESTAMP WITH TIME ZONE, c TIMESTAMP WITHOUT TIME ZONE, "
-                + "d TIMESTAMP /* tz */ WITH TIME ZONE, e TIMESTAMP WITH LOCAL TIME ZONE, "
-                + "f TIMESTAMP /* c */ WITH /* c */ LOCAL /* c */ TIME /* c */ ZONE, g TIMESTAMP /* c */ (3));",
+        assertEquals("CREATE TABLE t (a DATETIME(3)" + suffix,
                 translator(DatabaseProduct.MYSQL).translate(sql));
-        assertEquals("CREATE TABLE t (a DATETIME(3), b TIMESTAMP WITH TIME ZONE, c TIMESTAMP WITHOUT TIME ZONE, "
-                + "d TIMESTAMP /* tz */ WITH TIME ZONE, e TIMESTAMP WITH LOCAL TIME ZONE, "
-                + "f TIMESTAMP /* c */ WITH /* c */ LOCAL /* c */ TIME /* c */ ZONE, g TIMESTAMP /* c */ (3));",
+        assertEquals("CREATE TABLE t (a DATETIME(3)" + suffix,
                 translator(DatabaseProduct.MARIADB).translate(sql));
     }
 
