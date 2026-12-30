@@ -91,15 +91,78 @@ public final class EmptyTextAsNullDataSource extends DelegatingDataSource {
         });
     }
 
+    private sealed interface ParameterTarget permits ParameterTarget.Position, ParameterTarget.Named {
+        void setNull(int sqlType) throws SQLException;
+
+        void setClob(Clob clob) throws SQLException;
+
+        void setNClob(NClob nclob) throws SQLException;
+
+        String describe();
+
+        record Position(int index, PreparedStatement statement) implements ParameterTarget {
+            @Override
+            public void setNull(int sqlType) throws SQLException {
+                statement.setNull(index, sqlType);
+            }
+
+            @Override
+            public void setClob(Clob clob) throws SQLException {
+                statement.setClob(index, clob);
+            }
+
+            @Override
+            public void setNClob(NClob nclob) throws SQLException {
+                statement.setNClob(index, nclob);
+            }
+
+            @Override
+            public String describe() {
+                return Integer.toString(index);
+            }
+        }
+
+        record Named(String name, CallableStatement callable) implements ParameterTarget {
+            @Override
+            public void setNull(int sqlType) throws SQLException {
+                callable.setNull(name, sqlType);
+            }
+
+            @Override
+            public void setClob(Clob clob) throws SQLException {
+                callable.setClob(name, clob);
+            }
+
+            @Override
+            public void setNClob(NClob nclob) throws SQLException {
+                callable.setNClob(name, nclob);
+            }
+
+            @Override
+            public String describe() {
+                return name;
+            }
+        }
+    }
+
+    private static @Nullable ParameterTarget parameterTarget(PreparedStatement target, @Nullable Object @Nullable [] arguments) {
+        if (arguments == null || arguments.length < 2) {
+            return null;
+        }
+        if (arguments[0] instanceof Integer position) {
+            return new ParameterTarget.Position(position, target);
+        }
+        if (target instanceof CallableStatement callable && arguments[0] instanceof String paramName) {
+            return new ParameterTarget.Named(paramName, callable);
+        }
+        return null;
+    }
+
     private static <T extends PreparedStatement> T statement(Class<T> type, T target, Connection connection, boolean longTextAsClob) {
         List<Clob> made = new ArrayList<>();
         return proxy(type, (self, method, arguments) -> {
             if (method.getDeclaringClass() == Object.class) {
                 return forward(target, self, method, arguments);
-            }
-            if (longTextAsClob && arguments != null && arguments.length >= 2 && arguments[0] instanceof Integer position
-                    && bindLongOrStream(method.getName(), arguments, position, target, connection, made)) {
-                return null;
             }
             if (method.getName().equals("close") && method.getParameterCount() == 0) {
                 Throwable failure = null;
@@ -130,47 +193,52 @@ public final class EmptyTextAsNullDataSource extends DelegatingDataSource {
                 }
                 return result;
             }
-            // The setters that take a parameter's position first and a value second; the callable form that takes a name keeps the driver's behavior (no caller).
-            if (arguments != null && arguments.length >= 2 && arguments[0] instanceof Integer position) {
-                if (arguments[1] instanceof CharSequence text && text.isEmpty()) {
-                    Integer nullType = NULL_TYPE_OF_TEXT_SETTER.get(method.getName());
-                    if (nullType != null) {
-                        Integer explicitType = "setObject".equals(method.getName()) && arguments.length >= 3 ? sqlTypeOf(arguments[2]) : null;
-                        target.setNull(position, explicitType != null ? explicitType : nullType);
+            if (arguments != null) {
+                ParameterTarget parameter = parameterTarget(target, arguments);
+                if (parameter != null) {
+                    if (longTextAsClob && bindLongOrStream(method.getName(), arguments, parameter, connection, made)) {
                         return null;
                     }
-                } else if (!longTextAsClob && arguments[1] instanceof Reader reader
-                        && isReaderTextSetter(method.getName())) {
-                    @Nullable Object[] rewritten = interceptEmptyReader(method.getName(), arguments, position, reader, target);
-                    if (rewritten == null) {
-                        return null;
+                    if (arguments[1] instanceof CharSequence text && text.isEmpty()) {
+                        Integer nullType = NULL_TYPE_OF_TEXT_SETTER.get(method.getName());
+                        if (nullType != null) {
+                            Integer explicitType = "setObject".equals(method.getName()) && arguments.length >= 3 ? sqlTypeOf(arguments[2]) : null;
+                            parameter.setNull(explicitType != null ? explicitType : nullType);
+                            return null;
+                        }
+                    } else if (!longTextAsClob && arguments[1] instanceof Reader reader
+                            && isReaderTextSetter(method.getName())) {
+                        @Nullable Object[] rewritten = interceptEmptyReader(method.getName(), arguments, parameter, reader);
+                        if (rewritten == null) {
+                            return null;
+                        }
+                        return forward(target, self, method, rewritten);
                     }
-                    return forward(target, self, method, rewritten);
                 }
             }
             return forward(target, self, method, arguments);
         });
     }
 
-    private static boolean bindLongOrStream(String methodName, @Nullable Object[] arguments, int position, PreparedStatement target,
+    private static boolean bindLongOrStream(String methodName, @Nullable Object[] arguments, ParameterTarget parameter,
             Connection connection, List<Clob> made) throws SQLException {
         if (arguments[1] instanceof CharSequence text && text.length() > ORACLE_DIRECT_BIND_CHARACTERS) {
-            return bindLongText(methodName, arguments, position, text.toString(), target, connection, made);
+            return bindLongText(methodName, arguments, parameter, text.toString(), connection, made);
         }
         if (arguments[1] instanceof Reader reader) {
-            return bindReader(methodName, arguments, position, reader, target, connection, made);
+            return bindReader(methodName, arguments, parameter, reader, connection, made);
         }
         return false;
     }
 
-    private static boolean bindLongText(String methodName, @Nullable Object[] arguments, int position, String text, PreparedStatement target,
+    private static boolean bindLongText(String methodName, @Nullable Object[] arguments, ParameterTarget parameter, String text,
             Connection connection, List<Clob> made) throws SQLException {
         if ("setNString".equals(methodName) && arguments.length == 2) {
-            bindAsNClob(position, text, target, connection, made);
+            bindAsNClob(parameter, text, connection, made);
             return true;
         }
         if (("setString".equals(methodName) || "setObject".equals(methodName)) && arguments.length == 2) {
-            bindAsClob(position, text, target, connection, made);
+            bindAsClob(parameter, text, connection, made);
             return true;
         }
         if ("setObject".equals(methodName) && (arguments.length == 3 || arguments.length == 4)) {
@@ -180,11 +248,11 @@ public final class EmptyTextAsNullDataSource extends DelegatingDataSource {
             }
             return switch (sqlType) {
                 case Types.VARCHAR, Types.LONGVARCHAR, Types.CLOB, Types.CHAR -> {
-                    bindAsClob(position, text, target, connection, made);
+                    bindAsClob(parameter, text, connection, made);
                     yield true;
                 }
                 case Types.NVARCHAR, Types.LONGNVARCHAR, Types.NCLOB, Types.NCHAR -> {
-                    bindAsNClob(position, text, target, connection, made);
+                    bindAsNClob(parameter, text, connection, made);
                     yield true;
                 }
                 default -> false;
@@ -211,8 +279,8 @@ public final class EmptyTextAsNullDataSource extends DelegatingDataSource {
      * Peeks at most one character from a non-Oracle character stream without buffering the whole payload: binds SQL NULL when empty (matching {@code longTextAsClob=true}), or
      * returns a replacement argument array with the peeked character pushed back so the driver reads the complete stream unchanged.
      */
-    private static @Nullable Object @Nullable [] interceptEmptyReader(String methodName, @Nullable Object[] arguments, int position, Reader reader,
-            PreparedStatement target) throws SQLException {
+    private static @Nullable Object @Nullable [] interceptEmptyReader(String methodName, @Nullable Object[] arguments, ParameterTarget parameter, Reader reader)
+            throws SQLException {
         if (arguments.length == 3) {
             if (!(arguments[2] instanceof Number number)) {
                 return arguments;
@@ -222,7 +290,7 @@ public final class EmptyTextAsNullDataSource extends DelegatingDataSource {
                 return arguments;
             }
             if (limit == 0L) {
-                target.setNull(position, readerNullType(methodName));
+                parameter.setNull(readerNullType(methodName));
                 return null;
             }
         } else if (arguments.length != 2) {
@@ -231,7 +299,7 @@ public final class EmptyTextAsNullDataSource extends DelegatingDataSource {
         try {
             int first = reader.read();
             if (first < 0) {
-                target.setNull(position, readerNullType(methodName));
+                parameter.setNull(readerNullType(methodName));
                 return null;
             }
             PushbackReader restored = new PushbackReader(reader, 1);
@@ -240,11 +308,11 @@ public final class EmptyTextAsNullDataSource extends DelegatingDataSource {
             copy[1] = restored;
             return copy;
         } catch (IOException failure) {
-            throw new SQLException("Failed to read character stream for parameter " + position, failure);
+            throw new SQLException("Failed to read character stream for parameter " + parameter.describe(), failure);
         }
     }
 
-    private static boolean bindReader(String methodName, @Nullable Object[] arguments, int position, Reader reader, PreparedStatement target,
+    private static boolean bindReader(String methodName, @Nullable Object[] arguments, ParameterTarget parameter, Reader reader,
             Connection connection, List<Clob> made) throws SQLException {
         if (!isReaderTextSetter(methodName)) {
             return false;
@@ -262,20 +330,20 @@ public final class EmptyTextAsNullDataSource extends DelegatingDataSource {
         } else if (arguments.length != 2) {
             return false;
         }
-        String text = readAll(reader, limit, position);
+        String text = readAll(reader, limit, parameter);
         if (text.isEmpty()) {
-            target.setNull(position, readerNullType(methodName));
+            parameter.setNull(readerNullType(methodName));
             return true;
         }
         if (national) {
-            bindAsNClob(position, text, target, connection, made);
+            bindAsNClob(parameter, text, connection, made);
         } else {
-            bindAsClob(position, text, target, connection, made);
+            bindAsClob(parameter, text, connection, made);
         }
         return true;
     }
 
-    private static String readAll(Reader reader, long limit, int position) throws SQLException {
+    private static String readAll(Reader reader, long limit, ParameterTarget parameter) throws SQLException {
         StringBuilder out = new StringBuilder();
         char[] buffer = new char[8192];
         long remaining = limit;
@@ -292,7 +360,7 @@ public final class EmptyTextAsNullDataSource extends DelegatingDataSource {
                 }
             }
         } catch (IOException failure) {
-            throw new SQLException("Failed to read character stream for parameter " + position, failure);
+            throw new SQLException("Failed to read character stream for parameter " + parameter.describe(), failure);
         }
         return out.toString();
     }
@@ -307,18 +375,18 @@ public final class EmptyTextAsNullDataSource extends DelegatingDataSource {
         return null;
     }
 
-    private static void bindAsClob(int position, String text, PreparedStatement target, Connection connection, List<Clob> made) throws SQLException {
+    private static void bindAsClob(ParameterTarget parameter, String text, Connection connection, List<Clob> made) throws SQLException {
         Clob whole = connection.createClob();
         made.add(whole);
         whole.setString(1, text);
-        target.setClob(position, whole);
+        parameter.setClob(whole);
     }
 
-    private static void bindAsNClob(int position, String text, PreparedStatement target, Connection connection, List<Clob> made) throws SQLException {
+    private static void bindAsNClob(ParameterTarget parameter, String text, Connection connection, List<Clob> made) throws SQLException {
         NClob whole = connection.createNClob();
         made.add(whole);
         whole.setString(1, text);
-        target.setNClob(position, whole);
+        parameter.setNClob(whole);
     }
 
     private static <T> T proxy(Class<T> type, InvocationHandler handler) {

@@ -17,6 +17,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
@@ -67,8 +68,12 @@ public record DatabaseConnectionConfig(String jdbcUrl, String ownerUser, Path ow
             @Override
             DatabaseUrl read(String url) {
                 URI uri = uri(url.substring(JDBC_PREFIX.length()));
+                String rawPath = uri.getRawPath();
+                if (rawPath != null && rawPath.indexOf('%') >= 0) {
+                    throw new DatabaseException(DatabaseFailure.INVALID_DATABASE_CONFIG, "The JDBC URL must not percent-encode the database name.");
+                }
                 requireOneDatabase(uri, uri.getPath());
-                return new DatabaseUrl(uri.getHost(), uri.getUserInfo(), uri.getScheme(), queryOptions(uri.getRawQuery()));
+                return new DatabaseUrl(uri.getHost(), uri.getUserInfo(), uri.getScheme(), queryOptions(uri.getRawQuery(), false));
             }
         },
         /**
@@ -87,9 +92,12 @@ public record DatabaseConnectionConfig(String jdbcUrl, String ownerUser, Path ow
                 if (transport != null && !OptionValue.TCP.inAnyCase(transport) && !OptionValue.TCPS.inAnyCase(transport)) {
                     throw shape();
                 }
+                String rawPath = uri.getRawPath();
+                if (rawPath != null && rawPath.indexOf('%') >= 0) {
+                    throw new DatabaseException(DatabaseFailure.INVALID_DATABASE_CONFIG, "The JDBC URL must not percent-encode the service name.");
+                }
                 requireOneDatabase(uri, uri.getPath());
-                String query = uri.getRawQuery();
-                Map<String, String> options = pairs(query == null ? new String[0] : query.split("&"), true);
+                Map<String, String> options = queryOptions(uri.getRawQuery(), true);
                 return new DatabaseUrl(uri.getHost(), uri.getUserInfo(), transport, options);
             }
         },
@@ -107,6 +115,10 @@ public record DatabaseConnectionConfig(String jdbcUrl, String ownerUser, Path ow
                 String[] parts = url.substring(prefix.length()).split(";");
                 URI uri = uri("sqlserver://" + (parts.length == 0 ? "" : parts[0]));
                 Map<String, String> options = pairs(Arrays.copyOfRange(parts, Math.min(1, parts.length), parts.length), true);
+                if (options.containsKey("database") && options.containsKey("databasename")) {
+                    throw new DatabaseException(DatabaseFailure.INVALID_DATABASE_CONFIG,
+                            "The JDBC URL names both database and databaseName.");
+                }
                 String database = options.getOrDefault("databasename", options.getOrDefault("database", ""));
                 if (uri.getHost() == null || !uri.getPath().isEmpty() || uri.getRawQuery() != null || database.isBlank()) {
                     throw shape();
@@ -124,7 +136,11 @@ public record DatabaseConnectionConfig(String jdbcUrl, String ownerUser, Path ow
                     throw shape();
                 }
                 int colon = path.indexOf(':');
-                requireOneDatabase(uri, colon < 0 ? path : path.substring(0, colon));
+                String dbPart = colon < 0 ? path : path.substring(0, colon);
+                if (dbPart.indexOf('%') >= 0) {
+                    throw new DatabaseException(DatabaseFailure.INVALID_DATABASE_CONFIG, "The JDBC URL must not percent-encode the database name.");
+                }
+                requireOneDatabase(uri, dbPart);
                 Map<String, String> options = pairs(colon < 0 ? new String[0] : path.substring(colon + 1).split(";"), false);
                 return new DatabaseUrl(uri.getHost(), uri.getUserInfo(), uri.getScheme(), options);
             }
@@ -157,8 +173,8 @@ public record DatabaseConnectionConfig(String jdbcUrl, String ownerUser, Path ow
             }
         }
 
-        /** The query's {@code key=value} pairs, with values percent-decoded and option names kept literal and unique case-insensitively. */
-        private static Map<String, String> queryOptions(@Nullable String query) {
+        /** The query's {@code key=value} pairs, with values percent-decoded and option names kept literal (or folded when {@code foldsNames} is true) and unique case-insensitively. */
+        private static Map<String, String> queryOptions(@Nullable String query, boolean foldsNames) {
             Map<String, String> options = new LinkedHashMap<>();
             if (query == null || query.isEmpty()) {
                 return options;
@@ -169,14 +185,16 @@ public record DatabaseConnectionConfig(String jdbcUrl, String ownerUser, Path ow
                     continue;
                 }
                 int at = pair.indexOf('=');
-                String key = at < 0 ? pair : pair.substring(0, at);
+                String rawKey = (at < 0 ? pair : pair.substring(0, at)).strip();
                 String value = at < 0 ? "" : pair.substring(at + 1);
-                if (key.indexOf('%') >= 0) {
-                    throw new DatabaseException(DatabaseFailure.INVALID_DATABASE_CONFIG, "The JDBC URL must not percent-encode option names: " + key + ".");
+                if (rawKey.indexOf('%') >= 0) {
+                    throw new DatabaseException(DatabaseFailure.INVALID_DATABASE_CONFIG, "The JDBC URL must not percent-encode option names: " + rawKey + ".");
                 }
-                if (!seenFolded.add(key.toLowerCase(Locale.ROOT))) {
-                    throw new DatabaseException(DatabaseFailure.INVALID_DATABASE_CONFIG, "The JDBC URL names an option twice: " + key + ".");
+                String folded = rawKey.toLowerCase(Locale.ROOT);
+                if (!seenFolded.add(folded)) {
+                    throw new DatabaseException(DatabaseFailure.INVALID_DATABASE_CONFIG, "The JDBC URL names an option twice: " + rawKey + ".");
                 }
+                String key = foldsNames ? folded : rawKey;
                 try {
                     options.put(key, URLDecoder.decode(value, StandardCharsets.UTF_8));
                 } catch (IllegalArgumentException invalid) {
@@ -245,7 +263,7 @@ public record DatabaseConnectionConfig(String jdbcUrl, String ownerUser, Path ow
         // https://jdbc.postgresql.org/documentation/use/#connection-parameters (sslmode, sslrootcert)
         POSTGRESQL(UrlForm.QUERY, false, "PostgreSQL: sslmode=verify-full and sslrootcert", List.of("sslmode", "sslrootcert"),
                 Set.of("sslcert", "sslkey", "sslNegotiation", "sslResponseTimeout",
-                        "ApplicationName", "applicationName", "currentSchema",
+                        "ApplicationName", "currentSchema",
                         "connectTimeout", "socketTimeout", "loginTimeout", "cancelSignalTimeout",
                         "tcpKeepAlive", "tcpNoDelay", "reWriteBatchedInserts", "prepareThreshold",
                         "preparedStatementCacheQueries", "preparedStatementCacheSizeMiB", "defaultRowFetchSize",
@@ -260,10 +278,10 @@ public record DatabaseConnectionConfig(String jdbcUrl, String ownerUser, Path ow
         MARIADB(UrlForm.QUERY, false, "MariaDB: sslMode=verify-full", List.of("sslMode"),
                 Set.of("serverSslCert", "enabledSslProtocolSuites", "enabledSslCipherSuites",
                         "connectTimeout", "socketTimeout", "tcpKeepAlive", "tcpAbortiveClose",
-                        "useBulkStmts", "cachePrepStmts", "prepStmtCacheSize", "prepStmtCacheSqlLimit",
+                        "useBulkStmts", "cachePrepStmts", "prepStmtCacheSize",
                         "defaultFetchSize", "timezone", "useServerPrepStmts", "tinyInt1isBit",
                         "transformedBitIsBoolean", "yearIsDateType", "rewriteBatchedStatements",
-                        "connectionCollation", "characterEncoding")) {
+                        "connectionCollation")) {
             @Override
             boolean holdsIn(DatabaseUrl url) {
                 return OptionValue.VERIFY_FULL.exactly(url.value("sslMode"));
@@ -286,7 +304,7 @@ public record DatabaseConnectionConfig(String jdbcUrl, String ownerUser, Path ow
         },
         // https://download.oracle.com/ocomdocs/global/Oracle-Net-Easy-Connect-Plus.pdf (tcps, SSL_SERVER_DN_MATCH: ON or OFF, the host is matched against the certificate)
         ORACLE(UrlForm.ORACLE_EASY_CONNECT, true, "Oracle: tcps://host:port/service and ssl_server_dn_match=on", List.of("ssl_server_dn_match"),
-                Set.of("ssl_server_cert_dn", "wallet_location",
+                Set.of("wallet_location",
                         "connect_timeout", "transport_connect_timeout", "retry_count", "retry_delay",
                         "oracle.net.connect_timeout", "oracle.net.readtimeout", "oracle.jdbc.readtimeout",
                         "oracle.jdbc.defaultrowprefetch", "oracle.jdbc.defaultbatchvalue",
@@ -303,13 +321,13 @@ public record DatabaseConnectionConfig(String jdbcUrl, String ownerUser, Path ow
         },
         // https://learn.microsoft.com/en-us/sql/connect/jdbc/setting-the-connection-properties (encrypt, trustServerCertificate; strict always verifies)
         SQLSERVER(UrlForm.SQLSERVER_PROPERTIES, true, "SQL Server: encrypt=true and trustServerCertificate=false", List.of("encrypt", "trustServerCertificate"),
-                Set.of("databaseName", "database", "hostNameInCertificate", "serverCertificate",
+                Set.of("databaseName", "database", "serverCertificate",
                         "trustStore", "trustStoreType", "sslProtocol", "clientCertificate", "columnEncryptionSetting",
                         "applicationName", "applicationIntent", "loginTimeout", "socketTimeout",
                         "lockTimeout", "queryTimeout", "cancelQueryTimeout",
                         "sendStringParametersAsUnicode", "sendTimeAsDatetime", "selectMethod",
                         "responseBuffering", "packetSize", "useBulkCopyForBatchInsert",
-                        "workstationID", "language")) {
+                        "workstationID")) {
             @Override
             boolean holdsIn(DatabaseUrl url) {
                 String encrypt = url.value("encrypt");
@@ -382,9 +400,11 @@ public record DatabaseConnectionConfig(String jdbcUrl, String ownerUser, Path ow
     }
 
     private static final String JDBC_PREFIX = "jdbc:";
-    private static final List<String> PASSWORD_OPTIONS = List.of(
-            "password", "password1", "password2", "password3", "newpassword", "radius_password", "clientsecret",
-            "passwd", "pwd", "passfile");
+    private static final Set<String> ALLOWED_TLS_VERSIONS = Set.of("TLSv1.2", "TLSv1.3");
+    private static final Pattern SAFE_CIPHER_NAME = Pattern.compile("^[A-Za-z0-9_-]+$");
+    private static final Pattern CIPHER_TOKEN_SPLIT = Pattern.compile("[_-]");
+    private static final Set<String> WEAK_CIPHER_TOKENS = Set.of(
+            "NULL", "ANON", "ADH", "AECDH", "EXPORT", "EXP", "DES", "3DES", "RC4", "RC2", "MD5", "IDEA", "SEED", "KRB5", "SRP", "PSK");
 
     /**
      * Validates all connection settings, URL grammar, password rules, and TLS verification requirements.
@@ -461,6 +481,9 @@ public record DatabaseConnectionConfig(String jdbcUrl, String ownerUser, Path ow
         if (product == DatabaseProduct.H2) {
             return false;
         }
+        if (containsIsoControl(jdbcUrl)) {
+            throw new DatabaseException(DatabaseFailure.INVALID_DATABASE_CONFIG, "The JDBC URL must not contain control characters.");
+        }
         if (jdbcUrl.indexOf('#') >= 0) {
             throw new DatabaseException(DatabaseFailure.INVALID_DATABASE_CONFIG, "The JDBC URL must not contain a fragment (#).");
         }
@@ -478,11 +501,14 @@ public record DatabaseConnectionConfig(String jdbcUrl, String ownerUser, Path ow
         if (JdbcUrlPassword.carriedBy(url)) {
             throw new DatabaseException(DatabaseFailure.INVALID_DATABASE_CONFIG, "The JDBC URL carries no password.");
         }
+        if (containsIsoControl(url)) {
+            throw new DatabaseException(DatabaseFailure.INVALID_DATABASE_CONFIG, "The JDBC URL must not contain control characters.");
+        }
         if (url.indexOf('#') >= 0) {
             throw new DatabaseException(DatabaseFailure.INVALID_DATABASE_CONFIG, "The JDBC URL must not contain a fragment (#).");
         }
         DatabaseUrl parts = verification.form.read(url);
-        if (parts.options().keySet().stream().anyMatch(option -> PASSWORD_OPTIONS.stream().anyMatch(option::equalsIgnoreCase))) {
+        if (parts.options().keySet().stream().anyMatch(option -> JdbcUrlPassword.carriedBy("?" + option + "=x"))) {
             throw new DatabaseException(DatabaseFailure.INVALID_DATABASE_CONFIG, "The JDBC URL carries no password.");
         }
         if (parts.userInfo() != null) {
@@ -490,10 +516,223 @@ public record DatabaseConnectionConfig(String jdbcUrl, String ownerUser, Path ow
         }
         verification.requireAllowedOptions(parts.options().keySet(), product);
         boolean strict = policy == TlsPolicy.VERIFY_FULL || !isLoopbackHost(parts.host());
+        validateOptionValues(parts, product, strict);
         if (strict && !(policy == TlsPolicy.VERIFY_FULL && verification.holdsIn(parts))) {
             throw new DatabaseException(DatabaseFailure.REMOTE_DB_TLS_NOT_VERIFIED, "A database that is not an IP-literal loopback address needs its server verified by the driver's own options ("
                     + Arrays.stream(ServerVerification.values()).map(rule -> rule.advice).collect(Collectors.joining("; ")) + ").");
         }
+    }
+
+    private static void validateOptionValues(DatabaseUrl url, DatabaseProduct product, boolean strict) {
+        for (Map.Entry<String, String> entry : url.options().entrySet()) {
+            String name = entry.getKey();
+            String value = entry.getValue();
+            if (containsControlOrEncodedControl(value)) {
+                throw new DatabaseException(DatabaseFailure.INVALID_DATABASE_CONFIG,
+                        "The JDBC URL option " + name + " must not contain control characters.");
+            }
+            switch (product) {
+                case POSTGRESQL -> {
+                    switch (name) {
+                        case "sslrootcert" -> {
+                            if (!value.isBlank()) {
+                                requireLocalFilePath(name, value, true, false);
+                            } else if (!strict) {
+                                throw new DatabaseException(DatabaseFailure.INVALID_DATABASE_CONFIG,
+                                        "The JDBC URL option " + name + " must not be blank.");
+                            }
+                        }
+                        case "sslcert", "sslkey" -> requireLocalFilePath(name, value, false, false);
+                        case "sslNegotiation" -> {
+                            if (!"postgres".equals(value) && !"direct".equals(value)) {
+                                throw new DatabaseException(DatabaseFailure.INVALID_DATABASE_CONFIG,
+                                        "The JDBC URL option sslNegotiation must be postgres or direct.");
+                            }
+                        }
+                        default -> { }
+                    }
+                }
+                case MARIADB -> {
+                    switch (name) {
+                        case "serverSslCert" -> requireLocalFilePath(name, value, false, false);
+                        case "enabledSslProtocolSuites" -> requireTlsVersions(name, value);
+                        case "enabledSslCipherSuites" -> requireStrongCipherSuites(name, value);
+                        default -> { }
+                    }
+                }
+                case MYSQL -> {
+                    switch (name) {
+                        case "trustCertificateKeyStoreUrl", "clientCertificateKeyStoreUrl" -> requireFileUrl(name, value);
+                        case "tlsVersions" -> requireTlsVersions(name, value);
+                        case "tlsCiphersuites" -> requireStrongCipherSuites(name, value);
+                        default -> { }
+                    }
+                }
+                case ORACLE -> {
+                    if ("wallet_location".equals(name)) {
+                        requireLocalFilePath(name, value, false, true);
+                    }
+                }
+                case SQLSERVER -> {
+                    switch (name) {
+                        case "servercertificate", "truststore", "clientcertificate" -> requireLocalFilePath(name, value, false, false);
+                        case "sslprotocol" -> requireSingleTlsVersion(name, value);
+                        default -> { }
+                    }
+                }
+                case DB2 -> {
+                    switch (name) {
+                        case "sslTrustStoreLocation", "sslCertLocation", "sslKeyStoreLocation" -> requireLocalFilePath(name, value, false, false);
+                        case "sslVersion" -> requireTlsVersions(name, value);
+                        case "sslCipherSuites" -> requireStrongCipherSuites(name, value);
+                        default -> { }
+                    }
+                }
+                case H2 -> { }
+            }
+        }
+    }
+
+    private static void requireLocalFilePath(String name, String value, boolean allowSystemKeyword, boolean rejectDescriptorSyntax) {
+        String trimmed = value.strip();
+        if (trimmed.isEmpty()) {
+            throw new DatabaseException(DatabaseFailure.INVALID_DATABASE_CONFIG,
+                    "The JDBC URL option " + name + " must be a local file path.");
+        }
+        if (allowSystemKeyword && "system".equals(trimmed)) {
+            return;
+        }
+        if (trimmed.contains("-----")
+                || trimmed.startsWith("\\\\") || trimmed.startsWith("//")
+                || trimmed.startsWith("\\/") || trimmed.startsWith("/\\")) {
+            throw new DatabaseException(DatabaseFailure.INVALID_DATABASE_CONFIG,
+                    "The JDBC URL option " + name + " must be a local file path.");
+        }
+        if (rejectDescriptorSyntax && (trimmed.indexOf('(') >= 0 || trimmed.indexOf(')') >= 0
+                || trimmed.toUpperCase(Locale.ROOT).contains("METHOD="))) {
+            throw new DatabaseException(DatabaseFailure.INVALID_DATABASE_CONFIG,
+                    "The JDBC URL option " + name + " must be a local directory path.");
+        }
+        boolean windowsDrive = trimmed.length() >= 3
+                && isAsciiLetter(trimmed.charAt(0))
+                && trimmed.charAt(1) == ':'
+                && (trimmed.charAt(2) == '/' || trimmed.charAt(2) == '\\');
+        int colon = windowsDrive ? trimmed.indexOf(':', 2) : trimmed.indexOf(':');
+        if (colon >= 0) {
+            throw new DatabaseException(DatabaseFailure.INVALID_DATABASE_CONFIG,
+                    "The JDBC URL option " + name + " must be a local file path, not a URI.");
+        }
+    }
+
+    private static void requireFileUrl(String name, String value) {
+        String trimmed = value.strip();
+        if (trimmed.isEmpty()) {
+            throw new DatabaseException(DatabaseFailure.INVALID_DATABASE_CONFIG,
+                    "The JDBC URL option " + name + " must be a local file: URL.");
+        }
+        URI parsed;
+        try {
+            parsed = new URI(trimmed);
+        } catch (URISyntaxException invalid) {
+            throw new DatabaseException(DatabaseFailure.INVALID_DATABASE_CONFIG,
+                    "The JDBC URL option " + name + " must be a valid local file: URL.", invalid);
+        }
+        String path = parsed.getPath();
+        if (parsed.isOpaque()
+                || !"file".equalsIgnoreCase(parsed.getScheme())
+                || parsed.getRawAuthority() != null
+                || parsed.getRawQuery() != null
+                || parsed.getRawFragment() != null
+                || path == null
+                || path.isBlank()
+                || path.startsWith("//")
+                || path.startsWith("/\\")
+                || path.startsWith("\\")) {
+            throw new DatabaseException(DatabaseFailure.INVALID_DATABASE_CONFIG,
+                    "The JDBC URL option " + name + " must be a local file: URL without a host, query, or fragment.");
+        }
+    }
+
+    private static void requireTlsVersions(String name, String value) {
+        String[] tokens = value.split(",", -1);
+        for (String token : tokens) {
+            String trimmed = token.strip();
+            if (!ALLOWED_TLS_VERSIONS.contains(trimmed)) {
+                throw new DatabaseException(DatabaseFailure.INVALID_DATABASE_CONFIG,
+                        "The JDBC URL option " + name + " allows only TLSv1.2 and TLSv1.3.");
+            }
+        }
+    }
+
+    private static void requireSingleTlsVersion(String name, String value) {
+        if (!ALLOWED_TLS_VERSIONS.contains(value.strip())) {
+            throw new DatabaseException(DatabaseFailure.INVALID_DATABASE_CONFIG,
+                    "The JDBC URL option " + name + " allows only TLSv1.2 or TLSv1.3.");
+        }
+    }
+
+    private static void requireStrongCipherSuites(String name, String value) {
+        String[] suites = value.split(",", -1);
+        for (String suite : suites) {
+            String trimmed = suite.strip();
+            if (!SAFE_CIPHER_NAME.matcher(trimmed).matches()) {
+                throw new DatabaseException(DatabaseFailure.INVALID_DATABASE_CONFIG,
+                        "The JDBC URL option " + name + " contains an invalid cipher suite name.");
+            }
+            for (String token : CIPHER_TOKEN_SPLIT.split(trimmed.toUpperCase(Locale.ROOT))) {
+                if (WEAK_CIPHER_TOKENS.contains(token)) {
+                    throw new DatabaseException(DatabaseFailure.INVALID_DATABASE_CONFIG,
+                            "The JDBC URL option " + name + " contains a weak cipher suite: " + trimmed + ".");
+                }
+            }
+        }
+    }
+
+    private static boolean isAsciiLetter(char c) {
+        return (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z');
+    }
+
+    private static boolean containsIsoControl(String text) {
+        for (int i = 0; i < text.length(); ) {
+            int cp = text.codePointAt(i);
+            if (Character.isISOControl(cp)) {
+                return true;
+            }
+            i += Character.charCount(cp);
+        }
+        return false;
+    }
+
+    private static boolean containsControlOrEncodedControl(String value) {
+        if (containsIsoControl(value)) {
+            return true;
+        }
+        int length = value.length();
+        for (int i = 0; i + 2 < length; i++) {
+            if (value.charAt(i) != '%') {
+                continue;
+            }
+            int byteValue = hexByte(value, i + 1);
+            if (byteValue < 0) {
+                continue;
+            }
+            if (byteValue <= 0x1F || byteValue == 0x7F) {
+                return true;
+            }
+            if (byteValue == 0xC2 && i + 5 < length && value.charAt(i + 3) == '%') {
+                int low = hexByte(value, i + 4);
+                if (low >= 0x80 && low <= 0x9F) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    private static int hexByte(String text, int offset) {
+        int hi = Character.digit(text.charAt(offset), 16);
+        int lo = Character.digit(text.charAt(offset + 1), 16);
+        return hi >= 0 && lo >= 0 ? (hi << 4) | lo : -1;
     }
 
     /**

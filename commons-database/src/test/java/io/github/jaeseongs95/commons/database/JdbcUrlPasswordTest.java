@@ -156,4 +156,33 @@ class JdbcUrlPasswordTest {
     void oracleSpacePasswordQuotedUsernameAndSurrogatePairsWithPasswordAreDetected(String url) {
         assertTrue(JdbcUrlPassword.carriedBy(url));
     }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "jdbc:sqlserver://h:1433;databaseName=db;accessToken=tok",
+            "jdbc:sqlserver://h:1433;databaseName=db;AADSecurePrincipalSecret=sec",
+            "jdbc:sqlserver://h:1433;databaseName=db;keyStoreSecret=sec",
+            "jdbc:sqlserver://h:1433;databaseName=db;keyVaultProviderClientKey=k",
+            "jdbc:sqlserver://h:1433;databaseName=db;clientKeyPassword=p",
+            "jdbc:oracle:thin:@//h:1521/svc?oracle.jdbc.accessToken=tok",
+            "jdbc:oracle:thin:@//h:1521/svc?oracle.jdbc.azureCredentials=cred",
+            "jdbc:oracle:thin:@//h:1521/svc?wallet_password=p",
+            "jdbc:oracle:thin:@//h:1521/svc?oracle.net.wallet_password=p",
+            "jdbc:oracle:thin:@//h:1521/svc?oracle.net.ldap.security.credentials=cred",
+            "jdbc:db2://h:50000/db:accessToken=tok;",
+            "jdbc:db2://h:50000/db:apiKey=key;",
+            "jdbc:db2://h:50000/db:sslKeyStorePassword=p;",
+            "jdbc:postgresql://h:5432/db?sslpassword=p",
+            "jdbc:postgresql://h:5432/db?idTokenFile=/tmp/tok",
+            "jdbc:mariadb://h:3306/db?keyStorePassword=p",
+            "jdbc:mysql://h:3306/db?clientCertificateKeyStorePassword=p",
+            "jdbc:mysql://h:3306/db?xdevapi.ssl-keystore-password=p",
+            "jdbc:oracle:thin: scott/tiger@//h:1521/svc",
+            "jdbc:postgresql://127.0.0.1:5432/db?pass%00word=secret",
+            "jdbc:postgresql://127.0.0.1:5432/db?password%00=secret",
+            "jdbc:oracle:thin:%00scott/tiger@//h:1521/svc",
+            "jdbc:postgresql://127.0.0.1:5432/db?pass\u0000word=secret"})
+    void directSecretsTokensKeystorePasswordsOracleLeadingSpaceAndControlObfuscationAreDetected(String url) {
+        assertTrue(JdbcUrlPassword.carriedBy(url));
+    }
 }

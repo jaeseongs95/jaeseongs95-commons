@@ -16,9 +16,12 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import java.io.ByteArrayInputStream;
 import java.io.IOException;
+import java.io.InputStreamReader;
 import java.io.Reader;
 import java.io.StringReader;
+import java.nio.charset.StandardCharsets;
 import java.sql.CallableStatement;
 import java.sql.Clob;
 import java.sql.Connection;
@@ -265,5 +268,148 @@ class EmptyTextAsNullDataSourceTest {
         assertEquals(0, thrown.getSuppressed().length);
         verify(first).free();
         verify(second).free();
+    }
+
+    @Test
+    @VeridgerCase("CF-TC-UNIT-0025")
+    void callableNamedSettersAndNonMarkableReadersWorkSymmetricallyInBothModes() throws SQLException, IOException {
+        DataSource rawSource = mock(DataSource.class);
+        Connection rawConnection = mock(Connection.class);
+        CallableStatement oracleCall = mock(CallableStatement.class);
+        Clob c1 = mock(Clob.class);
+        Clob c2 = mock(Clob.class);
+        Clob c3 = mock(Clob.class);
+        Clob c4 = mock(Clob.class);
+        Clob c5 = mock(Clob.class);
+        Clob c6 = mock(Clob.class);
+        Clob c7 = mock(Clob.class);
+        NClob nc1 = mock(NClob.class);
+        NClob nc2 = mock(NClob.class);
+        NClob nc3 = mock(NClob.class);
+        NClob nc4 = mock(NClob.class);
+        NClob nc5 = mock(NClob.class);
+        NClob nc6 = mock(NClob.class);
+        NClob nc7 = mock(NClob.class);
+        when(rawSource.getConnection()).thenReturn(rawConnection);
+        when(rawConnection.prepareCall("{call oracle_named()}")).thenReturn(oracleCall);
+        when(rawConnection.createClob()).thenReturn(c1, c2, c3, c4, c5, c6, c7);
+        when(rawConnection.createNClob()).thenReturn(nc1, nc2, nc3, nc4, nc5, nc6, nc7);
+
+        String overLimit = "w".repeat(EmptyTextAsNullDataSource.ORACLE_DIRECT_BIND_CHARACTERS + 1);
+        Reader negNamed = new StringReader("ignored");
+        EmptyTextAsNullDataSource oracleDs = new EmptyTextAsNullDataSource(rawSource, true);
+        try (Connection conn = oracleDs.getConnection();
+                CallableStatement cs = conn.prepareCall("{call oracle_named()}")) {
+            cs.setString("p_empty_str", "");
+            cs.setString("p_long_str", overLimit);
+            cs.setNString("p_empty_nstr", "");
+            cs.setNString("p_long_nstr", overLimit);
+            cs.setObject("p_empty_obj", "");
+            cs.setObject("p_long_obj", overLimit);
+            cs.setObject("p_empty_obj_clob", "", Types.CLOB);
+            cs.setObject("p_long_obj_vc", overLimit, Types.VARCHAR);
+            cs.setObject("p_long_obj_nvc", overLimit, Types.NVARCHAR, 0);
+            cs.setObject("p_empty_obj_jtype", "", JDBCType.NVARCHAR);
+            cs.setObject("p_long_obj_nclob", overLimit, JDBCType.NCLOB, 0);
+            cs.setCharacterStream("p_cs_empty", new StringReader(""));
+            cs.setCharacterStream("p_cs_partial", new StringReader("abcdef"), 3);
+            cs.setCharacterStream("p_cs_zero", new StringReader("ignored"), 0L);
+            cs.setCharacterStream("p_cs_neg", negNamed, -1L);
+            cs.setCharacterStream("p_cs_full", new StringReader("full"));
+            cs.setNCharacterStream("p_ncs_full", new StringReader("nfull"));
+            cs.setNCharacterStream("p_ncs_len", new StringReader("nlen123"), 4L);
+            cs.setClob("p_clob_full", new StringReader("clob"));
+            cs.setClob("p_clob_len", new StringReader("clob123"), 4L);
+            cs.setNClob("p_nclob_full", new StringReader("nclob"));
+            cs.setNClob("p_nclob_len", new StringReader("nclob123"), 5L);
+        }
+
+        verify(oracleCall).setNull("p_empty_str", Types.VARCHAR);
+        verify(oracleCall).setClob("p_long_str", c1);
+        verify(oracleCall).setNull("p_empty_nstr", Types.NVARCHAR);
+        verify(oracleCall).setNClob("p_long_nstr", nc1);
+        verify(oracleCall).setNull("p_empty_obj", Types.VARCHAR);
+        verify(oracleCall).setClob("p_long_obj", c2);
+        verify(oracleCall).setNull("p_empty_obj_clob", Types.CLOB);
+        verify(oracleCall).setClob("p_long_obj_vc", c3);
+        verify(oracleCall).setNClob("p_long_obj_nvc", nc2);
+        verify(oracleCall).setNull("p_empty_obj_jtype", Types.NVARCHAR);
+        verify(oracleCall).setNClob("p_long_obj_nclob", nc3);
+        verify(oracleCall).setNull("p_cs_empty", Types.LONGVARCHAR);
+        verify(c4).setString(1, "abc");
+        verify(oracleCall).setClob("p_cs_partial", c4);
+        verify(oracleCall).setNull("p_cs_zero", Types.LONGVARCHAR);
+        verify(oracleCall).setCharacterStream("p_cs_neg", negNamed, -1L);
+        verify(oracleCall).setClob("p_cs_full", c5);
+        verify(oracleCall).setNClob("p_ncs_full", nc4);
+        verify(nc5).setString(1, "nlen");
+        verify(oracleCall).setNClob("p_ncs_len", nc5);
+        verify(oracleCall).setClob("p_clob_full", c6);
+        verify(oracleCall).setClob("p_clob_len", c7);
+        verify(oracleCall).setNClob("p_nclob_full", nc6);
+        verify(nc7).setString(1, "nclob");
+        verify(oracleCall).setNClob("p_nclob_len", nc7);
+        for (Clob clob : List.of(c1, c2, c3, c4, c5, c6, c7, nc1, nc2, nc3, nc4, nc5, nc6, nc7)) {
+            verify(clob).free();
+        }
+
+        CallableStatement standardCall = mock(CallableStatement.class);
+        PreparedStatement standardPs = mock(PreparedStatement.class);
+        when(rawConnection.prepareCall("{call std_named()}")).thenReturn(standardCall);
+        when(rawConnection.prepareStatement("INSERT INTO r VALUES (?,?,?,?,?)")).thenReturn(standardPs);
+
+        Reader negInputStreamReader = new InputStreamReader(new ByteArrayInputStream("neg".getBytes(StandardCharsets.UTF_8)), StandardCharsets.UTF_8);
+        EmptyTextAsNullDataSource standardDs = new EmptyTextAsNullDataSource(rawSource, false);
+        try (Connection conn = standardDs.getConnection();
+                CallableStatement cs = conn.prepareCall("{call std_named()}");
+                PreparedStatement ps = conn.prepareStatement("INSERT INTO r VALUES (?,?,?,?,?)")) {
+            cs.setString("n_str", "");
+            cs.setNString("n_nstr", "");
+            cs.setObject("n_obj", "", Types.CLOB);
+            cs.setClob("n_clob_empty", new StringReader(""));
+            cs.setNClob("n_nclob_empty", new StringReader(""));
+            cs.setCharacterStream("n_cs_zero", new StringReader("abc"), 0);
+            cs.setCharacterStream("n_cs_val", new StringReader("hello"), 5);
+            cs.setNCharacterStream("n_ncs_val", new StringReader("test"), 4L);
+
+            ps.setCharacterStream(1, new InputStreamReader(new ByteArrayInputStream("nonempty".getBytes(StandardCharsets.UTF_8)), StandardCharsets.UTF_8), 0);
+            ps.setCharacterStream(2, new InputStreamReader(new ByteArrayInputStream("x".getBytes(StandardCharsets.UTF_8)), StandardCharsets.UTF_8), 1);
+            ps.setCharacterStream(3, new InputStreamReader(new ByteArrayInputStream("hello".getBytes(StandardCharsets.UTF_8)), StandardCharsets.UTF_8), 5);
+            ps.setClob(4, new InputStreamReader(new ByteArrayInputStream(new byte[0]), StandardCharsets.UTF_8));
+            ps.setCharacterStream(5, negInputStreamReader, -1L);
+        }
+
+        verify(standardCall).setNull("n_str", Types.VARCHAR);
+        verify(standardCall).setNull("n_nstr", Types.NVARCHAR);
+        verify(standardCall).setNull("n_obj", Types.CLOB);
+        verify(standardCall).setNull("n_clob_empty", Types.CLOB);
+        verify(standardCall).setNull("n_nclob_empty", Types.NCLOB);
+        verify(standardCall).setNull("n_cs_zero", Types.LONGVARCHAR);
+        ArgumentCaptor<Reader> namedReader = ArgumentCaptor.forClass(Reader.class);
+        verify(standardCall).setCharacterStream(eq("n_cs_val"), namedReader.capture(), eq(5));
+        assertEquals("hello", readToString(namedReader.getValue()));
+        ArgumentCaptor<Reader> namedNReader = ArgumentCaptor.forClass(Reader.class);
+        verify(standardCall).setNCharacterStream(eq("n_ncs_val"), namedNReader.capture(), eq(4L));
+        assertEquals("test", readToString(namedNReader.getValue()));
+
+        verify(standardPs).setNull(1, Types.LONGVARCHAR);
+        ArgumentCaptor<Reader> oneCharReader = ArgumentCaptor.forClass(Reader.class);
+        verify(standardPs).setCharacterStream(eq(2), oneCharReader.capture(), eq(1));
+        assertEquals("x", readToString(oneCharReader.getValue()));
+        ArgumentCaptor<Reader> multiCharReader = ArgumentCaptor.forClass(Reader.class);
+        verify(standardPs).setCharacterStream(eq(3), multiCharReader.capture(), eq(5));
+        assertEquals("hello", readToString(multiCharReader.getValue()));
+        verify(standardPs).setNull(4, Types.CLOB);
+        verify(standardPs).setCharacterStream(5, negInputStreamReader, -1L);
+    }
+
+    private static String readToString(Reader reader) throws IOException {
+        StringBuilder out = new StringBuilder();
+        char[] buf = new char[32];
+        int n;
+        while ((n = reader.read(buf)) >= 0) {
+            out.append(buf, 0, n);
+        }
+        return out.toString();
     }
 }

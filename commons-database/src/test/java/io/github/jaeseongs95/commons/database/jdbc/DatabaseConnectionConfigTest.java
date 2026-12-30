@@ -341,4 +341,85 @@ class DatabaseConnectionConfigTest {
         assertEquals(DatabaseFailure.INVALID_DATABASE_CONFIG,
                 assertThrows(DatabaseException.class, () -> config(url, TlsPolicy.LOOPBACK_PLAINTEXT)).code());
     }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "jdbc:mariadb://db.example.com:3306/app?sslMode=verify-full&serverSslCert=http://127.0.0.1/probe",
+            "jdbc:mariadb://db.example.com:3306/app?sslMode=verify-full&serverSslCert=https://evil.example/ca.pem",
+            "jdbc:mariadb://db.example.com:3306/app?sslMode=verify-full&serverSslCert=classpath:ca.pem",
+            "jdbc:mariadb://db.example.com:3306/app?sslMode=verify-full&serverSslCert=file:/etc/ca.pem",
+            "jdbc:mariadb://db.example.com:3306/app?sslMode=verify-full&serverSslCert=-----BEGIN%20CERTIFICATE-----",
+            "jdbc:mariadb://db.example.com:3306/app?sslMode=verify-full&serverSslCert=//attacker/share/ca.pem",
+            "jdbc:mariadb://db.example.com:3306/app?sslMode=verify-full&enabledSslProtocolSuites=TLSv1.1",
+            "jdbc:mariadb://db.example.com:3306/app?sslMode=verify-full&enabledSslProtocolSuites=TLSv1,TLSv1.2",
+            "jdbc:mariadb://db.example.com:3306/app?sslMode=verify-full&enabledSslProtocolSuites=SSLv3",
+            "jdbc:mariadb://db.example.com:3306/app?sslMode=verify-full&enabledSslCipherSuites=TLS_RSA_WITH_NULL_SHA256",
+            "jdbc:mariadb://db.example.com:3306/app?sslMode=verify-full&enabledSslCipherSuites=TLS_DH_anon_WITH_AES_128_CBC_SHA",
+            "jdbc:mariadb://db.example.com:3306/app?sslMode=verify-full&enabledSslCipherSuites=TLS_RSA_WITH_RC4_128_SHA",
+            "jdbc:mysql://db.example.com:3306/app?sslMode=VERIFY_IDENTITY&tlsVersions=TLSv1",
+            "jdbc:mysql://db.example.com:3306/app?sslMode=VERIFY_IDENTITY&tlsVersions=TLSv1.2,TLSv1.1",
+            "jdbc:mysql://db.example.com:3306/app?sslMode=VERIFY_IDENTITY&tlsCiphersuites=TLS_RSA_WITH_3DES_EDE_CBC_SHA",
+            "jdbc:mysql://db.example.com:3306/app?sslMode=VERIFY_IDENTITY&tlsCiphersuites=TLS_RSA_EXPORT_WITH_DES40_CBC_SHA",
+            "jdbc:mysql://db.example.com:3306/app?sslMode=VERIFY_IDENTITY&trustCertificateKeyStoreUrl=http://127.0.0.1/ca.jks",
+            "jdbc:mysql://db.example.com:3306/app?sslMode=VERIFY_IDENTITY&trustCertificateKeyStoreUrl=https://evil.example/ca.jks",
+            "jdbc:mysql://db.example.com:3306/app?sslMode=VERIFY_IDENTITY&trustCertificateKeyStoreUrl=jar:file:/tmp/a.jar!/ca.jks",
+            "jdbc:mysql://db.example.com:3306/app?sslMode=VERIFY_IDENTITY&trustCertificateKeyStoreUrl=file://attacker/share/ca.jks",
+            "jdbc:mysql://db.example.com:3306/app?sslMode=VERIFY_IDENTITY&clientCertificateKeyStoreUrl=file:/etc/c.jks?x=1",
+            "jdbc:postgresql://db.example.com:5432/app?sslmode=verify-full&sslrootcert=http://127.0.0.1/ca.crt",
+            "jdbc:postgresql://db.example.com:5432/app?sslmode=verify-full&sslrootcert=/etc/ca.crt&sslcert=file:/etc/c.crt",
+            "jdbc:postgresql://db.example.com:5432/app?sslmode=verify-full&sslrootcert=/etc/ca.crt&sslkey=//attacker/share/k.key",
+            "jdbc:postgresql://db.example.com:5432/app?sslmode=verify-full&sslrootcert=/etc/ca.crt&sslNegotiation=invalid",
+            "jdbc:oracle:thin:@tcps://db.example.com:2484/app?ssl_server_dn_match=on&wallet_location=data:text/plain,abc",
+            "jdbc:oracle:thin:@tcps://db.example.com:2484/app?ssl_server_dn_match=on&wallet_location=data%3atext/plain,abc",
+            "jdbc:oracle:thin:@tcps://db.example.com:2484/app?ssl_server_dn_match=on&wallet_location=%28SOURCE%3D%28METHOD%3DDATA%29%29",
+            "jdbc:oracle:thin:@tcps://db.example.com:2484/app?ssl_server_dn_match=on&wallet_location=http://127.0.0.1/wallet",
+            "jdbc:oracle:thin:@tcps://db.example.com:2484/app?ssl_server_dn_match=on&wallet_location=(SOURCE=(METHOD=FILE))",
+            "jdbc:oracle:thin:@tcps://db.example.com:2484/app?ssl_server_dn_match=on&ssl_server_cert_dn=CN=evil",
+            "jdbc:sqlserver://db.example.com:1433;databaseName=app;encrypt=true;trustServerCertificate=false;trustStorePassword=secret",
+            "jdbc:sqlserver://db.example.com:1433;databaseName=app;encrypt=true;trustServerCertificate=false;hostNameInCertificate=evil.example",
+            "jdbc:sqlserver://db.example.com:1433;databaseName=app;encrypt=true;trustServerCertificate=false;sslProtocol=TLSv1.1",
+            "jdbc:sqlserver://db.example.com:1433;databaseName=app;encrypt=true;trustServerCertificate=false;sslProtocol=TLS",
+            "jdbc:sqlserver://db.example.com:1433;databaseName=app;encrypt=true;trustServerCertificate=false;sslProtocol=TLSv1.2,TLSv1.3",
+            "jdbc:sqlserver://db.example.com:1433;databaseName=app;encrypt=true;trustServerCertificate=false;serverCertificate=http://127.0.0.1/c.cer",
+            "jdbc:sqlserver://db.example.com:1433;databaseName=app;encrypt=true;trustServerCertificate=false;trustStore=\\\\attacker\\share\\ts.jks",
+            "jdbc:db2://db.example.com:50001/app:sslConnection=true;sslClientHostnameValidation=BASIC;sslVersion=TLSv1.1;",
+            "jdbc:db2://db.example.com:50001/app:sslConnection=true;sslClientHostnameValidation=BASIC;sslVersion=SSLv3;",
+            "jdbc:db2://db.example.com:50001/app:sslConnection=true;sslClientHostnameValidation=BASIC;sslCipherSuites=TLS_ECDHE_PSK_WITH_AES_128_CBC_SHA256;",
+            "jdbc:db2://db.example.com:50001/app:sslConnection=true;sslClientHostnameValidation=BASIC;sslTrustStoreLocation=http://127.0.0.1/ts.jks;"})
+    void unsafeTlsValuesHostVerificationOverridesAndDowngradesAreRefused(String url) {
+        assertEquals(DatabaseFailure.INVALID_DATABASE_CONFIG,
+                assertThrows(DatabaseException.class, () -> config(url, TlsPolicy.VERIFY_FULL)).code());
+    }
+
+    @Test
+    void validLocalTlsPathsFileUrlsAndModernTlsVersionsAreAccepted() {
+        config("jdbc:postgresql://db.example.com:5432/app?sslmode=verify-full&sslrootcert=system&sslNegotiation=direct", TlsPolicy.VERIFY_FULL);
+        config("jdbc:mariadb://db.example.com:3306/app?sslMode=verify-full&serverSslCert=/etc/ca.crt&enabledSslProtocolSuites=TLSv1.2,TLSv1.3&enabledSslCipherSuites=TLS_AES_256_GCM_SHA384",
+                TlsPolicy.VERIFY_FULL);
+        config("jdbc:mysql://db.example.com:3306/app?sslMode=VERIFY_IDENTITY&trustCertificateKeyStoreUrl=file:/etc/ca.jks&tlsVersions=TLSv1.2,TLSv1.3&tlsCiphersuites=TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256",
+                TlsPolicy.VERIFY_FULL);
+        config("jdbc:mysql://db.example.com:3306/app?sslMode=VERIFY_IDENTITY&clientCertificateKeyStoreUrl=file:///etc/client.jks", TlsPolicy.VERIFY_FULL);
+        config("jdbc:oracle:thin:@tcps://db.example.com:2484/app?ssl_server_dn_match=on&wallet_location=/etc/wallet", TlsPolicy.VERIFY_FULL);
+        config("jdbc:sqlserver://db.example.com:1433;databaseName=app;encrypt=true;trustServerCertificate=false;sslProtocol=TLSv1.3;trustStore=C:/certs/ts.jks",
+                TlsPolicy.VERIFY_FULL);
+        config("jdbc:db2://db.example.com:50001/app:sslConnection=true;sslClientHostnameValidation=BASIC;sslVersion=TLSv1.2,TLSv1.3;sslTrustStoreLocation=/etc/ts.jks;",
+                TlsPolicy.VERIFY_FULL);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "jdbc:postgresql://127.0.0.1:5432/app?applicationName=app",
+            "jdbc:mariadb://127.0.0.1:3306/app?characterEncoding=utf8",
+            "jdbc:mariadb://127.0.0.1:3306/app?prepStmtCacheSqlLimit=256",
+            "jdbc:sqlserver://127.0.0.1:1433;databaseName=app;language=us_english",
+            "jdbc:sqlserver://127.0.0.1:1433;database=a;databaseName=b",
+            "jdbc:db2://127.0.0.1:50000/app%3asslConnection=false;",
+            "jdbc:postgresql://127.0.0.1:5432/app?ApplicationName=a%00b",
+            "jdbc:sqlserver://127.0.0.1:1433;databaseName=app;applicationName=a%00b",
+            "jdbc:db2://127.0.0.1:50000/app:currentSchema=a%00b;",
+            "jdbc:oracle:thin:@//127.0.0.1:1521/app?wallet_location=/etc/wallet%00"})
+    void unrecognizedOptionsAliasDuplicationEncodedDbPathsAndControlCharsAreRefused(String url) {
+        assertEquals(DatabaseFailure.INVALID_DATABASE_CONFIG,
+                assertThrows(DatabaseException.class, () -> config(url, TlsPolicy.LOOPBACK_PLAINTEXT)).code());
+    }
 }
