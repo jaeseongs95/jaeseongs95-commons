@@ -3,11 +3,13 @@
 
 package io.github.jaeseongs95.commons.database.postgres;
 
+import java.util.Objects;
 import java.util.Optional;
 
 import org.checkerframework.checker.tainting.qual.Untainted;
 
 import io.github.jaeseongs95.commons.database.syntax.DdlSyntax;
+import io.github.jaeseongs95.commons.database.syntax.SqlFragmentSink;
 
 /**
  * PostgreSQL's DDL: the ANSI forms, and DDL that is part of the transaction.
@@ -21,6 +23,20 @@ public final class PostgresDdl implements DdlSyntax {
     public static final PostgresDdl INSTANCE = new PostgresDdl();
 
     private PostgresDdl() {
+    }
+
+    @Override
+    public @Untainted String createIndex(IndexDefinition index) {
+        return DdlSyntax.formatCreateIndex(index, false);
+    }
+
+    @Override
+    public void emitOctetLength(SqlFragmentSink sink, Runnable emitExpr) {
+        Objects.requireNonNull(sink, "sink");
+        Objects.requireNonNull(emitExpr, "emitExpr");
+        sink.text("OCTET_LENGTH(CAST(");
+        emitExpr.run();
+        sink.text(" AS TEXT))");
     }
 
     @Override

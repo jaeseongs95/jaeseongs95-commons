@@ -44,6 +44,24 @@ public class Db2Dialect extends JdbcDb2Dialect implements SqlDialect {
     }
 
     @Override
+    public @Untainted String castVarcharType(int length) {
+        if (length < 1) {
+            throw new IllegalArgumentException("length must be at least 1.");
+        }
+        return "VARCHAR(" + length + " CODEUNITS32)";
+    }
+
+    @Override
+    public Optional<@Untainted String> trailingRowLockClause() {
+        return Optional.of("FOR UPDATE WITH RS USE AND KEEP EXCLUSIVE LOCKS");
+    }
+
+    @Override
+    public Optional<@Untainted String> dummyFromTable() {
+        return Optional.of("SYSIBM.SYSDUMMY1");
+    }
+
+    @Override
     public String encodingProbe() {
         return "SELECT CHARACTER_LENGTH(CAST(? AS VARCHAR(40)) USING CODEUNITS32), CAST(? AS VARCHAR(40)) FROM SYSIBM.SYSDUMMY1";
     }

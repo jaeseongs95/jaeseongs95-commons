@@ -5,11 +5,13 @@ package io.github.jaeseongs95.commons.database.sqlserver;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
 
 import org.checkerframework.checker.tainting.qual.Untainted;
 
 import io.github.jaeseongs95.commons.database.syntax.DdlSyntax;
+import io.github.jaeseongs95.commons.database.syntax.SqlFragmentSink;
 
 /**
  * SQL Server's DDL. {@code ADD} is written once, without the word COLUMN, before all the columns. It refuses two cascading paths from one table to another (error 1785),
@@ -113,8 +115,32 @@ public final class SqlServerDdl implements DdlSyntax {
     }
 
     @Override
+    public void emitOctetLength(SqlFragmentSink sink, Runnable emitExpr) {
+        Objects.requireNonNull(sink, "sink");
+        Objects.requireNonNull(emitExpr, "emitExpr");
+        sink.text("DATALENGTH(CAST(");
+        emitExpr.run();
+        sink.text(" AS VARCHAR(MAX)))");
+    }
+
+    @Override
     public @Untainted String substring(@Untainted String expression, @Untainted String from, @Untainted String length) {
         return "SUBSTRING(" + expression + ", " + from + ", " + length + ")";
+    }
+
+    @Override
+    public void emitSubstring(SqlFragmentSink sink, Runnable emitExpr, Runnable emitFrom, Runnable emitLength) {
+        Objects.requireNonNull(sink, "sink");
+        Objects.requireNonNull(emitExpr, "emitExpr");
+        Objects.requireNonNull(emitFrom, "emitFrom");
+        Objects.requireNonNull(emitLength, "emitLength");
+        sink.text("SUBSTRING(");
+        emitExpr.run();
+        sink.text(", ");
+        emitFrom.run();
+        sink.text(", ");
+        emitLength.run();
+        sink.text(")");
     }
 
     @Override
@@ -122,10 +148,35 @@ public final class SqlServerDdl implements DdlSyntax {
         return "CHARINDEX(" + sought + ", " + within + ")";
     }
 
+    @Override
+    public void emitPosition(SqlFragmentSink sink, Runnable emitSought, Runnable emitWithin) {
+        Objects.requireNonNull(sink, "sink");
+        Objects.requireNonNull(emitSought, "emitSought");
+        Objects.requireNonNull(emitWithin, "emitWithin");
+        sink.text("CHARINDEX(");
+        emitSought.run();
+        sink.text(", ");
+        emitWithin.run();
+        sink.text(")");
+    }
+
+    @Override
+    public @Untainted String createIndex(IndexDefinition index) {
+        return DdlSyntax.formatCreateIndex(index, false);
+    }
+
     /** An index name belongs to its table (<a href="https://learn.microsoft.com/en-us/sql/t-sql/statements/drop-index-transact-sql">DROP INDEX</a>). */
     @Override
     public @Untainted String dropIndex(@Untainted String schema, @Untainted String table, @Untainted String index) {
         return "DROP INDEX " + index + " ON " + schema + "." + table;
+    }
+
+    @Override
+    public @Untainted String dropIndex(IndexRef index) {
+        Objects.requireNonNull(index, "index");
+        return index.schema() != null
+                ? "DROP INDEX " + index.name() + " ON " + index.schema() + "." + index.table()
+                : "DROP INDEX " + index.name() + " ON " + index.table();
     }
 
     @Override

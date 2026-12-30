@@ -3,14 +3,17 @@
 
 package io.github.jaeseongs95.commons.database.sqlserver;
 
+import java.util.Objects;
 import java.util.Optional;
 
 import org.checkerframework.checker.tainting.qual.Untainted;
+import org.jspecify.annotations.Nullable;
 import org.springframework.data.jdbc.core.dialect.JdbcSqlServerDialect;
 import org.springframework.data.relational.core.dialect.LimitClause;
 
 import io.github.jaeseongs95.commons.database.syntax.RowLimitClause;
 import io.github.jaeseongs95.commons.database.syntax.SqlDialect;
+import io.github.jaeseongs95.commons.database.syntax.SqlFragmentSink;
 
 /**
  * SQL Server's query dialect. A row limit is part of the
@@ -65,6 +68,60 @@ public class SqlServerDialect extends JdbcSqlServerDialect implements SqlDialect
             case MINUTE -> "MINUTE";
         };
         return "DATEPART(" + part + ", " + column + ")";
+    }
+
+    @Override
+    public @Untainted String castVarcharType(int length) {
+        if (length < 1) {
+            throw new IllegalArgumentException("length must be at least 1.");
+        }
+        return "VARCHAR(" + length + ")";
+    }
+
+    @Override
+    public @Untainted String castTimestampType() {
+        return "DATETIME2(3)";
+    }
+
+    @Override
+    public @Untainted String timestampLiteral(@Untainted String isoTimestamp) {
+        @Untainted String valid = SqlDialect.validateIsoTimestamp(isoTimestamp);
+        return "CAST('" + valid.replace(' ', 'T') + "' AS DATETIME2(3))";
+    }
+
+    @Override
+    public void emitPagination(SqlFragmentSink sink, @Nullable Runnable emitOffset, @Nullable Runnable emitLimit) {
+        Objects.requireNonNull(sink, "sink");
+        if (emitLimit == null && emitOffset == null) {
+            return;
+        }
+        sink.text(" OFFSET ");
+        if (emitOffset != null) {
+            emitOffset.run();
+        } else {
+            sink.text("0");
+        }
+        sink.text(" ROWS");
+        if (emitLimit != null) {
+            sink.text(" FETCH NEXT ");
+            emitLimit.run();
+            sink.text(" ROWS ONLY");
+        }
+    }
+
+    @Override
+    public Optional<@Untainted String> fromTableLockHint() {
+        return Optional.of("WITH (UPDLOCK, ROWLOCK)");
+    }
+
+    @Override
+    public Optional<@Untainted String> trailingRowLockClause() {
+        return Optional.empty();
+    }
+
+    @Override
+    public boolean supportsOrderByNullsOrdering() {
+        return false;
     }
 
     @Override

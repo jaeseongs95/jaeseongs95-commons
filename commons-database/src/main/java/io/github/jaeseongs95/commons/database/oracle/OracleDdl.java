@@ -4,11 +4,13 @@
 package io.github.jaeseongs95.commons.database.oracle;
 
 import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
 
 import org.checkerframework.checker.tainting.qual.Untainted;
 
 import io.github.jaeseongs95.commons.database.syntax.DdlSyntax;
+import io.github.jaeseongs95.commons.database.syntax.SqlFragmentSink;
 
 /**
  * Oracle's DDL (the syntax of 12.2). Columns are added with {@code ADD (...)}, a schema is a user the administrator made, and every DDL statement commits
@@ -91,14 +93,54 @@ public final class OracleDdl implements DdlSyntax {
         return "LENGTHB(" + expression + ")";
     }
 
+    /**
+     * Emits {@code LENGTHB(...)} for non-LOB character expressions only; Oracle refuses
+     * {@code CLOB} arguments with {@code ORA-22998}.
+     */
+    @Override
+    public void emitOctetLength(SqlFragmentSink sink, Runnable emitExpr) {
+        Objects.requireNonNull(sink, "sink");
+        Objects.requireNonNull(emitExpr, "emitExpr");
+        sink.text("LENGTHB(");
+        emitExpr.run();
+        sink.text(")");
+    }
+
     @Override
     public @Untainted String substring(@Untainted String expression, @Untainted String from, @Untainted String length) {
         return "SUBSTR(" + expression + ", " + from + ", " + length + ")";
     }
 
     @Override
+    public void emitSubstring(SqlFragmentSink sink, Runnable emitExpr, Runnable emitFrom, Runnable emitLength) {
+        Objects.requireNonNull(sink, "sink");
+        Objects.requireNonNull(emitExpr, "emitExpr");
+        Objects.requireNonNull(emitFrom, "emitFrom");
+        Objects.requireNonNull(emitLength, "emitLength");
+        sink.text("SUBSTR(");
+        emitExpr.run();
+        sink.text(", ");
+        emitFrom.run();
+        sink.text(", ");
+        emitLength.run();
+        sink.text(")");
+    }
+
+    @Override
     public @Untainted String position(@Untainted String sought, @Untainted String within) {
         return "INSTR(" + within + ", " + sought + ")";
+    }
+
+    @Override
+    public void emitPosition(SqlFragmentSink sink, Runnable emitSought, Runnable emitWithin) {
+        Objects.requireNonNull(sink, "sink");
+        Objects.requireNonNull(emitSought, "emitSought");
+        Objects.requireNonNull(emitWithin, "emitWithin");
+        sink.text("INSTR(");
+        emitWithin.run();
+        sink.text(", ");
+        emitSought.run();
+        sink.text(")");
     }
 
     /** Oracle stores an empty text as NULL, so {@code = ''} is true of no row. */

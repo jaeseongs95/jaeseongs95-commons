@@ -3,8 +3,12 @@
 
 package io.github.jaeseongs95.commons.database.syntax;
 
+import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
+import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 
 import org.checkerframework.checker.tainting.qual.Untainted;
 import org.jspecify.annotations.Nullable;
@@ -32,6 +36,181 @@ public interface DdlSyntax {
         public Column(@Untainted String name, @Untainted String definition) {
             this(name, definition, null);
         }
+    }
+
+    /**
+     * Sort direction for an indexed column.
+     */
+    enum SortDirection {
+        /** Ascending index key order. */
+        ASC,
+        /** Descending index key order. */
+        DESC
+    }
+
+    /**
+     * One column entry in an {@link IndexDefinition}, pairing an ASCII unquoted identifier with its
+     * sort direction.
+     *
+     * @param column the ASCII unquoted column identifier
+     * @param direction the column sort direction
+     */
+    record IndexColumn(@Untainted String column, SortDirection direction) {
+        /**
+         * Validates the column identifier and direction.
+         *
+         * @throws IllegalArgumentException if {@code column} is not a simple ASCII identifier
+         * @throws NullPointerException if {@code direction} is {@code null}
+         */
+        public IndexColumn {
+            requireSimpleIdentifier(column, "column");
+            Objects.requireNonNull(direction, "direction");
+        }
+
+        /**
+         * Creates an ascending index column entry.
+         *
+         * @param column the ASCII unquoted column identifier
+         * @throws IllegalArgumentException if {@code column} is not a simple ASCII identifier
+         */
+        public IndexColumn(@Untainted String column) {
+            this(column, SortDirection.ASC);
+        }
+    }
+
+    /**
+     * Structured definition of a database index for cross-DBMS {@code CREATE [UNIQUE] INDEX}
+     * generation.
+     *
+     * <p>For cross-DBMS semantic equivalence, {@code unique == true} is contracted for
+     * {@code NOT NULL} column sets only: SQL Server, Db2, and Oracle descending unique indexes
+     * reject multiple {@code NULL} entries while other supported engines allow them.
+     *
+     * @param schema optional ASCII unquoted schema identifier, or {@code null} for the default schema
+     * @param table the ASCII unquoted table identifier
+     * @param name the ASCII unquoted index identifier
+     * @param columns non-empty list of indexed columns with unique names ignoring ASCII case
+     * @param unique {@code true} to declare a {@code UNIQUE} index
+     */
+    record IndexDefinition(@Nullable @Untainted String schema, @Untainted String table, @Untainted String name, List<IndexColumn> columns, boolean unique) {
+        /**
+         * Validates identifiers, non-emptiness, and column uniqueness (ASCII case-insensitive), and
+         * defensively copies {@code columns}.
+         *
+         * @throws IllegalArgumentException if any identifier is invalid, {@code columns} is empty,
+         *     or duplicate column names appear ignoring ASCII case
+         * @throws NullPointerException if {@code columns} or any element is {@code null}
+         */
+        public IndexDefinition {
+            if (schema != null) {
+                requireSimpleIdentifier(schema, "schema");
+            }
+            requireSimpleIdentifier(table, "table");
+            requireSimpleIdentifier(name, "name");
+            Objects.requireNonNull(columns, "columns");
+            if (columns.isEmpty()) {
+                throw new IllegalArgumentException("At least one index column is required.");
+            }
+            columns = List.copyOf(columns);
+            Set<String> seen = new HashSet<>(columns.size());
+            for (IndexColumn column : columns) {
+                if (!seen.add(column.column().toUpperCase(Locale.ROOT))) {
+                    throw new IllegalArgumentException("Duplicate index column.");
+                }
+            }
+        }
+    }
+
+    /**
+     * Structured reference to an existing index for cross-DBMS {@code DROP INDEX} generation.
+     *
+     * @param schema optional ASCII unquoted schema identifier, or {@code null} for the default schema
+     * @param table the ASCII unquoted table identifier
+     * @param name the ASCII unquoted index identifier
+     */
+    record IndexRef(@Nullable @Untainted String schema, @Untainted String table, @Untainted String name) {
+        /**
+         * Validates the optional schema, table, and index identifiers.
+         *
+         * @throws IllegalArgumentException if any provided identifier is not a simple ASCII identifier
+         */
+        public IndexRef {
+            if (schema != null) {
+                requireSimpleIdentifier(schema, "schema");
+            }
+            requireSimpleIdentifier(table, "table");
+            requireSimpleIdentifier(name, "name");
+        }
+    }
+
+    /**
+     * Validates that {@code value} is an ASCII unquoted simple SQL identifier matching
+     * {@code ^[A-Za-z_][A-Za-z0-9_]*$}. The raw value is never included in the exception message.
+     *
+     * @param value the candidate SQL identifier
+     * @param kind the identifier role name used in the error message (for example {@code "table"})
+     * @return the validated identifier
+     * @throws IllegalArgumentException if {@code value} is {@code null}, blank, or contains
+     *     disallowed characters
+     */
+    static @Untainted String requireSimpleIdentifier(@Nullable @Untainted String value, String kind) {
+        if (value == null || value.isEmpty() || !isSimpleIdentifierStart(value.charAt(0))) {
+            throw new IllegalArgumentException("Invalid SQL " + kind + " identifier.");
+        }
+        for (int i = 1; i < value.length(); i++) {
+            if (!isSimpleIdentifierPart(value.charAt(i))) {
+                throw new IllegalArgumentException("Invalid SQL " + kind + " identifier.");
+            }
+        }
+        return value;
+    }
+
+    private static boolean isSimpleIdentifierStart(char c) {
+        return (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || c == '_';
+    }
+
+    private static boolean isSimpleIdentifierPart(char c) {
+        return isSimpleIdentifierStart(c) || (c >= '0' && c <= '9');
+    }
+
+    /**
+     * Formats a {@code CREATE [UNIQUE] INDEX} statement for {@code index}, optionally qualifying
+     * the index name with its schema.
+     *
+     * @param index the validated index definition
+     * @param qualifyIndexName {@code true} to emit {@code schema.name} before {@code ON} when
+     *     {@code index.schema()} is non-null
+     * @return the {@code CREATE INDEX} SQL statement
+     * @throws NullPointerException if {@code index} is {@code null}
+     */
+    static @Untainted String formatCreateIndex(IndexDefinition index, boolean qualifyIndexName) {
+        Objects.requireNonNull(index, "index");
+        StringBuilder sql = new StringBuilder("CREATE ");
+        if (index.unique()) {
+            sql.append("UNIQUE ");
+        }
+        sql.append("INDEX ");
+        if (qualifyIndexName && index.schema() != null) {
+            sql.append(index.schema()).append('.');
+        }
+        sql.append(index.name()).append(" ON ");
+        if (index.schema() != null) {
+            sql.append(index.schema()).append('.');
+        }
+        sql.append(index.table()).append(" (");
+        List<IndexColumn> columns = index.columns();
+        for (int i = 0; i < columns.size(); i++) {
+            if (i > 0) {
+                sql.append(", ");
+            }
+            IndexColumn column = columns.get(i);
+            sql.append(column.column());
+            if (column.direction() == SortDirection.DESC) {
+                sql.append(" DESC");
+            }
+        }
+        sql.append(')');
+        return sql.toString();
     }
 
     /**
@@ -206,6 +385,18 @@ public interface DdlSyntax {
     }
 
     /**
+     * Builds the {@code CREATE [UNIQUE] INDEX} statement for {@code index}. The default form
+     * schema-qualifies the index name when {@code index.schema()} is non-null (Oracle, Db2, H2).
+     *
+     * @param index the validated index definition
+     * @return the {@code CREATE INDEX} SQL statement
+     * @throws NullPointerException if {@code index} is {@code null}
+     */
+    default @Untainted String createIndex(IndexDefinition index) {
+        return formatCreateIndex(index, true);
+    }
+
+    /**
      * The statement that removes an index, for the scripts' {@code ${drop_index(schema, table, index)}}. The standard has none. Here {@code DROP INDEX schema.index}; a product whose
      * index names belong to the table answers its own form.
      *
@@ -216,6 +407,107 @@ public interface DdlSyntax {
      */
     default @Untainted String dropIndex(@Untainted String schema, @Untainted String table, @Untainted String index) {
         return "DROP INDEX " + schema + "." + index;
+    }
+
+    /**
+     * Builds the {@code DROP INDEX} statement for a validated {@link IndexRef}. The default form
+     * emits {@code DROP INDEX [schema.]name} (PostgreSQL, Oracle, Db2, H2).
+     *
+     * @param index the validated index reference
+     * @return the {@code DROP INDEX} SQL statement
+     * @throws NullPointerException if {@code index} is {@code null}
+     */
+    default @Untainted String dropIndex(IndexRef index) {
+        Objects.requireNonNull(index, "index");
+        return index.schema() != null ? "DROP INDEX " + index.schema() + "." + index.name() : "DROP INDEX " + index.name();
+    }
+
+    /**
+     * Whether string literals treat backslash ({@code \}) as an escape character by default
+     * (MySQL and MariaDB unless {@code NO_BACKSLASH_ESCAPES} is enabled).
+     *
+     * @return {@code true} if the product escapes backslashes in string literals by default
+     */
+    default boolean escapesBackslashInStringLiterals() {
+        return false;
+    }
+
+    /**
+     * Emits the 1-based position expression (returning 0 when not found) to {@code sink}, invoking
+     * {@code emitSought} and {@code emitWithin} in the target product's argument order.
+     *
+     * <p>Matches across all seven supported DBMSs for Basic Multilingual Plane
+     * ({@code U+0000..U+FFFF}) characters. For supplementary characters (such as emoji), the six
+     * server DBMSs count Unicode code points on {@code textType(...)} ({@code VARCHAR} with a UTF-8
+     * collation on SQL Server), whereas H2 and SQL Server {@code personTextType(...)}
+     * ({@code NVARCHAR}) under non-{@code _SC} collations (such as
+     * {@code Latin1_General_100_BIN2_UTF8}) count UTF-16 code units. Locate supplementary characters
+     * in the application layer using Java {@link String#codePoints()} instead.
+     *
+     * @param sink the SQL fragment sink
+     * @param emitSought callback that emits the searched substring expression
+     * @param emitWithin callback that emits the target string expression
+     * @throws NullPointerException if any argument is {@code null}
+     */
+    default void emitPosition(SqlFragmentSink sink, Runnable emitSought, Runnable emitWithin) {
+        Objects.requireNonNull(sink, "sink");
+        Objects.requireNonNull(emitSought, "emitSought");
+        Objects.requireNonNull(emitWithin, "emitWithin");
+        sink.text("POSITION(");
+        emitSought.run();
+        sink.text(" IN ");
+        emitWithin.run();
+        sink.text(")");
+    }
+
+    /**
+     * Emits a 1-based substring expression to {@code sink}.
+     *
+     * <p>Matches across all seven supported DBMSs for Basic Multilingual Plane
+     * ({@code U+0000..U+FFFF}) characters. For supplementary characters (such as emoji), the six
+     * server DBMSs count Unicode code points on {@code textType(...)} ({@code VARCHAR} with a UTF-8
+     * collation on SQL Server), whereas H2 and SQL Server {@code personTextType(...)}
+     * ({@code NVARCHAR}) under non-{@code _SC} collations (such as
+     * {@code Latin1_General_100_BIN2_UTF8}) count UTF-16 code units. Slice supplementary characters
+     * in the application layer using Java {@link String#codePoints()} instead.
+     *
+     * @param sink the SQL fragment sink
+     * @param emitExpr callback that emits the source string expression
+     * @param emitFrom callback that emits the 1-based start offset expression
+     * @param emitLength callback that emits the character length expression
+     * @throws NullPointerException if any argument is {@code null}
+     */
+    default void emitSubstring(SqlFragmentSink sink, Runnable emitExpr, Runnable emitFrom, Runnable emitLength) {
+        Objects.requireNonNull(sink, "sink");
+        Objects.requireNonNull(emitExpr, "emitExpr");
+        Objects.requireNonNull(emitFrom, "emitFrom");
+        Objects.requireNonNull(emitLength, "emitLength");
+        sink.text("SUBSTRING(");
+        emitExpr.run();
+        sink.text(" FROM ");
+        emitFrom.run();
+        sink.text(" FOR ");
+        emitLength.run();
+        sink.text(")");
+    }
+
+    /**
+     * Emits a byte-length expression for a non-LOB character expression to {@code sink}.
+     *
+     * <p>This helper applies to non-LOB character expressions only: Oracle {@code LENGTHB} refuses
+     * {@code CLOB} values with {@code ORA-22998}. Compute UTF-8 byte lengths for LOB values in the
+     * application layer instead.
+     *
+     * @param sink the SQL fragment sink
+     * @param emitExpr callback that emits the non-LOB character expression
+     * @throws NullPointerException if any argument is {@code null}
+     */
+    default void emitOctetLength(SqlFragmentSink sink, Runnable emitExpr) {
+        Objects.requireNonNull(sink, "sink");
+        Objects.requireNonNull(emitExpr, "emitExpr");
+        sink.text("OCTET_LENGTH(");
+        emitExpr.run();
+        sink.text(")");
     }
 
     /**
