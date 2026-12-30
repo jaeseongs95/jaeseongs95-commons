@@ -178,6 +178,17 @@ class ScriptTranslatorTest {
     }
 
     @Test
+    void timestampWithAndWithoutTimeZoneAreNeverCorrupted() {
+        String sql = "CREATE TABLE t (a TIMESTAMP, b TIMESTAMP WITH TIME ZONE, c TIMESTAMP WITHOUT TIME ZONE, d TIMESTAMP /* tz */ WITH TIME ZONE);";
+        assertEquals("CREATE TABLE t (a DATETIME2(3), b TIMESTAMP WITH TIME ZONE, c TIMESTAMP WITHOUT TIME ZONE, d TIMESTAMP /* tz */ WITH TIME ZONE);",
+                translator(DatabaseProduct.SQLSERVER).translate(sql));
+        assertEquals("CREATE TABLE t (a DATETIME(3), b TIMESTAMP WITH TIME ZONE, c TIMESTAMP WITHOUT TIME ZONE, d TIMESTAMP /* tz */ WITH TIME ZONE);",
+                translator(DatabaseProduct.MYSQL).translate(sql));
+        assertEquals("CREATE TABLE t (a DATETIME(3), b TIMESTAMP WITH TIME ZONE, c TIMESTAMP WITHOUT TIME ZONE, d TIMESTAMP /* tz */ WITH TIME ZONE);",
+                translator(DatabaseProduct.MARIADB).translate(sql));
+    }
+
+    @Test
     void positionSupportsEscapedSingleQuotes() {
         assertEquals("SELECT CHARINDEX('''', col) FROM t;",
                 translator(DatabaseProduct.SQLSERVER).translate("SELECT POSITION('''' IN col) FROM t;"));

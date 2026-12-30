@@ -352,7 +352,9 @@ public final class HistoryMigrator {
         if (createSchema.isEmpty()) {
             requireSchema(connection, target, ddl);
         } else if (!schema.exists()) {
-            create(connection, createSchema.orElseThrow(), schema::exists);
+            for (@Untainted String statement : createSchema.stream().toList()) {
+                create(connection, statement, schema::exists);
+            }
         }
         if (!schema.hasTable(target.table())) {
             create(connection, translator.translate(historyTable(target)), () -> schema.hasTable(target.table()));

@@ -6,6 +6,7 @@ package io.github.jaeseongs95.commons.database.jdbc;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.doThrow;
@@ -14,6 +15,9 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import java.io.IOException;
+import java.io.Reader;
+import java.io.StringReader;
 import java.sql.Clob;
 import java.sql.Connection;
 import java.sql.JDBCType;
@@ -87,7 +91,7 @@ class EmptyTextAsNullDataSourceTest {
         String overLimit = "b".repeat(EmptyTextAsNullDataSource.ORACLE_DIRECT_BIND_CHARACTERS + 1);
 
         EmptyTextAsNullDataSource ds = new EmptyTextAsNullDataSource(rawSource, true);
-        try (Connection conn = ds.getConnection(); PreparedStatement ps = conn.prepareStatement("INSERT INTO t VALUES (?,?,?,?,?,?,?)")) {
+        try (Connection conn = ds.getConnection(); PreparedStatement ps = conn.prepareStatement("INSERT INTO t VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)")) {
             ps.setString(1, atLimit);
             ps.setString(2, overLimit);
             ps.setNString(3, overLimit);
@@ -96,6 +100,13 @@ class EmptyTextAsNullDataSourceTest {
             ps.setObject(6, overLimit, Types.NVARCHAR);
             ps.setObject(7, overLimit, JDBCType.NCLOB);
             ps.setObject(8, overLimit, Types.OTHER);
+            ps.setObject(9, new StringBuilder(overLimit), Types.CLOB, 0);
+            ps.setObject(10, new StringBuilder(overLimit), JDBCType.NVARCHAR, 0);
+            ps.setClob(11, new StringReader(atLimit), atLimit.length());
+            ps.setNClob(12, new StringReader(overLimit));
+            ps.setCharacterStream(13, new StringReader(overLimit), overLimit.length());
+            ps.setNCharacterStream(14, new StringReader(overLimit), (long) overLimit.length());
+            ps.setClob(15, new StringReader(""), 0L);
         }
 
         verify(rawStmt).setString(1, atLimit);
@@ -107,6 +118,35 @@ class EmptyTextAsNullDataSourceTest {
         verify(rawStmt).setNClob(6, nclob);
         verify(rawStmt).setNClob(7, nclob);
         verify(rawStmt).setObject(8, overLimit, Types.OTHER);
+        verify(rawStmt).setClob(9, clob);
+        verify(rawStmt).setNClob(10, nclob);
+        verify(rawStmt).setClob(11, clob);
+        verify(rawStmt).setNClob(12, nclob);
+        verify(rawStmt).setClob(13, clob);
+        verify(rawStmt).setNClob(14, nclob);
+        verify(rawStmt).setNull(15, Types.CLOB);
+    }
+
+    @Test
+    void emptySetObjectPreservesExplicitTargetSqlTypeAndReaderIoErrorsThrowSqlException() throws SQLException, IOException {
+        DataSource rawSource = mock(DataSource.class);
+        Connection rawConnection = mock(Connection.class);
+        PreparedStatement rawStmt = mock(PreparedStatement.class);
+        when(rawSource.getConnection()).thenReturn(rawConnection);
+        when(rawConnection.prepareStatement(anyString())).thenReturn(rawStmt);
+
+        EmptyTextAsNullDataSource ds = new EmptyTextAsNullDataSource(rawSource, true);
+        try (Connection conn = ds.getConnection();
+                PreparedStatement ps = conn.prepareStatement("INSERT INTO t VALUES (?,?,?)");
+                Reader failing = mock(Reader.class)) {
+            ps.setObject(1, "", Types.CLOB);
+            ps.setObject(2, "", JDBCType.NVARCHAR, 0);
+            when(failing.read(any(char[].class), anyInt(), anyInt())).thenThrow(new IOException("stream broken"));
+            assertThrows(SQLException.class, () -> ps.setClob(3, failing));
+        }
+
+        verify(rawStmt).setNull(1, Types.CLOB);
+        verify(rawStmt).setNull(2, Types.NVARCHAR);
     }
 
     @Test

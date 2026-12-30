@@ -218,15 +218,17 @@ public final class SqlErrors {
     private static final int MYSQL_CHECK_VIOLATION = 3819;
 
     /**
-     * A pool that cannot lend a connection: exhausted when no connection failure stands behind it, unreachable when one does.
+     * A pool that cannot lend a connection: exhausted only when a known pool reports awaiting count ({@code waiting >= 0}), no underlying cause or chained exception
+     * exists, and no driver SQLState is carried; otherwise unreachable.
      *
-     * @param failure the transient connection exception from the pool
-     * @param waiting the number of threads waiting for a connection, or {@code -1} if unknown
+     * @param failure the transient connection exception from the pool or driver
+     * @param waiting the number of threads waiting for a connection, or {@code -1} if unknown (for example a non-Hikari data source)
      * @return the mapped {@link DatabaseException}
      */
     public static DatabaseException map(SQLTransientConnectionException failure, int waiting) {
-        if (failure.getCause() != null || failure.getNextException() != null) {
-            return new DatabaseException(DatabaseFailure.STORE_UNREACHABLE, null, Effect.NONE, Reason.STORE_UNREACHABLE.message, failure);
+        String sqlState = failure.getSQLState();
+        if (waiting < 0 || failure.getCause() != null || failure.getNextException() != null || (sqlState != null && !sqlState.isBlank())) {
+            return new DatabaseException(DatabaseFailure.STORE_UNREACHABLE, sqlState, Effect.NONE, Reason.STORE_UNREACHABLE.message, failure);
         }
         return new DatabaseException(DatabaseFailure.STORE_POOL_EXHAUSTED, null, Effect.NONE,
                 "No connection was free in time (threadsAwaitingConnection=" + waiting + ").", failure);

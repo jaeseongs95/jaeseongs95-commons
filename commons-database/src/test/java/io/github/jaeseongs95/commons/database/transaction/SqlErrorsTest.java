@@ -202,6 +202,17 @@ class SqlErrorsTest {
         SQLTransientConnectionException withNext = new SQLTransientConnectionException("lost");
         withNext.setNextException(new SQLException("broken", "08006"));
         assertEquals(DatabaseFailure.STORE_UNREACHABLE, SqlErrors.map(withNext, 0).code());
+
+        DatabaseException unknownPool = SqlErrors.map(new SQLTransientConnectionException("refused", "08001"), -1);
+        assertEquals(DatabaseFailure.STORE_UNREACHABLE, unknownPool.code());
+        assertEquals("08001", unknownPool.sqlState());
+
+        DatabaseException unknownPoolNoState = SqlErrors.map(new SQLTransientConnectionException("refused"), -1);
+        assertEquals(DatabaseFailure.STORE_UNREACHABLE, unknownPoolNoState.code());
+
+        DatabaseException knownPoolWithState = SqlErrors.map(new SQLTransientConnectionException("refused", "08001"), 0);
+        assertEquals(DatabaseFailure.STORE_UNREACHABLE, knownPoolWithState.code());
+        assertEquals("08001", knownPoolWithState.sqlState());
     }
 
     @Test

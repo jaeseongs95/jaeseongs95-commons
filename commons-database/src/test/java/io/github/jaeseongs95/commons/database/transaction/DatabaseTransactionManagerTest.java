@@ -68,6 +68,17 @@ class DatabaseTransactionManagerTest {
     }
 
     @Test
+    void doBeginMapsBareTransientConnectionOnNonHikariDataSourceAsUnreachable() throws SQLException {
+        DataSource dataSource = mock(DataSource.class);
+        when(dataSource.getConnection()).thenThrow(new SQLTransientConnectionException("refused", "08001"));
+
+        DatabaseTransactionManager manager = new DatabaseTransactionManager(dataSource);
+        DatabaseException thrown = assertThrows(DatabaseException.class, () -> manager.getTransaction(new DefaultTransactionDefinition()));
+        assertEquals(DatabaseFailure.STORE_UNREACHABLE, thrown.code());
+        assertEquals("08001", thrown.sqlState());
+    }
+
+    @Test
     void doBeginMapsPlainSqlException() throws SQLException {
         DataSource dataSource = mock(DataSource.class);
         when(dataSource.getConnection()).thenThrow(new SQLException("connection closed", "08006"));

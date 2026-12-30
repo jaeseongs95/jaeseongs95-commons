@@ -136,6 +136,8 @@ class JdbcUrlPasswordTest {
             "jdbc:sqlserver://host:1433;databaseName=db;user=a@b.com",
             "jdbc:postgresql://host:5432?applicationName=a@b.com",
             "jdbc:postgresql://host:5432#user:a@b",
+            "jdbc:h2:file:///C:/dir:1/file@2",
+            "jdbc:postgresql://host/db//a:b@c",
             "jdbc:postgresql://127.0.0.1:5432/db?note=\uD83D\uDE00%20ok"})
     void authorityBoundariesAndSurrogatePairsWithoutPasswordAreClean(String url) {
         assertFalse(JdbcUrlPassword.carriedBy(url));

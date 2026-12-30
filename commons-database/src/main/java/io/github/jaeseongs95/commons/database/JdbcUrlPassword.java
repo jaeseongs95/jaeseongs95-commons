@@ -80,17 +80,23 @@ public final class JdbcUrlPassword {
     }
 
     private static boolean hasUserInformation(String url) {
-        boolean previousSlash = false;
+        int slashRun = 0;
+        boolean seenAuthority = false;
         boolean inAuthority = false;
         boolean hasColon = false;
         for (int i = 0; i < url.length(); i++) {
             char c = url.charAt(i);
             if (c == '/') {
-                inAuthority = previousSlash;
+                slashRun++;
+                if (slashRun == 2 && !seenAuthority) {
+                    inAuthority = true;
+                    seenAuthority = true;
+                } else {
+                    inAuthority = false;
+                }
                 hasColon = false;
-                previousSlash = true;
             } else {
-                previousSlash = false;
+                slashRun = 0;
                 if (c == '@') {
                     if (inAuthority && hasColon) {
                         return true;

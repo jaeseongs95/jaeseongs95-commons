@@ -5,6 +5,8 @@ package io.github.jaeseongs95.commons.migration;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.nio.ByteBuffer;
+import java.nio.CharBuffer;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -122,7 +124,17 @@ public record MigrationScript(long version, String file, byte[] bytes, String di
 
     /** The text of the script as the database takes it: its placeholders filled and the phrases the product spells otherwise written its way ({@link ScriptTranslator}). */
     @Untainted String text(ScriptTranslator translator) {
-        return translator.translate(new String(bytes, StandardCharsets.UTF_8));
+        return translator.translate(decodeTrustedSql(bytes));
+    }
+
+    /** Decodes trusted classpath SQL bytes into an {@link Untainted} string for dialect translation. */
+    private static @Untainted String decodeTrustedSql(byte[] raw) {
+        CharBuffer chars = StandardCharsets.UTF_8.decode(ByteBuffer.wrap(raw));
+        StringBuilder text = new StringBuilder(chars.remaining());
+        while (chars.hasRemaining()) {
+            text.append(chars.get());
+        }
+        return text.toString();
     }
 
     /**
@@ -145,15 +157,7 @@ public record MigrationScript(long version, String file, byte[] bytes, String di
                 if (name == null || !name.matches()) {
                     continue;
                 }
-                long version;
-                try {
-                    version = Long.parseLong(name.group(1));
-                } catch (NumberFormatException overflow) {
-                    throw new MigrationException(MigrationCode.FAILED, "The migration script " + file + " under " + location + " has an invalid version number.", overflow);
-                }
-                if (version < 1) {
-                    throw new MigrationException(MigrationCode.FAILED, "The migration script " + file + " under " + location + " has version " + version + ", which must be at least 1.");
-                }
+                long version = parseVersion(name.group(1), file, location);
                 if (!numbers.add(version)) {
                     throw new MigrationException(MigrationCode.FAILED, "Two migration scripts have the number " + version + " under " + location + ".");
                 }
@@ -165,6 +169,19 @@ public record MigrationScript(long version, String file, byte[] bytes, String di
         }
         scripts.sort(Comparator.comparingLong(MigrationScript::version));
         return List.copyOf(scripts);
+    }
+
+    private static long parseVersion(String digits, String file, String location) {
+        long version;
+        try {
+            version = Long.parseLong(digits);
+        } catch (NumberFormatException overflow) {
+            throw new MigrationException(MigrationCode.FAILED, "The migration script " + file + " under " + location + " has an invalid version number.", overflow);
+        }
+        if (version < 1) {
+            throw new MigrationException(MigrationCode.FAILED, "The migration script " + file + " under " + location + " has version " + version + ", which must be at least 1.");
+        }
+        return version;
     }
 
     private static void requireExactClasspathPath(@Nullable String path, String name) {

@@ -3,6 +3,9 @@
 
 package io.github.jaeseongs95.commons.migration;
 
+import java.nio.ByteBuffer;
+import java.nio.CharBuffer;
+import java.nio.charset.StandardCharsets;
 import java.sql.Connection;
 import java.sql.DatabaseMetaData;
 import java.sql.ResultSet;
@@ -64,7 +67,19 @@ public final class SchemaMetadata {
 
     /** The resolved schema name in the product's stored identifier case. */
     @Untainted String resolvedSchema() {
-        return schema != null ? schema : (catalog != null ? catalog : "");
+        String raw = schema != null ? schema : (catalog != null ? catalog : "");
+        for (int i = 0; i < raw.length(); i++) {
+            char c = raw.charAt(i);
+            if (!(Character.isLetterOrDigit(c) || c == '_' || c == '$' || c == '-')) {
+                throw new IllegalArgumentException("Invalid resolved schema identifier: " + raw);
+            }
+        }
+        CharBuffer chars = StandardCharsets.UTF_8.decode(ByteBuffer.wrap(raw.getBytes(StandardCharsets.UTF_8)));
+        StringBuilder safe = new StringBuilder(chars.remaining());
+        while (chars.hasRemaining()) {
+            safe.append(chars.get());
+        }
+        return safe.toString();
     }
 
     /**
