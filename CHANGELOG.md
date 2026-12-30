@@ -6,16 +6,19 @@ All notable changes to this repository are documented here. The format follows [
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-30
+
 ### Security
 
-- `commons-database`: Tightened JDBC URL validation and transport policy enforcement across all supported database products.
+- `commons-database`: Tightened JDBC URL validation, per-product connection option allowlisting, credential redaction, and transport policy enforcement across all supported database products.
 - `commons-files`: Hardened directory traversal so non-plain directory entries (including symbolic links and reparse points) are not descended into.
 - `commons-crypto`: Hardened secret sealing additional-data boundary validation, AES-256 key and IV length enforcement, key-read handling, and non-following file permission updates.
 - `commons-process`: Hardened private scratch permission verification, process start-time comparison, and case-insensitive environment variable handling on platforms that ignore environment key case.
-- `commons-spring`: Hardened message catalog locale handling with strict language validation and bounded caching.
-- `commons-server`: Hardened signed JAR archive entry validation and HTTP request framing and content-type enforcement before body buffering.
-- `commons-gradle`: Hardened isolated test folder path resolution, signed JAR verification, and compiler warning and managed version checks; separated build and package publishing privileges in the release workflow.
+- `commons-spring`: Hardened message catalog locale handling with strict language validation, bounded caching, and pre-normalization scale guards.
+- `commons-server`: Hardened signed JAR archive entry validation, monotonic attempt-limiter eviction, and HTTP request framing and content-type enforcement before body buffering.
+- `commons-gradle`: Hardened isolated test folder ancestor-to-leaf path validation, JAR signing argument validation, signed JAR verification, and compiler warning and managed version checks; separated build and package publishing privileges with strict staged-artifact allowlisting in the release workflow.
 - `commons-test`: Hardened Windows junction fixture creation and PostgreSQL test table cleanup identifier handling.
+- Users on `0.1.x` are recommended to upgrade to `0.2.0` or later.
 
 ### Removed
 
@@ -28,6 +31,7 @@ All notable changes to this repository are documented here. The format follows [
 
 - `commons-database`:
   - Aligned JSpecify `@Nullable` annotations under `@NullMarked` on `ContentColumnCodec`, `EncryptedRecords.open`/`columns`, `StoredValues.bind`, `TransactionMemo.get`, `DatabaseException.reasonOf`, `Utf8Size.Validator`, and `SqlMerge` (`set`, `insertOnly`, `upsert`, `insertIfAbsent`, `updateParams`, `insertParams`), and added `@Untainted` annotations across `ColumnTypes`, `DdlSyntax`, and `ConnectedDialect`.
+  - Added parameterized `DdlSyntax.columnDefaultsQuery()` and `DdlSyntax.identityNextValueQuery()` overloads for bound metadata queries.
   - `SqlMerge` and `SqlStatement.orGroup` now reject blank identifiers, empty key/value sets, and negative counts; `SqlDialect.rowLimitOffset` rejects positional `?` placeholders; `StoredValues.bind` binds `Enum` values by `Enum.name()`.
 - `commons-json`:
   - Replaced `CanonicalJson.integrityToken(JsonNode, ...)` with generalized `CanonicalJson.hmacSha256(ObjectNode, ..., String... excludedFields)` (migration: pass an `ObjectNode` and list excluded field names explicitly).
@@ -56,8 +60,8 @@ All notable changes to this repository are documented here. The format follows [
 
 ### Fixed
 
-- `commons-database`: Fixed temporary `Clob` cleanup and `NClob`/3-arg `setObject` handling in `EmptyTextAsNullDataSource`; fixed `JdbcUrlPassword` authority boundary and Oracle pattern detection; fixed non-public unencrypted record access in `EncryptedRecords`; fixed idempotent `setNotNull`, empty column lists, and quoted identifiers across dialects; fixed `DatabaseClock` transaction rollback and `DatabaseException` deserialization.
-- `commons-migration`: Fixed `ScriptTranslator` SQL lexer boundaries for literals, comments, and ANSI `TIMESTAMP` literals; fixed `SchemaMetadata` `NVARCHAR`/`NVARCHAR(MAX)`/`VARBINARY(n)` type mapping and lazy single-pass metadata lookup in `HistoryMigrator`; fixed rollback and suppressed-exception handling.
+- `commons-database`: Fixed temporary `Clob` cleanup, empty `Reader` `NULL` symmetry, and `NClob`/3-arg `setObject` handling in `EmptyTextAsNullDataSource`; fixed `JdbcUrlPassword` authority boundary and Oracle pattern detection; fixed non-public unencrypted record access in `EncryptedRecords`; fixed idempotent `setNotNull`, empty column lists, and quoted identifiers across dialects; fixed `DatabaseClock` transaction rollback and `DatabaseException` deserialization.
+- `commons-migration`: Fixed `ScriptTranslator` SQL lexer boundaries for literals, comments, and ANSI `TIMESTAMP` (including `WITH LOCAL TIME ZONE` and parenthesized precision) literals; fixed `SchemaMetadata` `NVARCHAR`/`NVARCHAR(MAX)`/`VARBINARY(n)` type mapping, metadata validation, and lazy single-pass parameterized metadata lookup in `HistoryMigrator`; fixed rollback and suppressed-exception handling.
 - `commons-files`: Fixed `OwnerOnly.kindOf` on dangling links, `PathText.overlaps` on root paths, `PortableGlob` range-end validation and escaping, `AtomicFiles` atomic replacement and root-path guards, and `CaseSensitivity.sameVolume` fail-closed behavior.
 - `commons-process`: Fixed `ProcessTree.kill` busy-spin when the current process is present and `ProcessTree.end` when sparing the root; fixed `ToolProcess` temp-file cleanup without `deleteOnExit` and idempotent `Stdio.close()`; fixed `LogFile` negative limits, `StopDeadline` snapshot race, and `ProcessOutput` reader release.
 - `commons-spring` and `commons-server`: Fixed `CatalogMessageSource` non-finite numbers, `BigDecimal` normalization, and null numeric arguments; fixed `BodyDeadline` timeout coordination without blocking `ForkJoinPool.commonPool()`.
@@ -100,6 +104,7 @@ All notable changes to this repository are documented here. The format follows [
 - `dev/test-db`: a Docker Compose file with pinned images of the six test database servers, bound to the loopback address.
 - Repository rules: GitFlow branching, signed commits, Apache-2.0 license and the release procedure in `docs/RELEASING.md`.
 
+[0.2.0]: https://github.com/jaeseongs95/jaeseongs95-commons/releases/tag/v0.2.0
 [0.1.2]: https://github.com/jaeseongs95/jaeseongs95-commons/releases/tag/v0.1.2
 [0.1.1]: https://github.com/jaeseongs95/jaeseongs95-commons/releases/tag/v0.1.1
 [0.1.0]: https://github.com/jaeseongs95/jaeseongs95-commons/releases/tag/v0.1.0
