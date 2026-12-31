@@ -6,6 +6,21 @@ All notable changes to this repository are documented here. The format follows [
 
 ## [Unreleased]
 
+## [0.5.1] - 2026-12-31
+
+### Fixed
+
+- `commons-files`: Replaced `PortableGlob.below(String)` prefix group expansion with a linear-time, linear-space forward DAG NFA validator and single-pass empty-alternative scanner, blocking dot-only character-class segments and empty group alternatives without exponential memory growth.
+- `commons-files`: Replaced the partial `PortableGlob` case-folding alias list with a lazy Union-Find equivalence table covering all Unicode simple case-folding relationships so character ranges preserve monotonicity across every equivalence class.
+- `commons-files`: Preserved draft cleanup failures as suppressed exceptions when `AtomicFiles.replaceWithProperties` throws a `RuntimeException` or `Error`, and ensured `OwnerOnlyCheckTest` cleans up any temporary build directory it creates across drives.
+- `commons-process`: Filtered `null` keys consistently in `EnvironmentNames.ignoresCase`.
+- `commons-base`: Removed a redundant null check in `FrozenValues`.
+- `commons-database`: Expanded `ClosedSqlParser` disallowed unquoted identifiers to cover the union of strict reserved keywords across PostgreSQL 18, Oracle 23ai, MySQL 8.4, MariaDB 11.8, SQL Server 2022, and H2 2.4.240 while keeping practical non-reserved column/table names allowed; made implicit `first`/`last` table aliases symmetric with explicit `AS` aliases; validated `delegate` before validating overrides and cached parsed parameter templates in `ConfiguredColumnTypes`.
+- `commons-migration`: Unified `SchemaMetadata` identifier normalization and preserved static-analysis untainted flow without weakening identifier validation.
+- `commons-server`: Made `BodyGuardFilter.BufferedBodyRequest.setCharacterEncoding` a no-op after `getReader()` per Jakarta Servlet 6.1, and isolated all JAR-signature test methods with per-method `@TempDir` folders.
+- `commons-spring`: Completed test coverage for the default `"transactionManager"` fallback and `@Primary` selection in `GuardedWriteAdmissionTest`, removed duplicate stereotype annotation on a test helper, and asserted the root `IllegalArgumentException` in negative YAML length binding tests.
+- `build-logic` / CI / E2E: Migrated `VeridgerSettingsPlugin` and `VeridgerTestRepositoryPlugin` from cross-project extra properties to a Gradle 9 Isolated Projects-compatible `BuildService` honoring `FAIL_ON_PROJECT_REPOS`, `PREFER_SETTINGS`, and `PREFER_PROJECT`; checked null repository URLs before name checks; added `build-logic` unit/TestKit tests wired into root `check`; extended `commons-e2e` with `GuardedWriteProperties`/`GuardedWriteAdmission` verification; tightened `.github/workflows/publish-java.yml` release-tag gating to `v0`–`v9` prefixes; removed a duplicate `.gitignore` line.
+
 ## [0.5.0] - 2026-12-31
 
 ### Added
@@ -32,7 +47,7 @@ All notable changes to this repository are documented here. The format follows [
 - `commons-database`: Added `JsonRecords.withEnum`, `withLong`, and `withBoolean`, plus `SqlStatement(SqlTarget)` and `ConnectedDialect(DataSource, ColumnTypeOverrides)`.
 - `commons-migration`: Added `MigrationScript.of(long, String, String)`, `SqlTarget` overloads on `HistoryMigrator`, and promoted `ScriptTranslator` to a public API accepting `SqlTarget` or `(ColumnTypes, DdlSyntax)`.
 - `commons-spring`: Added `CommonsDatabaseTypeProperties` and `CommonsDatabaseTypesAutoConfiguration` (`commons.database.types.*` YAML column type overrides).
-- `commons-base`, `commons-json`, `commons-files`, `commons-crypto`, `commons-process`, `commons-server`, `commons-gradle`: Added `BoundedText` and `TextDigests` in `commons-base`, `SecretValue.isEmpty()`, `PrettyJson` custom `JsonMapper` overload, `CanonicalJson.digestHex`/`hmacSha256`, `OwnerOnly` explicit `UserPrincipal` overloads, `LocalPrivateStorage.strict`, `ProcessWatch` `startTolerance` overload, `Challenges(SecureRandom)`, `AccessTokens` clock-skew/authorities overloads, `BodyGuardFilter` `MediaType` overloads, `CatalogMessageSource` BCP 47 / `defaultLocale` support, and configurable Java version / version-catalog name on `JavaConventionsPlugin`.
+- `commons-base`, `commons-json`, `commons-files`, `commons-crypto`, `commons-process`, `commons-server`, `commons-gradle`: Added `BoundedText` and `TextDigests` in `commons-base`, `SecretValue.isEmpty()`, `PrettyJson` custom `JsonMapper` overload, `CanonicalJson.digestHex`/`hmacSha256`, `OwnerOnly` explicit `UserPrincipal` overloads, `LocalPrivateStorage.strict`, `ProcessWatch` `startTolerance` overload, `Challenges(Clock, Duration, SecureRandom)`, `AccessTokens` clock-skew/authorities overloads, `BodyGuardFilter` `MediaType` overloads, `CatalogMessageSource` BCP 47 / `defaultLocale` support, and configurable Java version / version-catalog name on `JavaConventionsPlugin`.
 
 ### Changed
 
@@ -203,7 +218,8 @@ During `0.y.z`, breaking cleanups are shipped directly in a minor version bump w
 - `dev/test-db`: a Docker Compose file with pinned images of the six test database servers, bound to the loopback address.
 - Repository rules: GitFlow branching, signed commits, Apache-2.0 license and the release procedure in `docs/RELEASING.md`.
 
-[Unreleased]: https://github.com/jaeseongs95/jaeseongs95-commons/compare/v0.5.0...HEAD
+[Unreleased]: https://github.com/jaeseongs95/jaeseongs95-commons/compare/v0.5.1...HEAD
+[0.5.1]: https://github.com/jaeseongs95/jaeseongs95-commons/releases/tag/v0.5.1
 [0.5.0]: https://github.com/jaeseongs95/jaeseongs95-commons/releases/tag/v0.5.0
 [0.4.0]: https://github.com/jaeseongs95/jaeseongs95-commons/releases/tag/v0.4.0
 [0.3.0]: https://github.com/jaeseongs95/jaeseongs95-commons/releases/tag/v0.3.0

@@ -47,10 +47,7 @@ class HeapLedgerBuildTest {
     private static final List<String> MODULES = List.of("a", "b", "c");
     private static final Pattern MAXIMUM_CLAIM = Pattern.compile("Heap ledger: build daemon \\d+ MiB, maximum claim (\\d+) MiB");
 
-    /**
-     * The fixture build, written once for the class: every case runs the same build with what it changes given as a property (the heap of a test JVM), so the build and its tests
-     * are compiled once and not once a case.
-     */
+    /** Isolated fixture build created fresh for each test method so tests never share mutable Gradle state. */
     @TempDir
     Path project;
 

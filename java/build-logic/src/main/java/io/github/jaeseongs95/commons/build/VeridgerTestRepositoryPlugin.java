@@ -13,17 +13,18 @@ import org.gradle.api.Project;
 import org.gradle.api.artifacts.ArtifactRepositoryContainer;
 import org.gradle.api.artifacts.repositories.ArtifactRepository;
 import org.gradle.api.artifacts.repositories.MavenArtifactRepository;
+import org.gradle.api.initialization.resolve.RepositoriesMode;
 import org.gradle.api.plugins.JavaPlugin;
 import org.gradle.api.provider.ProviderFactory;
+import org.gradle.api.services.BuildServiceRegistration;
 
 /**
  * Single source of truth for resolving the test-only {@code org.veridger:ledger-test-adapter}
  * dependency across both published library modules and {@code commons-e2e}.
- * Checks both project repositories and settings-level {@code dependencyResolutionManagement}
- * repositories (recorded by {@link VeridgerSettingsPlugin}) without ever throwing on null URLs.
+ * Respects Gradle 9 {@link RepositoriesMode} and reads settings-level state through
+ * {@link VeridgerRepositoryService} without cross-project property access or null-URL crashes.
  */
 public final class VeridgerTestRepositoryPlugin implements Plugin<Project> {
-    static final String SETTINGS_REPO_PROPERTY = "veridgerSettingsRepoPresent";
     static final String PACKAGES_REPO_NAME = "VeridgerPackages";
     static final String LOCAL_REPO_NAME = "VeridgerLocal";
     static final String VERIDGER_PACKAGES_HOST = "maven.pkg.github.com/jaeseongs95/veridger";
@@ -34,7 +35,10 @@ public final class VeridgerTestRepositoryPlugin implements Plugin<Project> {
 
     @Override
     public void apply(Project project) {
-        project.getRepositories().mavenCentral();
+        SettingsState state = readSettingsState(project);
+        RepositoriesMode mode = state.mode();
+        boolean settingsHasRepo = state.settingsHasRepo();
+
         ProviderFactory providers = project.getProviders();
         String veridgerUser = providers.gradleProperty("GitHubPackagesUsername")
                 .orElse(providers.gradleProperty("githubUser"))
@@ -44,39 +48,50 @@ public final class VeridgerTestRepositoryPlugin implements Plugin<Project> {
                 .orElse(providers.gradleProperty("githubToken"))
                 .orElse(providers.environmentVariable("GITHUB_TOKEN"))
                 .getOrNull();
-        if (veridgerUser != null && !veridgerUser.isBlank() && veridgerPass != null && !veridgerPass.isBlank()) {
-            project.getRepositories().maven(repository -> {
-                repository.setName(PACKAGES_REPO_NAME);
-                repository.setUrl("https://" + VERIDGER_PACKAGES_HOST);
-                repository.credentials(credentials -> {
-                    credentials.setUsername(veridgerUser);
-                    credentials.setPassword(veridgerPass);
-                });
-                repository.content(content -> content.includeGroup("org.veridger"));
-            });
-        }
+        boolean hasPackagesCreds = veridgerUser != null && !veridgerUser.isBlank()
+                && veridgerPass != null && !veridgerPass.isBlank();
         String veridgerLocalRepo = providers.gradleProperty("veridgerLocalRepository").getOrNull();
-        if (veridgerLocalRepo != null && !veridgerLocalRepo.isBlank()) {
-            Path localRepoDir = project.getRootDir().toPath().resolve(veridgerLocalRepo).normalize();
-            URI localRepoUri = localRepoDir.toUri();
-            project.getRepositories().maven(repository -> {
-                repository.setName(LOCAL_REPO_NAME);
-                repository.setUrl(localRepoUri);
-                repository.content(content -> content.includeGroup("org.veridger"));
-            });
+        boolean hasLocalRepo = veridgerLocalRepo != null && !veridgerLocalRepo.isBlank();
+
+        boolean useSettingsOnly = mode == RepositoriesMode.FAIL_ON_PROJECT_REPOS
+                || mode == RepositoriesMode.PREFER_SETTINGS;
+
+        if (!useSettingsOnly && (hasPackagesCreds || hasLocalRepo || !settingsHasRepo)) {
+            project.getRepositories().mavenCentral();
+            if (hasPackagesCreds) {
+                project.getRepositories().maven(repository -> {
+                    repository.setName(PACKAGES_REPO_NAME);
+                    repository.setUrl("https://" + VERIDGER_PACKAGES_HOST);
+                    repository.credentials(credentials -> {
+                        credentials.setUsername(veridgerUser);
+                        credentials.setPassword(veridgerPass);
+                    });
+                    repository.content(content -> content.includeGroup("org.veridger"));
+                });
+            }
+            if (hasLocalRepo) {
+                Path localRepoDir = project.getRootDir().toPath().resolve(veridgerLocalRepo).normalize();
+                URI localRepoUri = localRepoDir.toUri();
+                project.getRepositories().maven(repository -> {
+                    repository.setName(LOCAL_REPO_NAME);
+                    repository.setUrl(localRepoUri);
+                    repository.content(content -> content.includeGroup("org.veridger"));
+                });
+            }
         }
+
         project.getPlugins().withType(JavaPlugin.class, _ -> {
             for (String configName : List.of(
                     JavaPlugin.TEST_COMPILE_CLASSPATH_CONFIGURATION_NAME,
                     JavaPlugin.TEST_RUNTIME_CLASSPATH_CONFIGURATION_NAME)) {
                 project.getConfigurations().named(configName).configure(config ->
                         config.getIncoming().beforeResolve(_ -> {
-                            boolean settingsHasRepo =
-                                    project.getRootProject().getExtensions().getExtraProperties().has(SETTINGS_REPO_PROPERTY)
-                                            && Boolean.TRUE.equals(project.getRootProject().getExtensions().getExtraProperties().get(SETTINGS_REPO_PROPERTY));
-                            boolean projectHasRepo = project.getRepositories().stream()
-                                    .anyMatch(VeridgerTestRepositoryPlugin::isVeridgerCapable);
-                            if (!settingsHasRepo && !projectHasRepo) {
+                            boolean effective = useSettingsOnly
+                                    ? settingsHasRepo
+                                    : (project.getRepositories().isEmpty()
+                                            ? settingsHasRepo
+                                            : project.getRepositories().stream().anyMatch(VeridgerTestRepositoryPlugin::isVeridgerCapable));
+                            if (!effective) {
                                 throw new GradleException(
                                         "Cannot resolve test dependency org.veridger:ledger-test-adapter without repository access. "
                                                 + "Configure GitHub Packages credentials with read:packages "
@@ -89,17 +104,31 @@ public final class VeridgerTestRepositoryPlugin implements Plugin<Project> {
         });
     }
 
+    private static SettingsState readSettingsState(Project project) {
+        BuildServiceRegistration<?, ?> registration = project.getGradle().getSharedServices()
+                .getRegistrations().findByName(VeridgerSettingsPlugin.SERVICE_NAME);
+        if (registration != null && registration.getParameters() instanceof VeridgerRepositoryService.Parameters params) {
+            return new SettingsState(
+                    params.getRepositoriesMode().getOrElse(RepositoriesMode.PREFER_PROJECT),
+                    params.getSettingsHasVeridgerRepo().getOrElse(false));
+        }
+        return new SettingsState(RepositoriesMode.PREFER_PROJECT, false);
+    }
+
+    private record SettingsState(RepositoriesMode mode, boolean settingsHasRepo) {
+    }
+
     static boolean isVeridgerCapable(ArtifactRepository repo) {
         if (!(repo instanceof MavenArtifactRepository maven)) {
+            return false;
+        }
+        URI uri = maven.getUrl();
+        if (uri == null) {
             return false;
         }
         String name = maven.getName();
         if (PACKAGES_REPO_NAME.equals(name) || LOCAL_REPO_NAME.equals(name)) {
             return true;
-        }
-        URI uri = maven.getUrl();
-        if (uri == null) {
-            return false;
         }
         String url = uri.toString();
         if (url.contains(VERIDGER_PACKAGES_HOST)) {

@@ -30,6 +30,7 @@ import java.util.logging.Logger;
 import javax.sql.DataSource;
 
 import com.zaxxer.hikari.HikariDataSource;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.jdbc.datasource.AbstractDataSource;
@@ -61,28 +62,36 @@ class DataSourceFactoryPoolOptionsTest {
                                 return java.lang.reflect.Proxy.newProxyInstance(
                                         PreparedStatement.class.getClassLoader(),
                                         new Class<?>[] {PreparedStatement.class},
-                                        (_, sm, sargs) -> "executeQuery".equals(sm.getName()) ? singleProbeResultSet(10, "한글?") : sm.invoke(raw, sargs));
+                                        (_, sm, sargs) -> "executeQuery".equals(sm.getName()) ? singleProbeResultSet() : unwrapInvoke(sm, raw, sargs));
                             }
                             if ("getMetaData".equals(method.getName()) && reportNonUtf8.get()) {
                                 java.sql.DatabaseMetaData meta = (java.sql.DatabaseMetaData) method.invoke(real, args);
                                 return java.lang.reflect.Proxy.newProxyInstance(
                                         java.sql.DatabaseMetaData.class.getClassLoader(),
                                         new Class<?>[] {java.sql.DatabaseMetaData.class},
-                                        (_, mm, margs) -> "getDatabaseProductName".equals(mm.getName()) ? "PostgreSQL" : mm.invoke(meta, margs));
+                                        (_, mm, margs) -> "getDatabaseProductName".equals(mm.getName()) ? "PostgreSQL" : unwrapInvoke(mm, meta, margs));
                             }
-                            return method.invoke(real, args);
+                            return unwrapInvoke(method, real, args);
                         });
             }
 
-            private ResultSet singleProbeResultSet(int chars, String value) {
+            private static Object unwrapInvoke(java.lang.reflect.Method method, Object target, Object @Nullable [] args) throws Throwable {
+                try {
+                    return method.invoke(target, args);
+                } catch (java.lang.reflect.InvocationTargetException ex) {
+                    throw ex.getCause() != null ? ex.getCause() : ex;
+                }
+            }
+
+            private ResultSet singleProbeResultSet() {
                 AtomicBoolean beforeFirst = new AtomicBoolean(true);
                 return (ResultSet) java.lang.reflect.Proxy.newProxyInstance(
                         ResultSet.class.getClassLoader(),
                         new Class<?>[] {ResultSet.class},
-                        (_, rm, rargs) -> switch (rm.getName()) {
+                        (_, rm, _) -> switch (rm.getName()) {
                             case "next" -> beforeFirst.getAndSet(false);
-                            case "getInt" -> chars;
-                            case "getString" -> value;
+                            case "getInt" -> 10;
+                            case "getString" -> "한글?";
                             case "wasNull" -> false;
                             case "close" -> null;
                             case "isClosed" -> !beforeFirst.get();

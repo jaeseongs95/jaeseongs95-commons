@@ -46,7 +46,7 @@ public final class EnvironmentNames {
     public static boolean ignoresCase(Map<String, String> environment, Function<String, ? extends @Nullable String> lookup) {
         Objects.requireNonNull(environment, "environment");
         Objects.requireNonNull(lookup, "lookup");
-        for (String name : environment.keySet().stream().sorted().toList()) {
+        for (String name : environment.keySet().stream().filter(Objects::nonNull).sorted().toList()) {
             String swapped = swapCase(name);
             if (swapped.equals(name) || environment.containsKey(swapped)) {
                 continue;
