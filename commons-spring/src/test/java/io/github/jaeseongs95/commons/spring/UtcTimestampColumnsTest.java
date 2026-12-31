@@ -22,8 +22,8 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.core.convert.converter.Converter;
 
-import io.github.jaeseongs95.commons.test.VeridgerCase;
-import io.github.jaeseongs95.commons.test.VeridgerKind;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
  * The one conversion between an {@code Instant} and a {@code TIMESTAMP} column ({@link UtcTimestampColumns}): writing gives the UTC fields of the moment to the millisecond; reading

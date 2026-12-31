@@ -17,6 +17,7 @@ dependencies {
     implementation(platform("org.springframework.boot:spring-boot-dependencies:${providers.gradleProperty("springBootVersion").get()}"))
     implementation("io.github.jaeseongs95.commons:commons-database:$commonsVersion")
     implementation("io.github.jaeseongs95.commons:commons-migration:$commonsVersion")
+    implementation("org.springframework:spring-jdbc")
     runtimeOnly("com.h2database:h2")
 }
 

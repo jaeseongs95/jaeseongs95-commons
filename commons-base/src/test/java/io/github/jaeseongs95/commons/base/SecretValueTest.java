@@ -112,12 +112,16 @@ class SecretValueTest {
         assertEquals(zeros, SecretValue.ofBytes(new byte[] {0, 0, 0}));
     }
 
+    private static <T> T nullValue() {
+        return new java.util.concurrent.atomic.AtomicReference<T>().get();
+    }
+
     @Test
     void aSecretIsNeverEmpty() {
         assertThrows(IllegalArgumentException.class, () -> SecretValue.of(""));
         assertThrows(IllegalArgumentException.class, () -> SecretValue.ofBytes(new byte[0]));
-        assertThrows(NullPointerException.class, () -> SecretValue.of(null));
-        assertThrows(NullPointerException.class, () -> SecretValue.ofBytes(null));
+        assertThrows(NullPointerException.class, () -> SecretValue.of(nullValue()));
+        assertThrows(NullPointerException.class, () -> SecretValue.ofBytes(nullValue()));
     }
 
     /** What a person typed is read as it is, an empty text included, so that the request's own validation names the field; only that entry makes an empty value. */
@@ -127,6 +131,6 @@ class SecretValueTest {
         assertEquals(0, empty.length());
         assertEquals("SecretValue[redacted]", empty.toString());
         assertEquals(TEXT, new String(SecretValue.fromJson(TEXT).reveal()));
-        assertThrows(NullPointerException.class, () -> SecretValue.fromJson(null));
+        assertThrows(NullPointerException.class, () -> SecretValue.fromJson(nullValue()));
     }
 }

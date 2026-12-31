@@ -12,7 +12,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.data.jdbc.core.JdbcAggregateOperations;
 
 class AggregateInsertsTest {
-    private record Sample(String id) {
+    private record Sample() {
     }
 
     @Test
@@ -30,7 +30,7 @@ class AggregateInsertsTest {
                 });
 
         AggregateInserts<Sample> fragment = new AggregateInsertsImpl<>(operations);
-        Sample aggregate = new Sample("id-1");
+        Sample aggregate = new Sample();
         fragment.insertNew(aggregate);
 
         assertSame(aggregate, inserted.get());

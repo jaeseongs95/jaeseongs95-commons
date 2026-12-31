@@ -15,8 +15,8 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import io.github.jaeseongs95.commons.files.PortablePathException.Reason;
-import io.github.jaeseongs95.commons.test.VeridgerCase;
-import io.github.jaeseongs95.commons.test.VeridgerKind;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /** The three promises of the module that hold in the same way on every system: a failed write changes nothing, a private file is its owner's alone, a path outside the folder is refused. */
 @VeridgerKind("UNIT")

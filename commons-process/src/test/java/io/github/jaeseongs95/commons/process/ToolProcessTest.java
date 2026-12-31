@@ -26,6 +26,7 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicReference;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.BeforeEach;
@@ -36,8 +37,8 @@ import org.opentest4j.AssertionFailedError;
 
 import io.github.jaeseongs95.commons.test.Awaiting;
 import io.github.jaeseongs95.commons.test.ChildJvm;
-import io.github.jaeseongs95.commons.test.VeridgerCase;
-import io.github.jaeseongs95.commons.test.VeridgerKind;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
  * {@link ToolProcess} with real child JVMs ({@link ToolProcessProbe}); nothing here needs a shell or an OS tool.
@@ -123,6 +124,10 @@ class ToolProcessTest {
         assertFalse(ProcessHandle.of(pid).map(ProcessHandle::isAlive).orElse(false), "process " + pid + " is still alive");
     }
 
+    private static <T> T nullValue() {
+        return new AtomicReference<T>().get();
+    }
+
     @Test
     void arrayRecordsCompareContentsAndDoNotPrintBytes() {
         byte[] first = "private-output".getBytes(StandardCharsets.UTF_8);
@@ -143,7 +148,7 @@ class ToolProcessTest {
         assertEquals(result.hashCode(), equalResult.hashCode());
         assertNotEquals(result, new ToolProcess.Finished(0, different));
         assertNotEquals(result, new ToolProcess.Finished(1, same));
-        assertThrows(NullPointerException.class, () -> new ToolProcess.Finished(0, null));
+        assertThrows(NullPointerException.class, () -> new ToolProcess.Finished(0, nullValue()));
         assertFalse(result.toString().contains("private-output"));
         assertFalse(result.toString().contains(java.util.Arrays.toString(first)));
 

@@ -21,6 +21,8 @@ pitestPlugin = "1.19.0"
 mssqlJdbc = "13.6.3.jre11"
 # MariaDB Connector/J 4.0.0: the newest release; Boot 4.1.4 manages 3.5.11.
 mariadbJdbc = "4.0.0"
+# Veridger JUnit 5 test adapter (test-only, never published); provides @VeridgerCase/@VeridgerKind and manifest v3 listener.
+veridgerTestAdapter = "18.3.0"
 
 [libraries]
 spring-boot-bom = { module = "org.springframework.boot:spring-boot-dependencies", version.ref = "springBoot" }
@@ -35,3 +37,4 @@ jdbc-db2 = { module = "com.ibm.db2:jcc" }
 jdbc-sqlserver = { module = "com.microsoft.sqlserver:mssql-jdbc", version.ref = "mssqlJdbc" }
 jdbc-mariadb = { module = "org.mariadb.jdbc:mariadb-java-client", version.ref = "mariadbJdbc" }
 jdbc-mysql = { module = "com.mysql:mysql-connector-j" }
+veridger-test-adapter = { module = "org.veridger:ledger-test-adapter", version.ref = "veridgerTestAdapter" }

@@ -14,8 +14,8 @@ import org.junit.jupiter.api.Test;
 
 import ch.qos.logback.classic.spi.ThrowableProxy;
 import ch.qos.logback.classic.spi.ThrowableProxyUtil;
-import io.github.jaeseongs95.commons.test.VeridgerCase;
-import io.github.jaeseongs95.commons.test.VeridgerKind;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /** What the module promises to every other one: a secret stays out of texts and failure summaries, and a digest and a UTC time each have one form. */
 @VeridgerKind("UNIT")

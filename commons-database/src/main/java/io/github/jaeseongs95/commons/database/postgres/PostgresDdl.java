@@ -3,11 +3,13 @@
 
 package io.github.jaeseongs95.commons.database.postgres;
 
+import java.util.Objects;
 import java.util.Optional;
 
 import org.checkerframework.checker.tainting.qual.Untainted;
 
 import io.github.jaeseongs95.commons.database.syntax.DdlSyntax;
+import io.github.jaeseongs95.commons.database.syntax.SqlFragmentSink;
 
 /**
  * PostgreSQL's DDL: the ANSI forms, and DDL that is part of the transaction.
@@ -24,6 +26,20 @@ public final class PostgresDdl implements DdlSyntax {
     }
 
     @Override
+    public @Untainted String createIndex(IndexDefinition index) {
+        return DdlSyntax.formatCreateIndex(index, false);
+    }
+
+    @Override
+    public void emitOctetLength(SqlFragmentSink sink, Runnable emitExpr) {
+        Objects.requireNonNull(sink, "sink");
+        Objects.requireNonNull(emitExpr, "emitExpr");
+        sink.text("OCTET_LENGTH(CAST(");
+        emitExpr.run();
+        sink.text(" AS TEXT))");
+    }
+
+    @Override
     public boolean ddlCommitsImmediately() {
         return false;
     }
@@ -37,6 +53,6 @@ public final class PostgresDdl implements DdlSyntax {
 
     @Override
     public Optional<@Untainted String> identityRestart(@Untainted String table, @Untainted String column, long next) {
-        return Optional.of(new StringBuilder("ALTER TABLE ").append(table).append(" ALTER COLUMN ").append(column).append(" RESTART WITH ").append(next).toString());
+        return Optional.of("ALTER TABLE " + table + " ALTER COLUMN " + column + " RESTART WITH " + next);
     }
 }

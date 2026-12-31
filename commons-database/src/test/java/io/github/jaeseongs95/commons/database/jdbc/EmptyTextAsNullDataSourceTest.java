@@ -43,8 +43,8 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.jdbc.datasource.SingleConnectionDataSource;
 
-import io.github.jaeseongs95.commons.test.VeridgerCase;
-import io.github.jaeseongs95.commons.test.VeridgerKind;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /** An empty text is stored as NULL, the one meaning of "no value", whichever way of Spring binds it. */
 @VeridgerKind("UNIT")
@@ -65,8 +65,9 @@ class EmptyTextAsNullDataSourceTest {
 
     @Test
     void anEmptyTextBoundByNameByPositionOrInABatchIsStoredAsNull() {
+        Object empty = "";
         client.sql("INSERT INTO note (id, body) VALUES (1, :body)").param("body", "").update();
-        client.sql("INSERT INTO note (id, body) VALUES (2, ?)").param("").update();
+        client.sql("INSERT INTO note (id, body) VALUES (2, ?)").param(empty).update();
         template.update("INSERT INTO note (id, body) VALUES (3, ?)", "");
         template.batchUpdate("INSERT INTO note (id, body) VALUES (?, ?)", List.of(new Object[] {4, ""}, new Object[] {5, "kept"}));
 
@@ -76,7 +77,8 @@ class EmptyTextAsNullDataSourceTest {
 
     @Test
     void aTextOfOneBlankIsAValueAndStaysOne() {
-        client.sql("INSERT INTO note (id, body) VALUES (1, ?)").param(" ").update();
+        Object space = " ";
+        client.sql("INSERT INTO note (id, body) VALUES (1, ?)").param(space).update();
 
         assertEquals(" ", client.sql("SELECT body FROM note WHERE id = 1").query(String.class).single());
     }

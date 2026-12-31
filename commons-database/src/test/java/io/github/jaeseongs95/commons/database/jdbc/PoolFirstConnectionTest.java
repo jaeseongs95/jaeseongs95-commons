@@ -29,8 +29,8 @@ import io.github.jaeseongs95.commons.test.database.TestDatabase;
 import io.github.jaeseongs95.commons.database.DatabaseException;
 import io.github.jaeseongs95.commons.database.DatabaseFailure;
 import io.github.jaeseongs95.commons.test.TestPrivateStorage;
-import io.github.jaeseongs95.commons.test.VeridgerCase;
-import io.github.jaeseongs95.commons.test.VeridgerKind;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
  * A new pool's first connection is opened when the pool is made, with a time of its own, and not inside its first borrower's wait (connectionTimeout, 1 s). Opening a connection

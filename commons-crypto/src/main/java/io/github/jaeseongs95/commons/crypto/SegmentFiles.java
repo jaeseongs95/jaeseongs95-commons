@@ -6,6 +6,7 @@ package io.github.jaeseongs95.commons.crypto;
 import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.channels.FileChannel;
+import java.nio.file.FileStore;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.NoSuchFileException;
@@ -111,14 +112,15 @@ public final class SegmentFiles {
      */
     public static void makeReadOnly(Path file) throws IOException {
         requireRegularFile(file);
-        PosixFileAttributeView posix = Files.getFileAttributeView(file, PosixFileAttributeView.class, LinkOption.NOFOLLOW_LINKS);
-        if (posix != null) {
-            posix.setPermissions(PosixFilePermissions.fromString("r--------"));
+        FileStore store = Files.getFileStore(file);
+        if (store.supportsFileAttributeView(PosixFileAttributeView.class)) {
+            Files.getFileAttributeView(file, PosixFileAttributeView.class, LinkOption.NOFOLLOW_LINKS)
+                    .setPermissions(PosixFilePermissions.fromString("r--------"));
             return;
         }
-        DosFileAttributeView dos = Files.getFileAttributeView(file, DosFileAttributeView.class, LinkOption.NOFOLLOW_LINKS);
-        if (dos != null) {
-            dos.setReadOnly(true);
+        if (store.supportsFileAttributeView(DosFileAttributeView.class)) {
+            Files.getFileAttributeView(file, DosFileAttributeView.class, LinkOption.NOFOLLOW_LINKS)
+                    .setReadOnly(true);
             return;
         }
         throw new IOException("File store supports neither POSIX nor DOS read-only attributes: " + file);
@@ -133,14 +135,15 @@ public final class SegmentFiles {
      */
     public static void makeWritable(Path file) throws IOException {
         requireRegularFile(file);
-        PosixFileAttributeView posix = Files.getFileAttributeView(file, PosixFileAttributeView.class, LinkOption.NOFOLLOW_LINKS);
-        if (posix != null) {
-            posix.setPermissions(PosixFilePermissions.fromString("rw-------"));
+        FileStore store = Files.getFileStore(file);
+        if (store.supportsFileAttributeView(PosixFileAttributeView.class)) {
+            Files.getFileAttributeView(file, PosixFileAttributeView.class, LinkOption.NOFOLLOW_LINKS)
+                    .setPermissions(PosixFilePermissions.fromString("rw-------"));
             return;
         }
-        DosFileAttributeView dos = Files.getFileAttributeView(file, DosFileAttributeView.class, LinkOption.NOFOLLOW_LINKS);
-        if (dos != null) {
-            dos.setReadOnly(false);
+        if (store.supportsFileAttributeView(DosFileAttributeView.class)) {
+            Files.getFileAttributeView(file, DosFileAttributeView.class, LinkOption.NOFOLLOW_LINKS)
+                    .setReadOnly(false);
             return;
         }
         throw new IOException("File store supports neither POSIX nor DOS read-only attributes: " + file);

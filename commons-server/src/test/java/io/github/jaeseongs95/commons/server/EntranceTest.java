@@ -18,6 +18,7 @@ import java.time.ZoneOffset;
 import java.util.Base64;
 import java.util.List;
 import java.util.Optional;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
 
 import com.nimbusds.jose.jwk.Curve;
@@ -131,6 +132,10 @@ class EntranceTest {
         assertFalse(ended.read(ended.issue("token"), "token").isPresent());
     }
 
+    private static <T> T nullValue() {
+        return new AtomicReference<T>().get();
+    }
+
     @Test
     void aSignatureProvesOnlyItsOwnMessage() throws Exception {
         KeyPair keys = KeyPairGenerator.getInstance("Ed25519").generateKeyPair();
@@ -145,9 +150,9 @@ class EntranceTest {
         assertFalse(InstallationKeys.verifies("not a key", new byte[] {1}, signature));
         assertFalse(InstallationKeys.verifies(Base64.getEncoder().encodeToString(new byte[] {1, 2, 3}), new byte[] {1}, signature));
         assertFalse(InstallationKeys.verifies(publicKey, new byte[] {1}, "not-base64!"));
-        assertThrows(NullPointerException.class, () -> InstallationKeys.verifies(null, new byte[] {1}, signature));
-        assertThrows(NullPointerException.class, () -> InstallationKeys.verifies(publicKey, null, signature));
-        assertThrows(NullPointerException.class, () -> InstallationKeys.verifies(publicKey, new byte[] {1}, null));
+        assertThrows(NullPointerException.class, () -> InstallationKeys.verifies(nullValue(), new byte[] {1}, signature));
+        assertThrows(NullPointerException.class, () -> InstallationKeys.verifies(publicKey, nullValue(), signature));
+        assertThrows(NullPointerException.class, () -> InstallationKeys.verifies(publicKey, new byte[] {1}, nullValue()));
     }
 
     @Test

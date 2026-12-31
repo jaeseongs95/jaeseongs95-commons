@@ -19,8 +19,11 @@ import java.util.concurrent.atomic.AtomicInteger;
 import jakarta.servlet.ReadListener;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.ServletInputStream;
+import jakarta.servlet.ServletRequest;
 import jakarta.servlet.http.HttpServletRequest;
 
+import org.jspecify.annotations.NullMarked;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -29,10 +32,11 @@ import org.springframework.mock.web.MockFilterChain;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
 
-import io.github.jaeseongs95.commons.test.VeridgerCase;
-import io.github.jaeseongs95.commons.test.VeridgerKind;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /** A body with neither Content-Length nor Transfer-Encoding, as HTTP/2 may send it, is checked like any other. */
+@NullMarked
 @VeridgerKind("SEC")
 class BodyGuardFilterUndeclaredLengthTest {
     private static final int LIMIT = 8;
@@ -45,7 +49,7 @@ class BodyGuardFilterUndeclaredLengthTest {
     });
 
     /** The request that reached the rest of the chain, or null. */
-    private HttpServletRequest passed(String contentType, byte[] body) throws ServletException, IOException {
+    private @Nullable HttpServletRequest passed(@Nullable String contentType, byte[] body) throws ServletException, IOException {
         MockHttpServletRequest request = new MockHttpServletRequest("POST", "/api") {
             @Override
             public long getContentLengthLong() {
@@ -106,16 +110,16 @@ class BodyGuardFilterUndeclaredLengthTest {
         assertEquals(List.of(413, 415), statuses.stream().map(HttpStatusCode::value).toList());
 
         byte[] json = "[1,2]".getBytes(StandardCharsets.UTF_8);
-        assertArrayEquals(json, passed("application/json", json).getInputStream().readAllBytes());
-        assertEquals(0, passed(null, new byte[0]).getInputStream().readAllBytes().length);
+        HttpServletRequest jsonRequest = passed("application/json", json);
+        assertNotNull(jsonRequest);
+        assertArrayEquals(json, jsonRequest.getInputStream().readAllBytes());
+        HttpServletRequest emptyRequest = passed(null, new byte[0]);
+        assertNotNull(emptyRequest);
+        assertEquals(0, emptyRequest.getInputStream().readAllBytes().length);
         assertEquals(2, reasons.size(), "neither the body within the limit nor the empty one is refused");
     }
 
-    @ParameterizedTest
-    @ValueSource(booleans = {false, true})
-    void undeclaredNonJsonBodyRejects415AfterReadingOnlyOneByte(boolean chunked) throws ServletException, IOException {
-        AtomicInteger bytesRead = new AtomicInteger();
-        byte[] payload = "not-json-body-that-must-not-be-buffered".getBytes(StandardCharsets.UTF_8);
+    private static MockHttpServletRequest undeclaredRequest(String contentType, byte[] payload, AtomicInteger bytesRead, boolean chunked) {
         MockHttpServletRequest request = new MockHttpServletRequest("POST", "/api") {
             @Override
             public long getContentLengthLong() {
@@ -127,10 +131,19 @@ class BodyGuardFilterUndeclaredLengthTest {
                 return countingStream(payload, bytesRead);
             }
         };
-        request.setContentType("text/plain");
+        request.setContentType(contentType);
         if (chunked) {
             request.addHeader("Transfer-Encoding", "chunked");
         }
+        return request;
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void undeclaredNonJsonBodyRejects415AfterReadingOnlyOneByte(boolean chunked) throws ServletException, IOException {
+        AtomicInteger bytesRead = new AtomicInteger();
+        byte[] payload = "not-json-body-that-must-not-be-buffered".getBytes(StandardCharsets.UTF_8);
+        MockHttpServletRequest request = undeclaredRequest("text/plain", payload, bytesRead, chunked);
         MockHttpServletResponse response = new MockHttpServletResponse();
         MockFilterChain chain = new MockFilterChain();
 
@@ -153,18 +166,7 @@ class BodyGuardFilterUndeclaredLengthTest {
         });
 
         AtomicInteger bytesRead = new AtomicInteger();
-        MockHttpServletRequest nonEmpty = new MockHttpServletRequest("POST", "/api") {
-            @Override
-            public long getContentLengthLong() {
-                return -1;
-            }
-
-            @Override
-            public ServletInputStream getInputStream() {
-                return countingStream("{}".getBytes(StandardCharsets.UTF_8), bytesRead);
-            }
-        };
-        nonEmpty.setContentType("application/json");
+        MockHttpServletRequest nonEmpty = undeclaredRequest("application/json", "{}".getBytes(StandardCharsets.UTF_8), bytesRead, false);
         MockFilterChain rejectedChain = new MockFilterChain();
         zeroFilter.doFilter(nonEmpty, new MockHttpServletResponse(), rejectedChain);
 
@@ -182,7 +184,8 @@ class BodyGuardFilterUndeclaredLengthTest {
         empty.setContent(new byte[0]);
         MockFilterChain emptyChain = new MockFilterChain();
         zeroFilter.doFilter(empty, new MockHttpServletResponse(), emptyChain);
-        assertNotNull(emptyChain.getRequest());
-        assertEquals(0, ((HttpServletRequest) emptyChain.getRequest()).getInputStream().readAllBytes().length);
+        ServletRequest forwarded = emptyChain.getRequest();
+        assertNotNull(forwarded);
+        assertEquals(0, forwarded.getInputStream().readAllBytes().length);
     }
 }

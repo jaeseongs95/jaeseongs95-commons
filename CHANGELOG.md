@@ -6,6 +6,33 @@ All notable changes to this repository are documented here. The format follows [
 
 ## [Unreleased]
 
+### Security
+
+- `commons-database`: Tightened JDBC URL secret detection, per-driver option validation, weak cipher screening, and local certificate path checks.
+- `commons-database`: Hardened the closed ANSI SQL compiler's input validation, resource limits, cross-engine portability guards, and timestamp range checks.
+- `commons-migration`: Tightened `SchemaMetadata` SQL type, column default literal, session escaping mode, and index metadata validation.
+- `commons-gradle`: Hardened timestamp authority URL validation in `SignJarTask` and reserved device-name validation for isolated test directories.
+- Users on `0.2.1` or earlier are recommended to upgrade to the next release.
+
+### Removed
+
+- `commons-test`: Removed repository-specific test marker annotations (`VeridgerCase`, `VeridgerKind`) from the published public API (replaced with the test-only `org.veridger:ledger-test-adapter` dependency so consumers receive a product-agnostic artifact).
+
+### Added
+
+- `commons-database`: Added `SqlTarget` and `SqlFragmentSink` interfaces (`DatabaseProduct` and `ConnectedDialect` implement `SqlTarget`).
+- `commons-database`: Added cross-DBMS index DDL and string-function hooks on `DdlSyntax` (`SortDirection`, `IndexColumn`, `IndexDefinition`, `IndexRef`, `createIndex`, `dropIndex(IndexRef)`, `escapesBackslashInStringLiterals`, `emitPosition`, `emitSubstring`, `emitOctetLength`).
+- `commons-database`: Added `SqlDialect` dialect emission hooks (`castBigintType`, `castVarcharType`, `castTimestampType`, `timestampLiteral`, `emitPagination`, `fromTableLockHint`, `trailingRowLockClause`, `supportsOrderByNullsOrdering`, `dummyFromTable`).
+- `commons-database`: Added the closed ANSI SQL compiler (`CommonSql`, `CompiledQuery` with strict `:named` parameter binding via `bind(Map)`, and `ConnectedDialect.compile`) supporting `CREATE/DROP INDEX`, `SELECT`, `INSERT`, `UPDATE`, `DELETE`, and ANSI expressions/functions, while rejecting vendor-specific syntax, comments, hints, stacked statements, positional `?`, and backslash string literals.
+- `commons-migration`: Added `SchemaMetadata(Connection, String, DdlSyntax)`, `public static SchemaMetadata.forCurrentSchema(Connection[, DdlSyntax])`, and `SchemaMetadata.hasIndex(String, String)`.
+
+### Changed
+
+- `commons-database`: `Db2Ddl.position` and `Db2Ddl.substring` now emit `CODEUNITS32` string-unit clauses; `SqlServerDdl.emitOctetLength`, `emitSubstring`, and `emitPosition` normalize inputs to UTF-8 code points across `VARCHAR`, `NVARCHAR`, bound parameters, and non-UTF-8 collations; `SqlServerDialect.castVarcharType` emits `NVARCHAR(n)` to prevent multi-byte truncation.
+- `commons-database`: `SqlDialect.validateIsoTimestamp` accepts years `0001`–`9999` and rejects year `0000` (MySQL/MariaDB `DATETIME` minimum year `1000` is documented in Javadoc).
+- `commons-migration`: `SchemaMetadata` now delegates table-rebuild index DDL generation to `DdlSyntax.createIndex` and fails closed on unsupported catalog index definitions; `ScriptTranslator` translates plain `CREATE [UNIQUE] INDEX` statements via `DdlSyntax.createIndex`; `HistoryMigrator` wraps script translation `IllegalArgumentException` failures as `MigrationException(MigrationCode.FAILED)` and passes `DdlSyntax` to `SchemaMetadata`.
+- Documentation: Published minimum supported versions for all 7 database products and aligned character-unit contracts across English and Korean documentation.
+
 ## [0.2.1] - 2026-12-30
 
 ### Security

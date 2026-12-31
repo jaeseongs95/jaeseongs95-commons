@@ -6,6 +6,33 @@
 
 ## [Unreleased]
 
+### 보안 강화
+
+- `commons-database`: JDBC URL 비밀 탐지, 드라이버별 옵션 검증, 약한 암호군 점검 및 로컬 인증서 경로 검사를 강화했습니다.
+- `commons-database`: 닫힌 ANSI SQL 컴파일러의 입력 검증, 자원 상한, 교차 엔진 이식성 가드 및 타임스탬프 범위 검사를 강화했습니다.
+- `commons-migration`: `SchemaMetadata`의 SQL 자료형, 열 기본값 리터럴, 세션 이스케이프 모드 및 인덱스 메타데이터 검증을 강화했습니다.
+- `commons-gradle`: `SignJarTask`의 타임스탬프 기관(TSA) URL 검증과 격리 시험 디렉터리의 예약 장치명 검증을 강화했습니다.
+- `0.2.1` 이하 버전 사용자는 다음 릴리즈로 업그레이드할 것을 권장합니다.
+
+### 제거
+
+- `commons-test`: 공개 API에서 저장소 내부 전용 시험 마커 어노테이션(`VeridgerCase`, `VeridgerKind`)을 제거했습니다(제품 비종속 아티팩트 유지를 위해 시험 전용 `org.veridger:ledger-test-adapter` 의존성으로 분리).
+
+### 추가
+
+- `commons-database`: `SqlTarget` 및 `SqlFragmentSink` 인터페이스를 추가했습니다(`DatabaseProduct`와 `ConnectedDialect`가 `SqlTarget`을 구현합니다).
+- `commons-database`: `DdlSyntax`에 교차 DBMS 인덱스 DDL 및 문자열 함수 훅(`SortDirection`, `IndexColumn`, `IndexDefinition`, `IndexRef`, `createIndex`, `dropIndex(IndexRef)`, `escapesBackslashInStringLiterals`, `emitPosition`, `emitSubstring`, `emitOctetLength`)을 추가했습니다.
+- `commons-database`: `SqlDialect`에 방언 방출 훅(`castBigintType`, `castVarcharType`, `castTimestampType`, `timestampLiteral`, `emitPagination`, `fromTableLockHint`, `trailingRowLockClause`, `supportsOrderByNullsOrdering`, `dummyFromTable`)을 추가했습니다.
+- `commons-database`: `CREATE/DROP INDEX`, `SELECT`, `INSERT`, `UPDATE`, `DELETE`, ANSI 식·함수를 지원하고 벤더 전용 문법, 주석, 힌트, 다중 구문, 위치 매개변수(`?`), 백슬래시 문자열 리터럴을 거부하는 닫힌 ANSI SQL 컴파일러(`CommonSql`, `bind(Map)` 기반 엄격한 `:named` 매개변수 바인딩을 제공하는 `CompiledQuery`, `ConnectedDialect.compile`)를 추가했습니다.
+- `commons-migration`: `SchemaMetadata(Connection, String, DdlSyntax)`, `public static SchemaMetadata.forCurrentSchema(Connection[, DdlSyntax])`, `SchemaMetadata.hasIndex(String, String)`을 추가했습니다.
+
+### 바뀜
+
+- `commons-database`: `Db2Ddl.position`과 `Db2Ddl.substring`이 `CODEUNITS32` 문자열 단위 절을 방출하고, `SqlServerDdl.emitOctetLength`·`emitSubstring`·`emitPosition`이 `VARCHAR`·`NVARCHAR`·바인드 파라미터·비-UTF-8 콜레이션을 모두 UTF-8 코드 포인트 단위로 정규화하며, `SqlServerDialect.castVarcharType`이 멀티바이트 절단 방지를 위해 `NVARCHAR(n)`을 방출하도록 변경했습니다.
+- `commons-database`: `SqlDialect.validateIsoTimestamp`가 `0001`~`9999`년을 허용하고 `0000`년을 거부하도록 변경했습니다(MySQL/MariaDB `DATETIME` 최소 `1000`년 경계는 Javadoc에 명시).
+- `commons-migration`: `SchemaMetadata`가 테이블 재구성 시 인덱스 DDL 생성을 `DdlSyntax.createIndex`에 위임하고 지원되지 않는 카탈로그 인덱스 정의에 대해 안전 실패(fail closed)하도록 변경했습니다. `ScriptTranslator`는 단순 `CREATE [UNIQUE] INDEX` 구문을 `DdlSyntax.createIndex`로 번역하며, `HistoryMigrator`는 스크립트 번역의 `IllegalArgumentException` 실패를 `MigrationException(MigrationCode.FAILED)`로 감싸고 `DdlSyntax`를 `SchemaMetadata`에 전달합니다.
+- 문서: 지원하는 7개 데이터베이스 제품의 최소 지원 버전을 공개하고 영·한 문서의 문자 단위 계약을 일치시켰습니다.
+
 ## [0.2.1] - 2026-12-30
 
 ### 보안 강화

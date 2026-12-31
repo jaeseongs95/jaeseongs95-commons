@@ -3,9 +3,13 @@
 
 package io.github.jaeseongs95.commons.database.syntax;
 
+import java.time.LocalDateTime;
+import java.time.format.DateTimeParseException;
+import java.util.Objects;
 import java.util.Optional;
 
 import org.checkerframework.checker.tainting.qual.Untainted;
+import org.jspecify.annotations.Nullable;
 import org.springframework.data.jdbc.core.dialect.JdbcDialect;
 
 /**
@@ -69,7 +73,7 @@ public interface SqlDialect extends JdbcDialect {
      * @param offset the offset placeholder or literal
      * @throws IllegalArgumentException if either argument is {@code null} or {@code "?"}
      */
-    static void rejectPositional(String limit, String offset) {
+    static void rejectPositional(@Nullable String limit, @Nullable String offset) {
         if (limit == null || offset == null) {
             throw new IllegalArgumentException("limit and offset must not be null.");
         }
@@ -108,6 +112,202 @@ public interface SqlDialect extends JdbcDialect {
             case MINUTE -> "MINUTE";
         };
         return "EXTRACT(" + part + " FROM " + column + ")";
+    }
+
+    /**
+     * Target SQL type name for {@code CAST(... AS <type>)} when converting to a 64-bit signed
+     * integer. ANSI default: {@code BIGINT}.
+     *
+     * @return the target integer cast type
+     */
+    default @Untainted String castBigintType() {
+        return "BIGINT";
+    }
+
+    /**
+     * Target SQL type name for {@code CAST(... AS <type>)} when converting to a variable-length
+     * character string of non-truncating buffer size {@code length}. Callers must stay within the
+     * target engine's physical limits (for example Oracle 4000 bytes, SQL Server
+     * {@code NVARCHAR(<length>)} with {@code length <= 4000}, Db2 8168 {@code CODEUNITS32}). Note
+     * that SQL Server ({@code NVARCHAR(n)}) and H2 measure {@code VARCHAR(n)} cast lengths in
+     * UTF-16 code units rather than Unicode code points. ANSI default: {@code VARCHAR(<length>)}.
+     *
+     * @param length positive character buffer length
+     * @return the target character cast type
+     * @throws IllegalArgumentException if {@code length < 1}
+     */
+    default @Untainted String castVarcharType(int length) {
+        if (length < 1) {
+            throw new IllegalArgumentException("length must be at least 1.");
+        }
+        return "VARCHAR(" + length + ")";
+    }
+
+    /**
+     * Target SQL type name for {@code CAST(... AS <type>)} when converting to a timestamp. ANSI
+     * default: {@code TIMESTAMP}.
+     *
+     * @return the target timestamp cast type
+     */
+    default @Untainted String castTimestampType() {
+        return "TIMESTAMP";
+    }
+
+    /**
+     * Formats an ANSI timestamp literal for a validated {@code YYYY-MM-DD HH:MM:SS} or
+     * {@code YYYY-MM-DD HH:MM:SS.SSS} string. ANSI default: {@code TIMESTAMP '<value>'}.
+     *
+     * @param isoTimestamp the strict ANSI timestamp string
+     * @return the formatted SQL timestamp literal
+     * @throws IllegalArgumentException if {@code isoTimestamp} is {@code null}, malformed, or not
+     *     a valid calendar date/time
+     */
+    default @Untainted String timestampLiteral(@Untainted String isoTimestamp) {
+        return "TIMESTAMP '" + validateIsoTimestamp(isoTimestamp) + "'";
+    }
+
+    /**
+     * Validates that {@code isoTimestamp} strictly matches {@code YYYY-MM-DD HH:MM:SS} or
+     * {@code YYYY-MM-DD HH:MM:SS.SSS} and represents a real calendar date and time in years
+     * {@code 0001} through {@code 9999} (year {@code 0000} is rejected). Note that MySQL and
+     * MariaDB document {@code DATETIME} minimum year {@code 1000}; callers targeting those
+     * engines should keep literal timestamps in {@code 1000..9999} for cross-engine execution.
+     * The raw input is never echoed in the exception message or attached as a cause.
+     *
+     * @param isoTimestamp the candidate timestamp text
+     * @return the validated timestamp text
+     * @throws IllegalArgumentException if {@code isoTimestamp} is {@code null}, malformed,
+     *     uses year {@code 0000}, or is invalid on the calendar
+     */
+    static @Untainted String validateIsoTimestamp(@Nullable @Untainted String isoTimestamp) {
+        if (isoTimestamp == null || !matchesIsoTimestampFormat(isoTimestamp)) {
+            throw new IllegalArgumentException("Invalid ANSI timestamp literal.");
+        }
+        try {
+            LocalDateTime parsed = LocalDateTime.parse(
+                    isoTimestamp,
+                    isoTimestamp.length() == 19 ? IsoTimestamps.SECONDS : IsoTimestamps.MILLIS);
+            if (parsed.getYear() < 1) {
+                throw new IllegalArgumentException("Invalid ANSI timestamp literal.");
+            }
+        } catch (DateTimeParseException _) {
+            throw new IllegalArgumentException("Invalid ANSI timestamp literal.");
+        }
+        return isoTimestamp;
+    }
+
+    private static boolean matchesIsoTimestampFormat(String s) {
+        int len = s.length();
+        if (len != 19 && len != 23) {
+            return false;
+        }
+        for (int i = 0; i < len; i++) {
+            char c = s.charAt(i);
+            boolean ok = switch (i) {
+                case 4, 7 -> c == '-';
+                case 10 -> c == ' ';
+                case 13, 16 -> c == ':';
+                case 19 -> c == '.';
+                default -> c >= '0' && c <= '9';
+            };
+            if (!ok) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /**
+     * Emits the pagination clause for optional offset and limit callbacks in the target product's
+     * required clause and parameter order. ANSI default: {@code OFFSET <offset> ROWS} followed by
+     * {@code FETCH FIRST <limit> ROWS ONLY}.
+     *
+     * @param sink the SQL fragment sink
+     * @param emitOffset optional callback that emits the row offset expression, or {@code null}
+     * @param emitLimit optional callback that emits the row limit expression, or {@code null}
+     * @throws NullPointerException if {@code sink} is {@code null}
+     */
+    default void emitPagination(SqlFragmentSink sink, @Nullable Runnable emitOffset, @Nullable Runnable emitLimit) {
+        Objects.requireNonNull(sink, "sink");
+        if (emitOffset != null) {
+            sink.text(" OFFSET ");
+            emitOffset.run();
+            sink.text(" ROWS");
+        }
+        if (emitLimit != null) {
+            sink.text(" FETCH FIRST ");
+            emitLimit.run();
+            sink.text(" ROWS ONLY");
+        }
+    }
+
+    /**
+     * Emits {@code LIMIT <limit|maxLimit> [OFFSET <offset>]} pagination for dialects where
+     * {@code LIMIT} precedes {@code OFFSET} and an unbounded offset requires an explicit maximum
+     * row count.
+     *
+     * @param sink the SQL fragment sink
+     * @param emitOffset optional callback that emits the row offset expression, or {@code null}
+     * @param emitLimit optional callback that emits the row limit expression, or {@code null}
+     * @param maxLimit fixed upper-bound row count emitted when only {@code emitOffset} is provided
+     * @throws NullPointerException if {@code sink} or {@code maxLimit} is {@code null}
+     */
+    static void emitLimitOffsetPagination(SqlFragmentSink sink, @Nullable Runnable emitOffset, @Nullable Runnable emitLimit, @Untainted String maxLimit) {
+        Objects.requireNonNull(sink, "sink");
+        Objects.requireNonNull(maxLimit, "maxLimit");
+        if (emitLimit == null && emitOffset == null) {
+            return;
+        }
+        sink.text(" LIMIT ");
+        if (emitLimit != null) {
+            emitLimit.run();
+        } else {
+            sink.text(maxLimit);
+        }
+        if (emitOffset != null) {
+            sink.text(" OFFSET ");
+            emitOffset.run();
+        }
+    }
+
+    /**
+     * Optional table-level locking hint placed immediately after the table name in a {@code FROM}
+     * clause (SQL Server).
+     *
+     * @return the table locking hint, or empty when locking uses a trailing clause
+     */
+    default Optional<@Untainted String> fromTableLockHint() {
+        return Optional.empty();
+    }
+
+    /**
+     * Optional trailing row-locking clause appended at the end of a {@code SELECT} statement. ANSI
+     * default: {@code FOR UPDATE}.
+     *
+     * @return the trailing row-lock clause, or empty when locking uses a {@code FROM} hint
+     */
+    default Optional<@Untainted String> trailingRowLockClause() {
+        return Optional.of("FOR UPDATE");
+    }
+
+    /**
+     * Whether the target database supports ANSI {@code NULLS FIRST} / {@code NULLS LAST} clauses in
+     * {@code ORDER BY}.
+     *
+     * @return {@code true} when {@code NULLS FIRST} / {@code NULLS LAST} are supported natively
+     */
+    default boolean supportsOrderByNullsOrdering() {
+        return true;
+    }
+
+    /**
+     * Optional single-row dummy table required for scalar {@code SELECT} queries without a user
+     * table (for example {@code DUAL} on Oracle or {@code SYSIBM.SYSDUMMY1} on Db2).
+     *
+     * @return the dummy table name, or empty when {@code FROM} may be omitted
+     */
+    default Optional<@Untainted String> dummyFromTable() {
+        return Optional.empty();
     }
 
     // ---- start-up probes: the product's own spelling of what the start-up checks ask the database

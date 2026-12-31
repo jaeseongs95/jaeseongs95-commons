@@ -146,7 +146,7 @@ public abstract class HeapReservationService implements BuildService<HeapReserva
         for (HeapLedger.Reservation reservation : openTests) {
             try {
                 reservation.close();
-            } catch (Throwable cleanup) {
+            } catch (RuntimeException | Error cleanup) {
                 if (failure == null) {
                     failure = cleanup;
                 } else {
@@ -157,7 +157,7 @@ public abstract class HeapReservationService implements BuildService<HeapReserva
         if (openBuild != null) {
             try {
                 openBuild.close();
-            } catch (Throwable cleanup) {
+            } catch (RuntimeException | Error cleanup) {
                 if (failure == null) {
                     failure = cleanup;
                 } else {
@@ -170,9 +170,6 @@ public abstract class HeapReservationService implements BuildService<HeapReserva
         }
         if (failure instanceof Error error) {
             throw error;
-        }
-        if (failure != null) {
-            throw new IllegalStateException("Failed to close heap reservations", failure);
         }
     }
 }

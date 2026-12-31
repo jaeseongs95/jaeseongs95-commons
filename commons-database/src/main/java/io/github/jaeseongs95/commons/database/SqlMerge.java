@@ -56,7 +56,7 @@ public final class SqlMerge {
      * @return this builder
      * @throws IllegalArgumentException if {@code column} is {@code null} or blank, or {@code value} is {@code null}
      */
-    public SqlMerge key(@Untainted String column, Object value) {
+    public SqlMerge key(@Untainted String column, @Nullable Object value) {
         @Untainted String validColumn = requireIdentifier(column, "column");
         if (value == null) {
             throw new IllegalArgumentException("Key value for column " + validColumn + " must not be null.");

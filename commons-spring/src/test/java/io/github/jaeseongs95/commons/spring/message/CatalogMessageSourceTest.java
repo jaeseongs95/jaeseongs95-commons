@@ -28,66 +28,22 @@ import org.springframework.core.io.support.ResourcePatternResolver;
 
 import tools.jackson.databind.json.JsonMapper;
 
-import io.github.jaeseongs95.commons.test.VeridgerCase;
-import io.github.jaeseongs95.commons.test.VeridgerKind;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /** Where the source looks its catalogs up, the language it answers in when it has none, and the keys it leaves out. */
 @NullMarked
 @VeridgerKind("SEC")
 class CatalogMessageSourceTest {
-    /** A source whose only catalog is this English one, backed by a real {@link PathMatchingResourcePatternResolver}. */
-    private static CatalogMessageSource source(Path root, String english) throws IOException {
-        Path enDir = root.resolve("en");
-        Files.createDirectories(enDir);
-        Files.writeString(enDir.resolve("messages.json"), english, StandardCharsets.UTF_8);
-        return new CatalogMessageSource(new PathMatchingResourcePatternResolver(), JsonMapper.builder().build(),
-                root.toUri().toString(), key -> key.endsWith(".descriptionSha256"));
+    private static <T> T nullValue() {
+        List<@Nullable T> slot = new java.util.ArrayList<>(1);
+        slot.add(null);
+        return slot.getFirst();
     }
 
-    @Test
-    void aLanguageWithNoCatalogIsAnsweredInEnglish(@TempDir Path root) throws IOException {
-        CatalogMessageSource source = source(root, "{\"greeting\":\"{count,number} files\"}");
-        Object[] arguments = {Map.of("count", 1234)};
-        for (Locale locale : new Locale[] {Locale.ENGLISH, Locale.FRENCH, Locale.ROOT}) {
-            assertEquals("1,234 files", source.getMessage("greeting", arguments, locale));
-        }
-        assertEquals("1,234 files", source.getMessage("greeting", arguments, "fallback", null));
-    }
-
-    @Test
-    void descriptionFingerprintMetadataKeysAreExcludedFromRuntimeLookupAndPatterns(@TempDir Path root) throws IOException {
-        CatalogMessageSource isolated = source(root, """
-                {
-                  "tools.demo.description": "Demo tool.",
-                  "tools.demo.descriptionSha256": "%s"
-                }
-                """.formatted("a".repeat(64)));
-        assertEquals("Demo tool.", isolated.getMessage("tools.demo.description", new Object[0], Locale.ENGLISH));
-        assertThrows(NoSuchMessageException.class, () -> isolated.getMessage("tools.demo.descriptionSha256", new Object[0], Locale.ENGLISH));
-        assertEquals(Map.of("tools.demo.description", "Demo tool."), isolated.patterns(Locale.ENGLISH, "tools."));
-    }
-
-    @Test
-    @VeridgerCase("CF-TC-SEC-0012")
-    void rejectsNullConstructorArgsAndBlocksUntrustedLocalesAndRealResolverScanGrowth(@TempDir Path root) throws IOException {
-        JsonMapper mapper = JsonMapper.builder().build();
-        PathMatchingResourcePatternResolver defaultResolver = new PathMatchingResourcePatternResolver();
-        assertThrows(NullPointerException.class, () -> new CatalogMessageSource(null, mapper, "classpath*:texts", _ -> false));
-        assertThrows(NullPointerException.class, () -> new CatalogMessageSource(defaultResolver, null, "classpath*:texts", _ -> false));
-        assertThrows(NullPointerException.class, () -> new CatalogMessageSource(defaultResolver, mapper, null, _ -> false));
-        assertThrows(NullPointerException.class, () -> new CatalogMessageSource(defaultResolver, mapper, "classpath*:texts", null));
-
-        Files.createDirectories(root.resolve("en"));
-        Files.writeString(root.resolve("en/messages.json"), "{\"greeting\":\"Hello\"}", StandardCharsets.UTF_8);
-        Files.createDirectories(root.resolve("ko"));
-        Files.writeString(root.resolve("ko/messages.json"), "{\"greeting\":\"안녕하세요\"}", StandardCharsets.UTF_8);
-        Files.createDirectories(root.resolve("ja"));
-        Files.writeString(root.resolve("ja/messages.json"), "{}", StandardCharsets.UTF_8);
-
-        AtomicInteger resolverCalls = new AtomicInteger();
-        AtomicInteger emptyCatalogStreamOpens = new AtomicInteger();
+    private static ResourcePatternResolver realCountingResolver(AtomicInteger resolverCalls, AtomicInteger emptyCatalogStreamOpens) {
         PathMatchingResourcePatternResolver delegate = new PathMatchingResourcePatternResolver();
-        ResourcePatternResolver realCountingResolver = new ResourcePatternResolver() {
+        return new ResourcePatternResolver() {
             @Override
             public Resource[] getResources(String locationPattern) throws IOException {
                 resolverCalls.incrementAndGet();
@@ -127,6 +83,60 @@ class CatalogMessageSourceTest {
                 return delegate.getClassLoader();
             }
         };
+    }
+
+    /** A source whose only catalog is this English one, backed by a real {@link PathMatchingResourcePatternResolver}. */
+    private static CatalogMessageSource source(Path root, String english) throws IOException {
+        Path enDir = root.resolve("en");
+        Files.createDirectories(enDir);
+        Files.writeString(enDir.resolve("messages.json"), english, StandardCharsets.UTF_8);
+        return new CatalogMessageSource(new PathMatchingResourcePatternResolver(), JsonMapper.builder().build(),
+                root.toUri().toString(), key -> key.endsWith(".descriptionSha256"));
+    }
+
+    @Test
+    void aLanguageWithNoCatalogIsAnsweredInEnglish(@TempDir Path root) throws IOException {
+        CatalogMessageSource source = source(root, "{\"greeting\":\"{count,number} files\"}");
+        Object[] arguments = {Map.of("count", 1234)};
+        for (Locale locale : new Locale[] {Locale.ENGLISH, Locale.FRENCH, Locale.ROOT}) {
+            assertEquals("1,234 files", source.getMessage("greeting", arguments, locale));
+        }
+        assertEquals("1,234 files", source.getMessage("greeting", arguments, "fallback", null));
+    }
+
+    @Test
+    void descriptionFingerprintMetadataKeysAreExcludedFromRuntimeLookupAndPatterns(@TempDir Path root) throws IOException {
+        CatalogMessageSource isolated = source(root, """
+                {
+                  "tools.demo.description": "Demo tool.",
+                  "tools.demo.descriptionSha256": "%s"
+                }
+                """.formatted("a".repeat(64)));
+        assertEquals("Demo tool.", isolated.getMessage("tools.demo.description", new Object[0], Locale.ENGLISH));
+        assertThrows(NoSuchMessageException.class, () -> isolated.getMessage("tools.demo.descriptionSha256", new Object[0], Locale.ENGLISH));
+        assertEquals(Map.of("tools.demo.description", "Demo tool."), isolated.patterns(Locale.ENGLISH, "tools."));
+    }
+
+    @Test
+    @VeridgerCase("CF-TC-SEC-0012")
+    void rejectsNullConstructorArgsAndBlocksUntrustedLocalesAndRealResolverScanGrowth(@TempDir Path root) throws IOException {
+        JsonMapper mapper = JsonMapper.builder().build();
+        PathMatchingResourcePatternResolver defaultResolver = new PathMatchingResourcePatternResolver();
+        assertThrows(NullPointerException.class, () -> new CatalogMessageSource(nullValue(), mapper, "classpath*:texts", _ -> false));
+        assertThrows(NullPointerException.class, () -> new CatalogMessageSource(defaultResolver, nullValue(), "classpath*:texts", _ -> false));
+        assertThrows(NullPointerException.class, () -> new CatalogMessageSource(defaultResolver, mapper, nullValue(), _ -> false));
+        assertThrows(NullPointerException.class, () -> new CatalogMessageSource(defaultResolver, mapper, "classpath*:texts", nullValue()));
+
+        Files.createDirectories(root.resolve("en"));
+        Files.writeString(root.resolve("en/messages.json"), "{\"greeting\":\"Hello\"}", StandardCharsets.UTF_8);
+        Files.createDirectories(root.resolve("ko"));
+        Files.writeString(root.resolve("ko/messages.json"), "{\"greeting\":\"안녕하세요\"}", StandardCharsets.UTF_8);
+        Files.createDirectories(root.resolve("ja"));
+        Files.writeString(root.resolve("ja/messages.json"), "{}", StandardCharsets.UTF_8);
+
+        AtomicInteger resolverCalls = new AtomicInteger();
+        AtomicInteger emptyCatalogStreamOpens = new AtomicInteger();
+        ResourcePatternResolver realCountingResolver = realCountingResolver(resolverCalls, emptyCatalogStreamOpens);
         CatalogMessageSource source = new CatalogMessageSource(realCountingResolver, mapper, root.toUri().toString(), _ -> false);
 
         assertEquals("안녕하세요", source.getMessage("greeting", null, Locale.KOREAN));

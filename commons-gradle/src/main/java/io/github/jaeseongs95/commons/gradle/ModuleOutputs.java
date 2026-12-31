@@ -37,8 +37,8 @@ public final class ModuleOutputs {
     }
 
     /** Offers an output of this project under one of the kinds above. */
-    static NamedDomainObjectProvider<Configuration> offer(Project project, String name, String kind, Action<? super Configuration> artifacts) {
-        return project.getConfigurations().register(name, configuration -> {
+    static void offer(Project project, String name, String kind, Action<? super Configuration> artifacts) {
+        project.getConfigurations().register(name, configuration -> {
             configuration.setCanBeResolved(false);
             configuration.setCanBeConsumed(true);
             configuration.attributes(attributes -> ofKind(attributes, project.getObjects(), kind));

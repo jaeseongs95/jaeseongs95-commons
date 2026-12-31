@@ -21,8 +21,8 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import io.github.jaeseongs95.commons.test.LinkFixtures;
-import io.github.jaeseongs95.commons.test.VeridgerCase;
-import io.github.jaeseongs95.commons.test.VeridgerKind;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /** Security boundary tests for {@link TestIsolation}: isolated directories refuse links and reparse points before cleanup. */
 @VeridgerKind("SEC")
@@ -85,6 +85,21 @@ class TestIsolationSecurityTest {
         LinkFixtures.directoryLink(tmpLink, vanishedTarget);
         Files.delete(vanishedTarget);
         assertRefusedAsLink(() -> task.getActions().getFirst().execute(task), tmpLink, sentinel);
+
+        // 7. Reserved DOS/Windows device names rejected even when mixed with backslashes on POSIX, while ordinary prefixed names are accepted.
+        assertThrows(GradleException.class, () -> TestIsolation.resolveIsolatedFolder("p", taskRoot.toFile(), "sub\\CON"));
+        assertThrows(GradleException.class, () -> TestIsolation.resolveIsolatedFolder("p", taskRoot.toFile(), "sub/NUL.txt"));
+        assertThrows(GradleException.class, () -> TestIsolation.resolveIsolatedFolder("p", taskRoot.toFile(), "CON .txt"));
+        assertThrows(GradleException.class, () -> TestIsolation.resolveIsolatedFolder("p", taskRoot.toFile(), "COM1 .log"));
+        assertThrows(GradleException.class, () -> TestIsolation.resolveIsolatedFolder("p", taskRoot.toFile(), "CONIN$"));
+        assertThrows(GradleException.class, () -> TestIsolation.resolveIsolatedFolder("p", taskRoot.toFile(), "CONOUT$"));
+        assertThrows(GradleException.class, () -> TestIsolation.resolveIsolatedFolder("p", taskRoot.toFile(), "COM0"));
+        assertThrows(GradleException.class, () -> TestIsolation.resolveIsolatedFolder("p", taskRoot.toFile(), "LPT0"));
+        assertThrows(GradleException.class, () -> TestIsolation.resolveIsolatedFolder("p", taskRoot.toFile(), "COM¹"));
+        assertThrows(GradleException.class, () -> TestIsolation.resolveIsolatedFolder("p", taskRoot.toFile(), "LPT³"));
+        assertDoesNotThrow(() -> TestIsolation.resolveIsolatedFolder("p", taskRoot.toFile(), "console"));
+        assertDoesNotThrow(() -> TestIsolation.resolveIsolatedFolder("p", taskRoot.toFile(), "aux_dir"));
+        assertDoesNotThrow(() -> TestIsolation.resolveIsolatedFolder("p", taskRoot.toFile(), "null_test"));
     }
 
     private static void assertRefusedAsLink(Runnable action, Path linkPath, Path sentinel) {

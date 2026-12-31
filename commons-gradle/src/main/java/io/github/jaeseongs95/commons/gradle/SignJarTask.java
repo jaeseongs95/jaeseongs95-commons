@@ -5,6 +5,7 @@ package io.github.jaeseongs95.commons.gradle;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -163,9 +164,17 @@ public abstract class SignJarTask extends DefaultTask {
         }
         if (!timestampAuthority.isBlank()) {
             requireSafeOptionValue(settings.name("sign.tsa"), timestampAuthority);
-            String lowerTsa = timestampAuthority.toLowerCase(Locale.ROOT);
-            if (!lowerTsa.startsWith("https://") && !lowerTsa.startsWith("http://")) {
-                throw new GradleException(settings.name("sign.tsa") + " must start with https:// or http://, not '" + timestampAuthority + "'");
+            URI tsaUri;
+            try {
+                tsaUri = URI.create(timestampAuthority);
+            } catch (IllegalArgumentException invalid) {
+                throw new GradleException(settings.name("sign.tsa") + " must be a valid https or http URL without user info.", invalid);
+            }
+            String scheme = tsaUri.getScheme();
+            String host = tsaUri.getHost();
+            if ((!"https".equalsIgnoreCase(scheme) && !"http".equalsIgnoreCase(scheme))
+                    || host == null || host.isBlank() || tsaUri.getRawUserInfo() != null) {
+                throw new GradleException(settings.name("sign.tsa") + " must be an https or http URL with a host and no user info.");
             }
         }
         Path keystorePath = Path.of(keystore).toAbsolutePath().normalize();

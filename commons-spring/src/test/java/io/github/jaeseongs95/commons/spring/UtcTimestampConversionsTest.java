@@ -31,8 +31,8 @@ import org.springframework.transaction.PlatformTransactionManager;
 
 import io.github.jaeseongs95.commons.database.content.ContentColumnCodec;
 import io.github.jaeseongs95.commons.database.content.ContentText;
-import io.github.jaeseongs95.commons.test.VeridgerCase;
-import io.github.jaeseongs95.commons.test.VeridgerKind;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 @VeridgerKind("UNIT")
 class UtcTimestampConversionsTest {

@@ -92,6 +92,7 @@ class EncryptedRecordsTest {
         assertNotEquals("sk-plain-secret", sealed);
         assertFalse(sealed.contains("sk-plain-secret"));
         assertEquals(List.of("id", "sealed"), new ArrayList<>(records.columns(new Renamed("a", "secret")).keySet()), "the declared column is the name written");
+        assertEquals("b", records.columns(new Renamed("b", "other")).get("id"));
     }
 
     @Test

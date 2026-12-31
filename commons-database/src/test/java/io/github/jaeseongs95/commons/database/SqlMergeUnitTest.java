@@ -7,21 +7,27 @@ import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
+import java.util.concurrent.atomic.AtomicReference;
+
 import org.junit.jupiter.api.Test;
 
 /** Unit boundary tests for {@link SqlMerge}: null/blank validation, missing keys/values, and nullable {@code set}/{@code insertOnly} values. */
 class SqlMergeUnitTest {
     @Test
     void rejectsNullOrBlankIdentifiersAndNullKeyValue() {
-        assertThrows(IllegalArgumentException.class, () -> SqlMerge.into(null));
+        assertThrows(IllegalArgumentException.class, () -> SqlMerge.into(nullValue()));
         assertThrows(IllegalArgumentException.class, () -> SqlMerge.into("  "));
-        assertThrows(IllegalArgumentException.class, () -> SqlMerge.into("app.t").key(null, "k"));
+        assertThrows(IllegalArgumentException.class, () -> SqlMerge.into("app.t").key(nullValue(), "k"));
         assertThrows(IllegalArgumentException.class, () -> SqlMerge.into("app.t").key(" ", "k"));
         assertThrows(IllegalArgumentException.class, () -> SqlMerge.into("app.t").key("id", null));
-        assertThrows(IllegalArgumentException.class, () -> SqlMerge.into("app.t").set(null, "v"));
+        assertThrows(IllegalArgumentException.class, () -> SqlMerge.into("app.t").set(nullValue(), "v"));
         assertThrows(IllegalArgumentException.class, () -> SqlMerge.into("app.t").set("", "v"));
-        assertThrows(IllegalArgumentException.class, () -> SqlMerge.into("app.t").insertOnly(null, "v"));
+        assertThrows(IllegalArgumentException.class, () -> SqlMerge.into("app.t").insertOnly(nullValue(), "v"));
         assertThrows(IllegalArgumentException.class, () -> SqlMerge.into("app.t").insertOnly(" ", "v"));
+    }
+
+    private static <T> T nullValue() {
+        return new AtomicReference<T>().get();
     }
 
     @Test

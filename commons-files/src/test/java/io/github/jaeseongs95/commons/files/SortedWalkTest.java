@@ -25,8 +25,8 @@ import org.junit.jupiter.api.io.TempDir;
 
 import io.github.jaeseongs95.commons.test.LinkFixtures;
 import io.github.jaeseongs95.commons.test.PathNames;
-import io.github.jaeseongs95.commons.test.VeridgerCase;
-import io.github.jaeseongs95.commons.test.VeridgerKind;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
  * A sorted walk reads the entries of a folder in the order of their names, the same on every file system: the bytes it may hash and the files it may count are spent in that

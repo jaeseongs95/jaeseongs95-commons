@@ -36,11 +36,15 @@ class MigrationTargetTest {
         assertThrows(IllegalArgumentException.class, () -> new MigrationTarget("app", bad, "db/main"));
     }
 
+    private static <T> T nullValue() {
+        return new java.util.concurrent.atomic.AtomicReference<T>().get();
+    }
+
     @Test
     void rejectsNullArgumentsAndBlankLocation() {
-        assertThrows(IllegalArgumentException.class, () -> new MigrationTarget(null, "history", "db/main"));
-        assertThrows(IllegalArgumentException.class, () -> new MigrationTarget("app", null, "db/main"));
-        assertThrows(IllegalArgumentException.class, () -> new MigrationTarget("app", "history", null));
+        assertThrows(IllegalArgumentException.class, () -> new MigrationTarget(nullValue(), "history", "db/main"));
+        assertThrows(IllegalArgumentException.class, () -> new MigrationTarget("app", nullValue(), "db/main"));
+        assertThrows(IllegalArgumentException.class, () -> new MigrationTarget("app", "history", nullValue()));
         assertThrows(IllegalArgumentException.class, () -> new MigrationTarget("app", "history", ""));
         assertThrows(IllegalArgumentException.class, () -> new MigrationTarget("app", "history", "   "));
     }

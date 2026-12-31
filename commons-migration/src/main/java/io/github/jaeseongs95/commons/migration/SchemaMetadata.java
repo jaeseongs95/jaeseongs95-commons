@@ -13,6 +13,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.regex.Matcher;
@@ -21,6 +22,8 @@ import java.util.regex.Pattern;
 import org.checkerframework.checker.tainting.qual.Untainted;
 import org.jspecify.annotations.Nullable;
 
+import io.github.jaeseongs95.commons.database.DatabaseException;
+import io.github.jaeseongs95.commons.database.DatabaseProduct;
 import io.github.jaeseongs95.commons.database.syntax.ColumnTypes;
 import io.github.jaeseongs95.commons.database.syntax.DdlSyntax;
 
@@ -34,9 +37,31 @@ public final class SchemaMetadata {
     }
 
     private static final Pattern IDENTIFIER = Pattern.compile("^[A-Za-z_][A-Za-z0-9_$]*$");
-    private static final Set<String> FORBIDDEN_TYPE_KEYWORDS = Set.of(
-            "DROP", "SELECT", "UNION", "ALTER", "INSERT", "UPDATE", "DELETE", "CREATE", "EXEC", "EXECUTE", "INTO", "FROM", "WHERE", "TABLE");
-    private static final Pattern SAFE_TYPE_ARG_ATOM = Pattern.compile("^(?:[+-]?[0-9]+(?:\\s+[A-Za-z_][A-Za-z0-9_]*)?|[A-Za-z_][A-Za-z0-9_]*)$");
+    private static final Set<String> ALLOWED_BASE_TYPE_NAMES = Set.of(
+            "BIGINT", "INT8", "INT", "INTEGER", "INT4", "SMALLINT", "INT2", "TINYINT", "MEDIUMINT",
+            "SERIAL", "BIGSERIAL", "SMALLSERIAL", "SERIAL2", "SERIAL4", "SERIAL8",
+            "DECIMAL", "NUMERIC", "DEC", "FIXED", "NUMBER", "FLOAT", "FLOAT4", "FLOAT8",
+            "DOUBLE", "DOUBLE PRECISION", "REAL", "DECFLOAT", "MONEY", "SMALLMONEY", "BINARY_FLOAT", "BINARY_DOUBLE",
+            "CHAR", "CHARACTER", "NCHAR", "NATIONAL CHAR", "NATIONAL CHARACTER",
+            "VARCHAR", "VARCHAR2", "CHARACTER VARYING", "CHAR VARYING", "NVARCHAR", "NVARCHAR2",
+            "NATIONAL CHAR VARYING", "NATIONAL CHARACTER VARYING", "LONG VARCHAR",
+            "TEXT", "TINYTEXT", "MEDIUMTEXT", "LONGTEXT", "CLOB", "NCLOB", "NTEXT", "LONG", "LONG RAW",
+            "BPCHAR", "NAME", "CITEXT", "SYSNAME", "UNIQUEIDENTIFIER", "UUID", "GUID",
+            "BIT", "BIT VARYING", "VARBIT", "BOOL", "BOOLEAN",
+            "BINARY", "BINARY LARGE OBJECT", "VARBINARY", "BLOB", "TINYBLOB", "MEDIUMBLOB", "LONGBLOB", "BYTEA", "RAW", "IMAGE",
+            "GRAPHIC", "VARGRAPHIC", "DBCLOB", "ROWID", "UROWID",
+            "DATE", "TIME", "DATETIME", "DATETIME2", "SMALLDATETIME", "DATETIMEOFFSET", "TIMESTAMP", "TIMESTAMPTZ", "TIMETZ",
+            "INTERVAL", "YEAR", "JSON", "JSONB", "XML", "XMLTYPE", "INET", "CIDR", "MACADDR", "MACADDR8",
+            "OID", "REGCLASS", "REGTYPE", "TSVECTOR", "TSQUERY", "GEOMETRY", "GEOGRAPHY", "HSTORE");
+    private static final Set<String> ALLOWED_LENGTH_UNITS = Set.of(
+            "MAX", "CHAR", "BYTE", "OCTETS", "CODEUNITS16", "CODEUNITS32");
+    private static final Set<String> ALLOWED_INTERVAL_UNITS = Set.of(
+            "YEAR", "MONTH", "DAY", "HOUR", "MINUTE", "SECOND");
+    private static final Pattern SAFE_TYPE_PRECISION = Pattern.compile("^[0-9]+$");
+    private static final Pattern SAFE_TYPE_LENGTH_UNIT = Pattern.compile("^[0-9]+\\s+([A-Za-z0-9_]+)$");
+    private static final Pattern SAFE_ENUM_SET_TYPE = Pattern.compile("^(?i)(ENUM|SET)\\s*\\((.*)\\)$");
+    private static final Pattern SAFE_INTERVAL_TYPE = Pattern.compile(
+            "(?i)^INTERVAL\\s+(YEAR|MONTH|DAY|HOUR|MINUTE|SECOND)(?:\\s*\\(\\s*[0-9]{1,2}\\s*\\))?(?:\\s+TO\\s+(YEAR|MONTH|DAY|HOUR|MINUTE|SECOND)(?:\\s*\\(\\s*[0-9]{1,2}\\s*\\))?)?$");
     private static final Pattern NUMERIC_LITERAL = Pattern.compile("^[+-]?(?:[0-9]+(?:\\.[0-9]*)?|\\.[0-9]+)(?:[eE][+-]?[0-9]+)?$");
     private static final Set<String> SAFE_DEFAULT_CONSTANTS = Set.of("TRUE", "FALSE", "UNKNOWN", "NULL");
     private static final Pattern SAFE_DEFAULT_FUNCTION = Pattern.compile(
@@ -73,9 +98,11 @@ public final class SchemaMetadata {
     /** Null when the product's schema is a catalog. */
     private final @Nullable String schema;
     /** The validated schema (or catalog, for catalog-based products) identifier in the product's stored case. */
-    private final String resolvedName;
+    private final @Untainted String resolvedName;
     /** Whether the connected product treats backslash as an escape inside single-quoted default literals (MySQL and MariaDB only). */
     private final boolean backslashEscapes;
+    /** Whether metadata LIKE patterns must leave backslash unescaped because the session enabled NO_BACKSLASH_ESCAPES while the driver still reports "\". */
+    private final boolean literalBackslashInPatterns;
 
     /**
      * Inspects metadata for the named schema.
@@ -93,13 +120,94 @@ public final class SchemaMetadata {
         catalog = schemas ? connection.getCatalog() : storedName;
         schema = schemas ? storedName : null;
         resolvedName = storedName;
-        String productName = metadata.getDatabaseProductName();
-        String lowerProduct = productName == null ? "" : productName.toLowerCase(Locale.ROOT);
-        backslashEscapes = lowerProduct.contains("mysql") || lowerProduct.contains("mariadb");
+        boolean dialectDefault = defaultBackslashEscapes(metadata.getDatabaseProductName());
+        backslashEscapes = dialectDefault && usesBackslashEscapesSession(connection);
+        literalBackslashInPatterns = dialectDefault && !backslashEscapes && "\\".equals(metadata.getSearchStringEscape());
     }
 
-    /** Resolves metadata for the connection's current schema (or current catalog where schemas are catalogs). */
-    static SchemaMetadata forCurrentSchema(Connection connection) throws SQLException {
+    /**
+     * Inspects metadata for the named schema using the product's {@link DdlSyntax}.
+     *
+     * @param connection the open JDBC connection
+     * @param name the schema as the scripts write it, without quotes
+     * @param ddl the database product's DDL syntax controlling literal escaping rules
+     * @throws SQLException if reading JDBC metadata fails
+     * @throws IllegalArgumentException if {@code name} is not a valid unquoted SQL identifier
+     * @throws NullPointerException if {@code ddl} is {@code null}
+     */
+    public SchemaMetadata(Connection connection, String name, DdlSyntax ddl) throws SQLException {
+        Objects.requireNonNull(ddl, "ddl");
+        checkIdentifier(name, "schema");
+        metadata = connection.getMetaData();
+        boolean schemas = metadata.supportsSchemasInTableDefinitions();
+        String storedName = storedName(name);
+        catalog = schemas ? connection.getCatalog() : storedName;
+        schema = schemas ? storedName : null;
+        resolvedName = storedName;
+        boolean dialectDefault = ddl.escapesBackslashInStringLiterals();
+        backslashEscapes = dialectDefault && usesBackslashEscapesSession(connection);
+        literalBackslashInPatterns = dialectDefault && !backslashEscapes && "\\".equals(metadata.getSearchStringEscape());
+    }
+
+    private static boolean usesBackslashEscapesSession(Connection connection) throws SQLException {
+        // Only MySQL/MariaDB escape backslashes by default, unless NO_BACKSLASH_ESCAPES is active in the session sql_mode.
+        try (java.sql.Statement statement = connection.createStatement()) {
+            if (statement != null) {
+                try (ResultSet rows = statement.executeQuery("SELECT @@SESSION.sql_mode")) {
+                    if (rows != null && rows.next()) {
+                        String mode = rows.getString(1);
+                        if (mode != null && mode.toUpperCase(Locale.ROOT).contains("NO_BACKSLASH_ESCAPES")) {
+                            return false;
+                        }
+                    }
+                }
+            }
+        }
+        return true;
+    }
+
+    private static boolean defaultBackslashEscapes(@Nullable String productName) {
+        if (productName == null) {
+            return false;
+        }
+        try {
+            return DatabaseProduct.ofProductName(productName).ddl().escapesBackslashInStringLiterals();
+        } catch (DatabaseException | IllegalArgumentException _) {
+            return false;
+        }
+    }
+
+    /**
+     * Resolves metadata for the connection's current schema (or current catalog where schemas are catalogs).
+     *
+     * @param connection the open JDBC connection
+     * @return metadata handle bound to the connection's current schema or catalog
+     * @throws SQLException if reading JDBC metadata fails or the connection has no current schema
+     * @throws IllegalArgumentException if the reported current schema is not a valid unquoted SQL identifier
+     * @throws NullPointerException if {@code connection} is {@code null}
+     */
+    public static SchemaMetadata forCurrentSchema(Connection connection) throws SQLException {
+        Objects.requireNonNull(connection, "connection");
+        return new SchemaMetadata(connection, currentSchemaName(connection));
+    }
+
+    /**
+     * Resolves metadata for the connection's current schema (or current catalog where schemas are catalogs) using the product's {@link DdlSyntax}.
+     *
+     * @param connection the open JDBC connection
+     * @param ddl the database product's DDL syntax controlling literal escaping rules
+     * @return metadata handle bound to the connection's current schema or catalog
+     * @throws SQLException if reading JDBC metadata fails or the connection has no current schema
+     * @throws IllegalArgumentException if the reported current schema is not a valid unquoted SQL identifier
+     * @throws NullPointerException if {@code connection} or {@code ddl} is {@code null}
+     */
+    public static SchemaMetadata forCurrentSchema(Connection connection, DdlSyntax ddl) throws SQLException {
+        Objects.requireNonNull(connection, "connection");
+        Objects.requireNonNull(ddl, "ddl");
+        return new SchemaMetadata(connection, currentSchemaName(connection), ddl);
+    }
+
+    private static String currentSchemaName(Connection connection) throws SQLException {
         DatabaseMetaData meta = connection.getMetaData();
         String current = meta.supportsSchemasInTableDefinitions() ? connection.getSchema() : connection.getCatalog();
         if (current == null || current.isBlank()) {
@@ -109,11 +217,11 @@ public final class SchemaMetadata {
             throw new SQLException("The connection has no current schema.");
         }
         checkIdentifier(current, "schema");
-        return new SchemaMetadata(connection, current);
+        return current;
     }
 
     /** The resolved schema name in the product's stored identifier case. */
-    String resolvedSchema() {
+    @Untainted String resolvedSchema() {
         return resolvedName;
     }
 
@@ -124,125 +232,163 @@ public final class SchemaMetadata {
     }
 
     private static void checkSafeTypeName(@Nullable String value) {
-        if (value == null || value.isBlank()) {
-            throw new IllegalArgumentException("Invalid SQL type name in database metadata: " + value);
+        if (value == null || value.isBlank() || containsIsoControl(value)) {
+            throw new IllegalArgumentException("Invalid SQL type name in database metadata.");
         }
-        String text = value.strip();
-        if (containsIsoControl(text)) {
-            throw new IllegalArgumentException("Invalid SQL type name in database metadata: " + value);
+        String text = value.strip().replaceAll("\\s+", " ");
+        // Strip optional trailing array suffixes ("[]", "[][]").
+        while (text.endsWith("[]")) {
+            text = text.substring(0, text.length() - 2).strip();
         }
-        int length = text.length();
-        int i = 0;
-        boolean seenWord = false;
-        boolean seenArrayBracket = false;
-        while (i < length) {
-            char c = text.charAt(i);
-            if (c == ' ') {
-                i++;
+        if (text.isEmpty()) {
+            throw new IllegalArgumentException("Invalid SQL type name in database metadata.");
+        }
+        // INTERVAL <unit>[(p)] [TO <unit>[(s)]]
+        Matcher interval = SAFE_INTERVAL_TYPE.matcher(text);
+        if (interval.matches()) {
+            String firstUnit = interval.group(1).toUpperCase(Locale.ROOT);
+            String secondUnit = interval.group(2);
+            if (ALLOWED_INTERVAL_UNITS.contains(firstUnit)
+                    && (secondUnit == null || ALLOWED_INTERVAL_UNITS.contains(secondUnit.toUpperCase(Locale.ROOT)))) {
+                return;
+            }
+            throw new IllegalArgumentException("Invalid SQL type name in database metadata.");
+        }
+        // MySQL/MariaDB ENUM('a','b') / SET('x','y')
+        Matcher enumSet = SAFE_ENUM_SET_TYPE.matcher(text);
+        if (enumSet.matches()) {
+            validateEnumLiteralList(enumSet.group(2));
+            return;
+        }
+        // Parse: <base type words> [ ( <allowed length/precision args> ) ] [ <allowed trailing modifier> ]
+        int openParen = text.indexOf('(');
+        String basePart;
+        String suffixPart;
+        if (openParen >= 0) {
+            int closeParen = text.indexOf(')', openParen + 1);
+            if (closeParen < 0 || text.indexOf('(', openParen + 1) >= 0) {
+                throw new IllegalArgumentException("Invalid SQL type name in database metadata.");
+            }
+            basePart = text.substring(0, openParen).strip();
+            String argsPart = text.substring(openParen + 1, closeParen).strip();
+            suffixPart = text.substring(closeParen + 1).strip();
+            validateTypeArguments(argsPart, suffixPart);
+        } else {
+            String[] split = extractBaseAndModifier(text);
+            basePart = split[0];
+            suffixPart = split[1];
+        }
+        if (!isAllowedBaseType(basePart) || !isAllowedTypeModifier(suffixPart)) {
+            throw new IllegalArgumentException("Invalid SQL type name in database metadata.");
+        }
+    }
+
+    private static boolean isAllowedBaseType(String basePart) {
+        String upper = basePart.toUpperCase(Locale.ROOT);
+        if (ALLOWED_BASE_TYPE_NAMES.contains(upper)) {
+            return true;
+        }
+        // PostgreSQL internal array aliases such as "_text", "_int4", "_varchar".
+        return upper.length() > 1 && upper.charAt(0) == '_' && ALLOWED_BASE_TYPE_NAMES.contains(upper.substring(1));
+    }
+
+    private static String[] extractBaseAndModifier(String text) {
+        String upper = text.toUpperCase(Locale.ROOT);
+        for (String modifier : List.of(
+                " WITH LOCAL TIME ZONE", " WITHOUT TIME ZONE", " WITH TIME ZONE",
+                " FOR BIT DATA", " FOR SBCS DATA", " FOR MIXED DATA",
+                " UNSIGNED ZEROFILL", " UNSIGNED", " SIGNED", " ZEROFILL", " IDENTITY")) {
+            if (upper.endsWith(modifier)) {
+                return new String[] {text.substring(0, text.length() - modifier.length()).strip(), modifier.strip()};
+            }
+        }
+        return new String[] {text, ""};
+    }
+
+    private static boolean isAllowedTypeModifier(String modifier) {
+        if (modifier.isEmpty()) {
+            return true;
+        }
+        return switch (modifier.toUpperCase(Locale.ROOT)) {
+            case "UNSIGNED", "SIGNED", "ZEROFILL", "UNSIGNED ZEROFILL",
+                    "WITH TIME ZONE", "WITHOUT TIME ZONE", "WITH LOCAL TIME ZONE",
+                    "FOR BIT DATA", "FOR SBCS DATA", "FOR MIXED DATA", "IDENTITY" -> true;
+            default -> false;
+        };
+    }
+
+    private static void validateTypeArguments(String argsPart, String suffixPart) {
+        if (argsPart.isEmpty()) {
+            // Only Db2 placeholder metadata like "VARCHAR () FOR BIT DATA" / "CHAR () FOR BIT DATA" uses empty parens.
+            if (!"FOR BIT DATA".equalsIgnoreCase(suffixPart)
+                    && !"FOR SBCS DATA".equalsIgnoreCase(suffixPart)
+                    && !"FOR MIXED DATA".equalsIgnoreCase(suffixPart)) {
+                throw new IllegalArgumentException("Invalid SQL type name in database metadata.");
+            }
+            return;
+        }
+        String[] parts = argsPart.split(",", -1);
+        if (parts.length > 2) {
+            throw new IllegalArgumentException("Invalid SQL type name in database metadata.");
+        }
+        for (int i = 0; i < parts.length; i++) {
+            String atom = parts[i].strip();
+            if (atom.isEmpty()) {
+                throw new IllegalArgumentException("Invalid SQL type name in database metadata.");
+            }
+            if (i == 0 && "MAX".equalsIgnoreCase(atom) && parts.length == 1) {
+                return;
+            }
+            if (SAFE_TYPE_PRECISION.matcher(atom).matches()) {
                 continue;
             }
-            if (isTypeWordStart(c)) {
-                if (seenArrayBracket) {
-                    throw new IllegalArgumentException("Invalid SQL type name in database metadata: " + value);
+            if (i == 0 && parts.length == 1) {
+                Matcher withUnit = SAFE_TYPE_LENGTH_UNIT.matcher(atom);
+                if (withUnit.matches() && ALLOWED_LENGTH_UNITS.contains(withUnit.group(1).toUpperCase(Locale.ROOT))) {
+                    return;
                 }
-                int start = i++;
-                while (i < length && isTypeWordPart(text.charAt(i))) {
-                    i++;
-                }
-                String word = text.substring(start, i);
-                if (FORBIDDEN_TYPE_KEYWORDS.contains(word.toUpperCase(Locale.ROOT))) {
-                    throw new IllegalArgumentException("Invalid SQL type name in database metadata: " + value);
-                }
-                seenWord = true;
-            } else if (c == '(') {
-                if (!seenWord || seenArrayBracket) {
-                    throw new IllegalArgumentException("Invalid SQL type name in database metadata: " + value);
-                }
-                i = parseTypeArguments(text, i, value);
-            } else if (c == '[') {
-                if (!seenWord || i + 1 >= length || text.charAt(i + 1) != ']') {
-                    throw new IllegalArgumentException("Invalid SQL type name in database metadata: " + value);
-                }
-                seenArrayBracket = true;
-                i += 2;
-            } else {
-                throw new IllegalArgumentException("Invalid SQL type name in database metadata: " + value);
             }
-        }
-        if (!seenWord) {
-            throw new IllegalArgumentException("Invalid SQL type name in database metadata: " + value);
+            throw new IllegalArgumentException("Invalid SQL type name in database metadata.");
         }
     }
 
-    private static int parseTypeArguments(String text, int openParen, String original) {
-        int length = text.length();
-        int i = openParen + 1;
-        while (i < length && text.charAt(i) == ' ') {
-            i++;
+    private static void validateEnumLiteralList(String body) {
+        if (body.isBlank()) {
+            throw new IllegalArgumentException("Invalid SQL type name in database metadata.");
         }
-        if (i < length && text.charAt(i) == ')') {
-            return i + 1;
-        }
-        while (i < length) {
-            while (i < length && text.charAt(i) == ' ') {
+        int i = 0;
+        int len = body.length();
+        boolean expectLiteral = true;
+        while (i < len) {
+            while (i < len && body.charAt(i) == ' ') {
                 i++;
             }
-            if (i >= length) {
-                throw new IllegalArgumentException("Invalid SQL type name in database metadata: " + original);
-            }
-            if (text.charAt(i) == '\'') {
-                i = consumeAnsiLiteral(text, i, original);
-            } else {
-                int start = i;
-                while (i < length && text.charAt(i) != ',' && text.charAt(i) != ')') {
-                    char ch = text.charAt(i);
-                    if (ch == '(' || ch == '\'' || ch == '\\' || ch == ';' || ch == '#') {
-                        throw new IllegalArgumentException("Invalid SQL type name in database metadata: " + original);
-                    }
-                    i++;
+            if (expectLiteral) {
+                if (i >= len || body.charAt(i) != '\'') {
+                    throw new IllegalArgumentException("Invalid SQL type name in database metadata.");
                 }
-                String atom = text.substring(start, i).strip();
-                if (!SAFE_TYPE_ARG_ATOM.matcher(atom).matches()) {
-                    throw new IllegalArgumentException("Invalid SQL type name in database metadata: " + original);
+                i = consumeAnsiLiteral(body, i);
+                expectLiteral = false;
+            } else if (i < len) {
+                if (body.charAt(i) != ',') {
+                    throw new IllegalArgumentException("Invalid SQL type name in database metadata.");
                 }
-                for (String token : atom.split("\\s+")) {
-                    if (FORBIDDEN_TYPE_KEYWORDS.contains(token.toUpperCase(Locale.ROOT))) {
-                        throw new IllegalArgumentException("Invalid SQL type name in database metadata: " + original);
-                    }
-                }
-            }
-            while (i < length && text.charAt(i) == ' ') {
                 i++;
-            }
-            if (i >= length) {
-                throw new IllegalArgumentException("Invalid SQL type name in database metadata: " + original);
-            }
-            char next = text.charAt(i);
-            if (next == ')') {
-                return i + 1;
-            }
-            if (next == ',') {
-                i++;
-                while (i < length && text.charAt(i) == ' ') {
-                    i++;
-                }
-                if (i >= length || text.charAt(i) == ')') {
-                    throw new IllegalArgumentException("Invalid SQL type name in database metadata: " + original);
-                }
-            } else {
-                throw new IllegalArgumentException("Invalid SQL type name in database metadata: " + original);
+                expectLiteral = true;
             }
         }
-        throw new IllegalArgumentException("Invalid SQL type name in database metadata: " + original);
+        if (expectLiteral) {
+            throw new IllegalArgumentException("Invalid SQL type name in database metadata.");
+        }
     }
 
-    private static int consumeAnsiLiteral(String text, int quoteStart, String original) {
+    private static int consumeAnsiLiteral(String text, int quoteStart) {
         int i = quoteStart + 1;
         int length = text.length();
         while (i < length) {
             char ch = text.charAt(i);
             if (ch == '\\') {
-                throw new IllegalArgumentException("Invalid SQL type name in database metadata: " + original);
+                throw new IllegalArgumentException("Invalid SQL type name in database metadata.");
             }
             if (ch == '\'') {
                 if (i + 1 < length && text.charAt(i + 1) == '\'') {
@@ -253,15 +399,7 @@ public final class SchemaMetadata {
             }
             i++;
         }
-        throw new IllegalArgumentException("Invalid SQL type name in database metadata: " + original);
-    }
-
-    private static boolean isTypeWordStart(char c) {
-        return (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || c == '_';
-    }
-
-    private static boolean isTypeWordPart(char c) {
-        return isTypeWordStart(c) || (c >= '0' && c <= '9');
+        throw new IllegalArgumentException("Invalid SQL type name in database metadata.");
     }
 
     private static boolean containsIsoControl(String text) {
@@ -441,18 +579,21 @@ public final class SchemaMetadata {
         }
         if (text.length() >= 2 && text.charAt(1) == '\'') {
             char prefix = Character.toUpperCase(text.charAt(0));
-            return prefix == 'N' || prefix == 'E' || prefix == 'X' || prefix == 'B';
+            return prefix == 'N' || prefix == 'X' || prefix == 'B';
         }
         return false;
     }
 
     private static String parseLiteralWithOptionalCast(String inner, int quoteStart, String original, boolean backslashEscapes) {
+        char prefix = quoteStart == 1 ? Character.toUpperCase(inner.charAt(0)) : '\0';
+        boolean hexOrBit = prefix == 'X' || prefix == 'B';
+        boolean allowBackslash = !hexOrBit && backslashEscapes;
         StringBuilder normalized = new StringBuilder(inner.length());
         normalized.append(inner, 0, quoteStart + 1);
         int closing = -1;
         for (int i = quoteStart + 1; i < inner.length(); i++) {
             char c = inner.charAt(i);
-            if (backslashEscapes && c == '\\') {
+            if (allowBackslash && c == '\\') {
                 if (i + 1 >= inner.length()) {
                     throw new IllegalArgumentException("Unterminated string literal in column default expression: " + original);
                 }
@@ -464,7 +605,7 @@ public final class SchemaMetadata {
                 }
                 i++;
             } else if (c == '\'') {
-                if (i + 1 < inner.length() && inner.charAt(i + 1) == '\'') {
+                if (!hexOrBit && i + 1 < inner.length() && inner.charAt(i + 1) == '\'') {
                     normalized.append("''");
                     i++;
                 } else {
@@ -473,6 +614,12 @@ public final class SchemaMetadata {
                     break;
                 }
             } else {
+                if (prefix == 'X' && Character.digit(c, 16) < 0) {
+                    throw new IllegalArgumentException("Invalid hex literal in column default expression.");
+                }
+                if (prefix == 'B' && c != '0' && c != '1') {
+                    throw new IllegalArgumentException("Invalid bit literal in column default expression.");
+                }
                 normalized.append(c);
             }
         }
@@ -521,6 +668,33 @@ public final class SchemaMetadata {
         try (ResultSet rows = metadata.getTables(catalog, schemaPattern(), pattern(stored), tableTypes())) {
             return namesOf(rows, "TABLE_NAME").contains(stored);
         }
+    }
+
+    /**
+     * Whether an index of the given unquoted name exists on the specified table in this schema.
+     *
+     * @param table the unquoted table name
+     * @param index the unquoted index name
+     * @return {@code true} if the named index exists on {@code table} in this schema
+     * @throws SQLException if reading JDBC metadata fails
+     * @throws IllegalArgumentException if {@code table} or {@code index} is not a valid unquoted SQL identifier
+     */
+    public boolean hasIndex(String table, String index) throws SQLException {
+        checkIdentifier(table, "table");
+        checkIdentifier(index, "index");
+        String storedTable = storedName(table);
+        String storedIndex = storedName(index);
+        try (ResultSet rows = metadata.getIndexInfo(catalog, schema, storedTable, false, true)) {
+            while (rows.next()) {
+                String indexName = rows.getString("INDEX_NAME");
+                if (rows.getShort("TYPE") != DatabaseMetaData.tableIndexStatistic
+                        && indexName != null
+                        && storedIndex.equals(storedName(indexName))) {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
     /**
@@ -649,11 +823,18 @@ public final class SchemaMetadata {
     }
 
     /**
-     * The statements that make the primary key and the indexes of a table again, for a table of the name {@code qualified}; a key or an index that holds one of the {@code dropped}
-     * columns is left out, as the column goes.
+     * The statements that make the primary key and the indexes of a table again, for a table in {@code schemaName} (or unqualified when {@code null}); a key or an index that holds one
+     * of the {@code dropped} columns is left out, as the column goes.
      */
-    List<@Untainted String> indexStatements(String table, @Untainted String qualified, List<@Untainted String> dropped) throws SQLException {
-        String stored = storedName(table);
+    List<@Untainted String> indexStatements(String table, @Nullable @Untainted String schemaName, DdlSyntax ddl, List<@Untainted String> dropped) throws SQLException {
+        Objects.requireNonNull(ddl, "ddl");
+        Objects.requireNonNull(dropped, "dropped");
+        checkIdentifier(table, "table");
+        if (schemaName != null) {
+            checkIdentifier(schemaName, "schema");
+        }
+        @Untainted String stored = storedName(table);
+        @Untainted String qualified = schemaName != null ? schemaName + "." + stored : stored;
         List<@Untainted String> statements = new ArrayList<>();
         Map<Short, String> key = new TreeMap<>();
         String keyName = null;
@@ -664,12 +845,22 @@ public final class SchemaMetadata {
                     continue;
                 }
                 checkIdentifier(columnName, "column");
-                key.put(rows.getShort("KEY_SEQ"), columnName);
+                short keySeq = rows.getShort("KEY_SEQ");
+                if (keySeq <= 0 || key.containsKey(keySeq)) {
+                    throw new IllegalArgumentException("Invalid primary key column sequence in database metadata.");
+                }
+                key.put(keySeq, columnName);
                 String pkName = rows.getString("PK_NAME");
                 if (pkName != null) {
                     checkIdentifier(pkName, "primary key");
                 }
                 keyName = pkName;
+            }
+        }
+        short expectedSeq = 1;
+        for (short seq : key.keySet()) {
+            if (seq != expectedSeq++) {
+                throw new IllegalArgumentException("Non-contiguous primary key column sequence in database metadata.");
             }
         }
         if (!key.isEmpty() && key.values().stream().noneMatch(dropped::contains)) {
@@ -680,30 +871,75 @@ public final class SchemaMetadata {
         Map<String, Boolean> unique = new LinkedHashMap<>();
         try (ResultSet rows = metadata.getIndexInfo(catalog, schema, stored, false, true)) {
             while (rows.next()) {
+                boolean nonUnique = rows.getBoolean("NON_UNIQUE");
                 String index = rows.getString("INDEX_NAME");
+                short type = rows.getShort("TYPE");
+                short ordinal = rows.getShort("ORDINAL_POSITION");
                 String columnName = rows.getString("COLUMN_NAME");
-                if (index == null || columnName == null || rows.getShort("TYPE") == DatabaseMetaData.tableIndexStatistic) {
+                String ascOrDesc = rows.getString("ASC_OR_DESC");
+                String filter = rows.getString("FILTER_CONDITION");
+                if (type == DatabaseMetaData.tableIndexStatistic) {
                     continue;
+                }
+                if (filter != null && !filter.isBlank()) {
+                    throw new IllegalArgumentException("Filtered indexes are not supported during table rebuild.");
+                }
+                if (index == null) {
+                    continue;
+                }
+                if (columnName == null) {
+                    throw new IllegalArgumentException("Expression or non-column index entries are not supported during table rebuild.");
                 }
                 checkIdentifier(index, "index");
                 checkIdentifier(columnName, "column");
-                String direction = "D".equals(rows.getString("ASC_OR_DESC")) ? "D" : "A";
-                indexes.computeIfAbsent(index, _ -> new TreeMap<>())
-                        .put(rows.getShort("ORDINAL_POSITION"), new String[] {columnName, direction});
-                unique.put(index, !rows.getBoolean("NON_UNIQUE"));
+                if (ordinal <= 0) {
+                    throw new IllegalArgumentException("Invalid index column ordinal position in database metadata.");
+                }
+                String direction;
+                if (ascOrDesc == null || "A".equals(ascOrDesc)) {
+                    direction = "A";
+                } else if ("D".equals(ascOrDesc)) {
+                    direction = "D";
+                } else {
+                    throw new IllegalArgumentException("Unsupported index sort direction in database metadata.");
+                }
+                Map<Short, String[]> indexParts = indexes.computeIfAbsent(index, _ -> new TreeMap<>());
+                if (indexParts.containsKey(ordinal)) {
+                    throw new IllegalArgumentException("Duplicate index column ordinal position in database metadata.");
+                }
+                indexParts.put(ordinal, new String[] {columnName, direction});
+                boolean isUniqueRow = !nonUnique;
+                Boolean previousUnique = unique.putIfAbsent(index, isUniqueRow);
+                if (previousUnique != null && previousUnique != isUniqueRow) {
+                    throw new IllegalArgumentException("Conflicting uniqueness metadata for index.");
+                }
             }
         }
-        String schemaPrefix = qualified.substring(0, qualified.indexOf('.') + 1);
-        indexes.forEach((index, parts) -> {
-            List<String> names = parts.values().stream().map(part -> part[0]).toList();
-            // The index that stands behind the primary key is made by the key itself.
-            boolean behindKey = unique.get(index) && names.equals(List.copyOf(key.values()));
-            if (behindKey || names.stream().anyMatch(dropped::contains)) {
-                return;
+        List<String> keyColumns = List.copyOf(key.values());
+        for (Map.Entry<String, Map<Short, String[]>> entry : indexes.entrySet()) {
+            String index = entry.getKey();
+            Map<Short, String[]> parts = entry.getValue();
+            short expectedOrdinal = 1;
+            for (short ord : parts.keySet()) {
+                if (ord != expectedOrdinal++) {
+                    throw new IllegalArgumentException("Non-contiguous index column ordinal position in database metadata.");
+                }
             }
-            String listed = String.join(", ", parts.values().stream().map(part -> "D".equals(part[1]) ? part[0] + " DESC" : part[0]).toList());
-            statements.add("CREATE " + (unique.get(index) ? "UNIQUE " : "") + "INDEX " + schemaPrefix + index + " ON " + qualified + " (" + listed + ")");
-        });
+            List<String> names = parts.values().stream().map(part -> part[0]).toList();
+            boolean isUnique = Boolean.TRUE.equals(unique.get(index));
+            // The index that stands behind the primary key is made by the key itself.
+            boolean behindKey = isUnique && names.equals(keyColumns);
+            if (behindKey || names.stream().anyMatch(dropped::contains)) {
+                continue;
+            }
+            List<DdlSyntax.IndexColumn> idxColumns = new ArrayList<>(parts.size());
+            for (String[] part : parts.values()) {
+                DdlSyntax.SortDirection dir = "D".equals(part[1]) ? DdlSyntax.SortDirection.DESC : DdlSyntax.SortDirection.ASC;
+                idxColumns.add(new DdlSyntax.IndexColumn(part[0], dir));
+            }
+            DdlSyntax.IndexDefinition definition = new DdlSyntax.IndexDefinition(schemaName, stored, index, idxColumns, isUnique);
+            statements.add(ddl.createIndex(definition));
+        }
         return statements;
     }
 
@@ -720,11 +956,15 @@ public final class SchemaMetadata {
             case Types.BINARY -> binaryType(name, size, "BINARY", false);
             case Types.VARBINARY -> binaryType(name, size, "VARBINARY", true);
             case Types.DECIMAL, Types.NUMERIC -> {
+                int digits = rows.getInt("DECIMAL_DIGITS");
                 if (name != null) {
                     checkSafeTypeName(name);
-                    yield name + '(' + size + ", " + rows.getInt("DECIMAL_DIGITS") + ')';
+                    String[] split = extractBaseAndModifier(name.strip().replaceAll("\\s+", " "));
+                    yield split[1].isEmpty()
+                            ? split[0] + '(' + size + ", " + digits + ')'
+                            : split[0] + '(' + size + ", " + digits + ") " + split[1];
                 }
-                yield "DECIMAL(" + size + ", " + rows.getInt("DECIMAL_DIGITS") + ')';
+                yield "DECIMAL(" + size + ", " + digits + ')';
             }
             case Types.TIMESTAMP -> types.timestampType();
             case Types.BOOLEAN -> types.booleanType();
@@ -793,6 +1033,9 @@ public final class SchemaMetadata {
 
     /** The name as a search pattern that finds this name alone: {@code _} and {@code %} stand for other characters in a pattern. */
     private String pattern(String name) throws SQLException {
+        if (literalBackslashInPatterns) {
+            return name;
+        }
         return pattern(metadata, name);
     }
 

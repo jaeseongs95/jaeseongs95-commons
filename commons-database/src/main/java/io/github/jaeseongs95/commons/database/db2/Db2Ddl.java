@@ -6,6 +6,7 @@ package io.github.jaeseongs95.commons.database.db2;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.StringJoiner;
@@ -15,6 +16,7 @@ import java.util.regex.Pattern;
 import org.checkerframework.checker.tainting.qual.Untainted;
 
 import io.github.jaeseongs95.commons.database.syntax.DdlSyntax;
+import io.github.jaeseongs95.commons.database.syntax.SqlFragmentSink;
 
 /**
  * Db2's DDL (Linux, UNIX and Windows). Several columns are added by repeating {@code ADD COLUMN} with no comma. DDL is part of the unit of work. There is no
@@ -158,6 +160,42 @@ public final class Db2Ddl implements DdlSyntax {
     @Override
     public @Untainted String schemaExistsQuery(@Untainted String schema) {
         return "SELECT 1 FROM SYSCAT.SCHEMATA WHERE SCHEMANAME = UPPER('" + schema + "')";
+    }
+
+    @Override
+    public @Untainted String position(@Untainted String sought, @Untainted String within) {
+        return "POSITION(" + sought + " IN " + within + " USING CODEUNITS32)";
+    }
+
+    @Override
+    public void emitPosition(SqlFragmentSink sink, Runnable emitSought, Runnable emitWithin) {
+        Objects.requireNonNull(sink, "sink");
+        Objects.requireNonNull(emitSought, "emitSought");
+        Objects.requireNonNull(emitWithin, "emitWithin");
+        sink.text("POSITION(");
+        emitSought.run();
+        sink.text(" IN ");
+        emitWithin.run();
+        sink.text(" USING CODEUNITS32)");
+    }
+
+    @Override
+    public @Untainted String substring(@Untainted String expression, @Untainted String from, @Untainted String length) {
+        return "SUBSTRING(" + expression + ", " + from + ", " + length + ", CODEUNITS32)";
+    }
+
+    @Override
+    public void emitSubstring(SqlFragmentSink sink, Runnable emitExpr, Runnable emitFrom, Runnable emitLength) {
+        DdlSyntax.emitSubstringCall(sink, "SUBSTRING", emitExpr, emitFrom, emitLength, ", CODEUNITS32)");
+    }
+
+    @Override
+    public void emitOctetLength(SqlFragmentSink sink, Runnable emitExpr) {
+        Objects.requireNonNull(sink, "sink");
+        Objects.requireNonNull(emitExpr, "emitExpr");
+        sink.text("OCTET_LENGTH(CAST(");
+        emitExpr.run();
+        sink.text(" AS VARCHAR(32672)))");
     }
 
     /**

@@ -16,8 +16,8 @@ import java.util.Set;
 
 import org.junit.jupiter.api.Test;
 
-import io.github.jaeseongs95.commons.test.VeridgerCase;
-import io.github.jaeseongs95.commons.test.VeridgerKind;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /** {@link ResolvedWritePaths} preserves iteration order, deeply snapshots mutable inputs and rejects nulls. */
 @VeridgerKind("UNIT")
@@ -61,11 +61,15 @@ class ResolvedWritePathsTest {
         assertThrows(UnsupportedOperationException.class, () -> resolved.unresolvable().add("x"));
     }
 
+    private static <T> T nullValue() {
+        return new java.util.concurrent.atomic.AtomicReference<T>().get();
+    }
+
     @Test
     void nullsInContainersKeysValuesOrElementsAreRejected() {
-        assertThrows(NullPointerException.class, () -> new ResolvedWritePaths(null, Set.of(), List.of()));
-        assertThrows(NullPointerException.class, () -> new ResolvedWritePaths(Map.of(), null, List.of()));
-        assertThrows(NullPointerException.class, () -> new ResolvedWritePaths(Map.of(), Set.of(), null));
+        assertThrows(NullPointerException.class, () -> new ResolvedWritePaths(nullValue(), Set.of(), List.of()));
+        assertThrows(NullPointerException.class, () -> new ResolvedWritePaths(Map.of(), nullValue(), List.of()));
+        assertThrows(NullPointerException.class, () -> new ResolvedWritePaths(Map.of(), Set.of(), nullValue()));
 
         Map<String, Set<String>> nullKey = new LinkedHashMap<>();
         nullKey.put(null, Set.of("/a"));

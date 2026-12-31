@@ -5,6 +5,7 @@ package io.github.jaeseongs95.commons.database.oracle;
 
 import java.util.Optional;
 
+import org.checkerframework.checker.tainting.qual.Untainted;
 import org.springframework.data.jdbc.core.dialect.JdbcOracleDialect;
 import org.springframework.data.relational.core.dialect.LimitClause;
 
@@ -31,6 +32,24 @@ public class OracleDialect extends JdbcOracleDialect implements SqlDialect {
     @Override
     public LimitClause limit() {
         return new RowLimitClause(this, super.limit().getClausePosition());
+    }
+
+    @Override
+    public @Untainted String castBigintType() {
+        return "NUMBER(19)";
+    }
+
+    @Override
+    public @Untainted String castVarcharType(int length) {
+        if (length < 1) {
+            throw new IllegalArgumentException("length must be at least 1.");
+        }
+        return "VARCHAR2(" + length + " CHAR)";
+    }
+
+    @Override
+    public Optional<@Untainted String> dummyFromTable() {
+        return Optional.of("DUAL");
     }
 
     @Override

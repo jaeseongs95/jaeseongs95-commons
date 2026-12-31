@@ -5,20 +5,22 @@ package io.github.jaeseongs95.commons.server;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.fail;
 
 import java.net.Authenticator;
 import java.net.CookieHandler;
 import java.net.ProxySelector;
 import java.net.URI;
 import java.net.http.HttpClient;
+import java.net.http.HttpHeaders;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.net.http.WebSocket;
 import java.time.Duration;
+import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executor;
@@ -27,13 +29,14 @@ import java.util.concurrent.atomic.AtomicReference;
 
 import javax.net.ssl.SSLContext;
 import javax.net.ssl.SSLParameters;
+import javax.net.ssl.SSLSession;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.http.client.HttpRedirects;
 import org.springframework.web.client.RestClient;
 
-import io.github.jaeseongs95.commons.test.VeridgerCase;
-import io.github.jaeseongs95.commons.test.VeridgerKind;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 @VeridgerKind("SEC")
 class HeaderTimeoutHttpClientTest {
@@ -96,29 +99,83 @@ class HeaderTimeoutHttpClientTest {
             return Optional.empty();
         }
 
+        private static <T> HttpResponse<T> stubResponse(HttpRequest request) {
+            return new HttpResponse<>() {
+                @Override
+                public int statusCode() {
+                    return 200;
+                }
+
+                @Override
+                public HttpRequest request() {
+                    return request;
+                }
+
+                @Override
+                public Optional<HttpResponse<T>> previousResponse() {
+                    return Optional.empty();
+                }
+
+                @Override
+                public HttpHeaders headers() {
+                    return HttpHeaders.of(Map.of(), (_, _) -> true);
+                }
+
+                @Override
+                public T body() {
+                    return nullValue();
+                }
+
+                @Override
+                public Optional<SSLSession> sslSession() {
+                    return Optional.empty();
+                }
+
+                @Override
+                public URI uri() {
+                    return request.uri();
+                }
+
+                @Override
+                public Version version() {
+                    return Version.HTTP_2;
+                }
+            };
+        }
+
         @Override
         public <T> HttpResponse<T> send(HttpRequest request, HttpResponse.BodyHandler<T> responseBodyHandler) {
             lastRequest.set(request);
-            return null;
+            return stubResponse(request);
         }
 
         @Override
         public <T> CompletableFuture<HttpResponse<T>> sendAsync(HttpRequest request, HttpResponse.BodyHandler<T> responseBodyHandler) {
             lastRequest.set(request);
-            return CompletableFuture.completedFuture(null);
+            return CompletableFuture.completedFuture(stubResponse(request));
         }
 
         @Override
         public <T> CompletableFuture<HttpResponse<T>> sendAsync(HttpRequest request, HttpResponse.BodyHandler<T> responseBodyHandler,
                 HttpResponse.PushPromiseHandler<T> pushPromiseHandler) {
             lastRequest.set(request);
-            return CompletableFuture.completedFuture(null);
+            return CompletableFuture.completedFuture(stubResponse(request));
         }
+
+        private final WebSocket.Builder webSocketBuilder = (WebSocket.Builder) java.lang.reflect.Proxy.newProxyInstance(
+                WebSocket.Builder.class.getClassLoader(),
+                new Class<?>[] {WebSocket.Builder.class},
+                (proxy, method, methodArgs) -> switch (method.getName()) {
+                    case "equals" -> methodArgs != null && methodArgs.length == 1 && proxy == methodArgs[0];
+                    case "hashCode" -> System.identityHashCode(proxy);
+                    case "toString" -> "stub-ws-builder";
+                    default -> throw new UnsupportedOperationException(method.getName());
+                });
 
         @Override
         public WebSocket.Builder newWebSocketBuilder() {
             webSocketRequested.set(true);
-            return null;
+            return webSocketBuilder;
         }
 
         @Override
@@ -150,20 +207,40 @@ class HeaderTimeoutHttpClientTest {
         }
     }
 
+    private static <T> T nullValue() {
+        return new AtomicReference<T>().get();
+    }
+
     @Test
     void validatesNullAndNonPositiveArguments() {
         Duration ok = Duration.ofSeconds(1);
-        StubHttpClient stub = new StubHttpClient();
+        try (StubHttpClient stub = new StubHttpClient()) {
+            assertThrows(NullPointerException.class, () -> {
+                try (HeaderTimeoutHttpClient client = new HeaderTimeoutHttpClient(nullValue(), ok)) {
+                    fail("expected NullPointerException, got " + client);
+                }
+            });
+            assertThrows(NullPointerException.class, () -> {
+                try (HeaderTimeoutHttpClient client = new HeaderTimeoutHttpClient(stub, nullValue())) {
+                    fail("expected NullPointerException, got " + client);
+                }
+            });
+            assertThrows(IllegalArgumentException.class, () -> {
+                try (HeaderTimeoutHttpClient client = new HeaderTimeoutHttpClient(stub, Duration.ZERO)) {
+                    fail("expected IllegalArgumentException, got " + client);
+                }
+            });
+            assertThrows(IllegalArgumentException.class, () -> {
+                try (HeaderTimeoutHttpClient client = new HeaderTimeoutHttpClient(stub, Duration.ofMillis(-1))) {
+                    fail("expected IllegalArgumentException, got " + client);
+                }
+            });
+        }
 
-        assertThrows(NullPointerException.class, () -> new HeaderTimeoutHttpClient(null, ok));
-        assertThrows(NullPointerException.class, () -> new HeaderTimeoutHttpClient(stub, null));
-        assertThrows(IllegalArgumentException.class, () -> new HeaderTimeoutHttpClient(stub, Duration.ZERO));
-        assertThrows(IllegalArgumentException.class, () -> new HeaderTimeoutHttpClient(stub, Duration.ofMillis(-1)));
-
-        assertThrows(NullPointerException.class, () -> HeaderTimeoutHttpClient.restClient(null, HttpRedirects.DONT_FOLLOW, ok, ok));
-        assertThrows(NullPointerException.class, () -> HeaderTimeoutHttpClient.restClient(RestClient.builder(), null, ok, ok));
-        assertThrows(NullPointerException.class, () -> HeaderTimeoutHttpClient.restClient(RestClient.builder(), HttpRedirects.DONT_FOLLOW, null, ok));
-        assertThrows(NullPointerException.class, () -> HeaderTimeoutHttpClient.restClient(RestClient.builder(), HttpRedirects.DONT_FOLLOW, ok, null));
+        assertThrows(NullPointerException.class, () -> HeaderTimeoutHttpClient.restClient(nullValue(), HttpRedirects.DONT_FOLLOW, ok, ok));
+        assertThrows(NullPointerException.class, () -> HeaderTimeoutHttpClient.restClient(RestClient.builder(), nullValue(), ok, ok));
+        assertThrows(NullPointerException.class, () -> HeaderTimeoutHttpClient.restClient(RestClient.builder(), HttpRedirects.DONT_FOLLOW, nullValue(), ok));
+        assertThrows(NullPointerException.class, () -> HeaderTimeoutHttpClient.restClient(RestClient.builder(), HttpRedirects.DONT_FOLLOW, ok, nullValue()));
         assertThrows(IllegalArgumentException.class, () -> HeaderTimeoutHttpClient.restClient(RestClient.builder(), HttpRedirects.DONT_FOLLOW, Duration.ZERO, ok));
         assertThrows(IllegalArgumentException.class, () -> HeaderTimeoutHttpClient.restClient(RestClient.builder(), HttpRedirects.DONT_FOLLOW, Duration.ofMillis(-1), ok));
         assertThrows(IllegalArgumentException.class, () -> HeaderTimeoutHttpClient.restClient(RestClient.builder(), HttpRedirects.DONT_FOLLOW, ok, Duration.ZERO));
@@ -173,48 +250,54 @@ class HeaderTimeoutHttpClientTest {
     @Test
     @VeridgerCase("CF-TC-SEC-0014")
     void stampsHeaderTimeoutAndDelegatesAllHttpClientMethods() throws Exception {
-        StubHttpClient stub = new StubHttpClient();
         Duration headerTimeout = Duration.ofSeconds(7);
-        HeaderTimeoutHttpClient client = new HeaderTimeoutHttpClient(stub, headerTimeout);
-        HttpRequest request = HttpRequest.newBuilder(URI.create("https://example.test/data")).header("X-Test", "1").build();
+        try (StubHttpClient stub = new StubHttpClient()) {
+            try (HeaderTimeoutHttpClient client = new HeaderTimeoutHttpClient(stub, headerTimeout)) {
+                HttpRequest request = HttpRequest.newBuilder(URI.create("https://example.test/data")).header("Accept-Language", "en").build();
 
-        assertNull(client.send(request, HttpResponse.BodyHandlers.discarding()));
-        assertEquals(Optional.of(headerTimeout), stub.lastRequest.get().timeout());
-        assertEquals(Optional.of("1"), stub.lastRequest.get().headers().firstValue("X-Test"));
+                HttpResponse<Void> syncResponse = client.send(request, HttpResponse.BodyHandlers.discarding());
+                assertEquals(200, syncResponse.statusCode());
+                assertSame(stub.lastRequest.get(), syncResponse.request());
+                assertEquals(Optional.of(headerTimeout), stub.lastRequest.get().timeout());
+                assertEquals(Optional.of("en"), stub.lastRequest.get().headers().firstValue("Accept-Language"));
 
-        stub.lastRequest.set(null);
-        assertNull(client.sendAsync(request, HttpResponse.BodyHandlers.discarding()).join());
-        assertEquals(Optional.of(headerTimeout), stub.lastRequest.get().timeout());
+                stub.lastRequest.set(null);
+                HttpResponse<Void> asyncResponse = client.sendAsync(request, HttpResponse.BodyHandlers.discarding()).join();
+                assertEquals(200, asyncResponse.statusCode());
+                assertSame(stub.lastRequest.get(), asyncResponse.request());
+                assertEquals(Optional.of(headerTimeout), stub.lastRequest.get().timeout());
 
-        stub.lastRequest.set(null);
-        assertNull(client.sendAsync(request, HttpResponse.BodyHandlers.discarding(), null).join());
-        assertEquals(Optional.of(headerTimeout), stub.lastRequest.get().timeout());
+                stub.lastRequest.set(null);
+                HttpResponse<Void> pushResponse = client.sendAsync(request, HttpResponse.BodyHandlers.discarding(), nullValue()).join();
+                assertEquals(200, pushResponse.statusCode());
+                assertSame(stub.lastRequest.get(), pushResponse.request());
+                assertEquals(Optional.of(headerTimeout), stub.lastRequest.get().timeout());
 
-        assertEquals(Optional.empty(), client.cookieHandler());
-        assertEquals(Optional.of(Duration.ofSeconds(3)), client.connectTimeout());
-        assertEquals(HttpClient.Redirect.NEVER, client.followRedirects());
-        assertEquals(Optional.empty(), client.proxy());
-        assertSame(stub.sslContext(), client.sslContext());
-        assertSame(stub.sslParameters, client.sslParameters());
-        assertEquals(Optional.empty(), client.authenticator());
-        assertEquals(HttpClient.Version.HTTP_2, client.version());
-        assertEquals(Optional.empty(), client.executor());
+                assertEquals(Optional.empty(), client.cookieHandler());
+                assertEquals(Optional.of(Duration.ofSeconds(3)), client.connectTimeout());
+                assertEquals(HttpClient.Redirect.NEVER, client.followRedirects());
+                assertEquals(Optional.empty(), client.proxy());
+                assertSame(stub.sslContext(), client.sslContext());
+                assertSame(stub.sslParameters, client.sslParameters());
+                assertEquals(Optional.empty(), client.authenticator());
+                assertEquals(HttpClient.Version.HTTP_2, client.version());
+                assertEquals(Optional.empty(), client.executor());
 
-        assertNull(client.newWebSocketBuilder());
-        assertTrue(stub.webSocketRequested.get());
+                assertSame(stub.webSocketBuilder, client.newWebSocketBuilder());
+                assertTrue(stub.webSocketRequested.get());
 
-        assertFalse(client.isTerminated());
-        client.shutdown();
-        assertTrue(stub.shutdownCalled.get());
-        assertFalse(client.awaitTermination(Duration.ofMillis(5)));
-        assertEquals(Duration.ofMillis(5), stub.awaitedDuration.get());
+                assertFalse(client.isTerminated());
+                client.shutdown();
+                assertTrue(stub.shutdownCalled.get());
+                assertFalse(client.awaitTermination(Duration.ofMillis(5)));
+                assertEquals(Duration.ofMillis(5), stub.awaitedDuration.get());
 
-        client.shutdownNow();
-        assertTrue(stub.shutdownNowCalled.get());
-        assertTrue(client.isTerminated());
-        assertTrue(client.awaitTermination(Duration.ofMillis(10)));
-
-        client.close();
-        assertTrue(stub.closeCalled.get());
+                client.shutdownNow();
+                assertTrue(stub.shutdownNowCalled.get());
+                assertTrue(client.isTerminated());
+                assertTrue(client.awaitTermination(Duration.ofMillis(10)));
+            }
+            assertTrue(stub.closeCalled.get());
+        }
     }
 }

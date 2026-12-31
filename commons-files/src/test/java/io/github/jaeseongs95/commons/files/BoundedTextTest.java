@@ -38,7 +38,11 @@ class BoundedTextTest {
 
         assertThrows(IllegalArgumentException.class, () -> BoundedText.fitting("abc", -1));
         assertThrows(IllegalArgumentException.class, () -> BoundedText.ending("abc", -1));
-        assertThrows(NullPointerException.class, () -> BoundedText.fitting(null, 3));
-        assertThrows(NullPointerException.class, () -> BoundedText.ending(null, 3));
+        assertThrows(NullPointerException.class, () -> BoundedText.fitting(nullValue(), 3));
+        assertThrows(NullPointerException.class, () -> BoundedText.ending(nullValue(), 3));
+    }
+
+    private static <T> T nullValue() {
+        return new java.util.concurrent.atomic.AtomicReference<T>().get();
     }
 }

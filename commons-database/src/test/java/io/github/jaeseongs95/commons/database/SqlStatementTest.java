@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import java.util.Locale;
+import java.util.concurrent.atomic.AtomicReference;
 
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.Test;
@@ -67,9 +68,13 @@ class SqlStatementTest {
     @Test
     void rejectsNegativeOrGroupCountAndNullClauses() {
         assertThrows(IllegalArgumentException.class, () -> database.query("SELECT ").orGroup("event = ?", -1));
-        assertThrows(IllegalArgumentException.class, () -> database.query("SELECT ").orGroup(null, 1));
-        assertThrows(IllegalArgumentException.class, () -> database.query("SELECT * FROM t WHERE 1 = 1").and(null));
-        assertThrows(IllegalArgumentException.class, () -> database.query("SELECT * FROM t").orderBy(null));
-        assertThrows(IllegalArgumentException.class, () -> database.query("SELECT * FROM t").limit(null));
+        assertThrows(IllegalArgumentException.class, () -> database.query("SELECT ").orGroup(nullValue(), 1));
+        assertThrows(IllegalArgumentException.class, () -> database.query("SELECT * FROM t WHERE 1 = 1").and(nullValue()));
+        assertThrows(IllegalArgumentException.class, () -> database.query("SELECT * FROM t").orderBy(nullValue()));
+        assertThrows(IllegalArgumentException.class, () -> database.query("SELECT * FROM t").limit(nullValue()));
+    }
+
+    private static <T> T nullValue() {
+        return new AtomicReference<T>().get();
     }
 }

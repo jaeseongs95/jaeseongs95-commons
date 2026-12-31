@@ -19,7 +19,11 @@ import java.nio.file.FileSystems;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.text.Normalizer;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.jar.Attributes;
 import java.util.jar.JarEntry;
 import java.util.jar.JarOutputStream;
@@ -28,16 +32,21 @@ import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
 import java.util.zip.ZipOutputStream;
 
+import org.gradle.api.Action;
 import org.gradle.api.GradleException;
 import org.gradle.api.Project;
+import org.gradle.process.ExecOperations;
+import org.gradle.process.ExecResult;
+import org.gradle.process.ExecSpec;
+import org.gradle.process.JavaExecSpec;
 import org.gradle.testfixtures.ProjectBuilder;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import io.github.jaeseongs95.commons.test.LinkFixtures;
-import io.github.jaeseongs95.commons.test.VeridgerCase;
-import io.github.jaeseongs95.commons.test.VeridgerKind;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
  * The signing of a jar with the JDK's own programs: a key made here by {@code keytool}, the jar signed by {@link SignJarTask} and judged by the task that verifies.
@@ -355,6 +364,14 @@ class JarSigningTest {
         badTsaScheme.getTimestampAuthority().set("file:///tmp/tsa");
         assertThrows(GradleException.class, badTsaScheme::sign);
 
+        SignJarTask badTsaHostless = signTask("badTsaHostless", folder.resolve("test.p12").toString());
+        badTsaHostless.getTimestampAuthority().set("https://@");
+        assertThrows(GradleException.class, badTsaHostless::sign);
+
+        SignJarTask badTsaUserInfo = signTask("badTsaUserInfo", folder.resolve("test.p12").toString());
+        badTsaUserInfo.getTimestampAuthority().set("https://user:pass@tsa.example.com");
+        assertThrows(GradleException.class, badTsaUserInfo::sign);
+
         // File paths accept decomposed Unicode combining marks (e.g., macOS NFD paths) while rejecting control, format, leading dash, non-ASCII spaces, and colliding option names.
         String nfdHangul = Normalizer.normalize("한글", Normalizer.Form.NFD);
         assertDoesNotThrow(() -> SignJarTask.requireSafeFilePath("keystore path", "/Users/user/Cafe\u0301/app.jar"));
@@ -400,6 +417,168 @@ class JarSigningTest {
         assertDoesNotThrow(veryfyVerify::verify);
 
         unsignedMetaInfSigAndForgedSignatureEntriesAreRefused();
+
+        assertLocalePinningAndEnvironmentSanitization();
+    }
+
+    private void assertLocalePinningAndEnvironmentSanitization() {
+        List<String> signCommand = new ArrayList<>();
+        Map<String, Object> signEnv = new LinkedHashMap<>();
+        signEnv.put("JAVA_TOOL_OPTIONS", "-Duser.language=lt");
+        signEnv.put("_java_options", "-Duser.language=lt -Duser.country=LT");
+        signEnv.put("Jdk_Java_Options", "-Duser.language=el");
+        signEnv.put("LANG", "en_US.UTF-8");
+        signEnv.put("LC_ALL", "C.UTF-8");
+        signEnv.put("commons_jarsigner_storepass", "STALE_LOWER");
+        signEnv.put("commons_jarsigner_keypass", "STALE_LOWER_KEY");
+        signEnv.put("COMMONS_JARSIGNER_KEYPASS", "STALE_UPPER");
+        ExecOperations signOps = recordingExecOperations(signCommand, signEnv);
+        SignJarTask recordingSign = project.getTasks().register("recordingSign", RecordingSignJarTask.class, signOps).get();
+        recordingSign.getUnsignedJar().set(unsigned.toFile());
+        recordingSign.getOutputDirectory().set(folder.resolve("rec-signed").toFile());
+        recordingSign.getKeystore().set(folder.resolve("test.p12").toString());
+        recordingSign.getAlias().set("release");
+        recordingSign.getStorePassword().set(PASSWORD);
+        recordingSign.getKeyPassword().set(PASSWORD);
+        recordingSign.getStoreType().set("PKCS12");
+        recordingSign.getTimestampAuthority().set("");
+        assertThrows(GradleException.class, recordingSign::sign); // fake exec writes no signed jar for sha256 step
+
+        assertTrue(signCommand.contains("-J-Duser.language=en"), signCommand.toString());
+        assertTrue(signCommand.contains("-J-Duser.country=US"), signCommand.toString());
+        assertTrue(signCommand.contains("-J-Duser.script="), signCommand.toString());
+        assertTrue(signCommand.contains("-J-Duser.variant="), signCommand.toString());
+        assertFalse(containsKeyIgnoreCase(signEnv, "JAVA_TOOL_OPTIONS"), signEnv.keySet().toString());
+        assertFalse(containsKeyIgnoreCase(signEnv, "_JAVA_OPTIONS"), signEnv.keySet().toString());
+        assertFalse(containsKeyIgnoreCase(signEnv, "JDK_JAVA_OPTIONS"), signEnv.keySet().toString());
+        assertEquals("en_US.UTF-8", signEnv.get("LANG"));
+        assertEquals("C.UTF-8", signEnv.get("LC_ALL"));
+        assertFalse(signEnv.containsKey("commons_jarsigner_storepass"), "duplicate lowercase storepass env must be removed");
+        assertFalse(signEnv.containsKey("commons_jarsigner_keypass"), "duplicate lowercase keypass env must be removed");
+        assertEquals(PASSWORD, signEnv.get("COMMONS_JARSIGNER_STOREPASS"));
+        assertEquals(PASSWORD, signEnv.get("COMMONS_JARSIGNER_KEYPASS"));
+
+        SignJarTask badTsaTask = signTask("signBadTsa", folder.resolve("test.p12").toString());
+        badTsaTask.getTimestampAuthority().set("https://user:s3cr3t-tsa@tsa.example.com");
+        GradleException tsaFailure = assertThrows(GradleException.class, badTsaTask::sign);
+        assertFalse(tsaFailure.getMessage().contains("s3cr3t-tsa"), tsaFailure.getMessage());
+
+        List<String> verifyCommand = new ArrayList<>();
+        Map<String, Object> verifyEnv = new LinkedHashMap<>();
+        verifyEnv.put("JAVA_TOOL_OPTIONS", "-Duser.language=lt");
+        verifyEnv.put("_java_options", "-Duser.language=lt -Duser.country=LT");
+        verifyEnv.put("Jdk_Java_Options", "-Duser.language=el");
+        verifyEnv.put("LANG", "en_US.UTF-8");
+        verifyEnv.put("LC_ALL", "C.UTF-8");
+        ExecOperations verifyOps = recordingExecOperations(verifyCommand, verifyEnv);
+        VerifySignedJarTask recordingVerify = project.getTasks().register("recordingVerify", RecordingVerifySignedJarTask.class, verifyOps).get();
+        recordingVerify.getSignedJar().set(signed.toFile());
+        recordingVerify.getUnsignedJar().set(unsigned.toFile());
+        recordingVerify.getExpectedCertificateSha256().set("");
+        recordingVerify.verify();
+
+        assertTrue(verifyCommand.contains("-J-Duser.language=en"), verifyCommand.toString());
+        assertTrue(verifyCommand.contains("-J-Duser.country=US"), verifyCommand.toString());
+        assertTrue(verifyCommand.contains("-J-Duser.script="), verifyCommand.toString());
+        assertTrue(verifyCommand.contains("-J-Duser.variant="), verifyCommand.toString());
+        assertFalse(containsKeyIgnoreCase(verifyEnv, "JAVA_TOOL_OPTIONS"), verifyEnv.keySet().toString());
+        assertFalse(containsKeyIgnoreCase(verifyEnv, "_JAVA_OPTIONS"), verifyEnv.keySet().toString());
+        assertFalse(containsKeyIgnoreCase(verifyEnv, "JDK_JAVA_OPTIONS"), verifyEnv.keySet().toString());
+        assertEquals("en_US.UTF-8", verifyEnv.get("LANG"));
+        assertEquals("C.UTF-8", verifyEnv.get("LC_ALL"));
+    }
+
+    private static boolean containsKeyIgnoreCase(Map<String, Object> map, String target) {
+        return map.keySet().stream().anyMatch(target::equalsIgnoreCase);
+    }
+
+    private static ExecOperations recordingExecOperations(List<String> capturedCommand, Map<String, Object> capturedEnv) {
+        ExecSpec spec = (ExecSpec) java.lang.reflect.Proxy.newProxyInstance(
+                ExecSpec.class.getClassLoader(),
+                new Class<?>[] {ExecSpec.class},
+                (_, method, args) -> {
+                    switch (method.getName()) {
+                        case "commandLine" -> {
+                            capturedCommand.clear();
+                            if (args != null && args.length == 1 && args[0] instanceof Iterable<?> iterable) {
+                                iterable.forEach(item -> capturedCommand.add(String.valueOf(item)));
+                            } else if (args != null && args.length == 1 && args[0] instanceof Object[] array) {
+                                for (Object item : array) {
+                                    capturedCommand.add(String.valueOf(item));
+                                }
+                            }
+                            return null;
+                        }
+                        case "getEnvironment" -> {
+                            return capturedEnv;
+                        }
+                        case "environment" -> {
+                            if (args != null && args.length == 2) {
+                                capturedEnv.put(String.valueOf(args[0]), args[1]);
+                            }
+                            return null;
+                        }
+                        default -> throw new UnsupportedOperationException("Unexpected ExecSpec call: " + method.getName());
+                    }
+                });
+        ExecResult ok = new ExecResult() {
+            @Override
+            public int getExitValue() {
+                return 0;
+            }
+
+            @Override
+            public ExecResult assertNormalExitValue() {
+                return this;
+            }
+
+            @Override
+            public ExecResult rethrowFailure() {
+                return this;
+            }
+        };
+        return new ExecOperations() {
+            @Override
+            public ExecResult exec(Action<? super ExecSpec> action) {
+                action.execute(spec);
+                return ok;
+            }
+
+            @Override
+            public ExecResult javaexec(Action<? super JavaExecSpec> action) {
+                throw new UnsupportedOperationException();
+            }
+        };
+    }
+
+    /** Test subclass that intercepts {@link #getExecOperations()} without invoking an external process. */
+    public abstract static class RecordingSignJarTask extends SignJarTask {
+        private final ExecOperations recordingOps;
+
+        @javax.inject.Inject
+        public RecordingSignJarTask(ExecOperations recordingOps) {
+            this.recordingOps = recordingOps;
+        }
+
+        @Override
+        protected @org.jspecify.annotations.NonNull ExecOperations getExecOperations() {
+            return recordingOps;
+        }
+    }
+
+    /** Test subclass that intercepts {@link #getExecOperations()} without invoking an external process. */
+    public abstract static class RecordingVerifySignedJarTask extends VerifySignedJarTask {
+        private final ExecOperations recordingOps;
+
+        @javax.inject.Inject
+        public RecordingVerifySignedJarTask(ExecOperations recordingOps) {
+            this.recordingOps = recordingOps;
+        }
+
+        @Override
+        protected @org.jspecify.annotations.NonNull ExecOperations getExecOperations() {
+            return recordingOps;
+        }
     }
 
     @Test

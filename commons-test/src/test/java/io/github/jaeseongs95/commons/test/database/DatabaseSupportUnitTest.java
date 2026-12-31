@@ -36,8 +36,8 @@ import io.github.jaeseongs95.commons.crypto.SealedValue;
 import io.github.jaeseongs95.commons.crypto.SecretName;
 import io.github.jaeseongs95.commons.crypto.SecretSealException;
 import io.github.jaeseongs95.commons.crypto.SecretSealFailure;
-import io.github.jaeseongs95.commons.test.VeridgerCase;
-import io.github.jaeseongs95.commons.test.VeridgerKind;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /** Unit tests for database test helpers that need no live database server. */
 @VeridgerKind("UNIT")
@@ -91,7 +91,11 @@ class DatabaseSupportUnitTest {
 
     @Test
     void scarcePoolRejectsNegativeFreeAndSuppressesCleanupFailures() throws Exception {
-        assertThrows(IllegalArgumentException.class, () -> ScarcePool.leaving(-1));
+        assertThrows(IllegalArgumentException.class, () -> {
+            try (ScarcePool _ = ScarcePool.leaving(-1)) {
+                org.junit.jupiter.api.Assertions.fail("expected IllegalArgumentException");
+            }
+        });
 
         SQLException closeBoom = new SQLException("close failed");
         RuntimeException borrowBoom = new RuntimeException("borrow failed");
@@ -110,7 +114,11 @@ class DatabaseSupportUnitTest {
             throw borrowBoom;
         });
 
-        RuntimeException thrown = assertThrows(RuntimeException.class, () -> ScarcePool.leaving(failingSource, 3, 1));
+        RuntimeException thrown = assertThrows(RuntimeException.class, () -> {
+            try (ScarcePool _ = ScarcePool.leaving(failingSource, 3, 1)) {
+                org.junit.jupiter.api.Assertions.fail("expected borrow failure");
+            }
+        });
         assertSame(borrowBoom, thrown);
         assertTrue(firstClosed.get());
         assertEquals(1, thrown.getSuppressed().length);
@@ -136,13 +144,13 @@ class DatabaseSupportUnitTest {
         SQLException rollbackError = new SQLException("rollback failed");
         SQLException autoCommitError = new SQLException("autoCommit failed");
         AtomicBoolean autoCommitCalled = new AtomicBoolean();
-        Connection failingRollback = fakeConnection(() -> { }, () -> {
+        try (Connection failingRollback = fakeConnection(() -> { }, () -> {
             throw rollbackError;
-        }, _ -> autoCommitCalled.set(true));
-
-        SQLException thrown = assertThrows(SQLException.class, () -> Overlap.releaseGate(failingRollback, null));
-        assertSame(rollbackError, thrown);
-        assertTrue(autoCommitCalled.get(), "setAutoCommit(true) must still run after rollback failure");
+        }, _ -> autoCommitCalled.set(true))) {
+            SQLException thrown = assertThrows(SQLException.class, () -> Overlap.releaseGate(failingRollback, null));
+            assertSame(rollbackError, thrown);
+            assertTrue(autoCommitCalled.get(), "setAutoCommit(true) must still run after rollback failure");
+        }
 
         IllegalStateException primary = new IllegalStateException("primary failure");
         Connection bothFailing = fakeConnection(() -> { }, () -> {
@@ -264,7 +272,7 @@ class DatabaseSupportUnitTest {
 
     @FunctionalInterface
     private interface ConnectionSupplier {
-        Connection get() throws SQLException;
+        Connection get();
     }
 
     private static Connection fakeConnection(SqlAction onClose, SqlAction onRollback, SqlBooleanConsumer onSetAutoCommit) {

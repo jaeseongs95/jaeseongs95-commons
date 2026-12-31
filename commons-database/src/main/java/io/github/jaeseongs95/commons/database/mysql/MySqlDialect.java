@@ -6,12 +6,14 @@ package io.github.jaeseongs95.commons.database.mysql;
 import java.util.Optional;
 
 import org.checkerframework.checker.tainting.qual.Untainted;
+import org.jspecify.annotations.Nullable;
 import org.springframework.data.jdbc.core.dialect.JdbcMySqlDialect;
 import org.springframework.data.relational.core.dialect.LimitClause;
 import org.springframework.data.relational.core.sql.IdentifierProcessing;
 
 import io.github.jaeseongs95.commons.database.syntax.RowLimitClause;
 import io.github.jaeseongs95.commons.database.syntax.SqlDialect;
+import io.github.jaeseongs95.commons.database.syntax.SqlFragmentSink;
 
 /**
  * MySQL's query dialect. The row limit is <a href="https://dev.mysql.com/doc/refman/8.4/en/select.html">LIMIT</a>, which takes a parameter in a prepared statement. Parts of a time:
@@ -66,6 +68,34 @@ public class MySqlDialect extends JdbcMySqlDialect implements SqlDialect {
     public @Untainted String rowLimitOffset(@Untainted String limit, @Untainted String offset) {
         SqlDialect.rejectPositional(limit, offset);
         return rowLimit(limit) + " OFFSET " + offset;
+    }
+
+    @Override
+    public @Untainted String castBigintType() {
+        return "SIGNED";
+    }
+
+    @Override
+    public @Untainted String castVarcharType(int length) {
+        if (length < 1) {
+            throw new IllegalArgumentException("length must be at least 1.");
+        }
+        return "CHAR(" + length + ")";
+    }
+
+    @Override
+    public @Untainted String castTimestampType() {
+        return "DATETIME(3)";
+    }
+
+    @Override
+    public void emitPagination(SqlFragmentSink sink, @Nullable Runnable emitOffset, @Nullable Runnable emitLimit) {
+        SqlDialect.emitLimitOffsetPagination(sink, emitOffset, emitLimit, "18446744073709551615");
+    }
+
+    @Override
+    public boolean supportsOrderByNullsOrdering() {
+        return false;
     }
 
     @Override

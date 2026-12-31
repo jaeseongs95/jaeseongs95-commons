@@ -4,6 +4,7 @@
 package io.github.jaeseongs95.commons.test;
 
 import java.io.IOException;
+import java.nio.file.FileStore;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.AclEntry;
@@ -31,21 +32,22 @@ public final class ForeignAccess {
      * @throws UnsupportedOperationException if the file store supports neither POSIX permissions nor ACL views
      */
     public static void grant(Path path) throws IOException {
-        if (Files.getFileStore(path).supportsFileAttributeView("posix")) {
+        FileStore store = Files.getFileStore(path);
+        if (store.supportsFileAttributeView("posix")) {
             Set<PosixFilePermission> bits = Files.getPosixFilePermissions(path);
             bits.add(PosixFilePermission.OTHERS_READ);
             Files.setPosixFilePermissions(path, bits);
             return;
         }
-        AclFileAttributeView view = Files.getFileAttributeView(path, AclFileAttributeView.class);
-        if (view == null) {
+        if (!store.supportsFileAttributeView(AclFileAttributeView.class)) {
             throw new UnsupportedOperationException("The file store supports neither POSIX permissions nor ACL views: " + path);
         }
+        AclFileAttributeView view = Files.getFileAttributeView(path, AclFileAttributeView.class);
         Path root = path.toAbsolutePath().getRoot();
-        AclFileAttributeView rootView = root == null ? null : Files.getFileAttributeView(root, AclFileAttributeView.class);
-        if (rootView == null) {
+        if (root == null || !Files.getFileStore(root).supportsFileAttributeView(AclFileAttributeView.class)) {
             throw new UnsupportedOperationException("The root of the path does not support ACL views: " + path);
         }
+        AclFileAttributeView rootView = Files.getFileAttributeView(root, AclFileAttributeView.class);
         UserPrincipal user = view.getOwner();
         UserPrincipal other = rootView.getAcl().stream().map(AclEntry::principal)
                 .filter(principal -> !principal.equals(user)).findFirst().orElseThrow(() -> new IllegalStateException("The root of the drive names no other account"));
@@ -63,13 +65,14 @@ public final class ForeignAccess {
      * @throws UnsupportedOperationException if the file store supports neither POSIX permissions nor ACL views
      */
     public static boolean isOpenToOthers(Path path) throws IOException {
-        if (Files.getFileStore(path).supportsFileAttributeView("posix")) {
+        FileStore store = Files.getFileStore(path);
+        if (store.supportsFileAttributeView("posix")) {
             return Files.getPosixFilePermissions(path).stream().anyMatch(bit -> !bit.name().startsWith("OWNER_"));
         }
-        AclFileAttributeView view = Files.getFileAttributeView(path, AclFileAttributeView.class);
-        if (view == null) {
+        if (!store.supportsFileAttributeView(AclFileAttributeView.class)) {
             throw new UnsupportedOperationException("The file store supports neither POSIX permissions nor ACL views: " + path);
         }
+        AclFileAttributeView view = Files.getFileAttributeView(path, AclFileAttributeView.class);
         UserPrincipal owner = view.getOwner();
         return view.getAcl().stream().anyMatch(entry -> entry.type() == AclEntryType.ALLOW && !entry.principal().equals(owner));
     }

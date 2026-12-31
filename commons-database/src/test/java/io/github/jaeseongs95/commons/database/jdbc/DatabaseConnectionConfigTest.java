@@ -22,8 +22,8 @@ import io.github.jaeseongs95.commons.database.DatabaseProduct;
 import io.github.jaeseongs95.commons.database.DatabaseFailure;
 import io.github.jaeseongs95.commons.database.DatabaseException;
 import io.github.jaeseongs95.commons.database.jdbc.DatabaseConnectionConfig.TlsPolicy;
-import io.github.jaeseongs95.commons.test.VeridgerCase;
-import io.github.jaeseongs95.commons.test.VeridgerKind;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /** The TLS and credential rules of the settings record: enforced where the settings are made, for every database product. */
 @VeridgerKind("SEC")
@@ -186,15 +186,15 @@ class DatabaseConnectionConfigTest {
     void theUrlTheOneAccountItsPasswordFileAndTheDriverAreRequired() {
         String url = "jdbc:postgresql://127.0.0.1:5432/app";
         assertEquals(DatabaseFailure.INVALID_DATABASE_CONFIG, assertThrows(DatabaseException.class,
-                () -> new DatabaseConnectionConfig(null, "app_owner", FILE, DRIVER, TlsPolicy.LOOPBACK_PLAINTEXT, 4, REFUSED)).code());
+                () -> new DatabaseConnectionConfig(nullValue(), "app_owner", FILE, DRIVER, TlsPolicy.LOOPBACK_PLAINTEXT, 4, REFUSED)).code());
         assertEquals(DatabaseFailure.INVALID_DATABASE_CONFIG, assertThrows(DatabaseException.class,
-                () -> new DatabaseConnectionConfig(url, "app_owner", null, DRIVER, TlsPolicy.LOOPBACK_PLAINTEXT, 4, REFUSED)).code());
+                () -> new DatabaseConnectionConfig(url, "app_owner", nullValue(), DRIVER, TlsPolicy.LOOPBACK_PLAINTEXT, 4, REFUSED)).code());
         assertEquals(DatabaseFailure.INVALID_DATABASE_CONFIG, assertThrows(DatabaseException.class,
-                () -> new DatabaseConnectionConfig(url, null, FILE, DRIVER, TlsPolicy.LOOPBACK_PLAINTEXT, 4, REFUSED)).code());
+                () -> new DatabaseConnectionConfig(url, nullValue(), FILE, DRIVER, TlsPolicy.LOOPBACK_PLAINTEXT, 4, REFUSED)).code());
         assertEquals(DatabaseFailure.INVALID_DATABASE_CONFIG, assertThrows(DatabaseException.class,
-                () -> new DatabaseConnectionConfig(url, "app_owner", FILE, DRIVER, null, 4, REFUSED)).code());
+                () -> new DatabaseConnectionConfig(url, "app_owner", FILE, DRIVER, nullValue(), 4, REFUSED)).code());
         assertEquals(DatabaseFailure.INVALID_DATABASE_CONFIG, assertThrows(DatabaseException.class,
-                () -> new DatabaseConnectionConfig(url, "app_owner", FILE, null, TlsPolicy.LOOPBACK_PLAINTEXT, 4, REFUSED)).code());
+                () -> new DatabaseConnectionConfig(url, "app_owner", FILE, nullValue(), TlsPolicy.LOOPBACK_PLAINTEXT, 4, REFUSED)).code());
     }
 
     @Test
@@ -216,7 +216,11 @@ class DatabaseConnectionConfigTest {
         assertEquals(DatabaseFailure.UNSUPPORTED_DATABASE_PRODUCT, assertThrows(DatabaseException.class,
                 () -> new DatabaseConnectionConfig(h2, "app_owner", FILE, DRIVER, TlsPolicy.LOOPBACK_PLAINTEXT, 4, Set.of())).code());
         assertEquals(DatabaseFailure.INVALID_DATABASE_CONFIG, assertThrows(DatabaseException.class,
-                () -> new DatabaseConnectionConfig(postgresql, "app_owner", FILE, DRIVER, TlsPolicy.LOOPBACK_PLAINTEXT, 4, null)).code());
+                () -> new DatabaseConnectionConfig(postgresql, "app_owner", FILE, DRIVER, TlsPolicy.LOOPBACK_PLAINTEXT, 4, nullValue())).code());
+    }
+
+    private static <T> T nullValue() {
+        return new java.util.concurrent.atomic.AtomicReference<T>().get();
     }
 
     @ParameterizedTest
@@ -414,12 +418,45 @@ class DatabaseConnectionConfigTest {
             "jdbc:sqlserver://127.0.0.1:1433;databaseName=app;language=us_english",
             "jdbc:sqlserver://127.0.0.1:1433;database=a;databaseName=b",
             "jdbc:db2://127.0.0.1:50000/app%3asslConnection=false;",
-            "jdbc:postgresql://127.0.0.1:5432/app?ApplicationName=a%00b",
+            "jdbc:postgresql://db.example.com:5432/app?ApplicationName=a%00b",
             "jdbc:sqlserver://127.0.0.1:1433;databaseName=app;applicationName=a%00b",
             "jdbc:db2://127.0.0.1:50000/app:currentSchema=a%00b;",
-            "jdbc:oracle:thin:@//127.0.0.1:1521/app?wallet_location=/etc/wallet%00"})
+            "jdbc:oracle:thin:@//127.0.0.1:1521/app?wallet_location=/etc/wallet%00",
+            "jdbc:oracle:thin:@//127.0.0.1:1521/app?oracle.net.readtimeout=5000",
+            "jdbc:oracle:thin:@//127.0.0.1:1521/app?oracle.jdbc.defaultbatchvalue=10",
+            "jdbc:oracle:thin:@//127.0.0.1:1521/app?oracle.net.tcp_nodelay=true",
+            "jdbc:oracle:thin:@//127.0.0.1:1521/app?oracle.jdbc.readtimeout=5000",
+            "jdbc:oracle:thin:@//127.0.0.1:1521/app?oracle.net.connect_timeout=5000",
+            "jdbc:oracle:thin:@//127.0.0.1:1521/app?oracle.jdbc.tcpnodelay=true",
+            "jdbc:oracle:thin:@//127.0.0.1:1521/app?oracle.net.keepalive=true",
+            "jdbc:oracle:thin:@//127.0.0.1:1521/app?oracle.jdbc.timezoneasregion=false",
+            "jdbc:oracle:thin:@//127.0.0.1:1521/app?defaultrowprefetch=10",
+            "jdbc:oracle:thin:@//127.0.0.1:1521/app?defaultexecutebatch=10",
+            "jdbc:postgresql://db.example.com:5432/app?sslmode=verify-full&sslrootcert=%20system%20",
+            "jdbc:mysql://db.example.com:3306/app?sslMode=VERIFY_IDENTITY&trustCertificateKeyStoreUrl=%20file:///etc/ssl/truststore.jks",
+            "jdbc:mysql://db.example.com:3306/app?sslMode=VERIFY_IDENTITY&trustCertificateKeyStoreUrl=file:///etc/ssl/truststore.jks%20",
+            "jdbc:mariadb://db.example.com:3306/app?sslMode=verify-full&enabledSslCipherSuites=TLS_RSA_WITH_AES_128_CBC_SHA",
+            "jdbc:mariadb://db.example.com:3306/app?sslMode=verify-full&enabledSslCipherSuites=SSL_RSA_WITH_AES_128_GCM_SHA256",
+            "jdbc:mariadb://db.example.com:3306/app?sslMode=verify-full&enabledSslCipherSuites=TLS_RSA_WITH_eNULL_SHA256",
+            "jdbc:mariadb://db.example.com:3306/app?sslMode=verify-full&enabledSslCipherSuites=TLS_RSA_WITH_aNULL_SHA256",
+            "jdbc:mariadb://db.example.com:3306/app?sslMode=verify-full&enabledSslCipherSuites=TLS_RSA_EXPORT_WITH_DES40_CBC_SHA",
+            "jdbc:mariadb://db.example.com:3306/app?sslMode=verify-full&enabledSslCipherSuites=TLS_RSA_EXP40_WITH_AES_128_GCM_SHA256",
+            "jdbc:mariadb://db.example.com:3306/app?sslMode=verify-full&enabledSslCipherSuites=TLS_RSA_EXP56_WITH_AES_128_GCM_SHA256"})
     void unrecognizedOptionsAliasDuplicationEncodedDbPathsAndControlCharsAreRefused(String url) {
         assertEquals(DatabaseFailure.INVALID_DATABASE_CONFIG,
                 assertThrows(DatabaseException.class, () -> config(url, TlsPolicy.LOOPBACK_PLAINTEXT)).code());
+    }
+
+    @Test
+    void oracleAcceptsExactCaseDriverPropertiesAndCaseInsensitiveEzConnectAliases() {
+        config("jdbc:oracle:thin:@tcps://db.example.com:2484/app?SSL_SERVER_DN_MATCH=ON&WALLET_LOCATION=/etc/wallet"
+                + "&CONNECT_TIMEOUT=10&TRANSPORT_CONNECT_TIMEOUT=5&RETRY_COUNT=3&RETRY_DELAY=1",
+                TlsPolicy.VERIFY_FULL);
+        config("jdbc:oracle:thin:@tcps://db.example.com:2484/app?ssl_server_dn_match=on"
+                + "&oracle.net.CONNECT_TIMEOUT=10000&oracle.jdbc.ReadTimeout=30000"
+                + "&oracle.jdbc.defaultRowPrefetch=20&defaultRowPrefetch=20"
+                + "&oracle.jdbc.defaultExecuteBatch=10&defaultExecuteBatch=10"
+                + "&oracle.jdbc.timezoneAsRegion=false&oracle.net.keepAlive=true&oracle.jdbc.TcpNoDelay=true",
+                TlsPolicy.VERIFY_FULL);
     }
 }

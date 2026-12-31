@@ -39,8 +39,8 @@ import org.junit.jupiter.params.provider.ValueSource;
 
 import io.github.jaeseongs95.commons.base.SecretValue;
 import io.github.jaeseongs95.commons.test.LinkFixtures;
-import io.github.jaeseongs95.commons.test.VeridgerCase;
-import io.github.jaeseongs95.commons.test.VeridgerKind;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 @VeridgerKind("SEC")
 class LocalFileSealerTest {

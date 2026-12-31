@@ -147,6 +147,15 @@ public final class LocalFileSealer implements SecretSealer {
     private byte[] additionalData(SecretName name, Map<String, String> aad) {
         Objects.requireNonNull(name, "name");
         Objects.requireNonNull(aad, "aad");
+        TreeMap<String, String> sorted = sortedAad(aad);
+        StringBuilder text = new StringBuilder(aadPrefix).append('\u0000').append(FORMAT.tag).append('\u0000').append(name.value());
+        for (Map.Entry<String, String> entry : sorted.entrySet()) {
+            text.append('\u0000').append(entry.getKey()).append('\u0000').append(entry.getValue());
+        }
+        return strictUtf8(text.toString());
+    }
+
+    private static TreeMap<String, String> sortedAad(Map<String, String> aad) {
         TreeMap<String, String> sorted = new TreeMap<>();
         for (Map.Entry<String, String> entry : aad.entrySet()) {
             String key = entry.getKey();
@@ -159,11 +168,7 @@ public final class LocalFileSealer implements SecretSealer {
             }
             sorted.put(key, value);
         }
-        StringBuilder text = new StringBuilder(aadPrefix).append('\u0000').append(FORMAT.tag).append('\u0000').append(name.value());
-        for (Map.Entry<String, String> entry : sorted.entrySet()) {
-            text.append('\u0000').append(entry.getKey()).append('\u0000').append(entry.getValue());
-        }
-        return strictUtf8(text.toString());
+        return sorted;
     }
 
     private static byte[] strictUtf8(String value) {

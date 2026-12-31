@@ -36,11 +36,11 @@ class TlsStandInTest {
 
     @Test
     void aClientThatTrustsTheWrittenAuthorityIsAnsweredAndItsRequestIsRecorded() throws Exception {
-        try (TlsStandIn server = new TlsStandIn(work, "X-Protocol", request -> new TlsStandIn.Reply(201, "{\"path\":\"" + request.path() + "\"}"))) {
+        try (TlsStandIn server = new TlsStandIn(work, "Max-Forwards", request -> new TlsStandIn.Reply(201, "{\"path\":\"" + request.path() + "\"}"))) {
             Path authority = server.writeAuthority(work.resolve("authority.pem"));
             try (HttpClient client = HttpClient.newBuilder().sslContext(trusting(authority)).connectTimeout(Duration.ofSeconds(30)).build()) {
                 HttpResponse<String> answer = client.send(HttpRequest.newBuilder(URI.create(server.base() + "/enroll")).header("Authorization", "Bearer t")
-                        .header("X-Protocol", "7").POST(HttpRequest.BodyPublishers.ofString("{\"n\":1}")).build(), HttpResponse.BodyHandlers.ofString());
+                        .header("Max-Forwards", "7").POST(HttpRequest.BodyPublishers.ofString("{\"n\":1}")).build(), HttpResponse.BodyHandlers.ofString());
 
                 assertEquals(201, answer.statusCode());
                 assertEquals("{\"path\":\"/enroll\"}", answer.body());
@@ -52,7 +52,7 @@ class TlsStandInTest {
 
     @Test
     void anEmptyReplyHasNoBodyAndAHeaderThatWasNotSentIsRecordedAsAbsent() throws Exception {
-        try (TlsStandIn server = new TlsStandIn(work, "X-Protocol", _ -> new TlsStandIn.Reply(204, ""));
+        try (TlsStandIn server = new TlsStandIn(work, "Max-Forwards", _ -> new TlsStandIn.Reply(204, ""));
                 HttpClient client = HttpClient.newBuilder().sslContext(trusting(server.writeAuthority(work.resolve("authority.pem")))).build()) {
             HttpResponse<String> answer = client.send(HttpRequest.newBuilder(URI.create(server.base() + "/a")).build(), HttpResponse.BodyHandlers.ofString());
 

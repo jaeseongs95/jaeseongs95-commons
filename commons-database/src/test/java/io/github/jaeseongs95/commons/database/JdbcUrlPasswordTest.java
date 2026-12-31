@@ -19,8 +19,8 @@ import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.NullAndEmptySource;
 import org.junit.jupiter.params.provider.ValueSource;
 
-import io.github.jaeseongs95.commons.test.VeridgerCase;
-import io.github.jaeseongs95.commons.test.VeridgerKind;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
  * The one judgment of a password in a JDBC URL, against the form each product the {@link DatabaseProduct} list names documents for it. The documents are PostgreSQL
@@ -177,7 +177,13 @@ class JdbcUrlPasswordTest {
             "jdbc:mariadb://h:3306/db?keyStorePassword=p",
             "jdbc:mysql://h:3306/db?clientCertificateKeyStorePassword=p",
             "jdbc:mysql://h:3306/db?xdevapi.ssl-keystore-password=p",
+            "jdbc:mysql://h:3306/db?xdevapiSslKeyStorePassword=p",
             "jdbc:oracle:thin: scott/tiger@//h:1521/svc",
+            "jdbc:oracle:thin:@//h:1521/svc?keystore_password=p",
+            "jdbc:oracle:thin:@//h:1521/svc?javax.net.ssl.keyStorePassword=p",
+            "jdbc:oracle:thin:@//h:1521/svc?token_location=/tmp/tok",
+            "jdbc:oracle:thin:@//h:1521/svc?oracle.jdbc.tokenLocation=/tmp/tok",
+            "jdbc:mysql://user:pass word@h:3306/db",
             "jdbc:postgresql://127.0.0.1:5432/db?pass%00word=secret",
             "jdbc:postgresql://127.0.0.1:5432/db?password%00=secret",
             "jdbc:oracle:thin:%00scott/tiger@//h:1521/svc",
