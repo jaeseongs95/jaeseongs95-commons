@@ -15,7 +15,6 @@ import java.util.Arrays;
 import java.util.List;
 
 import org.junit.jupiter.api.Test;
-import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
@@ -129,7 +128,6 @@ class SecretValueTest {
 
     /** What a person typed is read as it is, an empty text included, so that the request's own validation names the field; only that entry makes an empty value. */
     @Test
-    @VeridgerCase("CF-TC-UNIT-0033")
     void anEmptyTextOfTheJsonEntryIsReadAndLeftToTheValidationOfTheRequest() {
         SecretValue empty = SecretValue.fromJson("");
         assertEquals(0, empty.length());

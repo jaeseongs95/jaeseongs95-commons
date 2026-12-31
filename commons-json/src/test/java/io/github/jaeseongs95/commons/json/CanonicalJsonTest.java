@@ -73,7 +73,6 @@ class CanonicalJsonTest {
     }
 
     @Test
-    @VeridgerCase("CF-TC-UNIT-0033")
     void digestPrefixesTheCanonicalSha256AndDigestHexOmitsPrefix() {
         JsonNode first = Json.MAPPER.readTree("{\"b\":2,\"a\":1}");
         JsonNode second = Json.MAPPER.readTree("{\"a\":1,\"b\":2}");
@@ -85,7 +84,6 @@ class CanonicalJsonTest {
     }
 
     @Test
-    @VeridgerCase("CF-TC-UNIT-0033")
     void hmacSha256AcceptsArbitraryJsonNodesAndRejectsExcludedFieldsOnNonObjects() {
         byte[] key = "signing-key-bytes-0123456789abcd".getBytes(StandardCharsets.UTF_8);
         JsonNode array = Json.MAPPER.readTree("[2,1]");

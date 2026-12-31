@@ -281,7 +281,6 @@ class ProcessScratchBoundaryTest {
     }
 
     @Test
-    @VeridgerCase("CF-TC-UNIT-0033")
     void rejectsInvalidPrefix() {
         assertThrows(NullPointerException.class, () -> ProcessScratch.open(temporary, nullValue()));
         assertThrows(IllegalArgumentException.class, () -> ProcessScratch.open(temporary, ""));

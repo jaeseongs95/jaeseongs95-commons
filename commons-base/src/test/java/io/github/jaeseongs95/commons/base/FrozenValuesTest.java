@@ -27,7 +27,6 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
-import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 
 /** A frozen map does not change with the containers it was made from, and refuses a change by its reader. */
@@ -118,7 +117,6 @@ class FrozenValuesTest {
     }
 
     @Test
-    @VeridgerCase("CF-TC-UNIT-0033")
     void freezeOverloadSnapshotsAndRejectsNullTransform() {
         List<Object> mutable = new ArrayList<>(Arrays.asList("a", null));
         List<?> frozen = assertInstanceOf(List.class, FrozenValues.freeze(mutable));

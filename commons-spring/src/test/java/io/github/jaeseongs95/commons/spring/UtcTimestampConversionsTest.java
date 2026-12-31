@@ -102,7 +102,6 @@ class UtcTimestampConversionsTest {
     }
 
     @Test
-    @VeridgerCase("CF-TC-UNIT-0030")
     void registersOnlyTimestampConvertersWhenContentColumnCodecBeanIsAbsent() {
         new ApplicationContextRunner()
                 .withUserConfiguration(JdbcContextWithoutCodec.class)
@@ -142,7 +141,6 @@ class UtcTimestampConversionsTest {
     }
 
     @Test
-    @VeridgerCase("CF-TC-UNIT-0030")
     void backsOffWhenCustomJdbcCustomConversionsBeanIsPresent() {
         JdbcCustomConversions custom = new JdbcCustomConversions();
         new ApplicationContextRunner()

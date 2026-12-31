@@ -155,7 +155,6 @@ class ProcessWatchTest {
     }
 
     @Test
-    @VeridgerCase("CF-TC-UNIT-0033")
     void rejectsSelfPidAndSupportsCustomStartTolerance() throws Exception {
         long selfPid = ProcessHandle.current().pid();
         assertThrows(IllegalArgumentException.class, () -> {

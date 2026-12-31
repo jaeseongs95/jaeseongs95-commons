@@ -580,7 +580,6 @@ class HistoryMigratorTest {
     }
 
     @Test
-    @VeridgerCase("CF-TC-MIG-0007")
     void customSqlTargetAndOverridesPropagateToTranslatorAndAlterMetadata() throws SQLException {
         // Custom 8th SqlTarget bypasses DatabaseProduct.ofProductName entirely and applies shared overrides.
         DdlSyntax recordingDdl = new DdlSyntax() {

@@ -31,7 +31,6 @@ import org.springframework.http.MediaType;
 import org.springframework.mock.web.MockFilterChain;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
-import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 
 /** Which bodies pass the filter, which are refused and with what, and what a later reader of an accepted chunked body gets. */
@@ -156,7 +155,6 @@ class BodyGuardFilterTest {
     }
 
     @Test
-    @VeridgerCase("CF-TC-UNIT-0033")
     void configuredMediaTypeSetAndPredicateControlAcceptedContentTypes() throws ServletException, IOException {
         assertThrows(IllegalArgumentException.class, () -> new BodyGuardFilter(LIMIT, Set.of(), Set.of(), (_, _, _, _) -> {
         }));

@@ -42,7 +42,6 @@ import org.springframework.security.oauth2.jwt.JwtClaimsSet;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
 import org.springframework.security.oauth2.jwt.JwtEncoderParameters;
 import org.springframework.security.oauth2.jwt.NimbusJwtEncoder;
-import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 
 /** What the server security building blocks accept and refuse. */
@@ -130,7 +129,6 @@ class EntranceTest {
     }
 
     @Test
-    @VeridgerCase("CF-TC-UNIT-0033")
     void accessTokensSupportClockSkewAndAuthoritiesResolver() throws Exception {
         ECKey key = signingKey();
         String issuer = "https://issuer.example.test";
@@ -192,7 +190,6 @@ class EntranceTest {
     }
 
     @Test
-    @VeridgerCase("CF-TC-UNIT-0033")
     void challengesUsesInjectedSecureRandom() {
         Clock clock = Clock.fixed(START, ZoneOffset.UTC);
         assertThrows(NullPointerException.class, () -> new Challenges(clock, Duration.ofMinutes(1), nullValue()));
@@ -221,7 +218,6 @@ class EntranceTest {
     }
 
     @Test
-    @VeridgerCase("CF-TC-UNIT-0033")
     void aSignatureProvesOnlyItsOwnMessage() throws Exception {
         KeyPair keys = KeyPairGenerator.getInstance("Ed25519").generateKeyPair();
         Signature signer = Signature.getInstance("Ed25519");

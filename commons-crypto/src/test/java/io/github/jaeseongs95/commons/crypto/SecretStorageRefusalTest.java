@@ -21,7 +21,6 @@ import org.junit.jupiter.api.io.TempDir;
 
 import io.github.jaeseongs95.commons.base.SecretValue;
 import io.github.jaeseongs95.commons.base.TextDigests;
-import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 
 /** The refusals of the sealer and the storage that name their reason. */
@@ -38,7 +37,6 @@ class SecretStorageRefusalTest {
     }
 
     @Test
-    @VeridgerCase("CF-TC-UNIT-0033")
     void aKeyPathThatIsAFolderIsWrappedAsKeyUnavailableBySealingAndByOpening() throws IOException {
         Path keyFile = Files.createDirectory(work.resolve("data.key"));
         LocalFileSealer sealer = sealer(keyFile, new LocalPrivateStorage(".probe-"));
@@ -57,7 +55,6 @@ class SecretStorageRefusalTest {
     }
 
     @Test
-    @VeridgerCase("CF-TC-UNIT-0033")
     void aStorageRefusalWhileCreatingAKeyFolderIsWrappedAsKeyUnavailable() {
         Path keyFile = work.resolve("sub").resolve("data.key");
         LocalPrivateStorage real = new LocalPrivateStorage(".probe-");

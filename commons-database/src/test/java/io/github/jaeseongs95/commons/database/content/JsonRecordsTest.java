@@ -9,7 +9,6 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import java.util.concurrent.atomic.AtomicReference;
 
 import org.junit.jupiter.api.Test;
-import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.json.JsonMapper;
@@ -30,7 +29,6 @@ class JsonRecordsTest {
     private static final String DOCUMENT = "{\"z\":1.500,\"state\":\"NEW\",\"a\":123456789012345678901234567890.1,\"revision\":1,\"active\":false}";
 
     @Test
-    @VeridgerCase("CF-TC-UNIT-0033")
     void theOtherFieldsKeepTheirOrderAndTheirNumbers() {
         assertEquals(
                 "{\"z\":1.500,\"state\":\"DONE\",\"a\":123456789012345678901234567890.1,\"revision\":1,\"active\":false}",

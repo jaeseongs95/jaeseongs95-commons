@@ -171,7 +171,6 @@ class CatalogMessageSourceTest {
     @VeridgerKind("UNIT")
     class Bcp47AndDefaultLocale {
         @Test
-        @VeridgerCase("CF-TC-UNIT-0033")
         void supportsBcp47RegionAndScriptTagsWithFallbackChain(@TempDir Path root) throws IOException {
             writeCatalog(root, "en", "{\"a\":\"EN-A\",\"b\":\"EN-B\",\"c\":\"EN-C\"}");
             writeCatalog(root, "pt", "{\"a\":\"PT-A\",\"b\":\"PT-B\"}");
@@ -197,7 +196,6 @@ class CatalogMessageSourceTest {
         }
 
         @Test
-        @VeridgerCase("CF-TC-UNIT-0033")
         void supportsCustomDefaultLocaleAndRejectsInvalidDefaultLocale(@TempDir Path root) throws IOException {
             writeCatalog(root, "ko", "{\"greeting\":\"안녕하세요\",\"onlyKo\":\"한국어\"}");
             writeCatalog(root, "pt-BR", "{\"greeting\":\"Olá\"}");

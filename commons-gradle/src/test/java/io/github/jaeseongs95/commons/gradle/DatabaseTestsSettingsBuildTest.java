@@ -15,7 +15,6 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
-import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
@@ -93,7 +92,6 @@ class DatabaseTestsSettingsBuildTest {
     }
 
     @Test
-    @VeridgerCase("CF-TC-UNIT-0033")
     void theDefaultDatabaseOfALaneHasTheAccountOfThatLane() {
         String output = shown(":store:show");
 

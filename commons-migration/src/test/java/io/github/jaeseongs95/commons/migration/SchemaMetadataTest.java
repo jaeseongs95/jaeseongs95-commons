@@ -766,7 +766,6 @@ class SchemaMetadataTest {
     }
 
     @Test
-    @VeridgerCase("CF-TC-MIG-0007")
     void mapsBlobLongVarbinaryDateAndRejectsDollarIdentifiersAndInvalidBackslashFlag() throws SQLException {
         assertThrows(IllegalArgumentException.class, () -> new SchemaMetadata(connection, "app$bad"));
 

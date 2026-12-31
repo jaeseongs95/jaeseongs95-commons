@@ -28,7 +28,6 @@ import javax.net.ssl.TrustManagerFactory;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.io.TempDir;
-import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 
 /** To its client the stand-in is another computer: trusted only through its own authority file, recording what it was asked and answering what the test says. */
@@ -39,7 +38,6 @@ class TlsStandInTest {
     Path work;
 
     @Test
-    @VeridgerCase("CF-TC-UNIT-0033")
     void aClientThatTrustsTheWrittenAuthorityIsAnsweredAndItsRequestIsRecorded() throws Exception {
         try (TlsStandIn server = new TlsStandIn(work, request -> new TlsStandIn.Reply(201, "{\"path\":\"" + request.path() + "\"}"))) {
             Path authority = server.writeAuthority(work.resolve("authority.pem"));

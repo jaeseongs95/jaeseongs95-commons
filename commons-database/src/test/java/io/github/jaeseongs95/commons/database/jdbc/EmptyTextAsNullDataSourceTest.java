@@ -431,7 +431,6 @@ class EmptyTextAsNullDataSourceTest {
     }
 
     @Test
-    @VeridgerCase("CF-TC-UNIT-0033")
     void streamsReadersAcrossSurrogateBoundariesAndFreesClobOnFailure() throws SQLException {
         DataSource rawSource = mock(DataSource.class);
         Connection rawConnection = mock(Connection.class);

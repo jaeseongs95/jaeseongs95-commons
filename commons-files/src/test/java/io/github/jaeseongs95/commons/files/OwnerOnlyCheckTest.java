@@ -20,7 +20,6 @@ import java.util.stream.Stream;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
-import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 
 import io.github.jaeseongs95.commons.test.ForeignAccess;
@@ -75,7 +74,6 @@ class OwnerOnlyCheckTest {
     }
 
     @Test
-    @VeridgerCase("CF-TC-UNIT-0033")
     void prefixValidationRejectsShortAndUnsafePrefixes() {
         Path file = temporary.resolve("file");
         for (String bad : new String[] {"", "a", "ab", "a/b", "a\\b", "a..b", "a\0b"}) {
@@ -90,7 +88,6 @@ class OwnerOnlyCheckTest {
     }
 
     @Test
-    @VeridgerCase("CF-TC-UNIT-0033")
     void userPrincipalOverloadsCheckWithoutCreatingProbeFiles() throws IOException {
         UserPrincipal owner = OwnerOnly.ownerOfNewFiles(temporary.resolve("any"), PREFIX);
         Path folder = Files.createDirectory(temporary.resolve("owned"));
@@ -106,7 +103,6 @@ class OwnerOnlyCheckTest {
     }
 
     @Test
-    @VeridgerCase("CF-TC-UNIT-0033")
     void readOnlyOwnedFolderAndModifiedTimeAreHandledSymmetrically() throws IOException {
         boolean posix = Files.getFileStore(temporary).supportsFileAttributeView("posix");
         Path folder = Files.createDirectory(temporary.resolve("mtime-dir"));

@@ -28,7 +28,6 @@ import io.github.jaeseongs95.commons.database.postgres.PostgresColumnTypes;
 import io.github.jaeseongs95.commons.database.syntax.ColumnTypeOverrides;
 import io.github.jaeseongs95.commons.database.syntax.ColumnTypes;
 
-import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 
 @VeridgerKind("UNIT")
@@ -53,7 +52,6 @@ class CommonsDatabaseTypesAutoConfigurationTest {
     }
 
     @Test
-    @VeridgerCase("CF-TC-UNIT-0031")
     void bindsYamlDefaultsAndProductsIntoColumnTypeOverridesBean() {
         String yaml = """
                 commons:
@@ -80,7 +78,6 @@ class CommonsDatabaseTypesAutoConfigurationTest {
     }
 
     @Test
-    @VeridgerCase("CF-TC-UNIT-0031")
     void producesEmptyOverridesWhenNoPropertiesAreConfigured() {
         new ApplicationContextRunner()
                 .withConfiguration(AutoConfigurations.of(CommonsDatabaseTypesAutoConfiguration.class))
@@ -91,7 +88,6 @@ class CommonsDatabaseTypesAutoConfigurationTest {
     }
 
     @Test
-    @VeridgerCase("CF-TC-UNIT-0031")
     void backsOffWhenCustomColumnTypeOverridesBeanIsPresent() {
         ColumnTypeOverrides custom = new ColumnTypeOverrides(Map.of("clob", "TEXT"), Map.of());
         runnerWithYaml("""
@@ -109,7 +105,6 @@ class CommonsDatabaseTypesAutoConfigurationTest {
     }
 
     @Test
-    @VeridgerCase("CF-TC-UNIT-0031")
     void autoConfigurationImportsListsOnlyCommonsDatabaseTypesAutoConfiguration() throws IOException {
         try (InputStream stream = getClass().getClassLoader().getResourceAsStream(IMPORTS_RESOURCE)) {
             assertNotNull(stream, "AutoConfiguration.imports must exist on classpath");
@@ -122,10 +117,8 @@ class CommonsDatabaseTypesAutoConfigurationTest {
     }
 
     @Nested
-    @VeridgerKind("SEC")
     class Validation {
         @Test
-        @VeridgerCase("CF-TC-SEC-0023")
         void invalidSqlTypeTemplateFailsFastWithoutEchoingRawInput() {
             String malicious = "VARCHAR(10); DROP TABLE users";
             String yaml = """

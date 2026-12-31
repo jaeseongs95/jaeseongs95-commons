@@ -11,7 +11,6 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import java.nio.charset.StandardCharsets;
 
 import org.junit.jupiter.api.Test;
-import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 
 /** The digest of a text file is the same whatever line ends the checkout gave it; the expected values are the published SHA-256 vectors, not output of this class. */
@@ -54,7 +53,6 @@ class TextDigestsTest {
     }
 
     @Test
-    @VeridgerCase("CF-TC-UNIT-0033")
     void rejectsNullInputs() {
         assertThrows(NullPointerException.class, () -> TextDigests.withLfLineEnds(nullValue()));
         assertThrows(NullPointerException.class, () -> TextDigests.sha256Hex(nullValue()));

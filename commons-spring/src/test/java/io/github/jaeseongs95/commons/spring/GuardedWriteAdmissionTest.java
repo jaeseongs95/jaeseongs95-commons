@@ -64,7 +64,6 @@ import io.github.jaeseongs95.commons.database.DatabaseException;
 import io.github.jaeseongs95.commons.database.DatabaseFailure;
 import io.github.jaeseongs95.commons.test.Awaiting;
 import org.springframework.stereotype.Component;
-import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
@@ -490,7 +489,6 @@ class GuardedWriteAdmissionTest {
     }
 
     @Test
-    @VeridgerCase("CF-TC-UNIT-0033")
     void normalizesBlankTransactionManagerBeanNameAndOmitsComponentStereotype() {
         assertNull(new GuardedWriteProperties(1).transactionManagerBeanName());
         assertNull(new GuardedWriteProperties(1, "   ").transactionManagerBeanName());
@@ -500,7 +498,6 @@ class GuardedWriteAdmissionTest {
     }
 
     @Test
-    @VeridgerCase("CF-TC-UNIT-0033")
     void resolvesUniqueCustomNamedTransactionManagerWithoutHardcodedName() {
         new ApplicationContextRunner().withUserConfiguration(SingleCustomNamedManagerContext.class).run(ctx -> {
             Writes service = ctx.getBean(Writes.class);
@@ -516,7 +513,6 @@ class GuardedWriteAdmissionTest {
     }
 
     @Test
-    @VeridgerCase("CF-TC-UNIT-0033")
     void resolvesExplicitTransactionManagerBeanNameWhenMultipleManagersExist() {
         new ApplicationContextRunner().withUserConfiguration(NamedManagerContext.class).run(ctx -> {
             NamedWrites service = ctx.getBean(NamedWrites.class);

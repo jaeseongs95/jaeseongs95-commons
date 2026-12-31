@@ -9,7 +9,6 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
-import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 
 /** A text that is too long loses its end, and no half of a character is left there. */
@@ -28,7 +27,6 @@ class BoundedTextTest {
     }
 
     @Test
-    @VeridgerCase("CF-TC-UNIT-0033")
     void zeroNegativeOneAndNullBoundariesAreHandledSafely() {
         assertEquals("", BoundedText.fitting("abc", 0));
         assertEquals("", BoundedText.fitting("", 0));
