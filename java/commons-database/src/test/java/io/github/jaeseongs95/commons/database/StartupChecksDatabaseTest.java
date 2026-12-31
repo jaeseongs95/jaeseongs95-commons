@@ -36,7 +36,7 @@ class StartupChecksDatabaseTest {
         try (Connection connection = TestDatabase.connect()) {
             connection.setAutoCommit(false);
             assertDoesNotThrow(() -> DataSourceFactory.verifyEncoding(connection));
-            // The Db2 server of dev/test-db has 32K pages; a product without the probe is asked nothing.
+            // The Db2 server of ../dev/test-db has 32K pages; a product without the probe is asked nothing.
             assertDoesNotThrow(() -> DataSourceFactory.verifyPageSize(connection, 32_768));
         }
     }

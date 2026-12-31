@@ -86,7 +86,7 @@ public final class CommonsLibraryPlugin implements Plugin<Project> {
     /** The Gradle property that names the product of the database tests, and the start of the properties that name another server or driver. */
     private static final String DATABASE_PROPERTY = "commons.test.db.";
 
-    /** A test server of dev/test-db/compose.yaml: the JDBC URL, the account and the file in that folder whose first line is its password. */
+    /** A test server of ../dev/test-db/compose.yaml: the JDBC URL, the account and the file in that folder whose first line is its password. */
     private record DatabaseServer(String url, String user, String passwordFile) {
     }
 
@@ -244,7 +244,7 @@ public final class CommonsLibraryPlugin implements Plugin<Project> {
     }
 
     /**
-     * {@code databaseTest} runs on one test server of dev/test-db: {@code -Pcommons.test.db.product=<name>} picks it (PostgreSQL by default) and with it the JDBC driver.
+     * {@code databaseTest} runs on one test server of ../dev/test-db: {@code -Pcommons.test.db.product=<name>} picks it (PostgreSQL by default) and with it the JDBC driver.
      * {@code -Pcommons.test.db.url}, {@code .user}, {@code .passwordFile} and {@code .driverPath} name another server or driver; only the path of the password file is passed on.
      */
     private static void databaseTest(Project project) {
@@ -269,7 +269,7 @@ public final class CommonsLibraryPlugin implements Plugin<Project> {
             configuration.extendsFrom(declared.get());
         });
         var use = project.getGradle().getSharedServices().registerIfAbsent("testDatabaseUse", TestDatabaseUse.class, service -> service.getMaxParallelUsages().set(1));
-        String passwordFile = project.getRootDir().toPath().resolve("dev/test-db").resolve(server.passwordFile()).toString();
+        String passwordFile = project.getRootDir().toPath().resolve("../dev/test-db").normalize().resolve(server.passwordFile()).toString();
         project.getTasks().register("databaseTest", Test.class, test -> {
             test.setDescription("Runs the tests that need a real database (tag " + DATABASE_TAG + ").");
             test.setGroup("verification");

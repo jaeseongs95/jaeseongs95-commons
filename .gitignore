@@ -1,6 +1,9 @@
 .gradle/
 /build/
 /*/build/
+/java/build/
+/java/*/build/
+/java/build-logic/build/
 /build-logic/build/
 .idea/
 *.iml
