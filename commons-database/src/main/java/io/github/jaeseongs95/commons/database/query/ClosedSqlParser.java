@@ -99,7 +99,11 @@ final class ClosedSqlParser {
             "LOCALTIME", "LOCALTIMESTAMP",
             "CURRENT_USER", "SESSION_USER", "SYSTEM_USER", "USER",
             "ORA_ROWSCN", "CONNECT_BY_ISLEAF", "CONNECT_BY_ISCYCLE", "CONNECT_BY_ROOT",
-            "NEXTVAL", "CURRVAL", "DUAL");
+            "NEXTVAL", "CURRVAL", "DUAL",
+            "SECOND", "VALUE", "KEY", "LIMIT", "MODE", "SIZE", "TABLE", "DEFAULT",
+            "PRIMARY", "FOREIGN", "CHECK", "CONSTRAINT", "WITH", "INTERSECT", "EXCEPT",
+            "RIGHT", "FULL", "CROSS", "NATURAL", "USING", "ANY", "SOME", "ARRAY",
+            "INTERVAL", "MINUS", "WINDOW", "QUALIFY");
 
     private final List<SqlToken> tokens;
     private int pos;
@@ -394,7 +398,8 @@ final class ClosedSqlParser {
 
         Select single = branches.getFirst();
         if (single.from() == null) {
-            if (single.where() != null
+            if (single.distinct()
+                    || single.where() != null
                     || !single.groupBy().isEmpty()
                     || single.having() != null
                     || forUpdate
@@ -1067,7 +1072,24 @@ final class ClosedSqlParser {
         expect(Kind.FROM, "Expected FROM in EXTRACT");
         ScalarExpr arg = parseScalarExpr();
         expect(Kind.RPAREN, "Expected ')'");
+        if ((field == SqlDialect.TimeField.HOUR || field == SqlDialect.TimeField.MINUTE) && isStaticDateResult(arg)) {
+            throw new IllegalArgumentException("EXTRACT of HOUR or MINUTE from a DATE expression is not supported.");
+        }
         return new Extract(field, arg);
+    }
+
+    private static boolean isStaticDateResult(ScalarExpr expr) {
+        return switch (unwrapParens(expr)) {
+            case DateLiteral _ -> true;
+            case Cast(_, CastType targetType) -> targetType instanceof DateType;
+            case Coalesce(List<ScalarExpr> args) -> args.stream().anyMatch(ClosedSqlParser::isStaticDateResult);
+            case Aggregate(AggFunc func, _, _, ScalarExpr arg) ->
+                    (func == AggFunc.MIN || func == AggFunc.MAX) && arg != null && isStaticDateResult(arg);
+            case CaseWhen(List<WhenClause> whens, ScalarExpr elseExpr) ->
+                    whens.stream().anyMatch(w -> isStaticDateResult(w.result()))
+                            || (elseExpr != null && isStaticDateResult(elseExpr));
+            default -> false;
+        };
     }
 
     private Cast parseCast() {

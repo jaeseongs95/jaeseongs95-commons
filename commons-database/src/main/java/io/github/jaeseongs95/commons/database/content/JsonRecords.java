@@ -38,12 +38,12 @@ public final class JsonRecords {
      *
      * @param json the JSON object document
      * @param field the field name to set
-     * @param value the text value
+     * @param value the text value (or {@code null} to write JSON {@code null})
      * @return the updated JSON object document
      * @throws NullPointerException if {@code field} is {@code null}
      * @throws IllegalArgumentException if {@code json} is {@code null} or does not parse to a JSON object
      */
-    public String withText(String json, String field, String value) {
+    public String withText(String json, String field, @Nullable String value) {
         Objects.requireNonNull(field, "field");
         ObjectNode root = readObject(json);
         root.put(field, value);

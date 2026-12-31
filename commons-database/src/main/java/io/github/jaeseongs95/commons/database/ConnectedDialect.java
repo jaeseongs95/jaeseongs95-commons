@@ -39,7 +39,7 @@ import io.github.jaeseongs95.commons.database.syntax.SqlTarget;
 public class ConnectedDialect implements RowLocks, SqlTarget {
     private final DataSource dataSource;
     private final ColumnTypeOverrides columnTypeOverrides;
-    private record Resolved(DatabaseProduct product, SqlDialect dialect) {
+    private record Resolved(DatabaseProduct product, SqlDialect dialect, ColumnTypes columnTypes) {
     }
 
     private final AtomicReference<@Nullable Resolved> resolved = new AtomicReference<>();
@@ -86,8 +86,7 @@ public class ConnectedDialect implements RowLocks, SqlTarget {
      */
     @Override
     public ColumnTypes columnTypes() {
-        DatabaseProduct product = product();
-        return columnTypeOverrides.applyTo(product.name(), product.columnTypes());
+        return resolved().columnTypes();
     }
 
     @Override
@@ -122,11 +121,13 @@ public class ConnectedDialect implements RowLocks, SqlTarget {
         } catch (MetaDataAccessException failure) {
             throw new DatabaseException(DatabaseFailure.STORE_UNREACHABLE, "Could not inspect database product", failure);
         }
-        return new Resolved(product, switch (product) {
+        SqlDialect dialect = switch (product) {
             case MARIADB -> new MariaDbDialect(identifierProcessing(product, JdbcMariaDbDialect.class));
             case MYSQL -> new MySqlDialect(identifierProcessing(product, JdbcMySqlDialect.class));
             case H2, POSTGRESQL, ORACLE, DB2, SQLSERVER -> product.dialect();
-        });
+        };
+        ColumnTypes types = columnTypeOverrides.applyTo(product.name(), product.columnTypes());
+        return new Resolved(product, dialect, types);
     }
 
     /**

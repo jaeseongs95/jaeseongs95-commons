@@ -434,16 +434,34 @@ public final class EmptyTextAsNullDataSource extends DelegatingDataSource {
 
     private static void bindAsClob(ParameterTarget parameter, String text, Connection connection, List<Clob> made) throws SQLException {
         Clob whole = connection.createClob();
-        made.add(whole);
-        whole.setString(1, text);
-        parameter.setClob(whole);
+        try {
+            whole.setString(1, text);
+            parameter.setClob(whole);
+            made.add(whole);
+        } catch (SQLException | RuntimeException failed) {
+            try {
+                whole.free();
+            } catch (SQLException | RuntimeException freeFailed) {
+                failed.addSuppressed(freeFailed);
+            }
+            throw failed;
+        }
     }
 
     private static void bindAsNClob(ParameterTarget parameter, String text, Connection connection, List<Clob> made) throws SQLException {
         NClob whole = connection.createNClob();
-        made.add(whole);
-        whole.setString(1, text);
-        parameter.setNClob(whole);
+        try {
+            whole.setString(1, text);
+            parameter.setNClob(whole);
+            made.add(whole);
+        } catch (SQLException | RuntimeException failed) {
+            try {
+                whole.free();
+            } catch (SQLException | RuntimeException freeFailed) {
+                failed.addSuppressed(freeFailed);
+            }
+            throw failed;
+        }
     }
 
     private static <T> T proxy(Class<T> type, InvocationHandler handler) {

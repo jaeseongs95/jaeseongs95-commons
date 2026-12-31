@@ -18,7 +18,7 @@ import io.github.jaeseongs95.commons.database.syntax.ColumnTypes;
  * <tr><td>{@code smallintType()}</td><td>{@code SMALLINT}</td><td>16-bit signed</td></tr>
  * <tr><td>{@code integerType()}</td><td>{@code INTEGER}</td><td>32-bit signed</td></tr>
  * <tr><td>{@code bigintType()}</td><td>{@code BIGINT}</td><td>64-bit signed</td></tr>
- * <tr><td>{@code decimalType(p, s)}</td><td>{@code DECIMAL(p, s)}</td><td>Precision 1..65, scale 0..30</td></tr>
+ * <tr><td>{@code decimalType(p, s)}</td><td>{@code DECIMAL(p, s)}</td><td>Precision 1..65, scale 0..38</td></tr>
  * <tr><td>{@code charType(n)}</td><td>{@code CHAR(n)}</td><td>Max 255 characters</td></tr>
  * <tr><td>{@code varcharType(n)}</td><td>{@code VARCHAR(n)}</td><td>Subject to 65,535-byte row limit (max ~16,383 {@code utf8mb4} chars)</td></tr>
  * <tr><td>{@code nvarcharType(n)}</td><td>{@code VARCHAR(n)}</td><td>Requires {@code utf8mb4} schema character set</td></tr>

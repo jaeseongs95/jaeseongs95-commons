@@ -5,6 +5,7 @@ package io.github.jaeseongs95.commons.migration;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.List;
 import java.util.Map;
@@ -188,6 +189,29 @@ class ScriptTranslatorTest {
         assertEquals("CREATE TABLE t (s NUMBER(5), i NUMBER(10), b NUMBER(19), d NUMBER(10, 2), c CHAR(4 CHAR), v VARCHAR2(8 CHAR), n VARCHAR2(9 CHAR), r RAW(16));",
                 translator(DatabaseProduct.ORACLE).translate(
                         "CREATE TABLE t (s SMALLINT, i INTEGER, b BIGINT, d DECIMAL(10, 2), c CHAR(4), v VARCHAR(8), n NVARCHAR(9), r VARBINARY(16));"));
+
+        // Long string literals (2,500+ chars) must not overflow regex recursion, and repeated "${" must run in linear time.
+        String longLiteral = "'" + "a".repeat(2500) + "''" + "b".repeat(500) + "'";
+        String longDefaultSql = "CREATE TABLE t (body VARCHAR(4000) NOT NULL DEFAULT " + longLiteral + ");";
+        assertEquals("CREATE TABLE t (body VARCHAR(4000) DEFAULT " + longLiteral + " NOT NULL);", pg.translate(longDefaultSql));
+        String longPositionSql = "SELECT POSITION(" + longLiteral + " IN body) FROM t;";
+        assertEquals(longPositionSql, pg.translate(longPositionSql));
+
+        String manyOpenPlaceholders = "SELECT '" + "${".repeat(40_000) + "' FROM t;";
+        long startNanos = System.nanoTime();
+        assertEquals(manyOpenPlaceholders, pg.translate(manyOpenPlaceholders));
+        long elapsedMs = (System.nanoTime() - startNanos) / 1_000_000L;
+        assertTrue(elapsedMs < 500L, "Expected linear placeholder scan, took " + elapsedMs + "ms");
+
+        // Structural parameter bounds and null script rejection.
+        assertThrows(NullPointerException.class, () -> pg.translate(nullValue()));
+        assertThrows(IllegalArgumentException.class, () -> pg.translate("CREATE TABLE t (a ${VARCHAR(0)});"));
+        assertThrows(IllegalArgumentException.class, () -> pg.translate("CREATE TABLE t (a ${DECIMAL(5, 6)});"));
+        assertThrows(IllegalArgumentException.class, () -> pg.translate("CREATE TABLE t (a VARCHAR(0));"));
+    }
+
+    private static <T> T nullValue() {
+        return new java.util.concurrent.atomic.AtomicReference<T>().get();
     }
 
     @Test

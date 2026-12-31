@@ -12,8 +12,7 @@ import org.checkerframework.checker.tainting.qual.Untainted;
 import io.github.jaeseongs95.commons.database.syntax.DdlSyntax;
 
 /**
- * MySQL's DDL. A DDL statement commits the open transaction; {@code AUTO_INCREMENT} moves past an inserted value by itself; MySQL refuses a CHECK on a column that a
- * foreign key with a referential action uses, so the CASCADE of old scripts is left out.
+ * MySQL's DDL. A DDL statement commits the open transaction; {@code AUTO_INCREMENT} moves past an inserted value by itself; {@code ON DELETE CASCADE} is preserved as written.
  *
  * <p><a href="https://dev.mysql.com/doc/refman/8.4/en/implicit-commit.html">implicit commit</a>,
  * <a href="https://dev.mysql.com/doc/refman/8.4/en/create-table-check-constraints.html">CHECK constraints</a>,

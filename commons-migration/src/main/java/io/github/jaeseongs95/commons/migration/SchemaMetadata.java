@@ -624,7 +624,7 @@ public final class SchemaMetadata {
                     break;
                 }
             } else {
-                if (prefix == 'X' && Character.digit(c, 16) < 0) {
+                if (prefix == 'X' && !isAsciiHexDigit(c)) {
                     throw new IllegalArgumentException("Invalid hex literal in column default expression.");
                 }
                 if (prefix == 'B' && c != '0' && c != '1') {
@@ -987,7 +987,11 @@ public final class SchemaMetadata {
         };
     }
 
-    private static String binaryType(@Nullable String name, int size) {
+    private static boolean isAsciiHexDigit(char c) {
+        return (c >= '0' && c <= '9') || (c >= 'A' && c <= 'F') || (c >= 'a' && c <= 'f');
+    }
+
+    private static @Nullable String resolveBinaryTypePrefix(@Nullable String name, int size) {
         if ("bytea".equalsIgnoreCase(name)) {
             checkSafeTypeName(name);
             return name;
@@ -995,6 +999,14 @@ public final class SchemaMetadata {
         if (name != null && name.contains("()") && size > 0) {
             checkSafeTypeName(name);
             return name.replace("()", "(" + size + ')');
+        }
+        return null;
+    }
+
+    private static String binaryType(@Nullable String name, int size) {
+        String prefix = resolveBinaryTypePrefix(name, size);
+        if (prefix != null) {
+            return prefix;
         }
         if (size > 0 && size < Integer.MAX_VALUE / 2) {
             return "BINARY(" + size + ')';
@@ -1007,13 +1019,9 @@ public final class SchemaMetadata {
     }
 
     private static String varbinaryType(@Nullable String name, int size, ColumnTypes types) {
-        if ("bytea".equalsIgnoreCase(name)) {
-            checkSafeTypeName(name);
-            return name;
-        }
-        if (name != null && name.contains("()") && size > 0) {
-            checkSafeTypeName(name);
-            return name.replace("()", "(" + size + ')');
+        String prefix = resolveBinaryTypePrefix(name, size);
+        if (prefix != null) {
+            return prefix;
         }
         if (size <= 0 || size >= Integer.MAX_VALUE / 2) {
             return types.blobType();

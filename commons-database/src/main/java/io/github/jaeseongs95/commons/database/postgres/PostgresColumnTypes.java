@@ -18,7 +18,7 @@ import io.github.jaeseongs95.commons.database.syntax.ColumnTypes;
  * <tr><td>{@code smallintType()}</td><td>{@code SMALLINT}</td><td>16-bit signed</td></tr>
  * <tr><td>{@code integerType()}</td><td>{@code INTEGER}</td><td>32-bit signed</td></tr>
  * <tr><td>{@code bigintType()}</td><td>{@code BIGINT}</td><td>64-bit signed</td></tr>
- * <tr><td>{@code decimalType(p, s)}</td><td>{@code DECIMAL(p, s)}</td><td>Up to 131,072 digits before decimal point</td></tr>
+ * <tr><td>{@code decimalType(p, s)}</td><td>{@code DECIMAL(p, s)}</td><td>Declared precision 1..1000 (unparameterized {@code NUMERIC}: up to 131,072 digits before decimal point)</td></tr>
  * <tr><td>{@code charType(n)}</td><td>{@code CHAR(n)}</td><td>Up to 10,485,760 characters</td></tr>
  * <tr><td>{@code varcharType(n)}</td><td>{@code VARCHAR(n)}</td><td>Up to 10,485,760 characters</td></tr>
  * <tr><td>{@code nvarcharType(n)}</td><td>{@code VARCHAR(n)}</td><td>Database encoding is Unicode (UTF-8)</td></tr>

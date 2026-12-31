@@ -12,8 +12,8 @@ import org.checkerframework.checker.tainting.qual.Untainted;
 import io.github.jaeseongs95.commons.database.syntax.DdlSyntax;
 
 /**
- * MariaDB's DDL. A DDL statement commits the open transaction; {@code AUTO_INCREMENT} moves past an inserted value by itself; the CASCADE of old scripts is left out, as
- * for MySQL, which refuses a CHECK on a column that a foreign key with a referential action uses. The unnamed CHECKs of each table are numbered from 1, so a name alone
+ * MariaDB's DDL. A DDL statement commits the open transaction; {@code AUTO_INCREMENT} moves past an inserted value by itself; {@code ON DELETE CASCADE} is preserved as written.
+ * The unnamed CHECKs of each table are numbered from 1, so a name alone
  * does not say which table it is of; MariaDB's own catalog has the table and the level beside the name.
  *
  * <p><a href="https://mariadb.com/docs/server/reference/sql-statements/transactions/sql-statements-that-cause-an-implicit-commit">implicit commit</a>,

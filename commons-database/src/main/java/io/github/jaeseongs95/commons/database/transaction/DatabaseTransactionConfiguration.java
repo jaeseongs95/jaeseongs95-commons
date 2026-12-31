@@ -48,9 +48,9 @@ public class DatabaseTransactionConfiguration {
      */
     @Bean
     DatabaseTransactionManager transactionManager(
-            DataSource dataSource,
+            ObjectProvider<DataSource> dataSource,
             ObjectProvider<TransactionManagerCustomizers> customizers) {
-        return DatabaseTransactionSupport.transactionManager(dataSource, customizers.getIfAvailable());
+        return DatabaseTransactionSupport.transactionManager(dataSource.getObject(), customizers.getIfAvailable());
     }
 
     /**
@@ -61,8 +61,8 @@ public class DatabaseTransactionConfiguration {
      * @return the configured {@link JdbcClient}
      */
     @Bean
-    JdbcClient databaseJdbcClient(DataSource dataSource) {
-        return DatabaseTransactionSupport.jdbcClient(dataSource);
+    JdbcClient databaseJdbcClient(ObjectProvider<DataSource> dataSource) {
+        return DatabaseTransactionSupport.jdbcClient(dataSource.getObject());
     }
 
     /**
@@ -93,7 +93,7 @@ public class DatabaseTransactionConfiguration {
      * @return the transaction binding checker
      */
     @Bean
-    DatabaseTransactionBinding databaseTransactionBinding(DataSource dataSource) {
-        return DatabaseTransactionSupport.transactionBinding(dataSource);
+    DatabaseTransactionBinding databaseTransactionBinding(ObjectProvider<DataSource> dataSource) {
+        return DatabaseTransactionSupport.transactionBinding(dataSource.getObject());
     }
 }
