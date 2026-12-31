@@ -2,7 +2,7 @@
 
 **English** | [한국어](TESTING.ko.md) · [Documentation](README.md)
 
-Run Docker Compose commands from the repository root and Gradle commands from inside `java/`. On Windows use `.\gradlew.bat` instead of `./gradlew`.
+Run Docker Compose commands from the repository root and Gradle commands from inside `java/`. On Windows use `.\gradlew.bat` instead of `./gradlew`. When opening this repository in an IDE (such as IntelliJ IDEA), open or link `java/` as the Gradle project root.
 
 ## Tests that need no database server
 

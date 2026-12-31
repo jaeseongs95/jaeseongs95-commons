@@ -1,6 +1,6 @@
 # Releasing
 
-[한국어](RELEASING.ko.md) · [Documentation](README.md)
+**English** | [한국어](RELEASING.ko.md) · [Documentation](README.md)
 
 Each language root of this repository releases its modules **together under one version**. Java uses `java/gradle.properties` and tag `vX.Y.Z`; future language roots use their own version manifest, workflow (`.github/workflows/publish-<lang>.yml`), and prefixed tag (`<lang>-vX.Y.Z`). Versions follow [Semantic Versioning 2.0.0](https://semver.org/).
 

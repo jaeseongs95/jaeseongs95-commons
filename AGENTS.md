@@ -42,10 +42,10 @@ java/                         # Java 공통 프레임워크 독립 루트
 
 ## 코드 규칙
 
-- JDK 25, Gradle 9.9.4(래퍼), Spring Boot 4.1.4 BOM. 버전은 BOM이 정하는 것을 쓰고, BOM 밖의 것만 `gradle/libs.versions.toml`에 이유와 함께 적는다.
+- JDK 25, Gradle 9.9.4(래퍼), Spring Boot 4.1.4 BOM. 버전은 BOM이 정하는 것을 쓰고, BOM 밖의 것만 `java/gradle/libs.versions.toml`에 이유와 함께 적는다.
 - 경고 없이 컴파일한다(`-Xlint:all -Werror`). `@SuppressWarnings`, `NOSONAR`, 검사 끄기로 경고를 숨기지 않는다. 경고의 원인을 고친다.
 - 널 여부는 JSpecify(`@NullMarked` 패키지, `@Nullable`)로 적는다. SQL 문장을 받는 인자는 `@Untainted`로 표시한다.
-- Lombok은 컴파일 때만 쓴다(`lombok.config`, 접근자는 record식 이름). 공개 API의 모양을 Lombok에 숨기지 않는다.
+- Lombok은 컴파일 때만 쓴다(`java/lombok.config`, 접근자는 record식 이름). 공개 API의 모양을 Lombok에 숨기지 않는다.
 - 공개 API에는 Javadoc을 단다. 무엇을 약속하는지, 무엇을 받지 않는지(널, 범위), 어떤 예외를 던지는지 적는다.
 - 모든 소스 파일 머리에 두 줄 머리말 `// SPDX-License-Identifier: Apache-2.0`, `// Copyright (C) 2026 Jaeseong Song`을 둔다(해가 바뀌면 그 해).
 - 예외는 이 저장소의 예외 타입(모듈마다 `…Exception`)이나 JDK·Spring 표준 예외로 던진다. 쓰는 쪽의 오류 체계로 바꾸는 일은 쓰는 쪽이 한다.

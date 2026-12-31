@@ -37,7 +37,7 @@ dependencies {
 
 ## 빌드 및 시험
 
-Gradle 명령은 `java/` 폴더 안에서 실행합니다.
+Gradle 명령은 `java/` 폴더 안에서 실행합니다(IntelliJ IDEA 등 IDE에서는 `java/`를 Gradle 프로젝트 루트로 열거나 연결하세요).
 
 ```sh
 cd java

@@ -2,7 +2,7 @@
 
 [English](TESTING.md) | **한국어** · [문서 목록](README.ko.md)
 
-Docker Compose 명령은 저장소 최상위에서, Gradle 명령은 `java/` 폴더 안에서 실행한다. Windows에서는 `./gradlew` 대신 `.\gradlew.bat`을 쓴다.
+Docker Compose 명령은 저장소 최상위에서, Gradle 명령은 `java/` 폴더 안에서 실행한다. Windows에서는 `./gradlew` 대신 `.\gradlew.bat`을 쓴다. IDE(예: IntelliJ IDEA)에서 열 때는 `java/`를 Gradle 프로젝트 루트로 열거나 연결한다.
 
 ## 데이터베이스 서버가 필요 없는 시험
 

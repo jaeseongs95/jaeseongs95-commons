@@ -1,6 +1,6 @@
 # 발행 절차
 
-[English](RELEASING.md) · [문서 목록](README.ko.md)
+[English](RELEASING.md) | **한국어** · [문서 목록](README.ko.md)
 
 이 저장소의 각 언어 루트는 자기 모듈을 **한 버전으로 함께** 발행한다. Java는 `java/gradle.properties`와 `vX.Y.Z` 태그를 쓰며, 향후 추가되는 언어 루트는 각자의 버전 매니페스트, 워크플로(`.github/workflows/publish-<lang>.yml`), 접두사 태그(`<lang>-vX.Y.Z`)를 쓴다. 버전은 [SemVer(Semantic Versioning 2.0.0)](https://semver.org/)를 따른다.
 

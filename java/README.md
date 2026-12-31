@@ -37,7 +37,7 @@ dependencies {
 
 ## Building and testing
 
-Run Gradle commands from inside `java/`:
+Run Gradle commands from inside `java/` (in IntelliJ IDEA or other IDEs, open or link `java/` as the Gradle project root):
 
 ```sh
 cd java
