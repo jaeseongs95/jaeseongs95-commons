@@ -6,6 +6,8 @@ All notable changes to this repository are documented here. The format follows [
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-31
+
 ### Added
 
 - `commons-database`: Expanded `ColumnTypes` to thirteen standard portable SQL types (`smallintType`, `integerType`, `bigintType`, `decimalType(precision, scale)`, `booleanType`, `charType(length)`, `varcharType(length)`, `nvarcharType(length)`, `clobType`, `dateType`, `timestampType`, `varbinaryType(length)`, `blobType`, plus `booleanLiteral` and `identityClause`) with physical-limit Javadoc across all seven engines (`TIME` is excluded because Oracle 12.2+ has no native SQL `TIME` type).
@@ -186,7 +188,8 @@ During `0.y.z`, breaking cleanups are shipped directly in a minor version bump w
 - `dev/test-db`: a Docker Compose file with pinned images of the six test database servers, bound to the loopback address.
 - Repository rules: GitFlow branching, signed commits, Apache-2.0 license and the release procedure in `docs/RELEASING.md`.
 
-[Unreleased]: https://github.com/jaeseongs95/jaeseongs95-commons/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/jaeseongs95/jaeseongs95-commons/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/jaeseongs95/jaeseongs95-commons/releases/tag/v0.4.0
 [0.3.0]: https://github.com/jaeseongs95/jaeseongs95-commons/releases/tag/v0.3.0
 [0.2.1]: https://github.com/jaeseongs95/jaeseongs95-commons/releases/tag/v0.2.1
 [0.2.0]: https://github.com/jaeseongs95/jaeseongs95-commons/releases/tag/v0.2.0
