@@ -163,15 +163,13 @@ public final class CatalogMessageSource extends AbstractMessageSource {
     }
 
     private List<String> fallbackTags(@Nullable Locale locale) {
-        if (locale == null) {
-            return List.of(defaultTag);
-        }
-        String language = locale.getLanguage();
+        Locale effective = locale == null ? defaultLocale : locale;
+        String language = effective.getLanguage();
         if (language.isEmpty() || !LANGUAGE.matcher(language).matches()) {
             return List.of(defaultTag);
         }
-        String script = locale.getScript();
-        String country = locale.getCountry();
+        String script = effective.getScript();
+        String country = effective.getCountry();
         List<String> chain = new ArrayList<>(4);
         if (!script.isEmpty() && !country.isEmpty()) {
             addIfValidTag(chain, language + "-" + script + "-" + country);

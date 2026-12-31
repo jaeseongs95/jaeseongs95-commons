@@ -17,6 +17,8 @@ import org.springframework.aop.support.AbstractPointcutAdvisor;
 import org.springframework.aop.support.annotation.AnnotationMatchingPointcut;
 import org.springframework.beans.factory.BeanFactory;
 import org.springframework.beans.factory.BeanFactoryAware;
+import org.springframework.beans.factory.ListableBeanFactory;
+import org.springframework.beans.factory.NoUniqueBeanDefinitionException;
 import org.springframework.beans.factory.config.BeanDefinition;
 import org.springframework.context.annotation.Role;
 import org.springframework.core.Ordered;
@@ -51,7 +53,9 @@ import io.github.jaeseongs95.commons.database.DatabaseFailure;
  * <p>The transaction manager is resolved from
  * {@link GuardedWriteProperties#transactionManagerBeanName()} when specified; otherwise a unique
  * {@link PlatformTransactionManager} bean is preferred, falling back to the bean named
- * {@code "transactionManager"} for backward compatibility.
+ * {@code "transactionManager"} for backward compatibility. If multiple managers exist without a
+ * {@code @Primary} bean, an explicit {@code transactionManagerBeanName}, or a bean named
+ * {@code "transactionManager"}, resolution fails fast with {@link NoUniqueBeanDefinitionException}.
  *
  * <p>This advisor is not component-scanned automatically; consumers register it explicitly via
  * {@code @Bean} or {@code @Import}. Its order places it outside Spring's transaction interceptor
@@ -188,9 +192,19 @@ public final class GuardedWriteAdmission extends AbstractPointcutAdvisor impleme
         if (unique != null) {
             return unique;
         }
-        return factory.containsBean(DEFAULT_TRANSACTION_MANAGER)
-                ? factory.getBean(DEFAULT_TRANSACTION_MANAGER, PlatformTransactionManager.class)
-                : null;
+        if (factory.containsBean(DEFAULT_TRANSACTION_MANAGER)) {
+            return factory.getBean(DEFAULT_TRANSACTION_MANAGER, PlatformTransactionManager.class);
+        }
+        int count = factory instanceof ListableBeanFactory listable
+                ? listable.getBeanNamesForType(PlatformTransactionManager.class).length
+                : (int) factory.getBeanProvider(PlatformTransactionManager.class).stream().limit(2).count();
+        if (count > 1) {
+            throw new NoUniqueBeanDefinitionException(
+                    PlatformTransactionManager.class,
+                    count,
+                    "Multiple PlatformTransactionManager beans found; mark one @Primary or configure GuardedWriteProperties.transactionManagerBeanName().");
+        }
+        return null;
     }
 
     private static @Nullable Object resource(@Nullable PlatformTransactionManager manager) {

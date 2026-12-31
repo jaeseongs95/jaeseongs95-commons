@@ -210,14 +210,14 @@ class GuardedWriteAdmissionTest {
             return emptyDatabase();
         }
 
-        @Bean
+        @Bean("contextCountingDataSource")
         CountingDataSource dataSource(@Qualifier("businessDatabase") EmbeddedDatabase businessDatabase) {
             return new CountingDataSource(businessDatabase);
         }
 
         @Bean
         @Primary
-        DataSourceTransactionManager transactionManager(CountingDataSource dataSource) {
+        DataSourceTransactionManager transactionManager(@Qualifier("contextCountingDataSource") CountingDataSource dataSource) {
             DataSourceTransactionManager manager = new DataSourceTransactionManager(dataSource);
             manager.setDefaultTimeout(2);
             return manager;
@@ -402,13 +402,13 @@ class GuardedWriteAdmissionTest {
             return emptyDatabase();
         }
 
-        @Bean
+        @Bean("customCountingDataSource")
         CountingDataSource dataSource(EmbeddedDatabase database) {
             return new CountingDataSource(database);
         }
 
         @Bean
-        DataSourceTransactionManager customTxManager(CountingDataSource dataSource) {
+        DataSourceTransactionManager customTxManager(@Qualifier("customCountingDataSource") CountingDataSource dataSource) {
             DataSourceTransactionManager manager = new DataSourceTransactionManager(dataSource);
             manager.setDefaultTimeout(2);
             return manager;
@@ -509,6 +509,48 @@ class GuardedWriteAdmissionTest {
             assertEquals("joined", joined);
             service.open("holder");
             assertEquals("holder", holder.get(WAIT_SECONDS, TimeUnit.SECONDS));
+        });
+    }
+
+    @Service
+    static class GuardedOnly {
+        @GuardedWrite
+        public String call() {
+            return "ran";
+        }
+    }
+
+    @Configuration(proxyBeanMethods = false)
+    @EnableTransactionManagement(proxyTargetClass = true)
+    @Import({GuardedWriteAdmission.class, GuardedOnly.class})
+    static class AmbiguousManagersContext {
+        @Bean
+        EmbeddedDatabase firstDatabase() {
+            return emptyDatabase();
+        }
+
+        @Bean
+        EmbeddedDatabase secondDatabase() {
+            return emptyDatabase();
+        }
+
+        @Bean
+        DataSourceTransactionManager firstTx(@Qualifier("firstDatabase") EmbeddedDatabase firstDatabase) {
+            return new DataSourceTransactionManager(firstDatabase);
+        }
+
+        @Bean
+        DataSourceTransactionManager secondTx(@Qualifier("secondDatabase") EmbeddedDatabase secondDatabase) {
+            return new DataSourceTransactionManager(secondDatabase);
+        }
+    }
+
+    @Test
+    void failsFastWhenMultipleTransactionManagersAreAmbiguous() {
+        new ApplicationContextRunner().withUserConfiguration(AmbiguousManagersContext.class).run(ctx -> {
+            GuardedOnly service = ctx.getBean(GuardedOnly.class);
+            var failure = assertThrows(org.springframework.beans.factory.NoUniqueBeanDefinitionException.class, service::call);
+            assertTrue(failure.getMessage().contains("GuardedWriteProperties.transactionManagerBeanName()"), failure.getMessage());
         });
     }
 

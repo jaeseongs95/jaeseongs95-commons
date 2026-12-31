@@ -12,9 +12,44 @@ import java.util.UUID;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.context.annotation.Import;
 import org.springframework.util.IdGenerator;
 
 class RandomConfigurationTest {
+    private static final SecureRandom IMPORTED_RANDOM = new SecureRandom();
+    private static final UUID IMPORTED_UUID = UUID.fromString("00000000-0000-0000-0000-000000000002");
+    private static final IdGenerator IMPORTED_GENERATOR = () -> IMPORTED_UUID;
+
+    @Configuration(proxyBeanMethods = false)
+    static class CustomRandomConfig {
+        @Bean
+        SecureRandom customRandom() {
+            return IMPORTED_RANDOM;
+        }
+
+        @Bean
+        IdGenerator customIdGenerator() {
+            return IMPORTED_GENERATOR;
+        }
+    }
+
+    @Configuration(proxyBeanMethods = false)
+    @Import({RandomConfiguration.class, CustomRandomConfig.class})
+    static class RandomBeforeCustomConfig {
+    }
+
+    @Test
+    void backsOffWhenCustomConfigurationIsImportedAfterRandomConfiguration() {
+        new ApplicationContextRunner()
+                .withUserConfiguration(RandomBeforeCustomConfig.class)
+                .run(context -> {
+                    assertSame(IMPORTED_RANDOM, context.getBean(SecureRandom.class));
+                    assertSame(IMPORTED_GENERATOR, context.getBean(IdGenerator.class));
+                    assertSame(IMPORTED_UUID, context.getBean(IdGenerator.class).generateId());
+                });
+    }
     @Test
     void registersSecureRandomAndIdGeneratorBeans() {
         new ApplicationContextRunner()

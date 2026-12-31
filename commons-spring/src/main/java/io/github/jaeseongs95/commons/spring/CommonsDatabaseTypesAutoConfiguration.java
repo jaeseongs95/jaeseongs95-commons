@@ -4,6 +4,7 @@
 package io.github.jaeseongs95.commons.spring;
 
 import org.springframework.boot.autoconfigure.AutoConfiguration;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnClass;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
@@ -15,6 +16,7 @@ import io.github.jaeseongs95.commons.database.syntax.ColumnTypeOverrides;
  * {@link ColumnTypeOverrides} bean when the application does not provide its own.
  */
 @AutoConfiguration
+@ConditionalOnClass(ColumnTypeOverrides.class)
 @EnableConfigurationProperties(CommonsDatabaseTypeProperties.class)
 public class CommonsDatabaseTypesAutoConfiguration {
     /** Creates the auto-configuration for database column type overrides. */

@@ -6,6 +6,7 @@ package io.github.jaeseongs95.commons.server;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -158,9 +159,9 @@ class BodyGuardFilterTest {
     void configuredMediaTypeSetAndPredicateControlAcceptedContentTypes() throws ServletException, IOException {
         assertThrows(IllegalArgumentException.class, () -> new BodyGuardFilter(LIMIT, Set.of(), Set.of(), (_, _, _, _) -> {
         }));
-        assertThrows(NullPointerException.class, () -> new BodyGuardFilter(LIMIT, Set.of(), (Set<MediaType>) null, (_, _, _, _) -> {
+        assertThrows(NullPointerException.class, () -> new BodyGuardFilter(LIMIT, Set.of(), BodyGuardFilterTest.<Set<MediaType>>nullValue(), (_, _, _, _) -> {
         }));
-        assertThrows(NullPointerException.class, () -> new BodyGuardFilter(LIMIT, Set.of(), (Predicate<MediaType>) null, (_, _, _, _) -> {
+        assertThrows(NullPointerException.class, () -> new BodyGuardFilter(LIMIT, Set.of(), BodyGuardFilterTest.<Predicate<MediaType>>nullValue(), (_, _, _, _) -> {
         }));
 
         List<BodyGuardFilter.Reason> setReasons = new ArrayList<>();
@@ -169,7 +170,7 @@ class BodyGuardFilterTest {
 
         MockFilterChain jsonChain = new MockFilterChain();
         setFilter.doFilter(post("/api", "application/json; charset=UTF-8", new byte[] {'{'}), new MockHttpServletResponse(), jsonChain);
-        assertTrue(jsonChain.getRequest() != null);
+        assertNotNull(jsonChain.getRequest());
 
         MockFilterChain jsonLatin1Chain = new MockFilterChain();
         setFilter.doFilter(post("/api", "application/json; charset=ISO-8859-1", new byte[] {'{'}), new MockHttpServletResponse(), jsonLatin1Chain);
@@ -177,7 +178,7 @@ class BodyGuardFilterTest {
 
         MockFilterChain textLatin1Chain = new MockFilterChain();
         setFilter.doFilter(post("/api", "text/plain; charset=ISO-8859-1", new byte[] {'a'}), new MockHttpServletResponse(), textLatin1Chain);
-        assertTrue(textLatin1Chain.getRequest() != null);
+        assertNotNull(textLatin1Chain.getRequest());
 
         MockFilterChain textNoCharsetChain = new MockFilterChain();
         setFilter.doFilter(post("/api", "text/plain", new byte[] {'a'}), new MockHttpServletResponse(), textNoCharsetChain);
@@ -194,7 +195,7 @@ class BodyGuardFilterTest {
 
         MockFilterChain problemJsonChain = new MockFilterChain();
         predicateFilter.doFilter(post("/api", "application/problem+json", new byte[] {'{'}), new MockHttpServletResponse(), problemJsonChain);
-        assertTrue(problemJsonChain.getRequest() != null);
+        assertNotNull(problemJsonChain.getRequest());
 
         MockFilterChain plainJsonChain = new MockFilterChain();
         predicateFilter.doFilter(post("/api", "application/json", new byte[] {'{'}), new MockHttpServletResponse(), plainJsonChain);
@@ -205,5 +206,25 @@ class BodyGuardFilterTest {
         MockFilterChain badCharsetChain = new MockFilterChain();
         setFilter.doFilter(post("/api", "application/json; charset=no-such-charset", new byte[] {'{'}), new MockHttpServletResponse(), badCharsetChain);
         assertNull(badCharsetChain.getRequest());
+
+        // Undeclared-length (chunked/HTTP/2) non-UTF-8 bodies must be decoded using the request's charset.
+        MockHttpServletRequest latin1Chunked = new MockHttpServletRequest("POST", "/api") {
+            @Override
+            public long getContentLengthLong() {
+                return -1;
+            }
+        };
+        latin1Chunked.setContentType("text/plain; charset=ISO-8859-1");
+        latin1Chunked.setCharacterEncoding("ISO-8859-1");
+        latin1Chunked.setContent(new byte[] {(byte) 0xE9});
+        MockFilterChain latin1ChunkedChain = new MockFilterChain();
+        setFilter.doFilter(latin1Chunked, new MockHttpServletResponse(), latin1ChunkedChain);
+        HttpServletRequest bufferedLatin1 = (HttpServletRequest) latin1ChunkedChain.getRequest();
+        assertNotNull(bufferedLatin1);
+        assertEquals("é", bufferedLatin1.getReader().readLine());
+    }
+
+    private static <T> T nullValue() {
+        return new java.util.concurrent.atomic.AtomicReference<T>().get();
     }
 }

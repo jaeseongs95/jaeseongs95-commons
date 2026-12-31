@@ -32,8 +32,8 @@ public record GuardedWriteProperties(@Min(1) int permits, @Nullable String trans
             throw new IllegalArgumentException("permits must be at least 1: " + permits);
         }
         if (transactionManagerBeanName != null) {
-            String trimmed = transactionManagerBeanName.trim();
-            transactionManagerBeanName = trimmed.isEmpty() ? null : trimmed;
+            String stripped = transactionManagerBeanName.strip();
+            transactionManagerBeanName = stripped.isEmpty() ? null : stripped;
         }
     }
 

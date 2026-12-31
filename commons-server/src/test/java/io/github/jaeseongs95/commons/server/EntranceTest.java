@@ -154,7 +154,7 @@ class EntranceTest {
         JwtDecoder serverSkewed = AccessTokens.decoder(publicKeys, SignatureAlgorithm.ES256, SERVER, clock, Duration.ofSeconds(10));
         assertEquals("p1", serverSkewed.decode(serverJustExpired.getTokenValue()).getSubject());
 
-        assertThrows(NullPointerException.class, () -> AccessTokens.authentication(jwt -> Optional.of(jwt.getSubject()), nullValue()));
+        assertThrows(NullPointerException.class, () -> AccessTokens.authentication(jwt -> Optional.ofNullable(jwt.getSubject()), nullValue()));
         assertThrows(NullPointerException.class, () -> AccessTokens.authentication(INSTALLATION_CLAIM, (_, _) -> true, TestPrincipal::new, nullValue()));
 
         Authentication auth = AccessTokens.authentication(
@@ -168,12 +168,12 @@ class EntranceTest {
         assertEquals(List.of("ROLE_i1"), auth.getAuthorities().stream().map(GrantedAuthority::getAuthority).toList());
 
         Authentication resolved = AccessTokens.authentication(
-                jwt -> Optional.of(jwt.getSubject()),
+                jwt -> Optional.ofNullable(jwt.getSubject()),
                 _ -> List.of(new SimpleGrantedAuthority("SCOPE_read"))).convert(token(_ -> {
         }, key));
         assertEquals("p1", resolved.getPrincipal());
         assertEquals(List.of("SCOPE_read"), resolved.getAuthorities().stream().map(GrantedAuthority::getAuthority).toList());
-        assertThrows(NullPointerException.class, () -> AccessTokens.authentication(jwt -> Optional.of(jwt.getSubject()), _ -> nullValue()).convert(token(_ -> {
+        assertThrows(NullPointerException.class, () -> AccessTokens.authentication(jwt -> Optional.ofNullable(jwt.getSubject()), _ -> nullValue()).convert(token(_ -> {
         }, key)));
     }
 
