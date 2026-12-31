@@ -457,10 +457,17 @@ class GuardedWriteAdmissionTest {
         private final CountDownLatch release = new CountDownLatch(1);
 
         @GuardedWrite
-        public String hold() throws InterruptedException {
-            inside.countDown();
-            assertTrue(release.await(WAIT_SECONDS, TimeUnit.SECONDS));
-            return "held";
+        public String hold(DataSourceTransactionManager primary) {
+            return new TransactionTemplate(primary).execute(_ -> {
+                inside.countDown();
+                try {
+                    assertTrue(release.await(WAIT_SECONDS, TimeUnit.SECONDS));
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    throw new IllegalStateException(e);
+                }
+                return "held";
+            });
         }
 
         @GuardedWrite
@@ -555,14 +562,7 @@ class GuardedWriteAdmissionTest {
             DataSourceTransactionManager primary = ctx.getBean("primaryCustomTx", DataSourceTransactionManager.class);
             DataSourceTransactionManager other = ctx.getBean("otherCustomTx", DataSourceTransactionManager.class);
 
-            Future<String> holder = threads.submit(() -> new TransactionTemplate(primary).execute(_ -> {
-                try {
-                    return service.hold();
-                } catch (InterruptedException e) {
-                    Thread.currentThread().interrupt();
-                    throw new IllegalStateException(e);
-                }
-            }));
+            Future<String> holder = threads.submit(() -> service.hold(primary));
             assertTrue(service.awaitInside());
 
             // Inside the configured guarded transaction manager: proceeds immediately.
@@ -697,10 +697,17 @@ class GuardedWriteAdmissionTest {
         private final CountDownLatch release = new CountDownLatch(1);
 
         @GuardedWrite
-        public String hold() throws InterruptedException {
-            inside.countDown();
-            assertTrue(release.await(WAIT_SECONDS, TimeUnit.SECONDS));
-            return "held";
+        public String hold(DataSourceTransactionManager primary) {
+            return new TransactionTemplate(primary).execute(_ -> {
+                inside.countDown();
+                try {
+                    assertTrue(release.await(WAIT_SECONDS, TimeUnit.SECONDS));
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    throw new IllegalStateException(e);
+                }
+                return "held";
+            });
         }
 
         @GuardedWrite
@@ -744,14 +751,7 @@ class GuardedWriteAdmissionTest {
             DataSourceTransactionManager primary = ctx.getBean("customPrimary", DataSourceTransactionManager.class);
             DataSourceTransactionManager secondary = ctx.getBean("customSecondary", DataSourceTransactionManager.class);
 
-            Future<String> holder = threads.submit(() -> new TransactionTemplate(primary).execute(_ -> {
-                try {
-                    return service.hold();
-                } catch (InterruptedException e) {
-                    Thread.currentThread().interrupt();
-                    throw new IllegalStateException(e);
-                }
-            }));
+            Future<String> holder = threads.submit(() -> service.hold(primary));
             assertTrue(service.awaitInside());
 
             String joined = threads.submit(() -> new TransactionTemplate(primary).execute(_ -> service.joinPrimary()))

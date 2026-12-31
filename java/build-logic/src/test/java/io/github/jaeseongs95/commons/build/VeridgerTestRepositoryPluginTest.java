@@ -3,7 +3,6 @@
 
 package io.github.jaeseongs95.commons.build;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -102,7 +101,7 @@ class VeridgerTestRepositoryPluginTest {
                 }
                 """.formatted(repoDir.toUri().toString().replace("\\", "\\\\")),
                 false);
-        assertEquals(true, runner(dir, "checkRepo").build().getOutput().contains("BUILD SUCCESSFUL"));
+        assertTrue(runner(dir, "checkRepo").build().getOutput().contains("BUILD SUCCESSFUL"));
 
         Path missing = Files.createDirectories(dir.resolve("missing"));
         writeConsumerProject(missing,
@@ -136,7 +135,7 @@ class VeridgerTestRepositoryPluginTest {
         BuildResult overridden = runner(dir, "checkRepo").buildAndFail();
         assertTrue(overridden.getOutput().contains(GUIDANCE), overridden.getOutput());
 
-        BuildResult withLocalProp = runner(dir, "checkRepo", "-PveridgerLocalRepository=" + repoDir.toString()).build();
+        BuildResult withLocalProp = runner(dir, "checkRepo", "-PveridgerLocalRepository=" + repoDir).build();
         assertTrue(withLocalProp.getOutput().contains("BUILD SUCCESSFUL"));
     }
 

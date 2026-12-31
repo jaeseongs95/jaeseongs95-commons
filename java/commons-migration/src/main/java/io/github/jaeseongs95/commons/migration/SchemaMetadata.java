@@ -3,6 +3,7 @@
 
 package io.github.jaeseongs95.commons.migration;
 
+import java.io.Serial;
 import java.sql.Connection;
 import java.sql.DatabaseMetaData;
 import java.sql.ResultSet;
@@ -168,6 +169,7 @@ public final class SchemaMetadata {
     }
 
     private static final class UncheckedSqlException extends RuntimeException {
+        @Serial
         private static final long serialVersionUID = 1L;
         final SQLException sqlException;
 
