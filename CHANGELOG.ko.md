@@ -6,6 +6,8 @@
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-31
+
 ### 추가
 
 - Java 언어 루트 빠른 시작 안내 `java/README.md`와 `java/README.ko.md`를 추가했습니다.
@@ -17,6 +19,7 @@
 - 릴리즈 워크플로를 `.github/workflows/publish-java.yml`로 분리해 `java/` 안에서 빌드하고 `vX.Y.Z` 태그에만 실행되도록 제한하여(언어 접두사 `*-vX.Y.Z` 태그 제외) 향후 타 언어 릴리즈가 Java 발행을 유발하지 않도록 했습니다.
 - `CommonsLibraryPlugin`이 `java/` 기준 `../dev/test-db`에서 공용 시험 DB 비밀번호 파일을 찾도록 수정하고, 시험 저장소 해석 로직을 `build-logic`(`VeridgerSettingsPlugin`·`VeridgerTestRepositoryPlugin`)으로 단일화해 설정 수준 `dependencyResolutionManagement` 저장소와 null 안전 URL 검사를 지원하며, `.gitignore`·`.gitattributes`(`*.pw`·`*.sh` LF) 및 `AGENTS.md`, `README*`, `CONTRIBUTING*`, `SECURITY*`, `docs/*`(IDE `java/` 루트 안내 포함)를 갱신했습니다.
 - `PortableGlob`(코드 포인트 Thompson NFA, 보충 문자 매칭, 빈 문자 클래스 거부, 대칭 유니코드 단순 대소문자 폴딩, NUL 클래스 경계, `below(...)` 엄격 검증), `PathText`(문자열 끝 `\z` 앵커 및 `overlaps` 검증), `OwnerOnly`(프로브 정리 예외 보존 및 정규화 상위 경로 조회), `AtomicFiles`/`LocalFileSealer`(단일 대상 경로 검증기), `FrozenValues`(값당 1회 변환 계약), `EnvironmentNames`(null 키 안전성), `ClosedSqlParser`(예약어 합집합 확장), `ConfiguredColumnTypes`(고정 타입 사전 렌더링 캐싱), `SchemaMetadata`(빈 비트 리터럴 거부), `BodyGuardFilter`(Servlet 6.1 스트림/리더 상호 배타 및 checked 인코딩 예외), `GuardedWriteAdmission`(부모 계층 트랜잭션 매니저 집계 및 빈 타입 확인), `GuardedWriteProperties`(Spring Boot 4용 `@ConstructorBinding` 명시)를 보강했습니다.
+- Java 테스트 모음 전반의 멱등성과 동시 실행 격리를 강화했습니다(메서드별 고유 H2 DB·풀, TestKit·Spring 테스트 컨텍스트 격리, `@ResourceLock(Resources.TIME_ZONE)`, `finally` 내 `Thread.interrupted()` 정리 보장, 메서드별 `@TempDir` 분리, 자식 프로세스 검증 범위 한정, `assertTimeoutPreemptively` 여유 타임아웃 전환).
 
 ## [0.4.0] - 2026-12-31
 
@@ -200,7 +203,8 @@
 - `dev/test-db`: 시험 DB 서버 여섯 종의 이미지를 고정하고 loopback 주소에만 여는 Docker Compose 파일.
 - 저장소 규칙: GitFlow 가지 전략, 서명 커밋, Apache-2.0 라이선스, `docs/RELEASING.ko.md`의 발행 절차.
 
-[Unreleased]: https://github.com/jaeseongs95/jaeseongs95-commons/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/jaeseongs95/jaeseongs95-commons/compare/v0.5.0...HEAD
+[0.5.0]: https://github.com/jaeseongs95/jaeseongs95-commons/releases/tag/v0.5.0
 [0.4.0]: https://github.com/jaeseongs95/jaeseongs95-commons/releases/tag/v0.4.0
 [0.3.0]: https://github.com/jaeseongs95/jaeseongs95-commons/releases/tag/v0.3.0
 [0.2.1]: https://github.com/jaeseongs95/jaeseongs95-commons/releases/tag/v0.2.1
