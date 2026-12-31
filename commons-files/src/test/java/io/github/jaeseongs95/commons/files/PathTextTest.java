@@ -228,6 +228,22 @@ class PathTextTest {
         assertFalse(PathText.hasNetworkRoot(temp));
     }
 
+    @Test
+    void lineTerminatorsDoNotBypassClassificationOverlapOrNormalization() {
+        for (String sep : List.of("\n", "\r", "\u0085", "\u2028", "\u2029")) {
+            String winAbs = "C:/Windows" + sep + "x";
+            assertEquals(Form.DRIVE_ABSOLUTE, PathText.classify(winAbs));
+            assertTrue(PathText.isAbsolute(winAbs));
+            assertFalse(PathText.overlaps(".", winAbs));
+            assertEquals("c:/etc/passwd" + sep + "x", PathText.canonicalLocator("C:/../../etc/passwd" + sep + "x"));
+
+            String uri = "file://evil/share" + sep + "x";
+            assertEquals(Form.URI, PathText.classify(uri));
+            assertTrue(PathText.isAbsolute(uri));
+            assertEquals("file://evil/share" + sep + "x", PathText.canonicalLocator(uri));
+        }
+    }
+
     @ParameterizedTest
     @ValueSource(strings = {"//server/share/dir", "\\\\server\\share\\dir"})
     @EnabledIf(value = FileSystemFeatures.SHARES, disabledReason = "the case is about network shares")

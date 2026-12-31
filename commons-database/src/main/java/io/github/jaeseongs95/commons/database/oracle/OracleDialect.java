@@ -3,14 +3,17 @@
 
 package io.github.jaeseongs95.commons.database.oracle;
 
+import java.util.Objects;
 import java.util.Optional;
 
 import org.checkerframework.checker.tainting.qual.Untainted;
 import org.springframework.data.jdbc.core.dialect.JdbcOracleDialect;
 import org.springframework.data.relational.core.dialect.LimitClause;
 
+import io.github.jaeseongs95.commons.database.syntax.ColumnTypes;
 import io.github.jaeseongs95.commons.database.syntax.RowLimitClause;
 import io.github.jaeseongs95.commons.database.syntax.SqlDialect;
+import io.github.jaeseongs95.commons.database.syntax.SqlFragmentSink;
 
 /**
  * Oracle's query dialect. It takes the ANSI forms of {@link SqlDialect}.
@@ -35,8 +38,34 @@ public class OracleDialect extends JdbcOracleDialect implements SqlDialect {
     }
 
     @Override
+    public @Untainted String castSmallintType() {
+        return "NUMBER(5)";
+    }
+
+    @Override
+    public @Untainted String castIntegerType() {
+        return "NUMBER(10)";
+    }
+
+    @Override
     public @Untainted String castBigintType() {
         return "NUMBER(19)";
+    }
+
+    @Override
+    public @Untainted String castDecimalType(int precision, int scale) {
+        ColumnTypes.requireDecimalPrecisionAndScale(precision, scale);
+        return "NUMBER(" + precision + ", " + scale + ")";
+    }
+
+    /** Oracle {@code DATE} retains time-of-day components; {@code TRUNC} strips them to midnight. */
+    @Override
+    public void emitCastToDate(SqlFragmentSink sink, Runnable emitExpr) {
+        Objects.requireNonNull(sink, "sink");
+        Objects.requireNonNull(emitExpr, "emitExpr");
+        sink.text("TRUNC(CAST(");
+        emitExpr.run();
+        sink.text(" AS DATE))");
     }
 
     @Override

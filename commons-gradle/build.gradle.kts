@@ -34,7 +34,7 @@ gradlePlugin {
         }
         register("databaseTests") {
             id = "io.github.jaeseongs95.commons.database-tests"
-            implementationClass = "io.github.jaeseongs95.commons.gradle.BusinessDbPlugin"
+            implementationClass = "io.github.jaeseongs95.commons.gradle.DatabaseTestsPlugin"
         }
         register("requestedPoms") {
             id = "io.github.jaeseongs95.commons.requested-poms"

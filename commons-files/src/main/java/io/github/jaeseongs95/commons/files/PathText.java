@@ -14,8 +14,8 @@ import java.util.regex.Pattern;
 
 /**
  * Path text written for another platform than the one the program runs on, read as the text it is: the one entrance of such text. A locator declared for a target (URI,
- * drive path, UNC path, POSIX path), a path scope or a path as git writes it, and a portable relative path are spelled for any platform and must come
- * out the same on every host. {@link java.nio.file.Path} follows only the file system the program runs on (on Linux a {@code \} is a letter and a drive is a file name, on Windows
+ * drive path, UNC path, POSIX path) or a portable relative path can be spelled for any platform and must come out the same on every host.
+ * {@link java.nio.file.Path} follows only the file system the program runs on (on Linux a {@code \} is a letter and a drive is a file name, on Windows
  * {@code /d/ws} is a path from the current drive's root and some characters are refused), so it cannot read them; text that names a place of this host's own file system is read with
  * {@code Path} everywhere else.
  *
@@ -42,12 +42,12 @@ public final class PathText {
         RELATIVE
     }
 
-    private static final Pattern URI = Pattern.compile("^([a-z][a-z0-9+.-]*://)(.*)$", Pattern.CASE_INSENSITIVE);
+    private static final Pattern URI = Pattern.compile("^([a-z][a-z0-9+.-]*://)(.*)$", Pattern.CASE_INSENSITIVE | Pattern.DOTALL);
     private static final Pattern DRIVE_START = Pattern.compile("^[a-z]:", Pattern.CASE_INSENSITIVE);
-    private static final Pattern DRIVE_ALONE = Pattern.compile("^[a-z]:$", Pattern.CASE_INSENSITIVE);
-    private static final Pattern DRIVE_PREFIX = Pattern.compile("^[a-z]:.*", Pattern.CASE_INSENSITIVE);
-    private static final Pattern DRIVE_ROOT = Pattern.compile("^[a-z]:/$", Pattern.CASE_INSENSITIVE);
-    private static final Pattern UPPER_DRIVE_PREFIX = Pattern.compile("^[A-Z]:.*");
+    private static final Pattern DRIVE_ALONE = Pattern.compile("^[a-z]:\\z", Pattern.CASE_INSENSITIVE);
+    private static final Pattern DRIVE_PREFIX = Pattern.compile("^[a-z]:.*", Pattern.CASE_INSENSITIVE | Pattern.DOTALL);
+    private static final Pattern DRIVE_ROOT = Pattern.compile("^[a-z]:/\\z", Pattern.CASE_INSENSITIVE);
+    private static final Pattern UPPER_DRIVE_PREFIX = Pattern.compile("^[A-Z]:.*", Pattern.DOTALL);
     private static final Pattern REPEATED_SLASH = Pattern.compile("/+");
     private static final Pattern TRAILING_SLASH = Pattern.compile("/$");
     private static final Pattern SLASH = Pattern.compile("/");
@@ -59,8 +59,10 @@ public final class PathText {
      *
      * @param text the path text to classify
      * @return the syntactic {@link Form} of {@code text}
+     * @throws NullPointerException when {@code text} is {@code null}
      */
     public static Form classify(String text) {
+        Objects.requireNonNull(text, "text");
         String trimmed = slashed(text.trim());
         if (URI.matcher(trimmed).matches() && !DRIVE_START.matcher(trimmed).find()) {
             return Form.URI;
@@ -79,6 +81,7 @@ public final class PathText {
      *
      * @param text the path text to inspect
      * @return {@code true} when {@code text} is absolute
+     * @throws NullPointerException when {@code text} is {@code null}
      */
     public static boolean isAbsolute(String text) {
         Form form = classify(text);
@@ -91,8 +94,10 @@ public final class PathText {
      *
      * @param value the locator text to normalize
      * @return the canonical lexical locator text
+     * @throws NullPointerException when {@code value} is {@code null}
      */
     public static String canonicalLocator(String value) {
+        Objects.requireNonNull(value, "value");
         String trimmed = slashed(value.trim());
         Matcher uri = URI.matcher(trimmed);
         if (uri.matches() && !DRIVE_START.matcher(trimmed).find()) {
@@ -169,12 +174,14 @@ public final class PathText {
     }
 
     /**
-     * Replaces every backslash with a forward slash: a scope is a pattern over repository paths, which git writes with {@code /}, on every platform.
+     * Replaces every backslash with a forward slash.
      *
      * @param text the path text to normalize
      * @return {@code text} with every {@code \} replaced by {@code /}
+     * @throws NullPointerException when {@code text} is {@code null}
      */
     public static String slashed(String text) {
+        Objects.requireNonNull(text, "text");
         return text.replace('\\', '/');
     }
 
@@ -186,8 +193,10 @@ public final class PathText {
      *
      * @param path the path to format
      * @return the forward-slash representation of {@code path}
+     * @throws NullPointerException when {@code path} is {@code null}
      */
     public static String slashed(Path path) {
+        Objects.requireNonNull(path, "path");
         Path root = path.getRoot();
         StringBuilder out = new StringBuilder();
         if (root != null) {
@@ -216,8 +225,10 @@ public final class PathText {
      *
      * @param text the stored path text
      * @return the forward-slash form when {@code text} is an absolute Windows path, or {@code text} unchanged otherwise
+     * @throws NullPointerException when {@code text} is {@code null}
      */
     public static String fromWindowsSpelling(String text) {
+        Objects.requireNonNull(text, "text");
         boolean drive = text.length() >= 3 && text.charAt(0) < 128 && Character.isLetter(text.charAt(0)) && text.charAt(1) == ':' && text.charAt(2) == '\\';
         boolean share = text.startsWith("\\\\");
         return drive || share ? slashed(text) : text;
@@ -230,8 +241,10 @@ public final class PathText {
      *
      * @param path the host path to check
      * @return {@code true} when {@code path} has a UNC network root
+     * @throws NullPointerException when {@code path} is {@code null}
      */
     public static boolean hasNetworkRoot(Path path) {
+        Objects.requireNonNull(path, "path");
         Path root = path.getRoot();
         return root != null && classify(slashed(root)) == Form.UNC;
     }
@@ -241,8 +254,10 @@ public final class PathText {
      *
      * @param text the text to inspect
      * @return {@code true} when {@code text} contains {@code \}
+     * @throws NullPointerException when {@code text} is {@code null}
      */
     public static boolean hasBackslash(String text) {
+        Objects.requireNonNull(text, "text");
         return text.indexOf('\\') >= 0;
     }
 
@@ -251,8 +266,10 @@ public final class PathText {
      *
      * @param portable the portable path text
      * @return an unmodifiable list of {@code /}-delimited components
+     * @throws NullPointerException when {@code portable} is {@code null}
      */
     public static List<String> components(String portable) {
+        Objects.requireNonNull(portable, "portable");
         return List.of(portable.split("/", -1));
     }
 
@@ -261,8 +278,10 @@ public final class PathText {
      *
      * @param portable the portable path text
      * @return the parent prefix, or empty when {@code portable} contains no {@code /}
+     * @throws NullPointerException when {@code portable} is {@code null}
      */
     public static Optional<String> above(String portable) {
+        Objects.requireNonNull(portable, "portable");
         int slash = portable.lastIndexOf('/');
         return slash < 0 ? Optional.empty() : Optional.of(portable.substring(0, slash));
     }
@@ -272,8 +291,10 @@ public final class PathText {
      *
      * @param portable the relative portable path text
      * @return the list of ancestor folder paths in outermost-first order
+     * @throws NullPointerException when {@code portable} is {@code null}
      */
     public static List<String> ancestors(String portable) {
+        Objects.requireNonNull(portable, "portable");
         List<String> found = new ArrayList<>();
         for (int at = portable.indexOf('/'); at > 0; at = portable.indexOf('/', at + 1)) {
             found.add(portable.substring(0, at));

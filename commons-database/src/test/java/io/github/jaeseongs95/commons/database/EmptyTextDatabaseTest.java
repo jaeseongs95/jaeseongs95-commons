@@ -40,7 +40,7 @@ class EmptyTextDatabaseTest {
         TestTables.ensureSchema(connection);
         TestTables.drop(connection, TABLE);
         jdbc = TestTables.jdbc(connection);
-        jdbc.sql("CREATE TABLE " + QUALIFIED + " (id INTEGER NOT NULL PRIMARY KEY, short_text " + types.textType(16) + ", long_text " + types.longTextType() + ")").update();
+        jdbc.sql("CREATE TABLE " + QUALIFIED + " (id INTEGER NOT NULL PRIMARY KEY, short_text " + types.varcharType(16) + ", long_text " + types.clobType() + ")").update();
     }
 
     @AfterEach
@@ -81,7 +81,7 @@ class EmptyTextDatabaseTest {
     @Test
     void anEmptyTextIsNoValueForARequiredColumn() throws SQLException {
         TestTables.drop(connection, TABLE);
-        jdbc.sql("CREATE TABLE " + QUALIFIED + " (id INTEGER NOT NULL PRIMARY KEY, required " + types.textType(16) + " NOT NULL)").update();
+        jdbc.sql("CREATE TABLE " + QUALIFIED + " (id INTEGER NOT NULL PRIMARY KEY, required " + types.varcharType(16) + " NOT NULL)").update();
 
         TestTables.assertRefused(DatabaseFailure.INVALID_INPUT, () -> jdbc.sql("INSERT INTO " + QUALIFIED + " (id, required) VALUES (?, ?)").params(1, "").update());
     }

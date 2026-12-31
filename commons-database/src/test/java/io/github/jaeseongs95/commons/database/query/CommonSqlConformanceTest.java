@@ -202,6 +202,62 @@ class CommonSqlConformanceTest {
         assertEquals(List.of("ts"), casts.bindOrder());
     }
 
+    @Test
+    @VeridgerCase("CF-TC-UNIT-0032")
+    void compilesAnsiDateLiteralsAndNewCastTargetsAcrossAllSevenProducts() {
+        for (DatabaseProduct product : DatabaseProduct.values()) {
+            String dummy = expectedDummy(product);
+            String expectedDateLit = product == DatabaseProduct.SQLSERVER
+                    ? "CAST('2026-05-19' AS DATE)"
+                    : "DATE '2026-05-19'";
+            assertEquals(expectedDateLit, product.dialect().dateLiteral("2026-05-19"));
+
+            String expectedSmallint = switch (product) {
+                case ORACLE -> "NUMBER(5)";
+                case MYSQL, MARIADB -> "SIGNED";
+                case H2, POSTGRESQL, DB2, SQLSERVER -> "SMALLINT";
+            };
+            String expectedInteger = switch (product) {
+                case ORACLE -> "NUMBER(10)";
+                case SQLSERVER -> "INT";
+                case MYSQL, MARIADB -> "SIGNED";
+                case H2, POSTGRESQL, DB2 -> "INTEGER";
+            };
+            String expectedDecimal = product == DatabaseProduct.ORACLE ? "NUMBER(12, 3)" : "DECIMAL(12, 3)";
+            String expectedCastDate = product == DatabaseProduct.ORACLE
+                    ? "TRUNC(CAST(? AS DATE))"
+                    : "CAST(? AS DATE)";
+
+            assertEquals(expectedSmallint, product.dialect().castSmallintType());
+            assertEquals(expectedInteger, product.dialect().castIntegerType());
+            assertEquals(expectedDecimal, product.dialect().castDecimalType(12, 3));
+            assertThrows(IllegalArgumentException.class, () -> product.dialect().castDecimalType(0, 0));
+            assertThrows(IllegalArgumentException.class, () -> product.dialect().castDecimalType(4, -1));
+            assertThrows(IllegalArgumentException.class, () -> product.dialect().castDecimalType(4, 5));
+
+            CompiledQuery query = CommonSql.compile(
+                    product,
+                    "SELECT DATE '2026-05-19', CAST(1 AS SMALLINT), CAST(2 AS INTEGER), CAST(3.5 AS DECIMAL(12, 3)), CAST(:ts AS DATE)");
+            assertEquals(
+                    "SELECT " + expectedDateLit
+                            + ", CAST(1 AS " + expectedSmallint + ")"
+                            + ", CAST(2 AS " + expectedInteger + ")"
+                            + ", CAST(3.5 AS " + expectedDecimal + ")"
+                            + ", " + expectedCastDate
+                            + dummy,
+                    query.sql());
+            assertEquals(List.of("ts"), query.bindOrder());
+        }
+
+        assertEquals("0001-01-01", SqlDialect.validateIsoDate("0001-01-01"));
+        assertEquals("9999-12-31", SqlDialect.validateIsoDate("9999-12-31"));
+        assertEquals("2024-02-29", SqlDialect.validateIsoDate("2024-02-29"));
+        for (String bad : List.of("0000-01-01", "0000-02-29", "2026-02-29", "2026-13-01", "2026-04-31", "2026/05/19", "SECRET_DATE")) {
+            IllegalArgumentException ex = assertThrows(IllegalArgumentException.class, () -> SqlDialect.validateIsoDate(bad));
+            assertFalse(ex.getMessage().contains(bad), ex.getMessage());
+        }
+    }
+
     @ParameterizedTest
     @EnumSource
     void compilesPortableScalarFunctionsPredicatesAndCasts(DatabaseProduct product) {
@@ -366,7 +422,7 @@ class CommonSqlConformanceTest {
 
         ConnectedDialect dialect = new ConnectedDialect(ds);
         assertEquals(DatabaseProduct.H2.dialect().getClass(), dialect.dialect().getClass());
-        assertEquals("VARCHAR(20)", dialect.columnTypes().textType(20));
+        assertEquals("VARCHAR(20)", dialect.columnTypes().varcharType(20));
         assertEquals("OCTET_LENGTH(x)", dialect.ddl().octetLength("x"));
         assertEquals(Optional.of("ALTER TABLE t ALTER COLUMN id RESTART WITH 5"), dialect.identityRestart("t", "id", 5));
         assertEquals(Optional.empty(), dialect.identityInsert("t", true));
@@ -594,13 +650,18 @@ class CommonSqlConformanceTest {
         }
 
         @Override
-        public @Untainted String longTextType() {
+        public @Untainted String clobType() {
             return "LONG_CUSTOM";
         }
 
         @Override
-        public @Untainted String textType(int characters) {
-            return "STR_CUSTOM(" + characters + ")";
+        public @Untainted String varcharType(int length) {
+            return "STR_CUSTOM(" + length + ")";
+        }
+
+        @Override
+        public @Untainted String blobType() {
+            return "BLOB_CUSTOM";
         }
 
         @Override

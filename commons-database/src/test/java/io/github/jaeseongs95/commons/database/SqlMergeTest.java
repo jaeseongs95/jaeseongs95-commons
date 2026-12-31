@@ -46,8 +46,8 @@ class SqlMergeTest {
         TestTables.drop(connection, TABLE);
         jdbc = JdbcClient.create(new SingleConnectionDataSource(connection, true));
         ColumnTypes types = TestDatabase.product().columnTypes();
-        jdbc.sql("CREATE TABLE " + QUALIFIED + " (tool " + types.textType(64) + " NOT NULL, scope " + types.textType(128) + " NOT NULL, operation_key " + types.textType(128)
-                + " NOT NULL, request_digest " + types.textType(64) + " NOT NULL, response " + types.longTextType() + ", created_at " + types.timestampType()
+        jdbc.sql("CREATE TABLE " + QUALIFIED + " (tool " + types.varcharType(64) + " NOT NULL, scope " + types.varcharType(128) + " NOT NULL, operation_key " + types.varcharType(128)
+                + " NOT NULL, request_digest " + types.varcharType(64) + " NOT NULL, response " + types.clobType() + ", created_at " + types.timestampType()
                 + " NOT NULL, PRIMARY KEY (tool, scope, operation_key))").update();
         connection.setAutoCommit(false);
         merge(OTHER).upsert(jdbc, UnaryOperator.identity());

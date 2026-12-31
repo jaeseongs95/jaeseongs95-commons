@@ -117,7 +117,7 @@ final class TestIsolation {
         // HOME above hides the user's git configuration, but not the system one (Git for Windows keeps core.autocrlf there), which would reach every temporary repository a test makes and
         // print a line-ending warning per file. GIT_CONFIG_NOSYSTEM stops git from reading it (https://git-scm.com/docs/git#Documentation/git.txt-codeGITCONFIGNOSYSTEMcode).
         state(task, "GIT_CONFIG_NOSYSTEM", "1");
-        // What the product switches off for a test run (a tray icon of the servers a test starts, say).
+        // Additional environment variables configured by the consuming build for test runs.
         for (String entry : settings.list("test.isolation.environment", List.of())) {
             String[] pair = pair(settings.name("test.isolation.environment"), entry, '=');
             state(task, pair[0], pair[1]);

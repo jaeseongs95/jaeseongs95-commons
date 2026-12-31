@@ -15,6 +15,7 @@ record SqlToken(Kind kind, @Untainted String text, int offset) {
         PARAM,
         STRING,
         NUMBER,
+        DATE_LITERAL,
         TIMESTAMP_LITERAL,
 
         LPAREN,
@@ -101,8 +102,12 @@ record SqlToken(Kind kind, @Untainted String text, int offset) {
         DAY,
         HOUR,
         MINUTE,
+        SMALLINT,
+        INTEGER,
         BIGINT,
+        DECIMAL,
         VARCHAR,
+        DATE,
         TIMESTAMP,
 
         EOF

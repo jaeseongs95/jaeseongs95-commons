@@ -35,7 +35,7 @@ class ConcurrentUpsertDatabaseTest {
         try (Connection connection = TestDatabase.connect()) {
             TestTables.ensureSchema(connection);
             TestTables.drop(connection, TABLE);
-            String text = TestDatabase.product().columnTypes().textType(32);
+            String text = TestDatabase.product().columnTypes().varcharType(32);
             TestTables.execute(connection, "CREATE TABLE " + QUALIFIED + " (name " + text + " NOT NULL PRIMARY KEY, content " + text + " NOT NULL)");
         }
     }

@@ -138,4 +138,19 @@ class MigrationScriptTest {
         write("db/overflow/V9999999999999999999999999__huge.sql", SQL);
         assertEquals(MigrationCode.FAILED, assertThrows(MigrationException.class, () -> withRoot(() -> MigrationScript.load("db/overflow"))).code());
     }
+
+    @Test
+    void factoryOfComputesNormalizedDigestAndValidatesInputs() {
+        MigrationScript lf = MigrationScript.of(3, "V3__sample.sql", SQL);
+        MigrationScript crlf = MigrationScript.of(3, "V3__sample.sql", SQL.replace("\n", "\r\n"));
+        assertEquals(3, lf.version());
+        assertEquals("V3__sample.sql", lf.file());
+        assertEquals("", lf.source());
+        assertEquals(Digests.sha256Hex(SQL), lf.digest());
+        assertEquals(lf.digest(), crlf.digest());
+        assertThrows(IllegalArgumentException.class, () -> MigrationScript.of(0, "V0__bad.sql", SQL));
+        assertThrows(IllegalArgumentException.class, () -> MigrationScript.of(1, "   ", SQL));
+        assertThrows(NullPointerException.class, () -> MigrationScript.of(1, nullValue(), SQL));
+        assertThrows(NullPointerException.class, () -> MigrationScript.of(1, "V1__bad.sql", nullValue()));
+    }
 }

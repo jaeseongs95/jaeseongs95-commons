@@ -40,7 +40,7 @@ public final class DatabaseException extends DataAccessException {
     private final @Nullable String sqlState;
     /** Whether the failed operation had no effect or an unknown commit outcome. */
     private final Effect effect;
-    /** What a {@code STORE_PREPARING} answer carries (phase, startedAt, retryAfterMs); empty otherwise. */
+    /** Optional structured details associated with the failure; empty by default. */
     private transient Map<String, Object> details;
 
     /**
@@ -109,7 +109,7 @@ public final class DatabaseException extends DataAccessException {
     }
 
     /**
-     * The fixed reason, for example STORE_UNIQUE_VIOLATION, STORE_BUSY, MIGRATION_CHANGED.
+     * The fixed reason, for example {@code STORE_UNIQUE_VIOLATION} or {@code STORE_BUSY}.
      *
      * @return the failure reason code
      */

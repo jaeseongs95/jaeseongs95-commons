@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Jaeseong Song
 
 /**
- * Building blocks of the entrance of a server: attempt limits, stateless challenges, Ed25519 keys, access tokens, body limits, security headers, header and body deadlines, signed
+ * Server security and transport building blocks: attempt limits, stateless challenges, Ed25519 signature verification, access tokens, body limits, security headers, header and body deadlines, signed
  * release jars and loopback binding. No type of this package names a product or branches on one.
  */
 @NullMarked

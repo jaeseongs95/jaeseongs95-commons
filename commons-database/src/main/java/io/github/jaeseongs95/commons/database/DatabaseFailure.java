@@ -58,16 +58,5 @@ public enum DatabaseFailure {
     /** The database page size is smaller than the minimum required by the schema. */
     DB_PAGE_SIZE_TOO_SMALL,
     /** The database clock is not configured in UTC. */
-    DB_TIME_ZONE_NOT_UTC,
-    // the migrations
-    /** A schema migration failed to apply or its history could not be read. */
-    MIGRATION_FAILED,
-    /** An already applied migration script no longer matches its recorded digest. */
-    MIGRATION_CHANGED,
-    /** A migration recorded in history is missing from the available scripts. */
-    MIGRATION_MISSING,
-    /** An unapplied migration script has a version lower than the highest applied version. */
-    MIGRATION_OUT_OF_ORDER,
-    /** The migration script version numbers are not contiguous starting at 1. */
-    MIGRATION_GAP
+    DB_TIME_ZONE_NOT_UTC
 }

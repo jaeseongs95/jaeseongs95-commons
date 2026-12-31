@@ -2,7 +2,7 @@
 
 어떤 프로젝트든 가져다 쓸 수 있는 범용 공통 프레임워크 모듈입니다. 현재 Java 모듈은 Spring Boot 4.1 위의 Java 25 라이브러리이며(다른 언어로도 같은 원칙으로 확장 예정), Windows·Linux·macOS에서 같게 동작하고 쓰는 프로젝트를 알지 못합니다.
 
-[**English**](README.md)
+[English](README.md) | **한국어**
 
 ## 모듈
 
@@ -63,10 +63,49 @@ dependencies {
 
 `commons-database` 주요 계약:
 
-- **`SqlTarget` 확장성**: `SqlTarget`(`dialect()`, `columnTypes()`, `ddl()`)으로 향후 데이터베이스 대상을 컴파일러·이미터 핵심 코드 수정 없이 쿼리 컴파일러(`CommonSql`), 인덱스 DDL(`DdlSyntax`), `SchemaMetadata(Connection, String, DdlSyntax)` / `forCurrentSchema(Connection, DdlSyntax)`, 적합성 시험에 연결할 수 있습니다. 내장 연결 자동 판별과 `HistoryMigrator`는 기존 `DatabaseProduct`를 계속 사용합니다.
-- **닫힌 ANSI SQL 컴파일러**: `CommonSql.compile` / `ConnectedDialect.compile`(`CompiledQuery`)은 닫힌 ANSI SQL 부분집합만 수용하며 벤더 전용 함수·힌트·문법을 제외합니다. 비-ANSI 변환은 애플리케이션 계층(Java)에서 수행합니다.
+- **`SqlTarget` 확장성**: `SqlTarget`(`dialect()`, `columnTypes()`, `ddl()`, `overrideKey()`)으로 향후 데이터베이스 대상을 컴파일러·이미터 핵심 코드 수정 없이 쿼리 컴파일러(`CommonSql`), 인덱스 DDL(`DdlSyntax`), `SchemaMetadata(Connection, String, DdlSyntax)` / `forCurrentSchema(Connection, DdlSyntax)`, `HistoryMigrator`(`SqlTarget` 오버로드 및 `ConfiguredColumnTypes`), 적합성 시험에 연결할 수 있습니다. 내장 연결 자동 판별은 기존 `DatabaseProduct`를 계속 사용합니다.
+- **닫힌 ANSI SQL 컴파일러**: `CommonSql.compile` / `ConnectedDialect.compile`(`CompiledQuery`)은 닫힌 ANSI SQL 부분집합(ANSI `DATE 'YYYY-MM-DD'` 리터럴 및 `SMALLINT`·`INTEGER`·`DECIMAL(p, s)`·`BIGINT`·`VARCHAR(n)`·`DATE`·`TIMESTAMP`로의 `CAST` 포함)만 수용하며 벤더 전용 함수·힌트·문법을 제외합니다. 비-ANSI 변환은 애플리케이션 계층(Java)에서 수행합니다.
 - **교차 DBMS 인덱스 DDL**: `DdlSyntax`가 `IndexDefinition`, `IndexColumn`, `SortDirection`, `IndexRef`, `createIndex`, `dropIndex(IndexRef)`를 제공합니다. `UNIQUE` 인덱스는 `NOT NULL` 열에만 약속합니다.
-- **문자 단위 계약**: `OCTET_LENGTH`는 비-LOB 문자 식(`CLOB`/`longTextType` 제외 — `Utf8Size` 사용)에서 SQL Server의 비-UTF-8 콜레이션을 포함해 7개 엔진 모두 동일한 UTF-8 바이트 길이를 보장합니다. `SUBSTRING`/`POSITION`은 BMP 문자에서 7개 엔진 모두 일치합니다. 보충 문자(예: 이모지)는 `textType(...)`, `personTextType(...)`, 리터럴, `:named` 파라미터 모두에서 서버 엔진 6종이 유니코드 코드 포인트 단위로 일치하고 H2만 UTF-16 코드 단위로 동작하므로, H2도 대상으로 하는 보충 문자 자르기·위치 탐색은 Java의 `String.codePoints()`로 처리합니다.
+- **문자 단위 계약**: `OCTET_LENGTH`는 비-LOB 문자 식(`CLOB`/`clobType` 제외 — `Utf8Size` 사용)에서 SQL Server의 비-UTF-8 콜레이션을 포함해 7개 엔진 모두 동일한 UTF-8 바이트 길이를 보장합니다. `SUBSTRING`/`POSITION`은 BMP 문자에서 7개 엔진 모두 일치합니다. 보충 문자(예: 이모지)는 `varcharType(...)`, `nvarcharType(...)`, 리터럴, `:named` 파라미터 모두에서 서버 엔진 6종이 유니코드 코드 포인트 단위로 일치하고 H2만 UTF-16 코드 단위로 동작하므로, H2도 대상으로 하는 보충 문자 자르기·위치 탐색은 Java의 `String.codePoints()`로 처리합니다.
+- **트랜잭션 및 다중 데이터소스 구성**: `DatabaseTransactionConfiguration`은 `proxyTargetClass`를 강제하지 않고 기본 `DataSource` 위에 `transactionManager`, `databaseJdbcClient`, `databaseErrorTranslationAdvisor`(선택적 `AdvisedPackages`, 미등록 시 `AdvisedPackages.EMPTY`), `databaseTransactionBinding` 빈을 등록합니다. 여러 데이터소스를 쓰는 애플리케이션은 `DatabaseTransactionSupport` 정적 팩토리로 각각 직접 구성할 수 있습니다.
+
+### 표준 컬럼 타입과 물리 상한
+
+`ColumnTypes`는 13종의 이식 가능한 SQL 타입(및 `booleanLiteral`, `identityClause`)을 정의합니다. Oracle 12.2+에 네이티브 SQL `TIME` 타입이 없어 `TIME`은 의도적으로 제외했습니다. 프레임워크는 구조적 범위(`length >= 1`, `precision >= 1`, `0 <= scale <= precision`)만 검증하며 물리적 엔진 상한은 대상 DBMS나 사용자 오버라이드가 담당합니다.
+
+| 메서드 | PostgreSQL 15+ | Oracle 12.2+ | MySQL 8.0+ | MariaDB 10.11+ | SQL Server 2019+ | IBM Db2 11.5+ | H2 2.2+ |
+|---|---|---|---|---|---|---|---|
+| `booleanType()` | `BOOLEAN` | `NUMBER(1)` | `BOOLEAN` | `BOOLEAN` | `BIT` | `BOOLEAN` | `BOOLEAN` |
+| `smallintType()` | `SMALLINT` | `NUMBER(5)` | `SMALLINT` | `SMALLINT` | `SMALLINT` | `SMALLINT` | `SMALLINT` |
+| `integerType()` | `INTEGER` | `NUMBER(10)` | `INTEGER` | `INTEGER` | `INT` | `INTEGER` | `INTEGER` |
+| `bigintType()` | `BIGINT` | `NUMBER(19)` | `BIGINT` | `BIGINT` | `BIGINT` | `BIGINT` | `BIGINT` |
+| `decimalType(p, s)` | `DECIMAL(p, s)` (p: 1..1,000; 무인자 `NUMERIC`: 정수 131,072자리) | `NUMBER(p, s)` (p: 1..38) | `DECIMAL(p, s)` (p: 1..65, s: 0..30) | `DECIMAL(p, s)` (p: 1..65, s: 0..38) | `DECIMAL(p, s)` (p: 1..38) | `DECIMAL(p, s)` (p: 1..31) | `DECIMAL(p, s)` (p: 최대 100,000) |
+| `charType(n)` | `CHAR(n)` (10,485,760자) | `CHAR(n CHAR)` (2,000바이트) | `CHAR(n)` (255자) | `CHAR(n)` (255자) | `CHAR(n)` (8,000바이트) | `CHAR(n)` (255 OCTETS) | `CHAR(n)` (UTF-16) |
+| `varcharType(n)` | `VARCHAR(n)` (10,485,760자) | `VARCHAR2(n CHAR)` (4,000바이트, EXTENDED 32,767) | `VARCHAR(n)` (행 65,535B, `utf8mb4` 약 16,383자) | `VARCHAR(n)` (행 65,535B, `utf8mb4` 약 16,383자) | `VARCHAR(n)` (8,000바이트) | `VARCHAR(n CODEUNITS32)` (8,168) | `VARCHAR(n)` (UTF-16) |
+| `nvarcharType(n)` | `VARCHAR(n)` | `VARCHAR2(n CHAR)` | `VARCHAR(n)` (`utf8mb4`) | `VARCHAR(n)` (`utf8mb4`) | `NVARCHAR(n)` (4,000 UTF-16) | `VARCHAR(n CODEUNITS32)` (8,168) | `VARCHAR(n)` (UTF-16) |
+| `clobType()` | `TEXT` (약 1 GB) | `CLOB` | `LONGTEXT` (약 4 GB) | `LONGTEXT` (약 4 GB) | `NVARCHAR(MAX)` (약 2 GB) | `CLOB(2147483647)` | `CHARACTER LARGE OBJECT(2147483647)` |
+| `dateType()` | `DATE` | `DATE` (시각 포함) | `DATE` (1000..9999) | `DATE` (1000..9999) | `DATE` (0001..9999) | `DATE` | `DATE` |
+| `timestampType()` | `TIMESTAMP` | `TIMESTAMP` | `DATETIME(3)` (1000..9999) | `DATETIME(3)` (1000..9999) | `DATETIME2(3)` | `TIMESTAMP` | `TIMESTAMP` |
+| `varbinaryType(n)` | `BYTEA` (약 1 GB) | `RAW(n)` (2,000바이트, EXTENDED 32,767) | `VARBINARY(n)` (행 65,535B) | `VARBINARY(n)` (행 65,535B) | `VARBINARY(n)` (8,000바이트) | `VARBINARY(n)` (32,672바이트) | `VARBINARY(n)` |
+| `blobType()` | `BYTEA` (약 1 GB) | `BLOB` | `LONGBLOB` (약 4 GB) | `LONGBLOB` (약 4 GB) | `VARBINARY(MAX)` (약 2 GB) | `BLOB(2147483647)` | `BINARY LARGE OBJECT(2147483647)` |
+
+### YAML 컬럼 타입 오버라이드 (`commons-spring`)
+
+`commons-spring`이 클래스패스에 있으면 `CommonsDatabaseTypesAutoConfiguration`이 `commons.database.types.*` 설정을 검증된 `ColumnTypeOverrides` 빈으로 바인딩합니다(제품별 항목이 `defaults`를 덮어쓰고, `defaults`가 기본 매핑을 덮어씁니다).
+
+```yaml
+commons:
+  database:
+    types:
+      defaults:
+        decimal: "NUMERIC({precision}, {scale})"
+      products:
+        postgresql:
+          varchar: "CHARACTER VARYING({length})"
+          clob: "TEXT"
+```
+
+템플릿은 엄격한 SQL 타입 문법 허용 목록(`ColumnTypeTemplates`)으로 기동 시 즉시 검증되며, 허용되지 않는 키워드·구두점·주석·자리표시자를 거부할 때 거부된 원문을 오류 메시지에 되풀이하지 않습니다.
 
 ## 문서
 

@@ -73,12 +73,24 @@ class CanonicalJsonTest {
     }
 
     @Test
-    void digestPrefixesTheCanonicalSha256() {
+    void digestPrefixesTheCanonicalSha256AndDigestHexOmitsPrefix() {
         JsonNode first = Json.MAPPER.readTree("{\"b\":2,\"a\":1}");
         JsonNode second = Json.MAPPER.readTree("{\"a\":1,\"b\":2}");
-        String expected = "sha256:" + Digests.sha256Hex("{\"a\":1,\"b\":2}");
-        assertEquals(expected, CanonicalJson.digest(first));
-        assertEquals(expected, CanonicalJson.digest(second));
+        String hex = Digests.sha256Hex("{\"a\":1,\"b\":2}");
+        assertEquals(hex, CanonicalJson.digestHex(first));
+        assertEquals(hex, CanonicalJson.digestHex(second));
+        assertEquals("sha256:" + hex, CanonicalJson.digest(first));
+        assertEquals("sha256:" + hex, CanonicalJson.digest(second));
+    }
+
+    @Test
+    void hmacSha256AcceptsArbitraryJsonNodesAndRejectsExcludedFieldsOnNonObjects() {
+        byte[] key = "signing-key-bytes-0123456789abcd".getBytes(StandardCharsets.UTF_8);
+        JsonNode array = Json.MAPPER.readTree("[2,1]");
+        String expected = Base64.getUrlEncoder().withoutPadding()
+                .encodeToString(Digests.hmacSha256(key, "[2,1]".getBytes(StandardCharsets.UTF_8)));
+        assertEquals(expected, CanonicalJson.hmacSha256(array, key));
+        assertThrows(IllegalArgumentException.class, () -> CanonicalJson.hmacSha256(array, key, "sig"));
     }
 
     @Test

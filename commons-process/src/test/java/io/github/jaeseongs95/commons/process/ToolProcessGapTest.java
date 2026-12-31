@@ -158,8 +158,10 @@ public class ToolProcessGapTest {
                 ToolProcess.Stderr.DISCARD,
                 LONG);
 
-        IOException failure = assertThrows(IOException.class, () -> run(request, virtual.virtualRoot()));
-        assertTrue(failure.getMessage().contains("simulated .out failure"));
+        ToolProcess.RunFailure failure = assertThrows(ToolProcess.RunFailure.class, () -> run(request, virtual.virtualRoot()));
+        assertFalse(failure.started());
+        assertTrue(failure.getCause() != null && failure.getCause().getMessage().contains("simulated .out failure"),
+                String.valueOf(failure.getCause()));
         try (var entries = Files.list(backing)) {
             assertEquals(0L, entries.count(), "scratch directory must be discarded after .out creation fails");
         }

@@ -25,14 +25,14 @@ import org.gradle.api.tasks.testing.Test;
 /**
  * Mutation testing (PIT, <a href="https://github.com/szpak/gradle-pitest-plugin/blob/master/README.md">gradle-pitest-plugin</a>), which runs only when a build asks for the task
  * {@code pitest}: the plugin registers it without making it. The mutants of a module are run by the tests its suites run: those of {@code test} and, on a module of database tests, of
- * {@code businessDbTest}, less the tags no suite of the module runs.
+ * {@code databaseTest}, less the tags no suite of the module runs.
  * <ul>
  * <li>The mutated classes are the module's own and those of every module of this build its tests run (the project components of the test runtime class path), and their sources are given so
  * that the report shows them.</li>
  * <li>A mutant JVM (a minion) is started by the PIT JVM of the task and inherits its environment, which is isolated as a test JVM's is ({@link TestIsolation}). A system property is not
  * inherited, so the minion gets, as JVM arguments, the system properties, JVM arguments and argument providers of the suites (less the JaCoCo agent), with the isolated folders of this
  * task in place of theirs, and the heap of a test JVM.</li>
- * <li>On the database the minions run one at a time (one database, one test class after the other), on the lane of {@code businessDbTest}; elsewhere two at a time.</li>
+ * <li>On the database the minions run one at a time (one database, one test class after the other), on the lane of {@code databaseTest}; elsewhere two at a time.</li>
  * <li>{@code -Ppitest.targetClasses} and {@code -Ppitest.targetTests} (comma separated globs) narrow what is mutated and which tests run, and {@code -Ppitest.features} names PIT features
  * (such as {@code +EXPORT}).</li>
  * <li>{@code <prefix>.pitest.classes} (comma separated globs, {@code <prefix>} is {@code commons.propertyPrefix}) names what a run mutates and tests when the command line does not, and
@@ -69,9 +69,9 @@ public abstract class MutationTestingPlugin implements Plugin<Project> {
             task.getAdditionalClasspath().from(classes);
             task.getSourceDirs().from(ofTestedModules(project, ModuleOutputs.MAIN_SOURCES));
         });
-        project.getPluginManager().withPlugin(BusinessDbPlugin.ID, _ -> {
+        project.getPluginManager().withPlugin(DatabaseTestsPlugin.ID, _ -> {
             pitest.getThreads().set(1);
-            BusinessDbTests database = project.getExtensions().getByType(BusinessDbTests.class);
+            DatabaseTestsExtension database = project.getExtensions().getByType(DatabaseTestsExtension.class);
             project.getTasks().withType(PitestTask.class).configureEach(database::holdForSuite);
         });
     }
@@ -89,7 +89,7 @@ public abstract class MutationTestingPlugin implements Plugin<Project> {
         pitest.getTargetTests().set(list(providers, "pitest.targetTests").orElse(classes));
         // The tags every suite of a module leaves out. The database tests are run: a module on a database proves much of its logic there.
         List<String> excludedTags = new ArrayList<>(settings.list("pitest.excludedTags", List.of()));
-        excludedTags.add(BusinessDbPlugin.DBMS_TAG);
+        excludedTags.add(DatabaseTestsPlugin.DBMS_TAG);
         pitest.getExcludedGroups().set(excludedTags);
         pitest.getFeatures().set(list(providers, "pitest.features").orElse(List.of()));
         // For the checks of a run (which tests PIT found and what each covers): -Ppitest.verbosity=VERBOSE, -Ppitest.exportLineCoverage=true.
@@ -108,7 +108,7 @@ public abstract class MutationTestingPlugin implements Plugin<Project> {
     }
 
     private static String version(VersionCatalog libs, String alias) {
-        return libs.findVersion(alias).orElseThrow(() -> new IllegalStateException("gradle/libs.versions.toml has no version " + alias)).getRequiredVersion();
+        return libs.findVersion(alias).orElseThrow(() -> new IllegalStateException("Version catalog '" + libs.getName() + "' has no version " + alias)).getRequiredVersion();
     }
 
     private static Provider<List<String>> list(ProviderFactory providers, String property) {

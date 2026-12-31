@@ -28,7 +28,7 @@ import org.junit.jupiter.params.provider.CsvSource;
  * <pre>
  * Case                       Input                                                    Expected
  * default tests              :database:test                                           the test without the tag ran and the tagged ones did not
- * database tests             :database:businessDbTest                                 the tagged test ran and the others did not
+ * database tests             :database:databaseTest                                   the tagged test ran and the others did not
  * separate tag               :database:exampleTest                                    only the test of that tag ran
  * product variables          the isolation properties of the product                  the test JVM sees the folder of the task and the stated value
  * processors not stated      no product.test.cpus                                     the test JVM has no ActiveProcessorCount
@@ -58,9 +58,9 @@ class ConventionPluginsBuildTest {
         build.write("gradle.properties", """
                 group=example
                 commons.propertyPrefix=product
-                product.test.businessDb.default.url=jdbc:postgresql://127.0.0.1:55434/{account}
-                product.test.businessDb.default.user=product_test
-                product.test.businessDb.default.passwordFile=dev/test.pw
+                product.test.database.default.url=jdbc:postgresql://127.0.0.1:55434/{account}
+                product.test.database.default.user=product_test
+                product.test.database.default.passwordFile=dev/test.pw
                 product.test.dbms.products=mariadb
                 product.test.dbms.product.mariadb.driver=org.mariadb.jdbc:mariadb-java-client
                 product.test.dbms.product.mariadb.url=jdbc:mariadb://127.0.0.1:55441/product
@@ -74,20 +74,20 @@ class ConventionPluginsBuildTest {
                 plugins {
                     id("io.github.jaeseongs95.commons.database-tests")
                 }
-                businessDb {
+                databaseTests {
                     separateTest("exampleTest", "example")
                 }
                 testSuites {
-                    part("businessDbTestPart1") { }
+                    part("databaseTestPart1") { }
                     part("testPart1") {
                         include.add("PlainTest")
                     }
                 }
                 """);
         build.write("database/src/test/java/PlainTest.java", test("PlainTest", ""));
-        build.write("database/src/test/java/TaggedTest.java", test("TaggedTest", "@org.junit.jupiter.api.Tag(\"business-db\")"));
+        build.write("database/src/test/java/TaggedTest.java", test("TaggedTest", "@org.junit.jupiter.api.Tag(\"database\")"));
         build.write("database/src/test/java/ExampleTest.java",
-                test("ExampleTest", "@org.junit.jupiter.api.Tag(\"business-db\")\n@org.junit.jupiter.api.Tag(\"example\")"));
+                test("ExampleTest", "@org.junit.jupiter.api.Tag(\"database\")\n@org.junit.jupiter.api.Tag(\"example\")"));
     }
 
     private static String test(String name, String annotation) {
@@ -123,18 +123,18 @@ class ConventionPluginsBuildTest {
 
     @Test
     void theTestsOfTheDatabaseAreATaskOfTheirOwnThatTheDefaultTestLeavesOut() throws IOException {
-        build.succeeds(":database:test", ":database:businessDbTest");
+        build.succeeds(":database:test", ":database:databaseTest");
 
         assertEquals(List.of("TEST-PlainTest.xml"), results("test"));
-        assertEquals(List.of("TEST-TaggedTest.xml"), results("businessDbTest"));
+        assertEquals(List.of("TEST-TaggedTest.xml"), results("databaseTest"));
     }
 
     @Test
     void aTestOfASeparateTagRunsInItsOwnTaskOnly() throws IOException {
-        build.succeeds(":database:test", ":database:businessDbTest", ":database:exampleTest");
+        build.succeeds(":database:test", ":database:databaseTest", ":database:exampleTest");
 
         assertEquals(List.of("TEST-PlainTest.xml"), results("test"));
-        assertEquals(List.of("TEST-TaggedTest.xml"), results("businessDbTest"));
+        assertEquals(List.of("TEST-TaggedTest.xml"), results("databaseTest"));
         assertEquals(List.of("TEST-ExampleTest.xml"), results("exampleTest"));
     }
 
@@ -169,22 +169,22 @@ class ConventionPluginsBuildTest {
     /** A run that names another product gives the database tasks that product's test server, not PostgreSQL's. */
     @Test
     void theTestsOfTheDatabaseRunOnTheProductTheRunNames() throws IOException {
-        build.succeeds(":database:clean", ":database:businessDbTest", "-Pproduct.test.dbms=mariadb");
+        build.succeeds(":database:clean", ":database:databaseTest", "-Pproduct.test.dbms=mariadb");
 
-        String run = Files.readString(build.resolve("database/build/test-results/businessDbTest/TEST-TaggedTest.xml"));
-        assertTrue(run.contains("-Dproduct.test.businessDb.url=jdbc:mariadb://127.0.0.1:55441/product"), run);
-        assertTrue(run.contains("-Dproduct.test.businessDb.user=product_other"), run);
+        String run = Files.readString(build.resolve("database/build/test-results/databaseTest/TEST-TaggedTest.xml"));
+        assertTrue(run.contains("-Dproduct.test.database.url=jdbc:mariadb://127.0.0.1:55441/product"), run);
+        assertTrue(run.contains("-Dproduct.test.database.user=product_other"), run);
         assertTrue(run.contains("dbms-drivers"), run);
     }
 
     /** A request without the connection fails before the tests start; it is never a run that skips them. */
     @ParameterizedTest
-    @CsvSource({"businessDbTest, false", "businessDbTestPart1, true"})
+    @CsvSource({"databaseTest, false", "databaseTestPart1, true"})
     void theTestsOfTheDatabaseFailWithoutTheirConnection(String task, boolean parts) throws IOException {
-        BuildResult result = build.fails(":database:clean", ":database:businessDbTest", "-Pproduct.test.parts=" + parts, "-Pproduct.test.businessDb.url=jdbc:postgresql://localhost/none");
+        BuildResult result = build.fails(":database:clean", ":database:databaseTest", "-Pproduct.test.parts=" + parts, "-Pproduct.test.database.url=jdbc:postgresql://localhost/none");
 
         assertEquals(TaskOutcome.FAILED, GradleFixture.outcome(result, ":database:" + task));
-        assertTrue(result.getOutput().contains("missing -Pproduct.test.businessDb.user, -Pproduct.test.businessDb.passwordFile"), result.getOutput());
+        assertTrue(result.getOutput().contains("missing -Pproduct.test.database.user, -Pproduct.test.database.passwordFile"), result.getOutput());
         assertEquals(List.of(), results(task));
     }
 }

@@ -5,6 +5,7 @@ package io.github.jaeseongs95.commons.process;
 
 import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
+import java.util.Objects;
 
 import io.github.jaeseongs95.commons.base.SafeFailure;
 
@@ -29,8 +30,11 @@ public class ProgramLocator {
      * @param program the program name or path
      * @param root the root directory used to resolve relative paths
      * @return the resolved path string, or {@code program} unchanged if it is bare, rooted, or not a valid path
+     * @throws NullPointerException when {@code program} or {@code root} is {@code null}
      */
     public String locate(String program, Path root) {
+        Objects.requireNonNull(program, "program");
+        Objects.requireNonNull(root, "root");
         Path path;
         try {
             path = Path.of(program);

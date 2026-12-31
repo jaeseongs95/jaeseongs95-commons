@@ -68,9 +68,9 @@ class CommonSqlDatabaseTest {
         JdbcClient jdbc = jdbc(connection);
         jdbc.sql("CREATE TABLE " + QUALIFIED + " ("
                 + "id " + types.bigintType() + " NOT NULL PRIMARY KEY, "
-                + "code " + types.textType(40) + " NOT NULL, "
-                + "title " + types.personTextType(40) + ", "
-                + "note " + types.textType(40) + ", "
+                + "code " + types.varcharType(40) + " NOT NULL, "
+                + "title " + types.nvarcharType(40) + ", "
+                + "note " + types.varcharType(40) + ", "
                 + "flag " + types.booleanType() + " NOT NULL, "
                 + "made_at " + types.timestampType()
                 + ")").update();
@@ -204,6 +204,24 @@ class CommonSqlDatabaseTest {
                 rs -> List.of(rs.getTimestamp(1).toLocalDateTime(), rs.getTimestamp(2).toLocalDateTime()));
         assertEquals(List.of(List.of(expectedSec, expectedMs)), tsRows);
 
+        CompiledQuery dateLiteralAndCasts = CommonSql.compile(
+                product,
+                "SELECT DATE '2026-05-19', CAST(12 AS SMALLINT), CAST(12345 AS INTEGER), CAST(12.34 AS DECIMAL(10, 2)), CAST(:ts AS DATE)");
+        List<List<Object>> castRows = queryColumn(
+                dateLiteralAndCasts,
+                params("ts", expectedMs),
+                rs -> List.of(
+                        rs.getDate(1).toLocalDate(),
+                        rs.getInt(2),
+                        rs.getInt(3),
+                        rs.getBigDecimal(4),
+                        rs.getDate(5).toLocalDate()));
+        assertEquals(java.time.LocalDate.of(2026, 5, 19), castRows.getFirst().get(0));
+        assertEquals(12, castRows.getFirst().get(1));
+        assertEquals(12345, castRows.getFirst().get(2));
+        assertEquals(0, new java.math.BigDecimal("12.34").compareTo((java.math.BigDecimal) castRows.getFirst().get(3)));
+        assertEquals(java.time.LocalDate.of(2026, 1, 15), castRows.getFirst().get(4));
+
         CompiledQuery likeQuery = CommonSql.compile(
                 product,
                 "SELECT code FROM " + QUALIFIED + " WHERE code LIKE :pat ESCAPE '!' ORDER BY id ASC");
@@ -249,7 +267,7 @@ class CommonSqlDatabaseTest {
                 queryColumn(bmpSubPos, Map.of(), rs -> List.of(rs.getString(1), rs.getLong(2), rs.getLong(3))));
 
         if (product.dialect().countsCodePoints()) {
-            // All six server DBMSs count Unicode code points on textType(40), personTextType(40), and :named parameters (including SQL Server NVARCHAR).
+            // All six server DBMSs count Unicode code points on varcharType(40), nvarcharType(40), and :named parameters (including SQL Server NVARCHAR).
             CompiledQuery codeSuppQuery = CommonSql.compile(
                     product,
                     "SELECT SUBSTRING(code FROM 3 FOR 1), POSITION('나' IN code), "

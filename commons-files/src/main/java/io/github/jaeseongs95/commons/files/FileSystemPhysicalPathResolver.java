@@ -16,8 +16,7 @@ import org.jspecify.annotations.Nullable;
  * links too long) fails closed with {@link PhysicalPathResolutionException}; a case rule the probe cannot tell is taken as folding case, so two paths that differ by case only are
  * then the same key.
  *
- * <p>Two hard links of one file are two keys: a key is made from the names that lead to a place, and a hard link is another name for the file, not a way to it. The judgment is
- * of the paths an action declares to write, which are names.
+ * <p>Two hard links of one file produce two distinct keys because keys represent path names rather than inode identities.
  */
 public final class FileSystemPhysicalPathResolver implements PhysicalPathResolver {
     private final CaseSensitivity caseSensitivity;

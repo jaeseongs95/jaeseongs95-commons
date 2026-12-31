@@ -16,7 +16,6 @@ import org.jspecify.annotations.Nullable;
 import org.springframework.core.convert.converter.Converter;
 import org.springframework.data.convert.ReadingConverter;
 import org.springframework.data.convert.WritingConverter;
-import org.springframework.stereotype.Component;
 
 import io.github.jaeseongs95.commons.base.Timestamps;
 
@@ -35,7 +34,6 @@ import io.github.jaeseongs95.commons.base.Timestamps;
  * repository is used, after the process has opened other databases whose drivers keep the zone they started with, and a zone changed under them reads every time of theirs wrongly. A plain
  * query that reads a row itself asks the driver for the {@code LocalDateTime} directly ({@link #instant}), which no zone touches.
  */
-@Component
 public class UtcTimestampColumns {
     /** Creates a helper component for reading and writing UTC {@code TIMESTAMP} columns. */
     public UtcTimestampColumns() {

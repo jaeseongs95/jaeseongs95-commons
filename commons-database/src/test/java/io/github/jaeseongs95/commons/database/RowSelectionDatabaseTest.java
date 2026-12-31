@@ -39,7 +39,7 @@ class RowSelectionDatabaseTest {
         TestTables.ensureSchema(connection);
         TestTables.drop(connection, TABLE);
         jdbc = TestTables.jdbc(connection);
-        jdbc.sql("CREATE TABLE " + QUALIFIED + " (id " + types.bigintType() + " NOT NULL PRIMARY KEY, word " + types.textType(16) + ", korean " + types.textType(16)
+        jdbc.sql("CREATE TABLE " + QUALIFIED + " (id " + types.bigintType() + " NOT NULL PRIMARY KEY, word " + types.varcharType(16) + ", korean " + types.varcharType(16)
                 + ", made_at " + types.timestampType() + ")").update();
         for (long id = 1; id <= 5; id++) {
             jdbc.sql("INSERT INTO " + QUALIFIED + " (id, word, korean, made_at) VALUES (?, 'abcdef', ?, ?)").params(id, "한글", LocalDateTime.of(2026, 12, 31, 23, 59, 58))

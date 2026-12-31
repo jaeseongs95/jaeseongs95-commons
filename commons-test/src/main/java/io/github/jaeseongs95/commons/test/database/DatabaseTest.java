@@ -17,9 +17,9 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.extension.ExtensionContext;
 
 /**
- * A test class that runs on the database the person running it names ({@link TestDatabase}): tagged {@code business-db}, which a build leaves out of the tasks that have no
- * database and runs in those that have one, and started from the business schemas as a migration leaves them
- * ({@link TestDatabase#prepare()}). Every test starts from empty business tables
+ * A test class that runs on the database the person running it names ({@link TestDatabase}): tagged {@code database}, which a build leaves out of the tasks that have no
+ * database and runs in those that have one, and started from the managed schemas as a migration leaves them
+ * ({@link TestDatabase#prepare()}). Every test starts from empty managed tables
  * ({@link TestDatabase#clearData()}), so the counts and capacity limits of the service as a whole are never another test's. The class does not skip when the
  * database is missing; it fails.
  */
@@ -27,10 +27,10 @@ import org.junit.jupiter.api.extension.ExtensionContext;
 @Inherited
 @Retention(RetentionPolicy.RUNTIME)
 @Target(ElementType.TYPE)
-@Tag("business-db")
+@Tag("database")
 @ExtendWith(DatabaseTest.Fresh.class)
 public @interface DatabaseTest {
-    /** Prepares the business schemas before the first test of the class and empties the business tables before each test. */
+    /** Prepares the managed schemas before the first test of the class and empties the tables before each test. */
     final class Fresh implements BeforeAllCallback, BeforeEachCallback {
         /** Creates the JUnit callback instance. */
         public Fresh() {

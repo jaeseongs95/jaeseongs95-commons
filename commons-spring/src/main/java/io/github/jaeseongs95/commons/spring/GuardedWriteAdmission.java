@@ -17,10 +17,11 @@ import org.springframework.aop.support.AbstractPointcutAdvisor;
 import org.springframework.aop.support.annotation.AnnotationMatchingPointcut;
 import org.springframework.beans.factory.BeanFactory;
 import org.springframework.beans.factory.BeanFactoryAware;
+import org.springframework.beans.factory.ListableBeanFactory;
+import org.springframework.beans.factory.NoUniqueBeanDefinitionException;
 import org.springframework.beans.factory.config.BeanDefinition;
 import org.springframework.context.annotation.Role;
 import org.springframework.core.Ordered;
-import org.springframework.stereotype.Component;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.AbstractPlatformTransactionManager;
@@ -31,27 +32,35 @@ import io.github.jaeseongs95.commons.database.DatabaseException;
 import io.github.jaeseongs95.commons.database.DatabaseFailure;
 
 /**
- * Back-pressure in front of the pool for the {@link GuardedWrite} transactions. Those transactions read one application-wide guard row for update, so the database runs them one at
- * a time. A transaction that waits for the row waits on a connection it already borrowed, and the pool is small (a few connections, lent with a wait of one second). Enough of
- * them waiting together would hold every connection. Any other call of the application (a read, the answer of the call that holds the row) would then find none and be
- * answered that the pool is exhausted. So such a method first waits for its turn here, in this process, holding nothing, and only then opens its transaction: at most
- * {@link GuardedWriteProperties#permits()} of them hold a connection at once.
+ * Back-pressure in front of the connection pool for {@link GuardedWrite} transactions. Those
+ * transactions serialize on a shared lock row in the database, so waiting for that row while
+ * holding a pooled connection can exhaust a small pool. A guarded method therefore acquires a
+ * process-local turn here before opening its transaction, so at most
+ * {@link GuardedWriteProperties#permits()} guarded transactions hold a connection at once.
  *
- * <p>This is no lock of the data: the guard row stays the one place that decides the order, across processes too, and a transaction that has its turn still waits for the row
- * if another process holds it. The wait for a turn is bounded by the time a transaction has ({@code spring.transaction.default-timeout}, read from the transaction manager), and it
- * is answered as the wait for the row was when it runs out ({@link DatabaseFailure#STORE_TIMEOUT}). The two bounds add up: the transaction's own time starts only when it opens, after the
- * turn. So a call that waits its whole time for a turn and then its whole time for the row is answered after about twice that time, where a wait for the row on the connection was
- * answered after it once.
+ * <p>This advisor does not replace database locking: the shared lock row still orders writes across
+ * processes. The wait for a turn is bounded by the default timeout of the guarded transaction
+ * manager ({@code spring.transaction.default-timeout}), failing with
+ * {@link DatabaseFailure#STORE_TIMEOUT} on expiration. Because the transaction timeout starts only
+ * after a turn is acquired, total wait time can reach roughly twice that timeout when both queues
+ * are saturated.
  *
- * <p>Two rules keep the waits free of cycles. A call that already has its turn (a guarded method calling another one on the same thread) does not wait again. A call that
- * arrives inside a transaction of the business database that is already open does not wait at all: that transaction may hold rows the call with the turn needs, so waiting here
- * could wait for itself. It runs as it would without this class. Every public transaction that reaches a guard read is to carry {@link GuardedWrite} and so take its turn
- * first, which leaves this as the exception for a caller that joins another's transaction. A transaction of another database holds no row of the business database (the one of the bean {@code transactionManager}), so a
- * call inside one waits for its turn like any other.
+ * <p>Two rules prevent wait cycles. A re-entrant call that already holds a turn on the current
+ * thread proceeds immediately. A call made inside an already active transaction for the guarded
+ * resource also proceeds immediately because that transaction may already hold locks needed by the
+ * current turn holder. Transactions bound to another transaction manager wait normally.
  *
- * <p>Its order puts it outside the transaction advice (so the connection is borrowed after the turn) and inside an error translation advisor of higher precedence.
+ * <p>The transaction manager is resolved from
+ * {@link GuardedWriteProperties#transactionManagerBeanName()} when specified; otherwise a unique
+ * {@link PlatformTransactionManager} bean is preferred, falling back to the bean named
+ * {@code "transactionManager"} for backward compatibility. If multiple managers exist without a
+ * {@code @Primary} bean, an explicit {@code transactionManagerBeanName}, or a bean named
+ * {@code "transactionManager"}, resolution fails fast with {@link NoUniqueBeanDefinitionException}.
+ *
+ * <p>This advisor is not component-scanned automatically; consumers register it explicitly via
+ * {@code @Bean} or {@code @Import}. Its order places it outside Spring's transaction interceptor
+ * and inside advisors of higher precedence.
  */
-@Component("guardedWriteAdmission")
 @Role(BeanDefinition.ROLE_INFRASTRUCTURE)
 @Slf4j
 public final class GuardedWriteAdmission extends AbstractPointcutAdvisor implements BeanFactoryAware {
@@ -59,8 +68,8 @@ public final class GuardedWriteAdmission extends AbstractPointcutAdvisor impleme
     private static final long serialVersionUID = 1L;
     /** Outside the transaction advice (lowest precedence), inside an advisor ordered before it, such as an error translation. */
     public static final int ORDER = Ordered.LOWEST_PRECEDENCE - 500;
-    /** The bean name of the business transaction manager, whose default time bounds the wait. */
-    private static final String TRANSACTION_MANAGER = "transactionManager";
+    /** Backward-compatible fallback bean name when no unique transaction manager is resolved. */
+    private static final String DEFAULT_TRANSACTION_MANAGER = "transactionManager";
 
     private final transient Pointcut pointcut = AnnotationMatchingPointcut.forMethodAnnotation(GuardedWrite.class);
     private final transient MethodInterceptor advice = this::admit;
@@ -72,8 +81,8 @@ public final class GuardedWriteAdmission extends AbstractPointcutAdvisor impleme
     /**
      * The turns and how long one call waits for one, made at the first call from the settings of the context.
      *
-     * @param resource what the business transaction manager binds to the thread while its transaction is open, or null when the context has no such manager (then any open
-     *        transaction counts as the business one)
+     * @param resource what the guarded transaction manager binds to the thread while its transaction is open, or null when the context has no such manager (then any open
+     *        transaction counts as guarded)
      */
     private record Turns(Semaphore semaphore, long waitNanos, @Nullable Object resource) {
     }
@@ -104,8 +113,8 @@ public final class GuardedWriteAdmission extends AbstractPointcutAdvisor impleme
         }
         admitted.remove();
         Turns current = turns();
-        if (inBusinessTransaction(current)) {
-            LOG.debug("{} joins a transaction of the business database that is already open; it does not wait for a turn", invocation.getMethod());
+        if (inGuardedTransaction(current)) {
+            LOG.debug("{} joins an active transaction for the guarded resource; skipping admission wait", invocation.getMethod());
             return invocation.proceed();
         }
         waitForTurn(current, invocation);
@@ -118,7 +127,7 @@ public final class GuardedWriteAdmission extends AbstractPointcutAdvisor impleme
         }
     }
 
-    private static boolean inBusinessTransaction(Turns current) {
+    private static boolean inGuardedTransaction(Turns current) {
         if (!TransactionSynchronizationManager.isActualTransactionActive()) {
             return false;
         }
@@ -137,11 +146,11 @@ public final class GuardedWriteAdmission extends AbstractPointcutAdvisor impleme
             }
         } catch (InterruptedException interrupted) {
             Thread.currentThread().interrupt();
-            throw new DatabaseException(DatabaseFailure.STORE_TIMEOUT, "The call was interrupted while it waited for its turn to write under the guard row.", interrupted);
+            throw new DatabaseException(DatabaseFailure.STORE_TIMEOUT, "Interrupted while waiting for a guarded write turn.", interrupted);
         }
         if (!given) {
-            LOG.warn("{} waited its whole transaction time for its turn to write under the guard row", invocation.getMethod().getName());
-            throw new DatabaseException(DatabaseFailure.STORE_TIMEOUT, "The call waited its whole transaction time for its turn to write under the guard row.");
+            LOG.warn("{} timed out waiting for a guarded write turn", invocation.getMethod().getName());
+            throw new DatabaseException(DatabaseFailure.STORE_TIMEOUT, "Timed out waiting for a guarded write turn.");
         }
     }
 
@@ -151,7 +160,9 @@ public final class GuardedWriteAdmission extends AbstractPointcutAdvisor impleme
             synchronized (this) {
                 made = turns;
                 if (made == null) {
-                    made = new Turns(new Semaphore(permits(), true), waitNanos(), resource());
+                    GuardedWriteProperties properties = properties();
+                    PlatformTransactionManager manager = transactionManager(properties);
+                    made = new Turns(new Semaphore(permits(properties), true), waitNanos(manager), resource(manager));
                     turns = made;
                 }
             }
@@ -159,27 +170,49 @@ public final class GuardedWriteAdmission extends AbstractPointcutAdvisor impleme
         return made;
     }
 
-    private int permits() {
+    private @Nullable GuardedWriteProperties properties() {
         BeanFactory factory = beans;
-        GuardedWriteProperties properties = factory == null ? null : factory.getBeanProvider(GuardedWriteProperties.class).getIfAvailable();
+        return factory == null ? null : factory.getBeanProvider(GuardedWriteProperties.class).getIfAvailable();
+    }
+
+    private static int permits(@Nullable GuardedWriteProperties properties) {
         return properties == null ? 1 : properties.permits();
     }
 
-    private @Nullable Object resource() {
+    private @Nullable PlatformTransactionManager transactionManager(@Nullable GuardedWriteProperties properties) {
         BeanFactory factory = beans;
-        if (factory == null || !factory.containsBean(TRANSACTION_MANAGER)) {
+        if (factory == null) {
             return null;
         }
-        return factory.getBean(TRANSACTION_MANAGER, PlatformTransactionManager.class) instanceof ResourceTransactionManager manager ? manager.getResourceFactory() : null;
+        String beanName = properties == null ? null : properties.transactionManagerBeanName();
+        if (beanName != null) {
+            return factory.getBean(beanName, PlatformTransactionManager.class);
+        }
+        PlatformTransactionManager unique = factory.getBeanProvider(PlatformTransactionManager.class).getIfUnique();
+        if (unique != null) {
+            return unique;
+        }
+        if (factory.containsBean(DEFAULT_TRANSACTION_MANAGER)) {
+            return factory.getBean(DEFAULT_TRANSACTION_MANAGER, PlatformTransactionManager.class);
+        }
+        int count = factory instanceof ListableBeanFactory listable
+                ? listable.getBeanNamesForType(PlatformTransactionManager.class).length
+                : (int) factory.getBeanProvider(PlatformTransactionManager.class).stream().limit(2).count();
+        if (count > 1) {
+            throw new NoUniqueBeanDefinitionException(
+                    PlatformTransactionManager.class,
+                    count,
+                    "Multiple PlatformTransactionManager beans found; mark one @Primary or configure GuardedWriteProperties.transactionManagerBeanName().");
+        }
+        return null;
     }
 
-    /** The default time of the business transaction manager in nanoseconds, or -1 when it has none (the wait is then as unbounded as a transaction is). */
-    private long waitNanos() {
-        BeanFactory factory = beans;
-        if (factory == null || !factory.containsBean(TRANSACTION_MANAGER)) {
-            return -1;
-        }
-        PlatformTransactionManager manager = factory.getBean(TRANSACTION_MANAGER, PlatformTransactionManager.class);
+    private static @Nullable Object resource(@Nullable PlatformTransactionManager manager) {
+        return manager instanceof ResourceTransactionManager resourceManager ? resourceManager.getResourceFactory() : null;
+    }
+
+    /** The default timeout of the guarded transaction manager in nanoseconds, or -1 when unbounded. */
+    private static long waitNanos(@Nullable PlatformTransactionManager manager) {
         if (manager instanceof AbstractPlatformTransactionManager configured && configured.getDefaultTimeout() != TransactionDefinition.TIMEOUT_DEFAULT) {
             return TimeUnit.SECONDS.toNanos(configured.getDefaultTimeout());
         }

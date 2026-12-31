@@ -1,0 +1,7 @@
+[versions]
+springBoot = "4.1.4"
+checkerQual = "4.5.0"
+
+[libraries]
+spring-boot-bom = { module = "org.springframework.boot:spring-boot-dependencies", version.ref = "springBoot" }
+checker-qual = { module = "org.checkerframework:checker-qual", version.ref = "checkerQual" }

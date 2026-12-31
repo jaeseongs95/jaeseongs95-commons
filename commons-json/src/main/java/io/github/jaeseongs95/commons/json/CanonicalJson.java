@@ -52,7 +52,46 @@ public final class CanonicalJson {
      * @throws IllegalArgumentException when {@code value} cannot be serialized canonically
      */
     public static String digest(JsonNode value) {
-        return "sha256:" + Digests.sha256Hex(of(value));
+        return "sha256:" + digestHex(value);
+    }
+
+    /**
+     * Computes the lower-case hex SHA-256 digest (without prefix) of the canonical form of {@code value}.
+     *
+     * @param value the JSON value to digest
+     * @return the unprefixed lower-case hex SHA-256 digest of {@code value}
+     * @throws NullPointerException when {@code value} is {@code null}
+     * @throws IllegalArgumentException when {@code value} cannot be serialized canonically
+     */
+    public static String digestHex(JsonNode value) {
+        return Digests.sha256Hex(of(value));
+    }
+
+    /**
+     * Computes the HMAC-SHA256 of the canonical form of {@code document} (encoded as base64url without padding), optionally excluding top-level fields
+     * when {@code document} is an {@link ObjectNode} without mutating {@code document}.
+     *
+     * @param document the JSON value to authenticate
+     * @param key the non-empty HMAC key bytes
+     * @param excludedFields top-level field names to omit when {@code document} is an object node
+     * @return the base64url-encoded HMAC-SHA256 tag without padding
+     * @throws NullPointerException when {@code document}, {@code key}, {@code excludedFields}, or any element of {@code excludedFields} is {@code null}
+     * @throws IllegalArgumentException when {@code key} is empty, {@code excludedFields} is non-empty for a non-object node, or {@code document} cannot be serialized canonically
+     */
+    public static String hmacSha256(JsonNode document, byte[] key, String... excludedFields) {
+        Objects.requireNonNull(document, "document");
+        Objects.requireNonNull(key, "key");
+        Objects.requireNonNull(excludedFields, "excludedFields");
+        for (String field : excludedFields) {
+            Objects.requireNonNull(field, "excludedFields element");
+        }
+        if (document instanceof ObjectNode objectNode) {
+            return hmacSha256(objectNode, key, excludedFields);
+        }
+        if (excludedFields.length > 0) {
+            throw new IllegalArgumentException("excludedFields requires an ObjectNode");
+        }
+        return Base64.getUrlEncoder().withoutPadding().encodeToString(Digests.hmacSha256(key, of(document).getBytes(StandardCharsets.UTF_8)));
     }
 
     /**

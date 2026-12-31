@@ -145,7 +145,8 @@ class PortablePathTest {
         assertEquals(Optional.of(src), PortablePath.parse("src/a").parent());
         assertEquals(Optional.of(PortablePath.ROOT), src.parent());
         assertEquals(Optional.of("a"), PortablePath.parse("src/a").fileName());
-        assertThrows(PortablePathException.class, () -> src.child("a/b"));
+        assertEquals(Reason.SEPARATOR_IN_NAME, assertThrows(PortablePathException.class, () -> src.child("a/b")).reason());
+        assertEquals(Reason.SEPARATOR_IN_NAME, assertThrows(PortablePathException.class, () -> src.child("a\\b")).reason());
         assertThrows(PortablePathException.class, () -> src.child(".."));
         assertThrows(PortablePathException.class, () -> src.child(""));
     }

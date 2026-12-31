@@ -11,7 +11,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 
-import lombok.Getter;
+import org.jspecify.annotations.Nullable;
 
 import io.github.jaeseongs95.commons.files.PortablePathException.Reason;
 
@@ -41,15 +41,31 @@ public final class PortablePath implements Comparable<PortablePath> {
             ".", new Refusal(Reason.DOT_PART, "A portable path has no . part"));
 
     /** The names, outermost first; empty for the work folder. */
-    @Getter
     private final List<String> names;
     /** The {@code /} joined names, or {@code .} for the work folder. */
-    @Getter
     private final String text;
 
     private PortablePath(List<String> names) {
         this.names = names;
         this.text = names.isEmpty() ? ROOT_TEXT : String.join("/", names);
+    }
+
+    /**
+     * Returns the path component names from outermost to innermost; empty for {@link #ROOT}.
+     *
+     * @return the unmodifiable list of component names
+     */
+    public List<String> names() {
+        return names;
+    }
+
+    /**
+     * Returns the {@code /}-joined portable path text, or {@code .} for {@link #ROOT}.
+     *
+     * @return the portable path text
+     */
+    public String text() {
+        return text;
     }
 
     /**
@@ -167,16 +183,17 @@ public final class PortablePath implements Comparable<PortablePath> {
     }
 
     /**
-     * Returns this path with one more child name appended. The name is validated as a portable path component (no {@code /}, not empty, {@code .}, {@code ..}, or NUL).
+     * Returns this path with one more child name appended. The name is validated as a portable path component (no {@code /} or {@code \}, not empty, {@code .}, {@code ..}, or NUL).
      *
      * @param name the child entry name
      * @return the child {@code PortablePath}
+     * @throws NullPointerException when {@code name} is {@code null}
      * @throws PortablePathException when {@code name} is not a valid portable component
      */
     public PortablePath child(String name) {
         Objects.requireNonNull(name, "name");
-        if (name.indexOf(SEPARATOR) >= 0) {
-            throw new PortablePathException(Reason.EMPTY_PART, "A name has no separator: " + describe(name));
+        if (name.indexOf(SEPARATOR) >= 0 || name.indexOf('\\') >= 0) {
+            throw new PortablePathException(Reason.SEPARATOR_IN_NAME, "A name has no separator: " + describe(name));
         }
         List<String> longer = new ArrayList<>(names);
         longer.add(checkedName(name));
@@ -236,9 +253,13 @@ public final class PortablePath implements Comparable<PortablePath> {
     private record Refusal(Reason reason, String message) {
     }
 
-    /** A name as a message shows it: a name from outside can be of any length, so the message keeps its start and marks the cut. */
+    /** A name as a message shows it: a name from outside can be of any length, so the message keeps its start without splitting a surrogate pair. */
     private static String describe(String name) {
-        return name.length() > 64 ? BoundedText.fitting(name, 64) + "..." : name;
+        if (name.length() <= 64) {
+            return name;
+        }
+        int end = Character.isHighSurrogate(name.charAt(63)) && Character.isLowSurrogate(name.charAt(64)) ? 63 : 64;
+        return name.substring(0, end) + "...";
     }
 
     @Override
@@ -247,7 +268,7 @@ public final class PortablePath implements Comparable<PortablePath> {
     }
 
     @Override
-    public boolean equals(Object other) {
+    public boolean equals(@Nullable Object other) {
         return this == other || other instanceof PortablePath that && text.equals(that.text);
     }
 

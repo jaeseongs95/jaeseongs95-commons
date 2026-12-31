@@ -14,8 +14,8 @@ import io.github.jaeseongs95.commons.database.syntax.DdlSyntax;
 import io.github.jaeseongs95.commons.database.syntax.SqlFragmentSink;
 
 /**
- * SQL Server's DDL. {@code ADD} is written once, without the word COLUMN, before all the columns. It refuses two cascading paths from one table to another (error 1785),
- * so the {@code ON DELETE CASCADE} of old scripts is left out. DDL is part of the transaction. An identity column moves past an inserted value by itself.
+ * SQL Server's DDL. {@code ADD} is written once, without the word COLUMN, before all the columns. {@code ON DELETE CASCADE} is preserved as written (consumers must avoid multiple
+ * cascading paths from one table to another, error 1785). DDL is part of the transaction. An identity column moves past an inserted value by itself.
  *
  * <p><a href="https://learn.microsoft.com/en-us/sql/t-sql/statements/alter-table-transact-sql">ALTER TABLE</a>,
  * <a href="https://learn.microsoft.com/en-us/sql/relational-databases/errors-events/mssqlserver-1785-database-engine-error">error 1785</a>,
@@ -174,11 +174,6 @@ public final class SqlServerDdl implements DdlSyntax {
         return index.schema() != null
                 ? "DROP INDEX " + index.name() + " ON " + index.schema() + "." + index.table()
                 : "DROP INDEX " + index.name() + " ON " + index.table();
-    }
-
-    @Override
-    public boolean keepsCascade() {
-        return false;
     }
 
     @Override

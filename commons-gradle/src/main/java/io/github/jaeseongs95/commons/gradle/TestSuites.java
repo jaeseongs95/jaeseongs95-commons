@@ -22,7 +22,7 @@ import org.gradle.process.JavaForkOptions;
 
 /**
  * The extension {@code testSuites} of a module: what its script says of the suites of its tests, which are the task {@code test} and, on a module of database tests,
- * {@code businessDbTest}, with the parts either may be run in.
+ * {@code databaseTest}, with the parts either may be run in.
  */
 public abstract class TestSuites {
     /** The name of the extension. */
@@ -30,7 +30,7 @@ public abstract class TestSuites {
     /** The suite of the tests that need no database. */
     static final String TEST = "test";
     /** The suite of the tests that use a database. */
-    static final String BUSINESS_DB_TEST = "businessDbTest";
+    static final String DATABASE_TEST = "databaseTest";
     private static final Pattern PART = Pattern.compile("Part[0-9]+$");
 
     private final Project project;
@@ -107,13 +107,13 @@ public abstract class TestSuites {
     }
 
     static boolean isSuite(String name) {
-        return TEST.equals(name) || BUSINESS_DB_TEST.equals(name);
+        return TEST.equals(name) || DATABASE_TEST.equals(name);
     }
 
     /**
      * A part of a suite ({@code -P<prefix>.test.parts=true}, for a run of whole suites): the parts of a long suite run at the same time, each in its own JVM with its own isolated folders. The suite's
      * task then runs no test and depends on its parts, so {@code test} still runs every test of the module. The parts of a suite are made so that together they take each class once. Without
-     * the property no part exists: {@code --tests} filters only the task it follows, so a run that picks tests leaves the property out. The result folders and the ledger keys of a part are its
+     * the property no part exists: {@code --tests} filters only the task it follows, so a run that picks tests leaves the property out. The result folders of a part are its
      * suite's (a reader of the results reads a part name as its suite).
      *
      * @param name the suite's name followed by {@code Part} and a number

@@ -220,8 +220,10 @@ class ToolProcessErrorPathsTest {
         assertEquals(0, ok.exitCode());
 
         Path notADir = Files.writeString(temporary.resolve("plain-file"), "x");
-        IOException refused = assertThrows(IOException.class, () -> run(say, notADir));
-        assertTrue(refused.getMessage().contains("not a directory"), refused.getMessage());
+        ToolProcess.RunFailure refused = assertThrows(ToolProcess.RunFailure.class, () -> run(say, notADir));
+        assertFalse(refused.started());
+        assertNotNull(refused.getCause());
+        assertTrue(refused.getCause().getMessage().contains("not a directory"), refused.getCause().getMessage());
     }
 
     /** The tool has started another process, as a launcher starts a server: both end with the caller's interrupt. */

@@ -12,7 +12,6 @@ import java.sql.Statement;
 import java.time.Clock;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 
 import org.springframework.jdbc.datasource.SingleConnectionDataSource;
 
@@ -20,16 +19,18 @@ import io.github.jaeseongs95.commons.database.ConnectedDialect;
 import io.github.jaeseongs95.commons.database.DatabaseProduct;
 import io.github.jaeseongs95.commons.database.query.CommonSql;
 import io.github.jaeseongs95.commons.database.query.CompiledQuery;
+import io.github.jaeseongs95.commons.database.syntax.ColumnTypeOverrides;
 import io.github.jaeseongs95.commons.database.syntax.DdlSyntax;
 import io.github.jaeseongs95.commons.migration.HistoryMigrator;
 import io.github.jaeseongs95.commons.migration.MigrationScript;
 import io.github.jaeseongs95.commons.migration.MigrationTarget;
 import io.github.jaeseongs95.commons.migration.SchemaMetadata;
+import io.github.jaeseongs95.commons.migration.ScriptTranslator;
 
 public final class Main {
     public static void main(String[] args) throws SQLException {
         MigrationTarget target = new MigrationTarget("app", "schema_history", "db/main");
-        HistoryMigrator migrator = new HistoryMigrator(Clock.systemUTC(), "the consumer", Set.of());
+        HistoryMigrator migrator = new HistoryMigrator(Clock.systemUTC(), "the consumer");
         try (Connection connection = DriverManager.getConnection("jdbc:h2:mem:e2e")) {
             System.out.println("e2e.applied=" + migrator.run(connection, target, MigrationScript.load(target.location())));
             System.out.println("e2e.applied.again=" + migrator.run(connection, target, MigrationScript.load(target.location())));
@@ -89,6 +90,25 @@ public final class Main {
                         DatabaseProduct.SQLSERVER,
                         "SELECT id FROM app.note ORDER BY id ASC OFFSET :off ROWS FETCH FIRST :lim ROWS ONLY");
                 System.out.println("e2e.sqlserver.paged=" + sqlServerPaged.sql());
+
+                CompiledQuery dateAndCast = CommonSql.compile(
+                        DatabaseProduct.SQLSERVER,
+                        "SELECT CAST(id AS INTEGER), CAST(id AS DECIMAL(10, 2)), DATE '2026-12-31' FROM app.note WHERE id = 1");
+                System.out.println("e2e.sqlserver.dateCast=" + dateAndCast.sql());
+
+                CompiledQuery oracleTsDateCast = CommonSql.compile(
+                        DatabaseProduct.ORACLE,
+                        "SELECT CAST(TIMESTAMP '2026-12-31 12:34:56' AS DATE)");
+                System.out.println("e2e.oracle.dateCast=" + oracleTsDateCast.sql());
+
+                ScriptTranslator translator = new ScriptTranslator(DatabaseProduct.POSTGRESQL);
+                System.out.println("e2e.translator=" + translator.translate("CREATE TABLE t (d ${date}, v ${varchar(20)});"));
+
+                ColumnTypeOverrides overrides = new ColumnTypeOverrides(
+                        Map.of("date", "DATE"),
+                        Map.of("h2", Map.of("varchar", "VARCHAR({length})")));
+                ConnectedDialect overridden = new ConnectedDialect(new SingleConnectionDataSource(connection, true), overrides);
+                System.out.println("e2e.override.varchar=" + overridden.columnTypes().varcharType(32));
 
                 statement.execute(ddl.dropIndex(new DdlSyntax.IndexRef("app", "note", "note_body_ix")));
                 System.out.println("e2e.index.dropped=" + !metadata.hasIndex("note", "note_body_ix"));

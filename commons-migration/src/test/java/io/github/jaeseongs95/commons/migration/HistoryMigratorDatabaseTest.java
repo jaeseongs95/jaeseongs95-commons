@@ -54,7 +54,7 @@ class HistoryMigratorDatabaseTest {
             "mig_twice_history_progress", "mig_types_nn", "mig_types_nn_history", "mig_types_nn_history_progress", "mig_ident_nn", "mig_ident_nn_history",
             "mig_ident_nn_history_progress", "mig_nbe", "mig_nbe_history", "mig_nbe_history_progress");
 
-    private final HistoryMigrator migrator = new HistoryMigrator(Clock.fixed(Instant.parse("2026-06-01T10:00:00Z"), ZoneOffset.UTC), "Example", Set.of("title"));
+    private final HistoryMigrator migrator = new HistoryMigrator(Clock.fixed(Instant.parse("2026-06-01T10:00:00Z"), ZoneOffset.UTC), "Example");
     private Connection connection;
     private JdbcClient jdbc;
 
@@ -134,18 +134,18 @@ class HistoryMigratorDatabaseTest {
                 script(1, """
                         CREATE TABLE commons_test.mig_full (
                             id BIGINT NOT NULL PRIMARY KEY,
-                            title VARCHAR(20) NOT NULL,
+                            title ${nvarchar(20)} NOT NULL,
                             flag ${boolean} DEFAULT ${true} NOT NULL,
                             created ${timestamp},
-                            note ${long_text});
+                            note ${clob});
                         CREATE INDEX mig_full_ix ON commons_test.mig_full (title);
                         INSERT INTO commons_test.mig_full (id, title) VALUES (1, 'first');
                         """),
                 script(2, """
-                        ALTER TABLE commons_test.mig_full ADD COLUMN extra ${text(10)}, ADD COLUMN amount INTEGER DEFAULT 5 NOT NULL;
+                        ALTER TABLE commons_test.mig_full ADD COLUMN extra ${varchar(10)}, ADD COLUMN amount INTEGER DEFAULT 5 NOT NULL;
                         UPDATE commons_test.mig_full SET extra = 'x';
                         ALTER TABLE commons_test.mig_full ALTER COLUMN extra SET NOT NULL;
-                        ALTER TABLE commons_test.mig_full ADD COLUMN label ${text(10)} DEFAULT 'it''s';
+                        ALTER TABLE commons_test.mig_full ADD COLUMN label ${varchar(10)} DEFAULT 'it''s';
                         UPDATE commons_test.mig_full SET label = 'it''s';
                         ALTER TABLE commons_test.mig_full ALTER COLUMN label SET NOT NULL;
                         """),
@@ -277,8 +277,8 @@ class HistoryMigratorDatabaseTest {
                 script(1, """
                         CREATE TABLE commons_test.mig_types_nn (
                             id ${bigint} NOT NULL PRIMARY KEY,
-                            person_col ${person_text(20)},
-                            long_col ${long_text},
+                            person_col ${nvarchar(20)},
+                            long_col ${clob},
                             bin_col %s);
                         """.formatted(binaryType)),
                 script(2, """
@@ -307,7 +307,7 @@ class HistoryMigratorDatabaseTest {
         MigrationTarget target = target("mig_ident_nn_history");
         List<MigrationScript> scripts = List.of(
                 script(1, """
-                        CREATE TABLE commons_test.mig_ident_nn (id ${bigint} ${identity} NOT NULL PRIMARY KEY, note ${text(20)});
+                        CREATE TABLE commons_test.mig_ident_nn (id ${bigint} ${identity} NOT NULL PRIMARY KEY, note ${varchar(20)});
                         INSERT INTO commons_test.mig_ident_nn (note) VALUES ('a');
                         INSERT INTO commons_test.mig_ident_nn (note) VALUES ('b');
                         DELETE FROM commons_test.mig_ident_nn WHERE note = 'b';
@@ -334,7 +334,7 @@ class HistoryMigratorDatabaseTest {
         jdbc.sql("SET SESSION sql_mode = CONCAT(@@SESSION.sql_mode, ',NO_BACKSLASH_ESCAPES')").update();
         try {
             List<MigrationScript> scripts = List.of(
-                    script(1, "CREATE TABLE commons_test.mig_nbe (id ${bigint} NOT NULL PRIMARY KEY, p ${text(20)} DEFAULT 'C:\\');"),
+                    script(1, "CREATE TABLE commons_test.mig_nbe (id ${bigint} NOT NULL PRIMARY KEY, p ${varchar(20)} DEFAULT 'C:\\');"),
                     script(2, "ALTER TABLE commons_test.mig_nbe ALTER COLUMN p SET NOT NULL;"));
             assertEquals(2, migrator.run(connection, target, scripts));
             jdbc.sql("INSERT INTO commons_test.mig_nbe (id) VALUES (1)").update();

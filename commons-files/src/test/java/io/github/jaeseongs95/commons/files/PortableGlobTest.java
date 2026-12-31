@@ -142,4 +142,39 @@ class PortableGlobTest {
         assertAll(globs.stream().flatMap(glob -> paths.stream().map(path -> () -> assertEquals(
                 FileSystems.getDefault().getPathMatcher("glob:" + glob).matches(Path.of(path)), matches(glob, path), glob + " vs " + path))));
     }
+
+    @Test
+    void belowRejectsNullInvalidPrefixesAndMatchesNestedPaths() {
+        assertThrows(NullPointerException.class, () -> PortableGlob.below(null));
+        for (String bad : List.of("", ".", "..", "/src", "src/", "src//main", "./src", "src/.", "src/../other")) {
+            assertThrows(IllegalArgumentException.class, () -> PortableGlob.below(bad), bad);
+        }
+        PortableGlob below = PortableGlob.below("src");
+        assertTrue(below.matches("src/App.java"));
+        assertTrue(below.matches("src/a/b/App.java"));
+        assertFalse(below.matches("other/App.java"));
+        assertFalse(below.equals(null));
+    }
+
+    @Test
+    void lineTerminatorsMatchConsistentlyAcrossWildcardsAndDoubleStars() {
+        for (String terminator : List.of("\n", "\r", "\u0085", "\u2028", "\u2029")) {
+            String nested = "secrets/key" + terminator + ".txt";
+            assertTrue(PortableGlob.compile("**").matches(nested), terminator);
+            assertTrue(PortableGlob.below("secrets").matches(nested), terminator);
+            assertTrue(PortableGlob.compile("secrets/*").matches(nested), terminator);
+            assertTrue(PortableGlob.compile("a?b").matches("a" + terminator + "b"), terminator);
+        }
+    }
+
+    @Test
+    void repeatedWildcardsCompleteInPolynomialTime() {
+        String repeatedStar = "*a".repeat(17) + "*b";
+        String input = "a".repeat(26) + "c";
+        long startNanos = System.nanoTime();
+        assertFalse(PortableGlob.compile(repeatedStar).matches(input));
+        assertFalse(PortableGlob.compile("**/".repeat(20) + "z").matches("a/".repeat(40) + "y"));
+        long elapsedMs = (System.nanoTime() - startNanos) / 1_000_000L;
+        assertTrue(elapsedMs < 500L, "Expected fast Thompson NFA match, took " + elapsedMs + "ms");
+    }
 }

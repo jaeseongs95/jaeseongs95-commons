@@ -37,13 +37,15 @@ import org.springframework.jdbc.datasource.init.ResourceDatabasePopulator;
 
 import io.github.jaeseongs95.commons.base.Timestamps;
 import io.github.jaeseongs95.commons.database.DatabaseProduct;
+import io.github.jaeseongs95.commons.database.syntax.ColumnTypeOverrides;
 import io.github.jaeseongs95.commons.database.syntax.DdlSyntax;
+import io.github.jaeseongs95.commons.database.syntax.SqlTarget;
 
 /**
  * A migration runner: the scripts of a jar ({@code V<number>__<description>.sql}) applied in number order, once each, with plain JDBC and Spring's script reader
  * ({@link ResourceDatabasePopulator}, which splits a script at its semicolons and knows quoted text and comments). Unlike a tool that keeps a list of the databases it knows
- * and a part for each, this class holds no DBMS name. The product's column types and DDL ({@link DatabaseProduct#columnTypes}, {@link DatabaseProduct#ddl}) spell what it writes
- * ({@link ScriptTranslator}): a history table of ANSI types, the schema, and the scripts. A product that makes no schema by a statement has to have it already; the run is refused
+ * and a part for each, this class holds no DBMS name. The target's column types and DDL ({@link SqlTarget#columnTypes}, {@link SqlTarget#ddl}), optionally layered with
+ * {@link ColumnTypeOverrides}, spell what it writes ({@link ScriptTranslator}): a history table of ANSI types, the schema, and the scripts. A product that makes no schema by a statement has to have it already; the run is refused
  * before it has any effect otherwise. A product's runners are adapters of
  * this class: they open the connection and turn a {@link MigrationException} into their own failure; the format and the rules are here, once.
  *
@@ -134,6 +136,19 @@ public final class HistoryMigrator {
         void check(DatabaseProduct product, List<MigrationScript> pending, List<AttemptView> history);
     }
 
+    /** Pre-claim guard allowing an adapter to inspect pending scripts and history against a {@link SqlTarget} before any attempt is claimed. */
+    @FunctionalInterface
+    public interface TargetPendingGuard {
+        /**
+         * Validates pending scripts against recorded history before claiming any script; throw to abort the run with nothing applied.
+         *
+         * @param target the effective target database syntax (including any configured {@link ColumnTypeOverrides})
+         * @param pending the ordered pending scripts to apply
+         * @param history read-only snapshot of recorded attempts
+         */
+        void check(SqlTarget target, List<MigrationScript> pending, List<AttemptView> history);
+    }
+
     /**
      * The statements of one attempt. Where an attempt is one transaction they simply run; where DDL commits at once each statement or unit is counted, and those an earlier attempt
      * finished are passed over.
@@ -213,20 +228,31 @@ public final class HistoryMigrator {
 
     private final Clock clock;
     private final String productName;
-    private final Set<String> personTextColumns;
+    private final ColumnTypeOverrides overrides;
+
+    /**
+     * Creates a migration runner with no column type overrides.
+     *
+     * @param clock the application's one Clock, which stamps the history rows
+     * @param productName the product's name as a message to its administrator writes it
+     * @throws NullPointerException if {@code clock} or {@code productName} is {@code null}
+     */
+    public HistoryMigrator(Clock clock, String productName) {
+        this(clock, productName, ColumnTypeOverrides.EMPTY);
+    }
 
     /**
      * Creates a migration runner.
      *
      * @param clock the application's one Clock, which stamps the history rows
      * @param productName the product's name as a message to its administrator writes it
-     * @param personTextColumns the columns, by name, whose text a person or an agent writes and the product limits by its characters: a {@code VARCHAR} of such a column is written
-     *     as the database counts characters; empty when the product has none
+     * @param overrides optional column type overrides layered onto the target's {@link SqlTarget#columnTypes()}
+     * @throws NullPointerException if {@code clock}, {@code productName}, or {@code overrides} is {@code null}
      */
-    public HistoryMigrator(Clock clock, String productName, Set<String> personTextColumns) {
-        this.clock = clock;
-        this.productName = productName;
-        this.personTextColumns = Set.copyOf(personTextColumns);
+    public HistoryMigrator(Clock clock, String productName, ColumnTypeOverrides overrides) {
+        this.clock = Objects.requireNonNull(clock, "clock");
+        this.productName = Objects.requireNonNull(productName, "productName");
+        this.overrides = Objects.requireNonNull(overrides, "overrides");
     }
 
     /**
@@ -313,10 +339,114 @@ public final class HistoryMigrator {
             TimestampBindings timestampBindings, PendingGuard guard, ScriptExecutor executor, ClaimCheck claimCheck) throws SQLException {
         connection.setAutoCommit(false);
         DatabaseProduct product = DatabaseProduct.ofProductName(connection.getMetaData().getDatabaseProductName());
-        ScriptTranslator translator = new ScriptTranslator(product.columnTypes(), product.ddl(), personTextColumns);
+        SqlTarget effectiveTarget = overrides.applyTo(product);
+        return runWithTarget(connection, effectiveTarget, target, scripts, timestampBindings,
+                (_, pending, history) -> guard.check(product, pending, history), executor, claimCheck);
+    }
+
+    /**
+     * Applies pending scripts against an explicit {@link SqlTarget}, bypassing {@link DatabaseProduct#ofProductName(String)} so custom database targets work end to end.
+     *
+     * @param connection the open JDBC connection of the schema owner
+     * @param sqlTarget the explicit target database syntax bundle
+     * @param target the history table target
+     * @param scripts the scripts to verify and apply
+     * @return the number of scripts applied by this call
+     * @throws MigrationException the run stopped for a reason of {@link MigrationCode}
+     * @throws SQLException the database answered with a failure the runner has no code for
+     * @throws NullPointerException if {@code sqlTarget} is {@code null}
+     */
+    public int run(Connection connection, SqlTarget sqlTarget, MigrationTarget target, List<MigrationScript> scripts) throws SQLException {
+        return run(connection, sqlTarget, target, scripts, _ -> List.of());
+    }
+
+    /**
+     * Applies pending scripts against an explicit {@link SqlTarget} with timestamp-bound statements.
+     *
+     * @param connection the open JDBC connection of the schema owner
+     * @param sqlTarget the explicit target database syntax bundle
+     * @param target the history table target
+     * @param scripts the scripts to verify and apply
+     * @param timestampBindings provider of timestamp-bound statements per script
+     * @return the number of scripts applied by this call
+     * @throws MigrationException the run stopped for a reason of {@link MigrationCode}
+     * @throws SQLException the database answered with a failure the runner has no code for
+     * @throws NullPointerException if {@code sqlTarget} is {@code null}
+     */
+    public int run(Connection connection, SqlTarget sqlTarget, MigrationTarget target, List<MigrationScript> scripts,
+            TimestampBindings timestampBindings) throws SQLException {
+        return run(connection, sqlTarget, target, scripts, timestampBindings, (_, _, _) -> { });
+    }
+
+    /**
+     * Applies pending scripts against an explicit {@link SqlTarget} with a pre-claim {@link TargetPendingGuard}.
+     *
+     * @param connection the open JDBC connection of the schema owner
+     * @param sqlTarget the explicit target database syntax bundle
+     * @param target the history table target
+     * @param scripts the scripts to verify and apply
+     * @param timestampBindings provider of timestamp-bound statements per script
+     * @param guard pre-claim guard inspecting pending scripts and history against the effective {@link SqlTarget}
+     * @return the number of scripts applied by this call
+     * @throws MigrationException the run stopped for a reason of {@link MigrationCode}
+     * @throws SQLException the database answered with a failure the runner has no code for
+     * @throws NullPointerException if {@code sqlTarget} is {@code null}
+     */
+    public int run(Connection connection, SqlTarget sqlTarget, MigrationTarget target, List<MigrationScript> scripts,
+            TimestampBindings timestampBindings, TargetPendingGuard guard) throws SQLException {
+        return run(connection, sqlTarget, target, scripts, timestampBindings, guard, (_, _, _, _) -> false);
+    }
+
+    /**
+     * Applies pending scripts against an explicit {@link SqlTarget} with an optional {@link ScriptExecutor}.
+     *
+     * @param connection the open JDBC connection of the schema owner
+     * @param sqlTarget the explicit target database syntax bundle
+     * @param target the history table target
+     * @param scripts the scripts to verify and apply
+     * @param timestampBindings provider of timestamp-bound statements per script
+     * @param guard pre-claim guard inspecting pending scripts and history against the effective {@link SqlTarget}
+     * @param executor optional custom executor for targeted scripts
+     * @return the number of scripts applied by this call
+     * @throws MigrationException the run stopped for a reason of {@link MigrationCode}
+     * @throws SQLException the database answered with a failure the runner has no code for
+     * @throws NullPointerException if {@code sqlTarget} is {@code null}
+     */
+    public int run(Connection connection, SqlTarget sqlTarget, MigrationTarget target, List<MigrationScript> scripts,
+            TimestampBindings timestampBindings, TargetPendingGuard guard, ScriptExecutor executor) throws SQLException {
+        return run(connection, sqlTarget, target, scripts, timestampBindings, guard, executor, (_, _, _, _) -> Optional.empty());
+    }
+
+    /**
+     * Applies pending scripts against an explicit {@link SqlTarget} with full adapter hooks, bypassing {@link DatabaseProduct#ofProductName(String)}.
+     *
+     * @param connection the open JDBC connection of the schema owner
+     * @param sqlTarget the explicit target database syntax bundle
+     * @param target the history table target
+     * @param scripts the scripts to verify and apply
+     * @param timestampBindings provider of timestamp-bound statements per script
+     * @param guard pre-claim guard inspecting pending scripts and history against the effective {@link SqlTarget}
+     * @param executor optional custom executor for targeted scripts
+     * @param claimCheck optional verifier when another runner claimed the same attempt
+     * @return the number of scripts applied by this call
+     * @throws MigrationException the run stopped for a reason of {@link MigrationCode}
+     * @throws SQLException the database answered with a failure the runner has no code for
+     * @throws NullPointerException if {@code sqlTarget} is {@code null}
+     */
+    public int run(Connection connection, SqlTarget sqlTarget, MigrationTarget target, List<MigrationScript> scripts,
+            TimestampBindings timestampBindings, TargetPendingGuard guard, ScriptExecutor executor, ClaimCheck claimCheck) throws SQLException {
+        Objects.requireNonNull(sqlTarget, "sqlTarget");
+        connection.setAutoCommit(false);
+        SqlTarget effectiveTarget = overrides.applyTo(sqlTarget);
+        return runWithTarget(connection, effectiveTarget, target, scripts, timestampBindings, guard, executor, claimCheck);
+    }
+
+    private int runWithTarget(Connection connection, SqlTarget sqlTarget, MigrationTarget target, List<MigrationScript> scripts,
+            TimestampBindings timestampBindings, TargetPendingGuard guard, ScriptExecutor executor, ClaimCheck claimCheck) throws SQLException {
+        ScriptTranslator translator = new ScriptTranslator(sqlTarget);
         JdbcClient history = JdbcClient.create(new SingleConnectionDataSource(connection, true));
-        ensureHistory(connection, target, product.ddl(), translator);
-        boolean stepwise = product.ddl().ddlCommitsImmediately();
+        ensureHistory(connection, target, sqlTarget.ddl(), translator);
+        boolean stepwise = sqlTarget.ddl().ddlCommitsImmediately();
         List<HistoryRow> rows;
         List<Unfinished> unfinished;
         try {
@@ -332,7 +462,7 @@ public final class HistoryMigrator {
         connection.commit();
         List<MigrationScript> pending = pending(scripts, rows, target);
         Map<Long, Integer> finished = finishedStatements(pending, unfinished, target, productName);
-        guard.check(product, pending, rows.stream().map(row -> new AttemptView(row.version(), row.script(), row.digest(), row.outcome() == Outcome.SUCCEEDED)).toList());
+        guard.check(sqlTarget, pending, rows.stream().map(row -> new AttemptView(row.version(), row.script(), row.digest(), row.outcome() == Outcome.SUCCEEDED)).toList());
         // Every pending script is spelled before the first one runs: a script that cannot be spelled stops the run while nothing of it is applied.
         List<@Untainted String> texts = new ArrayList<>(pending.size());
         for (MigrationScript script : pending) {
@@ -346,7 +476,7 @@ public final class HistoryMigrator {
         for (int next = 0; next < pending.size(); next++) {
             MigrationScript script = pending.get(next);
             if (apply(connection, history, target, script, nextAttempt(rows, script.version()),
-                    texts.get(next), translator, product, finished.getOrDefault(script.version(), 0), timestampBindings, executor, claimCheck)) {
+                    texts.get(next), translator, sqlTarget, finished.getOrDefault(script.version(), 0), timestampBindings, executor, claimCheck)) {
                 applied++;
             }
         }
@@ -379,7 +509,7 @@ public final class HistoryMigrator {
         try (Statement statement = connection.createStatement(); ResultSet found = statement.executeQuery(ddl.schemaExistsQuery(target.schema()))) {
             if (!found.next()) {
                 throw new MigrationException(MigrationCode.FAILED, "The schema '" + target.schema() + "' does not exist and this database makes no schema by a statement: "
-                        + "an administrator has to create a dedicated user of that name, then start again. Nothing was applied.");
+                        + "an administrator has to create the schema (or dedicated account/schema as required by this database), then start again. Nothing was applied.");
             }
         } catch (SQLException | RuntimeException | Error failure) {
             rollback(connection, failure);
@@ -516,7 +646,7 @@ public final class HistoryMigrator {
      * statement of the transaction. Where DDL commits at once the statements are committed one by one and {@code finished} of them, done by an earlier attempt, are passed over.
      */
     private boolean apply(Connection connection, JdbcClient history, MigrationTarget target, MigrationScript script, int attempt,
-            @Untainted String sql, ScriptTranslator translator, DatabaseProduct product, int finished, TimestampBindings timestampBindings, ScriptExecutor executor,
+            @Untainted String sql, ScriptTranslator translator, SqlTarget sqlTarget, int finished, TimestampBindings timestampBindings, ScriptExecutor executor,
             ClaimCheck claimCheck) throws SQLException {
         List<TimestampBinding> bindings = timestampBindings.forScript(script);
         int[] starts = statementStarts(sql, bindings, script, target);
@@ -540,9 +670,9 @@ public final class HistoryMigrator {
             throw failure;
         }
         try {
-            ScriptRun run = product.ddl().ddlCommitsImmediately()
-                    ? resume(connection, history, target, script, attempt, finished, translator, product)
-                    : new WholeScript(connection, history, script.file(), translator, product);
+            ScriptRun run = sqlTarget.ddl().ddlCommitsImmediately()
+                    ? resume(connection, history, target, script, attempt, finished, translator, sqlTarget)
+                    : new WholeScript(connection, history, script.file(), translator, sqlTarget);
             // When the adapter's executor answers true, it has executed the exact script on this attempt; otherwise the migrator does.
             boolean executedByAdapter = executor.execute(connection, script, sql, run);
             if (!executedByAdapter) {
@@ -602,7 +732,7 @@ public final class HistoryMigrator {
      * than the one read before the claim means that another runner is at work on the script, and this one stops.
      */
     private static ScriptRun resume(Connection connection, JdbcClient history, MigrationTarget target, MigrationScript script, int attempt, int finished,
-            ScriptTranslator translator, DatabaseProduct product) {
+            ScriptTranslator translator, SqlTarget sqlTarget) {
         if (history.sql(target.restartProgressSql()).params(attempt, script.digest(), script.version()).update() == 0) {
             history.sql(target.startProgressSql()).params(script.version(), attempt, script.digest()).update();
         }
@@ -610,14 +740,14 @@ public final class HistoryMigrator {
         if (done != finished) {
             throw new DataIntegrityViolationException("Another runner is applying " + script.file());
         }
-        return new Stepwise(connection, history, target, script, done, translator, product);
+        return new Stepwise(connection, history, target, script, done, translator, sqlTarget);
     }
 
     /** An attempt that is one transaction. */
-    private record WholeScript(Connection connection, JdbcClient jdbc, String file, ScriptTranslator translator, DatabaseProduct product) implements ScriptRun {
+    private record WholeScript(Connection connection, JdbcClient jdbc, String file, ScriptTranslator translator, SqlTarget sqlTarget) implements ScriptRun {
         @Override
         public void statements(@Untainted String sql) {
-            runText(connection, jdbc, file, sql, translator, product);
+            runText(connection, jdbc, file, sql, translator, sqlTarget);
         }
 
         @Override
@@ -635,10 +765,10 @@ public final class HistoryMigrator {
         private final String file;
         private final int done;
         private final ScriptTranslator translator;
-        private final DatabaseProduct product;
+        private final SqlTarget sqlTarget;
         private int place;
 
-        Stepwise(Connection connection, JdbcClient jdbc, MigrationTarget target, MigrationScript script, int done, ScriptTranslator translator, DatabaseProduct product) {
+        Stepwise(Connection connection, JdbcClient jdbc, MigrationTarget target, MigrationScript script, int done, ScriptTranslator translator, SqlTarget sqlTarget) {
             this.connection = connection;
             this.jdbc = jdbc;
             this.target = target;
@@ -646,7 +776,7 @@ public final class HistoryMigrator {
             this.file = script.file();
             this.done = done;
             this.translator = translator;
-            this.product = product;
+            this.sqlTarget = sqlTarget;
         }
 
         @Override
@@ -665,8 +795,8 @@ public final class HistoryMigrator {
                     }
                     // One column at a time: each removal commits by itself, and a column that is gone cannot be named again.
                     case ScriptTranslator.ColumnDrop drop -> drop.columns().forEach(column ->
-                            unit(() -> change(connection, jdbc, file, new ScriptTranslator.ColumnDrop(drop.start(), drop.end(), drop.table(), List.of(column)), product)));
-                    case ScriptTranslator.NotNull required -> unit(() -> change(connection, jdbc, file, required, product));
+                            unit(() -> change(connection, jdbc, file, new ScriptTranslator.ColumnDrop(drop.start(), drop.end(), drop.table(), List.of(column)), sqlTarget)));
+                    case ScriptTranslator.NotNull required -> unit(() -> change(connection, jdbc, file, required, sqlTarget));
                 }
             }
         }
@@ -700,20 +830,20 @@ public final class HistoryMigrator {
                 .sorted(Comparator.comparingInt(ScriptTranslator.TableChange::start)).toList();
     }
 
-    private static void change(Connection connection, JdbcClient jdbc, String file, ScriptTranslator.TableChange change, DatabaseProduct product) {
+    private static void change(Connection connection, JdbcClient jdbc, String file, ScriptTranslator.TableChange change, SqlTarget sqlTarget) {
         try {
-            alter(connection, jdbc, change, product);
+            alter(connection, jdbc, change, sqlTarget);
         } catch (SQLException | IllegalArgumentException failure) {
             throw new DataAccessResourceFailureException("The table of a column change in " + file + " could not be read", failure);
         }
     }
 
     /** Runs a part of a script; each statement that changes a table as it is (removes columns, sets NOT NULL) is spelled when its turn comes, for the table as the statements before it left it. */
-    private static void runText(Connection connection, JdbcClient jdbc, String file, @Untainted String sql, ScriptTranslator translator, DatabaseProduct product) {
+    private static void runText(Connection connection, JdbcClient jdbc, String file, @Untainted String sql, ScriptTranslator translator, SqlTarget sqlTarget) {
         int done = 0;
         for (ScriptTranslator.TableChange change : tableChanges(translator, sql)) {
             populate(connection, file, sql.substring(done, change.start()));
-            change(connection, jdbc, file, change, product);
+            change(connection, jdbc, file, change, sqlTarget);
             done = change.end();
         }
         populate(connection, file, sql.substring(done));
@@ -724,8 +854,8 @@ public final class HistoryMigrator {
      * definition of each one says it ({@link #nextIdentityValue}). Catalog metadata is read lazily: only products that rebuild tables or restate column definitions inspect columns,
      * and only products that rebuild tables inspect identity next values and indexes.
      */
-    private static void alter(Connection connection, JdbcClient jdbc, ScriptTranslator.TableChange change, DatabaseProduct product) throws SQLException {
-        DdlSyntax ddl = product.ddl();
+    private static void alter(Connection connection, JdbcClient jdbc, ScriptTranslator.TableChange change, SqlTarget sqlTarget) throws SQLException {
+        DdlSyntax ddl = sqlTarget.ddl();
         @Untainted String qualifiedTable = change.table();
         int dot = qualifiedTable.indexOf('.');
         @Untainted String schema;
@@ -752,7 +882,7 @@ public final class HistoryMigrator {
                 jdbc.sql(query).params(storedSchema, storedTable).query((RowCallbackHandler) row -> found.put(row.getString(1), row.getString(2)));
                 return found;
             });
-            List<SchemaMetadata.TableColumn> metadataColumns = table.tableColumnsOf(name, product.columnTypes(), defaults.orElse(null));
+            List<SchemaMetadata.TableColumn> metadataColumns = table.tableColumnsOf(name, sqlTarget.columnTypes(), defaults.orElse(null));
             if (rebuilds && change instanceof ScriptTranslator.NotNull required) {
                 DdlSyntax.Column targetColumn = DdlSyntax.columnNamed(qualifiedTable, table.stored(required.column()),
                         metadataColumns.stream().map(SchemaMetadata.TableColumn::column).toList());
@@ -760,7 +890,7 @@ public final class HistoryMigrator {
             }
             boolean needsIdentityNext = rebuilds && !alreadyNotNull;
             List<DdlSyntax.Column> built = new ArrayList<>(metadataColumns.size());
-            @Untainted String identityClause = product.columnTypes().identityClause();
+            @Untainted String identityClause = sqlTarget.columnTypes().identityClause();
             for (SchemaMetadata.TableColumn entry : metadataColumns) {
                 DdlSyntax.Column column = entry.column();
                 if (needsIdentityNext && entry.identity()) {

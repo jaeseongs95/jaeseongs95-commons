@@ -140,7 +140,7 @@ final class SqlAst {
     }
 
     sealed interface ScalarExpr permits Column, Param, StringLiteral, NumberLiteral, BooleanLiteral, NullLiteral,
-            TimestampLiteral, UnaryMinus, ArithChain, Aggregate, Coalesce, CaseTransform, OctetLength,
+            DateLiteral, TimestampLiteral, UnaryMinus, ArithChain, Aggregate, Coalesce, CaseTransform, OctetLength,
             Substring, Position, Extract, Cast, CaseWhen, ParenScalar {
     }
 
@@ -160,6 +160,9 @@ final class SqlAst {
     }
 
     record NullLiteral() implements ScalarExpr {
+    }
+
+    record DateLiteral(@Untainted String iso) implements ScalarExpr {
     }
 
     record TimestampLiteral(@Untainted String iso) implements ScalarExpr {
@@ -218,13 +221,25 @@ final class SqlAst {
     record Cast(ScalarExpr expr, CastType targetType) implements ScalarExpr {
     }
 
-    sealed interface CastType permits BigintType, VarcharType, TimestampType {
+    sealed interface CastType permits SmallintType, IntegerType, BigintType, DecimalType, VarcharType, DateType, TimestampType {
+    }
+
+    record SmallintType() implements CastType {
+    }
+
+    record IntegerType() implements CastType {
     }
 
     record BigintType() implements CastType {
     }
 
+    record DecimalType(int precision, int scale) implements CastType {
+    }
+
     record VarcharType(int length) implements CastType {
+    }
+
+    record DateType() implements CastType {
     }
 
     record TimestampType() implements CastType {

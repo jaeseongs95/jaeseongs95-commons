@@ -23,6 +23,8 @@ public final class PortablePathException extends IllegalArgumentException {
         DOT_PART,
         /** A part is empty (a doubled or trailing {@code /}). */
         EMPTY_PART,
+        /** A single child name contains a path separator ({@code /} or {@code \}). */
+        SEPARATOR_IN_NAME,
         /** A part holds the character NUL. */
         NUL_CHARACTER,
         /** The path is not under the folder it is made relative to. */

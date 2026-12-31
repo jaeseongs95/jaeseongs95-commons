@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -62,6 +63,8 @@ import org.springframework.transaction.support.TransactionTemplate;
 import io.github.jaeseongs95.commons.database.DatabaseException;
 import io.github.jaeseongs95.commons.database.DatabaseFailure;
 import io.github.jaeseongs95.commons.test.Awaiting;
+import org.springframework.stereotype.Component;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
  * The turns of the guarded writes ({@link GuardedWriteAdmission}) in a Spring context: a {@code @Transactional @GuardedWrite} method of a service, the transaction advice of
@@ -77,7 +80,7 @@ import io.github.jaeseongs95.commons.test.Awaiting;
  * <li>a guarded write that fails gives its turn back: the next call gets it at once</li>
  * <li>a call interrupted while it waits for its turn is answered STORE_TIMEOUT, keeps its interrupt, borrowed nothing and leaves the turn to the next call</li>
  * <li>a number of turns of 0 or -1 stops the context: no turn would ever be given, so every guarded write would wait out its time</li>
- * <li>a guarded call made inside an open transaction of another transaction manager waits for its turn: only a transaction of the business database may hold rows the call with
+ * <li>a guarded call made inside an open transaction of another transaction manager waits for its turn: only a transaction of the guarded resource may hold rows the call with
  *     the turn needs</li>
  * </ul>
  */
@@ -85,6 +88,7 @@ import io.github.jaeseongs95.commons.test.Awaiting;
 @TestPropertySource(properties = "test.guarded-writes.permits=1")
 @TestConstructor(autowireMode = TestConstructor.AutowireMode.ALL)
 @DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_EACH_TEST_METHOD) // the turns, the order of the calls and the connections are counted from the start of the context
+@VeridgerKind("UNIT")
 class GuardedWriteAdmissionTest {
     private static final long WAIT_SECONDS = 20;
 
@@ -206,14 +210,14 @@ class GuardedWriteAdmissionTest {
             return emptyDatabase();
         }
 
-        @Bean
+        @Bean("contextCountingDataSource")
         CountingDataSource dataSource(@Qualifier("businessDatabase") EmbeddedDatabase businessDatabase) {
             return new CountingDataSource(businessDatabase);
         }
 
         @Bean
         @Primary
-        DataSourceTransactionManager transactionManager(CountingDataSource dataSource) {
+        DataSourceTransactionManager transactionManager(@Qualifier("contextCountingDataSource") CountingDataSource dataSource) {
             DataSourceTransactionManager manager = new DataSourceTransactionManager(dataSource);
             manager.setDefaultTimeout(2);
             return manager;
@@ -386,6 +390,191 @@ class GuardedWriteAdmissionTest {
             Throwable cause = NestedExceptionUtils.getMostSpecificCause(failure);
             assertInstanceOf(IllegalArgumentException.class, cause);
             assertTrue(cause.getMessage().contains("permits"), cause.toString());
+        });
+    }
+
+    @Configuration(proxyBeanMethods = false)
+    @EnableTransactionManagement(proxyTargetClass = true)
+    @Import({GuardedWriteAdmission.class, Writes.class, Nested.class})
+    static class SingleCustomNamedManagerContext {
+        @Bean
+        EmbeddedDatabase database() {
+            return emptyDatabase();
+        }
+
+        @Bean("customCountingDataSource")
+        CountingDataSource dataSource(EmbeddedDatabase database) {
+            return new CountingDataSource(database);
+        }
+
+        @Bean
+        DataSourceTransactionManager customTxManager(@Qualifier("customCountingDataSource") CountingDataSource dataSource) {
+            DataSourceTransactionManager manager = new DataSourceTransactionManager(dataSource);
+            manager.setDefaultTimeout(2);
+            return manager;
+        }
+    }
+
+    @Configuration(proxyBeanMethods = false)
+    @EnableTransactionManagement(proxyTargetClass = true)
+    @Import({GuardedWriteAdmission.class, Nested.class})
+    static class NamedManagerContext {
+        @Bean
+        GuardedWriteProperties guardedWriteProperties() {
+            return new GuardedWriteProperties(1, "primaryCustomTx");
+        }
+
+        @Bean
+        EmbeddedDatabase firstDatabase() {
+            return emptyDatabase();
+        }
+
+        @Bean
+        EmbeddedDatabase secondDatabase() {
+            return emptyDatabase();
+        }
+
+        @Bean
+        DataSourceTransactionManager primaryCustomTx(@Qualifier("firstDatabase") EmbeddedDatabase firstDatabase) {
+            DataSourceTransactionManager manager = new DataSourceTransactionManager(firstDatabase);
+            manager.setDefaultTimeout(2);
+            return manager;
+        }
+
+        @Bean
+        DataSourceTransactionManager otherCustomTx(@Qualifier("secondDatabase") EmbeddedDatabase secondDatabase) {
+            DataSourceTransactionManager manager = new DataSourceTransactionManager(secondDatabase);
+            manager.setDefaultTimeout(2);
+            return manager;
+        }
+
+        @Bean
+        NamedWrites namedWrites() {
+            return new NamedWrites();
+        }
+    }
+
+    @Service
+    static class NamedWrites {
+        private final CountDownLatch inside = new CountDownLatch(1);
+        private final CountDownLatch release = new CountDownLatch(1);
+
+        @Transactional(transactionManager = "primaryCustomTx")
+        @GuardedWrite
+        public String hold() throws InterruptedException {
+            inside.countDown();
+            assertTrue(release.await(WAIT_SECONDS, TimeUnit.SECONDS));
+            return "held";
+        }
+
+        @Transactional(transactionManager = "primaryCustomTx")
+        @GuardedWrite
+        public String joinPrimary() {
+            return "joined";
+        }
+
+        @Transactional(transactionManager = "primaryCustomTx")
+        @GuardedWrite
+        public String afterWait() {
+            return "after-wait";
+        }
+
+        boolean awaitInside() throws InterruptedException {
+            return inside.await(WAIT_SECONDS, TimeUnit.SECONDS);
+        }
+
+        void release() {
+            release.countDown();
+        }
+    }
+
+    @Test
+    void normalizesBlankTransactionManagerBeanNameAndOmitsComponentStereotype() {
+        assertNull(new GuardedWriteProperties(1).transactionManagerBeanName());
+        assertNull(new GuardedWriteProperties(1, "   ").transactionManagerBeanName());
+        assertEquals("customTx", new GuardedWriteProperties(2, " customTx ").transactionManagerBeanName());
+        assertNull(GuardedWriteAdmission.class.getAnnotation(Component.class));
+        assertNull(UtcTimestampColumns.class.getAnnotation(Component.class));
+    }
+
+    @Test
+    void resolvesUniqueCustomNamedTransactionManagerWithoutHardcodedName() {
+        new ApplicationContextRunner().withUserConfiguration(SingleCustomNamedManagerContext.class).run(ctx -> {
+            Writes service = ctx.getBean(Writes.class);
+            DataSourceTransactionManager tx = ctx.getBean("customTxManager", DataSourceTransactionManager.class);
+            Future<String> holder = threads.submit(() -> service.write("holder"));
+            service.awaitInside("holder");
+            TransactionTemplate template = new TransactionTemplate(tx);
+            String joined = threads.submit(() -> template.execute(_ -> ctx.getBean(Nested.class).inner("joined"))).get(WAIT_SECONDS, TimeUnit.SECONDS);
+            assertEquals("joined", joined);
+            service.open("holder");
+            assertEquals("holder", holder.get(WAIT_SECONDS, TimeUnit.SECONDS));
+        });
+    }
+
+    @Service
+    static class GuardedOnly {
+        @GuardedWrite
+        public String call() {
+            return "ran";
+        }
+    }
+
+    @Configuration(proxyBeanMethods = false)
+    @EnableTransactionManagement(proxyTargetClass = true)
+    @Import({GuardedWriteAdmission.class, GuardedOnly.class})
+    static class AmbiguousManagersContext {
+        @Bean
+        EmbeddedDatabase firstDatabase() {
+            return emptyDatabase();
+        }
+
+        @Bean
+        EmbeddedDatabase secondDatabase() {
+            return emptyDatabase();
+        }
+
+        @Bean
+        DataSourceTransactionManager firstTx(@Qualifier("firstDatabase") EmbeddedDatabase firstDatabase) {
+            return new DataSourceTransactionManager(firstDatabase);
+        }
+
+        @Bean
+        DataSourceTransactionManager secondTx(@Qualifier("secondDatabase") EmbeddedDatabase secondDatabase) {
+            return new DataSourceTransactionManager(secondDatabase);
+        }
+    }
+
+    @Test
+    void failsFastWhenMultipleTransactionManagersAreAmbiguous() {
+        new ApplicationContextRunner().withUserConfiguration(AmbiguousManagersContext.class).run(ctx -> {
+            GuardedOnly service = ctx.getBean(GuardedOnly.class);
+            var failure = assertThrows(org.springframework.beans.factory.NoUniqueBeanDefinitionException.class, service::call);
+            assertTrue(failure.getMessage().contains("GuardedWriteProperties.transactionManagerBeanName()"), failure.getMessage());
+        });
+    }
+
+    @Test
+    void resolvesExplicitTransactionManagerBeanNameWhenMultipleManagersExist() {
+        new ApplicationContextRunner().withUserConfiguration(NamedManagerContext.class).run(ctx -> {
+            NamedWrites service = ctx.getBean(NamedWrites.class);
+            DataSourceTransactionManager primary = ctx.getBean("primaryCustomTx", DataSourceTransactionManager.class);
+            DataSourceTransactionManager other = ctx.getBean("otherCustomTx", DataSourceTransactionManager.class);
+
+            Future<String> holder = threads.submit(service::hold);
+            assertTrue(service.awaitInside());
+
+            // Inside the configured guarded transaction manager: proceeds immediately.
+            String joined = threads.submit(() -> new TransactionTemplate(primary).execute(_ -> service.joinPrimary()))
+                    .get(WAIT_SECONDS, TimeUnit.SECONDS);
+            assertEquals("joined", joined);
+
+            // Inside another transaction manager: waits for the turn until holder finishes.
+            Future<String> blocked = submitQueued(() -> new TransactionTemplate(other).execute(_ -> service.afterWait()));
+            assertFalse(blocked.isDone());
+            service.release();
+            assertEquals("held", holder.get(WAIT_SECONDS, TimeUnit.SECONDS));
+            assertEquals("after-wait", blocked.get(WAIT_SECONDS, TimeUnit.SECONDS));
         });
     }
 

@@ -498,7 +498,7 @@ public interface DdlSyntax {
      *
      * <p>Matches across all seven supported DBMSs for Basic Multilingual Plane
      * ({@code U+0000..U+FFFF}) characters. For supplementary characters (such as emoji), all six
-     * server DBMSs count Unicode code points across {@code textType(...)}, {@code personTextType(...)},
+     * server DBMSs count Unicode code points across {@code varcharType(...)}, {@code nvarcharType(...)},
      * literals, and bound {@code :named} parameters; H2 counts UTF-16 code units. Slice or locate
      * supplementary characters in the application layer using Java {@link String#codePoints()} when
      * targeting H2 as well.
@@ -524,7 +524,7 @@ public interface DdlSyntax {
      *
      * <p>Matches across all seven supported DBMSs for Basic Multilingual Plane
      * ({@code U+0000..U+FFFF}) characters. For supplementary characters (such as emoji), all six
-     * server DBMSs count Unicode code points across {@code textType(...)}, {@code personTextType(...)},
+     * server DBMSs count Unicode code points across {@code varcharType(...)}, {@code nvarcharType(...)},
      * literals, and bound {@code :named} parameters; H2 counts UTF-16 code units. Slice or locate
      * supplementary characters in the application layer using Java {@link String#codePoints()} when
      * targeting H2 as well.
@@ -634,12 +634,14 @@ public interface DdlSyntax {
     }
 
     /**
-     * Whether {@code ON DELETE CASCADE} of an old script's foreign key is kept (the later scripts take the foreign keys away again).
+     * Optional query returning a single integer column ({@code 1} when backslash escapes are active
+     * in string literals for the current session, {@code 0} when disabled). Empty for products that
+     * do not treat backslash as an escape character in string literals.
      *
-     * @return {@code true} if {@code ON DELETE CASCADE} is preserved
+     * @return the session backslash-escape status query, or empty
      */
-    default boolean keepsCascade() {
-        return true;
+    default Optional<@Untainted String> sessionBackslashEscapesQuery() {
+        return Optional.empty();
     }
 
     /**

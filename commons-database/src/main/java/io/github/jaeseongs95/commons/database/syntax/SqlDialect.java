@@ -3,6 +3,7 @@
 
 package io.github.jaeseongs95.commons.database.syntax;
 
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeParseException;
 import java.util.Objects;
@@ -115,13 +116,64 @@ public interface SqlDialect extends JdbcDialect {
     }
 
     /**
-     * Target SQL type name for {@code CAST(... AS <type>)} when converting to a 64-bit signed
-     * integer. ANSI default: {@code BIGINT}.
+     * Target SQL type name for {@code CAST(... AS <type>)} when converting to a 16-bit signed
+     * integer. ANSI default: {@code SMALLINT}.
+     *
+     * @return the target smallint cast type
+     */
+    default @Untainted String castSmallintType() {
+        return "SMALLINT";
+    }
+
+    /**
+     * Target SQL type name for {@code CAST(... AS <type>)} when converting to a 32-bit signed
+     * integer. ANSI default: {@code INTEGER}.
      *
      * @return the target integer cast type
      */
+    default @Untainted String castIntegerType() {
+        return "INTEGER";
+    }
+
+    /**
+     * Target SQL type name for {@code CAST(... AS <type>)} when converting to a 64-bit signed
+     * integer. ANSI default: {@code BIGINT}.
+     *
+     * @return the target bigint cast type
+     */
     default @Untainted String castBigintType() {
         return "BIGINT";
+    }
+
+    /**
+     * Target SQL type name for {@code CAST(... AS <type>)} when converting to a fixed-point
+     * decimal. ANSI default: {@code DECIMAL(precision, scale)}.
+     *
+     * @param precision total decimal digits (must be at least 1)
+     * @param scale fractional decimal digits (must satisfy {@code 0 <= scale <= precision})
+     * @return the target decimal cast type
+     * @throws IllegalArgumentException if {@code precision < 1}, {@code scale < 0}, or
+     *     {@code scale > precision}
+     */
+    default @Untainted String castDecimalType(int precision, int scale) {
+        ColumnTypes.requireDecimalPrecisionAndScale(precision, scale);
+        return "DECIMAL(" + precision + ", " + scale + ")";
+    }
+
+    /**
+     * Emits a cast of {@code emitExpr} to a calendar {@code DATE} without time of day. ANSI
+     * default: {@code CAST(<expr> AS DATE)}.
+     *
+     * @param sink the SQL fragment sink
+     * @param emitExpr callback that emits the source expression
+     * @throws NullPointerException if {@code sink} or {@code emitExpr} is {@code null}
+     */
+    default void emitCastToDate(SqlFragmentSink sink, Runnable emitExpr) {
+        Objects.requireNonNull(sink, "sink");
+        Objects.requireNonNull(emitExpr, "emitExpr");
+        sink.text("CAST(");
+        emitExpr.run();
+        sink.text(" AS DATE)");
     }
 
     /**
@@ -151,6 +203,64 @@ public interface SqlDialect extends JdbcDialect {
      */
     default @Untainted String castTimestampType() {
         return "TIMESTAMP";
+    }
+
+    /**
+     * Formats an ANSI date literal for a validated {@code YYYY-MM-DD} string. ANSI default:
+     * {@code DATE '<value>'}.
+     *
+     * @param isoDate the strict ANSI date string
+     * @return the formatted SQL date literal
+     * @throws IllegalArgumentException if {@code isoDate} is {@code null}, malformed, uses year
+     *     {@code 0000}, or is not a valid calendar date
+     */
+    default @Untainted String dateLiteral(@Untainted String isoDate) {
+        return "DATE '" + validateIsoDate(isoDate) + "'";
+    }
+
+    /**
+     * Validates that {@code isoDate} strictly matches {@code YYYY-MM-DD} and represents a real
+     * calendar date in years {@code 0001} through {@code 9999} (year {@code 0000} is rejected).
+     * Note that MySQL and MariaDB document {@code DATE} minimum value {@code 1000-01-01}; callers
+     * targeting those engines should keep date literals in {@code 1000-01-01..9999-12-31} for
+     * cross-engine execution. The raw input is never echoed in the exception message or attached
+     * as a cause.
+     *
+     * @param isoDate the candidate date text
+     * @return the validated date text
+     * @throws IllegalArgumentException if {@code isoDate} is {@code null}, malformed, uses year
+     *     {@code 0000}, or is invalid on the calendar
+     */
+    static @Untainted String validateIsoDate(@Nullable @Untainted String isoDate) {
+        if (isoDate == null || !matchesIsoDateFormat(isoDate)) {
+            throw new IllegalArgumentException("Invalid ANSI date literal.");
+        }
+        try {
+            LocalDate parsed = LocalDate.parse(isoDate, IsoTimestamps.DATE);
+            if (parsed.getYear() < 1) {
+                throw new IllegalArgumentException("Invalid ANSI date literal.");
+            }
+        } catch (DateTimeParseException _) {
+            throw new IllegalArgumentException("Invalid ANSI date literal.");
+        }
+        return isoDate;
+    }
+
+    private static boolean matchesIsoDateFormat(String s) {
+        if (s.length() != 10) {
+            return false;
+        }
+        for (int i = 0; i < 10; i++) {
+            char c = s.charAt(i);
+            boolean ok = switch (i) {
+                case 4, 7 -> c == '-';
+                default -> c >= '0' && c <= '9';
+            };
+            if (!ok) {
+                return false;
+            }
+        }
+        return true;
     }
 
     /**

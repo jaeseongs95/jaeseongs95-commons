@@ -3,6 +3,9 @@
 
 package io.github.jaeseongs95.commons.database;
 
+import java.util.Locale;
+import java.util.Optional;
+
 import org.springframework.boot.jdbc.DatabaseDriver;
 
 import io.github.jaeseongs95.commons.database.db2.Db2ColumnTypes;
@@ -105,6 +108,11 @@ public enum DatabaseProduct implements SqlTarget {
             case MARIADB -> MariaDbDdl.INSTANCE;
             case MYSQL -> MySqlDdl.INSTANCE;
         };
+    }
+
+    @Override
+    public Optional<String> overrideKey() {
+        return Optional.of(name().toLowerCase(Locale.ROOT));
     }
 
     static DatabaseProduct of(DatabaseDriver driver) {

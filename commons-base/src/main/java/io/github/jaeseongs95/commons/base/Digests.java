@@ -11,6 +11,7 @@ import java.security.DigestInputStream;
 import java.security.GeneralSecurityException;
 import java.security.MessageDigest;
 import java.util.HexFormat;
+import java.util.Objects;
 
 import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
@@ -32,8 +33,10 @@ public final class Digests {
      *
      * @param text the text to digest
      * @return the lower-case hexadecimal SHA-256 digest
+     * @throws NullPointerException when {@code text} is {@code null}
      */
     public static String sha256Hex(String text) {
+        Objects.requireNonNull(text, "text");
         return HexFormat.of().formatHex(sha256(text.getBytes(StandardCharsets.UTF_8)));
     }
 
@@ -42,6 +45,7 @@ public final class Digests {
      *
      * @param bytes the bytes to digest
      * @return the lower-case hexadecimal SHA-256 digest
+     * @throws NullPointerException when {@code bytes} is {@code null}
      */
     public static String sha256Hex(byte[] bytes) {
         return HexFormat.of().formatHex(sha256(bytes));
@@ -52,8 +56,10 @@ public final class Digests {
      *
      * @param bytes the bytes to digest
      * @return the 32-byte SHA-256 digest
+     * @throws NullPointerException when {@code bytes} is {@code null}
      */
     public static byte[] sha256(byte[] bytes) {
+        Objects.requireNonNull(bytes, "bytes");
         return newSha256().digest(bytes);
     }
 
@@ -62,9 +68,11 @@ public final class Digests {
      *
      * @param in the stream to read
      * @return the 32-byte SHA-256 digest
+     * @throws NullPointerException when {@code in} is {@code null}
      * @throws IOException when reading the stream fails
      */
     public static byte[] sha256(InputStream in) throws IOException {
+        Objects.requireNonNull(in, "in");
         MessageDigest digest = newSha256();
         new DigestInputStream(in, digest).transferTo(OutputStream.nullOutputStream());
         return digest.digest();
@@ -90,9 +98,15 @@ public final class Digests {
      * @param key the non-empty HMAC key bytes
      * @param parts the input chunks to authenticate in order
      * @return the 32-byte HMAC-SHA256 tag
+     * @throws NullPointerException when {@code key}, {@code parts}, or any element of {@code parts} is {@code null}
      * @throws IllegalArgumentException when {@code key} is empty
      */
     public static byte[] hmacSha256(byte[] key, byte[]... parts) {
+        Objects.requireNonNull(key, "key");
+        Objects.requireNonNull(parts, "parts");
+        for (byte[] part : parts) {
+            Objects.requireNonNull(part, "parts element");
+        }
         try {
             Mac mac = Mac.getInstance(HMAC_SHA_256);
             mac.init(new SecretKeySpec(key, HMAC_SHA_256));
@@ -111,10 +125,16 @@ public final class Digests {
      * @param key the secret key
      * @param parts the input chunks to authenticate in order
      * @return the 32-byte HMAC-SHA256 tag
+     * @throws NullPointerException when {@code key}, {@code parts}, or any element of {@code parts} is {@code null}
      * @throws IllegalStateException when {@code key} has been destroyed
      * @throws IllegalArgumentException when {@code key} holds no bytes
      */
     public static byte[] hmacSha256(SecretValue key, byte[]... parts) {
+        Objects.requireNonNull(key, "key");
+        Objects.requireNonNull(parts, "parts");
+        for (byte[] part : parts) {
+            Objects.requireNonNull(part, "parts element");
+        }
         byte[] bytes = key.revealBytes();
         try {
             return hmacSha256(bytes, parts);
@@ -129,10 +149,13 @@ public final class Digests {
      * @param key the secret key
      * @param text the text to authenticate
      * @return the lower-case hexadecimal HMAC-SHA256 tag
+     * @throws NullPointerException when {@code key} or {@code text} is {@code null}
      * @throws IllegalStateException when {@code key} has been destroyed
      * @throws IllegalArgumentException when {@code key} holds no bytes
      */
     public static String hmacSha256Hex(SecretValue key, String text) {
+        Objects.requireNonNull(key, "key");
+        Objects.requireNonNull(text, "text");
         return HexFormat.of().formatHex(hmacSha256(key, text.getBytes(StandardCharsets.UTF_8)));
     }
 }

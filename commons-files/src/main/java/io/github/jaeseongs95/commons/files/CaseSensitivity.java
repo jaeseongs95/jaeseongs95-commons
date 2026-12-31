@@ -32,9 +32,8 @@ import org.jspecify.annotations.Nullable;
  * platform's path class.
  *
  * <p>A probe that cannot answer (an unreadable folder, a read-only volume with no letter in any name) is {@link Verdict#UNKNOWN}, never a guess, and it is not remembered, so a later
- * call may answer. {@link #distinguishesCase(Path)} reads {@code UNKNOWN} as "does not distinguish": the strict side for a judgment that two paths are the same (they are taken
- * for one), which is the side a check of what may be changed wants. A definite answer is remembered for the folder, as long as the probe is kept, so a judgment that compares many paths asks each folder
- * once.
+ * call may answer. {@link #distinguishesCase(Path)} reads {@code UNKNOWN} as "does not distinguish", the conservative default when checking whether two paths might collide. A definite
+ * answer is remembered for the folder, as long as the probe is kept, so repeated comparisons ask each folder once.
  */
 public final class CaseSensitivity {
     /** What a probe found about two forms of one name: two cases here, two Unicode spellings in {@link NormalizationSensitivity}. */
@@ -81,11 +80,13 @@ public final class CaseSensitivity {
     /**
      * A probe with a memory of its own. A program keeps one instance for its whole run, so that each folder is asked once.
      *
-     * @param probeFilePrefix the start of the name of the file that the probe makes (and deletes again) in a folder that has no name to ask about
+     * @param probeFilePrefix the start of the name of the file that the probe makes (and deletes again) in a folder that has no name to ask about (at least 3 characters; no {@code /}, {@code \}, {@code ..}, or NUL)
+     * @throws NullPointerException when {@code probeFilePrefix} is {@code null}
+     * @throws IllegalArgumentException when {@code probeFilePrefix} is shorter than 3 characters or contains {@code /}, {@code \}, {@code ..}, or NUL
      */
     public CaseSensitivity(String probeFilePrefix) {
-        Objects.requireNonNull(probeFilePrefix, "probeFilePrefix");
-        this.folderProbe = folder -> probeFolder(folder, probeFilePrefix);
+        String prefix = OwnerOnly.validateProbePrefix(probeFilePrefix);
+        this.folderProbe = folder -> probeFolder(folder, prefix);
     }
 
     /** For the tests: what one folder's file system is asked with is given. */

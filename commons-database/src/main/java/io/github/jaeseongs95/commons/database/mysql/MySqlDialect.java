@@ -70,6 +70,24 @@ public class MySqlDialect extends JdbcMySqlDialect implements SqlDialect {
         return rowLimit(limit) + " OFFSET " + offset;
     }
 
+    /**
+     * MySQL {@code CAST} supports only 64-bit {@code SIGNED} integers rather than {@code SMALLINT};
+     * callers requiring strict 16-bit range checks must validate bounds in Java.
+     */
+    @Override
+    public @Untainted String castSmallintType() {
+        return "SIGNED";
+    }
+
+    /**
+     * MySQL {@code CAST} supports only 64-bit {@code SIGNED} integers rather than {@code INTEGER};
+     * callers requiring strict 32-bit range checks must validate bounds in Java.
+     */
+    @Override
+    public @Untainted String castIntegerType() {
+        return "SIGNED";
+    }
+
     @Override
     public @Untainted String castBigintType() {
         return "SIGNED";

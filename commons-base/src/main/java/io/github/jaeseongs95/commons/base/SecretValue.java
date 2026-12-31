@@ -75,7 +75,7 @@ public final class SecretValue implements Destroyable {
     }
 
     /**
-     * The one way a JSON text a person typed becomes a secret (a key registration form, for example); every other JSON use of a secret is refused. An empty text is read as an empty value and
+     * The one way a JSON text a person typed becomes a secret (a request payload, for example); every other JSON use of a secret is refused. An empty text is read as an empty value and
      * is not refused here: what a person typed is checked where the request is validated (a constraint of at least one character), so that an empty one is a violation of
      * the field that names it and not a failure of reading the body. A value made any other way ({@link #of}, {@link #ofBytes}) is never empty, and a caller that takes a value from this
      * method hands it to that check before it uses it.
@@ -138,6 +138,15 @@ public final class SecretValue implements Destroyable {
     }
 
     /**
+     * Returns whether this secret holds no bytes (possible only for a value returned by {@link #fromJson} on an empty string).
+     *
+     * @return {@code true} when {@link #length()} is {@code 0}
+     */
+    public boolean isEmpty() {
+        return bytes.length == 0;
+    }
+
+    /**
      * Returns the number of bytes held by this secret.
      *
      * @return the byte length
@@ -150,8 +159,10 @@ public final class SecretValue implements Destroyable {
      * Overwrites a copy that {@link #reveal()} gave.
      *
      * @param copy the character array to zero out
+     * @throws NullPointerException when {@code copy} is {@code null}
      */
     public static void clear(char[] copy) {
+        Objects.requireNonNull(copy, "copy");
         Arrays.fill(copy, '\0');
     }
 
@@ -159,8 +170,10 @@ public final class SecretValue implements Destroyable {
      * Overwrites a copy that {@link #revealBytes()} gave.
      *
      * @param copy the byte array to zero out
+     * @throws NullPointerException when {@code copy} is {@code null}
      */
     public static void clear(byte[] copy) {
+        Objects.requireNonNull(copy, "copy");
         Arrays.fill(copy, (byte) 0);
     }
 

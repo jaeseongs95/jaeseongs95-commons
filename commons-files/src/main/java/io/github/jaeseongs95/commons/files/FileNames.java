@@ -9,6 +9,7 @@ import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Locale;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 
@@ -61,8 +62,10 @@ public final class FileNames {
      * @param fileSystem the file system to test against
      * @param name the candidate single entry name, or {@code null}
      * @return {@code true} when {@code fileSystem} parses {@code name} as a single entry name
+     * @throws NullPointerException when {@code fileSystem} is {@code null}
      */
     public static boolean acceptedByFileSystem(FileSystem fileSystem, @Nullable String name) {
+        Objects.requireNonNull(fileSystem, "fileSystem");
         if (name == null || name.isEmpty()) {
             return false;
         }
@@ -111,7 +114,8 @@ public final class FileNames {
 
     /**
      * The strict rule for one name of a strict portable path: not empty, not {@code .} or {@code ..}, no separator of any of the three platforms ({@code /}, {@code \}), no colon
-     * (a drive, a stream), no control character, no trailing dot or space, and not a reserved device name. The answer is the same on every operating system.
+     * (a drive, a stream), no Windows-forbidden character ({@code <}, {@code >}, {@code "}, {@code |}, {@code ?}, {@code *}), no control character, no trailing dot or space, and not a
+     * reserved device name. The answer is the same on every operating system.
      */
     private static boolean isStrictName(String name) {
         if (name.isEmpty() || ".".equals(name) || "..".equals(name)) {
@@ -119,7 +123,8 @@ public final class FileNames {
         }
         for (int i = 0; i < name.length(); i++) {
             char c = name.charAt(i);
-            if (c == '/' || c == '\\' || c == ':' || c < FIRST_PRINTABLE || c == DELETE) {
+            if (c == '/' || c == '\\' || c == ':' || c == '<' || c == '>' || c == '"' || c == '|' || c == '?' || c == '*'
+                    || c < FIRST_PRINTABLE || c == DELETE) {
                 return false;
             }
         }
@@ -129,7 +134,7 @@ public final class FileNames {
 
     /**
      * Returns whether the text is a relative path in the strict portable form: at most {@link #MAX_STRICT_PATH_LENGTH} characters, read by {@code /}, not starting with {@code /}, and every
-     * part a strict name: not empty, {@code .} or {@code ..}, no backslash, colon or control character, no trailing dot or space, not a reserved device name.
+     * part a strict name: not empty, {@code .} or {@code ..}, no backslash, colon, {@code < > " | ? *}, or control character, no trailing dot or space, not a reserved device name.
      * It is a form a contract fixes for a path that another program writes, not a path of this file system, so it is decided on the text.
      *
      * @param text the path text to validate, or {@code null}

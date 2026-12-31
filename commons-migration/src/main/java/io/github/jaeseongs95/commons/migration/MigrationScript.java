@@ -21,11 +21,11 @@ import org.jspecify.annotations.Nullable;
 import org.springframework.core.io.Resource;
 import org.springframework.core.io.support.PathMatchingResourcePatternResolver;
 
-import io.github.jaeseongs95.commons.crypto.TextDigests;
+import io.github.jaeseongs95.commons.base.TextDigests;
 
 /**
  * One migration script of the jar: {@code V<number>__<description>.sql} under a location such as {@code db/expand}. The number orders the scripts; the digest is the SHA-256 of the
- * file's text (its bytes with LF line ends, {@link TextDigests}), so it is the same on every database whatever type name {@code ${long_text}} becomes there, and the same
+ * file's text (its bytes with LF line ends, {@link TextDigests}), so it is the same on every database whatever type name {@code ${clob}} becomes there, and the same
  * whether the jar was built from a checkout that wrote LF or CRLF line ends.
  *
  * <p><strong>Trust boundary:</strong> migration scripts are trusted SQL resources packaged on the application classpath and executed against the schema owner connection after
@@ -87,6 +87,26 @@ public record MigrationScript(long version, String file, byte @Untainted [] byte
     }
 
     private static final Pattern NAME = Pattern.compile("^V(\\d+)__.+\\.sql$");
+
+    /**
+     * Creates a migration script from in-memory SQL text, computing its normalized UTF-8 SHA-256 digest via {@link TextDigests#sha256Hex(byte[])}.
+     *
+     * @param version positive script version number ({@code >= 1})
+     * @param file non-blank resource file name (for example {@code V1__init.sql})
+     * @param sql trusted SQL script text
+     * @return a validated {@link MigrationScript} with an empty source URL
+     * @throws IllegalArgumentException if {@code version < 1} or {@code file} is blank
+     * @throws NullPointerException if {@code file} or {@code sql} is {@code null}
+     */
+    public static MigrationScript of(long version, String file, @Untainted String sql) {
+        Objects.requireNonNull(file, "file");
+        Objects.requireNonNull(sql, "sql");
+        if (file.isBlank()) {
+            throw new IllegalArgumentException("Migration file name must not be blank.");
+        }
+        byte @Untainted [] bytes = sql.getBytes(StandardCharsets.UTF_8);
+        return new MigrationScript(version, file, bytes, TextDigests.sha256Hex(bytes), "");
+    }
 
     /**
      * Whether the script has the exact resource file name, including case.

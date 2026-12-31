@@ -704,9 +704,10 @@ class SchemaMetadataTest {
             when(meta.supportsSchemasInTableDefinitions()).thenReturn(false);
             when(meta.getSearchStringEscape()).thenReturn("\\");
             when(mysqlConn.createStatement()).thenReturn(stmt);
-            when(stmt.executeQuery("SELECT @@SESSION.sql_mode")).thenReturn(modeRs);
+            String query = DatabaseProduct.MYSQL.ddl().sessionBackslashEscapesQuery().orElseThrow();
+            when(stmt.executeQuery(query)).thenReturn(modeRs);
             when(modeRs.next()).thenReturn(true, false);
-            when(modeRs.getString(1)).thenReturn("STRICT_TRANS_TABLES,NO_BACKSLASH_ESCAPES");
+            when(modeRs.getInt(1)).thenReturn(0);
 
             SchemaMetadata schema = new SchemaMetadata(mysqlConn, "app");
 
@@ -757,9 +758,65 @@ class SchemaMetadataTest {
             when(meta.supportsSchemasInTableDefinitions()).thenReturn(false);
             when(meta.getSearchStringEscape()).thenReturn("\\");
             when(mysqlConn.createStatement()).thenReturn(stmt);
-            when(stmt.executeQuery("SELECT @@SESSION.sql_mode")).thenThrow(new SQLException("sql_mode query failed"));
+            String query = DatabaseProduct.MYSQL.ddl().sessionBackslashEscapesQuery().orElseThrow();
+            when(stmt.executeQuery(query)).thenThrow(new SQLException("sql_mode query failed"));
 
             assertThrows(SQLException.class, () -> new SchemaMetadata(mysqlConn, "app"));
+        }
+    }
+
+    @Test
+    void mapsBlobLongVarbinaryDateAndRejectsDollarIdentifiersAndInvalidBackslashFlag() throws SQLException {
+        assertThrows(IllegalArgumentException.class, () -> new SchemaMetadata(connection, "app$bad"));
+
+        try (Connection mockConn = mock(Connection.class)) {
+            DatabaseMetaData meta = mock(DatabaseMetaData.class);
+            ResultSet rows = mock(ResultSet.class);
+            when(mockConn.getMetaData()).thenReturn(meta);
+            when(meta.supportsSchemasInTableDefinitions()).thenReturn(true);
+            when(meta.getSearchStringEscape()).thenReturn("\\");
+            when(mockConn.getCatalog()).thenReturn("db");
+            when(meta.getColumns(any(), any(), anyString(), anyString())).thenReturn(rows);
+
+            when(rows.next()).thenReturn(true, true, true, true, true, true, false);
+            when(rows.getString("TABLE_NAME")).thenReturn("t");
+            when(rows.getString("COLUMN_NAME")).thenReturn("b1", "b2", "d1", "n1", "bit1", "cbit");
+            when(rows.getInt("DATA_TYPE")).thenReturn(Types.BLOB, Types.LONGVARBINARY, Types.DATE, Types.NCHAR, Types.VARBINARY, Types.BINARY);
+            when(rows.getString("TYPE_NAME")).thenReturn("blob", "longvarbinary", "date", "nchar", "VARCHAR () FOR BIT DATA", "CHAR () FOR BIT DATA");
+            when(rows.getInt("COLUMN_SIZE")).thenReturn(0, 0, 10, 7, 24, 12);
+            when(rows.getInt("NULLABLE")).thenReturn(DatabaseMetaData.columnNullable);
+            when(rows.getString("COLUMN_DEF")).thenReturn(null);
+            when(rows.getString("IS_AUTOINCREMENT")).thenReturn("NO");
+
+            SchemaMetadata schema = new SchemaMetadata(mockConn, "app");
+            List<SchemaMetadata.TableColumn> cols = schema.tableColumnsOf("t", DatabaseProduct.POSTGRESQL.columnTypes(), null);
+            assertEquals("BYTEA", cols.get(0).column().type());
+            assertEquals("BYTEA", cols.get(1).column().type());
+            assertEquals("DATE", cols.get(2).column().type());
+            assertEquals("NCHAR(7)", cols.get(3).column().type());
+            assertEquals("VARCHAR (24) FOR BIT DATA", cols.get(4).column().type());
+            assertEquals("CHAR (12) FOR BIT DATA", cols.get(5).column().type());
+
+            ResultSet rawCols = singleColumnResultSet("r", Types.VARBINARY, "raw", 16, null);
+            when(meta.getColumns(any(), any(), anyString(), anyString())).thenReturn(rawCols);
+            assertEquals("RAW(16)", schema.tableColumnsOf("t", DatabaseProduct.ORACLE.columnTypes(), null).getFirst().column().type());
+        }
+
+        try (Connection badFlagConn = mock(Connection.class)) {
+            DatabaseMetaData meta = mock(DatabaseMetaData.class);
+            Statement stmt = mock(Statement.class);
+            ResultSet flagRs = mock(ResultSet.class);
+            when(badFlagConn.getMetaData()).thenReturn(meta);
+            when(meta.getDatabaseProductName()).thenReturn("MySQL");
+            when(meta.supportsSchemasInTableDefinitions()).thenReturn(false);
+            when(meta.getSearchStringEscape()).thenReturn("\\");
+            when(badFlagConn.createStatement()).thenReturn(stmt);
+            String query = DatabaseProduct.MYSQL.ddl().sessionBackslashEscapesQuery().orElseThrow();
+            when(stmt.executeQuery(query)).thenReturn(flagRs);
+            when(flagRs.next()).thenReturn(true, false);
+            when(flagRs.getInt(1)).thenReturn(2);
+            when(flagRs.wasNull()).thenReturn(false);
+            assertThrows(SQLException.class, () -> new SchemaMetadata(badFlagConn, "app"));
         }
     }
 
