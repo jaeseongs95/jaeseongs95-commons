@@ -2,7 +2,7 @@
 
 [한국어](RELEASING.ko.md) · [Documentation](README.md)
 
-All modules of this repository are released **together under one version**. Versions follow [Semantic Versioning 2.0.0](https://semver.org/).
+Each language root of this repository releases its modules **together under one version**. Java uses `java/gradle.properties` and tag `vX.Y.Z`; future language roots use their own version manifest, workflow (`.github/workflows/publish-<lang>.yml`), and prefixed tag (`<lang>-vX.Y.Z`). Versions follow [Semantic Versioning 2.0.0](https://semver.org/).
 
 ## Choosing the version
 
@@ -14,24 +14,26 @@ All modules of this repository are released **together under one version**. Vers
 
 The public API is every `public` type of a module and its `public` and `protected` members. A package whose name contains `internal` is not public API.
 
-## Before releasing
+## Before releasing (Java)
 
-1. `main` is clean and `./gradlew build` passes (all tests included).
+1. `main` is clean and `cd java && ./gradlew build` passes (all tests included).
 2. If a module that touches a database changed, its tests passed on the test database of every supported DBMS.
 3. Known vulnerabilities (CVEs) and licenses of the dependencies were checked.
 4. If the public API changed, `CHANGELOG.md` and `CHANGELOG.ko.md` state what breaks and how to migrate.
 
-## Releasing
+## Releasing Java
 
 The branching model is GitFlow (`AGENTS.md`, "가지 전략").
 
 1. Branch `release/<version>` off `develop`.
-2. On it, drop `-SNAPSHOT` from `version` in `gradle.properties` and turn the `Unreleased` section of `CHANGELOG.md` and `CHANGELOG.ko.md` into a section for that version with its date ([Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/)). Commit `chore(release): v<version>`.
+2. On it, drop `-SNAPSHOT` from `version` in `java/gradle.properties` and turn the `Unreleased` section of `CHANGELOG.md` and `CHANGELOG.ko.md` into a section for that version with its date ([Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/)). Commit `chore(release): v<version>`.
 3. Merge `release/<version>` into `main` through a pull request (merge commit).
-4. Tag that merge commit on `main` `v<version>` and publish a GitHub Release from the tag with the changelog entry. The workflow `.github/workflows/publish.yml` checks the tag and version, runs `./gradlew build` (tests included), stages the verified publications, and uploads them to **GitHub Packages** in a separate publish job. Each module appears under the repository's Packages.
-5. Merge `release/<version>` into `develop` as well and raise `develop`'s `version` to the next `-SNAPSHOT`.
+4. Tag that merge commit on `main` `v<version>` and publish a GitHub Release from the tag with the changelog entry. The workflow `.github/workflows/publish-java.yml` checks the tag and version, runs `./gradlew --no-daemon build publishAllPublicationsToStagingRepository` in `java/`, stages the verified publications, and uploads them to **GitHub Packages** in a separate publish job. Each module appears under the repository's Packages.
+5. Merge `release/<version>` into `develop` as well and raise `version` in `java/gradle.properties` on `develop` to the next `-SNAPSHOT`.
 
-A published version cannot be published again. If the workflow fails, fix the cause and release the next PATCH version. To try a build locally, `./gradlew publishToMavenLocal` publishes to `~/.m2` only.
+A published version cannot be published again. If the workflow fails, fix the cause and release the next PATCH version. To try a build locally, run `./gradlew publishToMavenLocal` inside `java/` to publish to `~/.m2` only.
+
+To add a release workflow for a new language root, see [ADDING_A_LANGUAGE.md](ADDING_A_LANGUAGE.md).
 
 ## Consuming a release
 

@@ -6,6 +6,17 @@ All notable changes to this repository are documented here. The format follows [
 
 ## [Unreleased]
 
+### Added
+
+- Added `java/README.md` and `java/README.ko.md` as the Java language-root quick start guides.
+- Added `docs/ADDING_A_LANGUAGE.md` and `docs/ADDING_A_LANGUAGE.ko.md` describing how to add independent language roots (`node/`, `python/`, etc.) alongside `java/` using shared `dev/test-db/` and per-language `<lang>-vX.Y.Z` release workflows.
+
+### Changed
+
+- Reorganized the repository into independent language roots: moved the Gradle wrapper, build configuration, `build-logic/`, `commons-e2e/`, and all eleven Java modules under `java/`. Shared documentation, license, repository rules, and `dev/test-db/` remain at the repository root. **Maven coordinates (`io.github.jaeseongs95.commons:commons-<area>:<version>`) and Java package names are unchanged.**
+- Split the release workflow into `.github/workflows/publish-java.yml`, running builds inside `java/` and gating execution on Java release tags (`vX.Y.Z`) so future language-prefixed tags (`<lang>-vX.Y.Z`) do not trigger Java publishing.
+- Updated `CommonsLibraryPlugin` to locate the shared test database password files at `../dev/test-db` relative to `java/`, updated `.gitignore` and `.gitattributes` for per-language roots, and refreshed `AGENTS.md`, `README*`, `CONTRIBUTING*`, `SECURITY*` (updating supported versions to `0.4.x (>= 0.4.0)`), and `docs/*`.
+
 ## [0.4.0] - 2026-12-31
 
 ### Added

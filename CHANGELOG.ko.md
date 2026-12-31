@@ -6,6 +6,17 @@
 
 ## [Unreleased]
 
+### 추가
+
+- Java 언어 루트 빠른 시작 안내 `java/README.md`와 `java/README.ko.md`를 추가했습니다.
+- 공용 `dev/test-db/`와 언어별 `<lang>-vX.Y.Z` 릴리즈 워크플로를 사용해 `java/` 옆에 독립 언어 루트(`node/`, `python/` 등)를 추가하는 가이드 `docs/ADDING_A_LANGUAGE.md`·`docs/ADDING_A_LANGUAGE.ko.md`를 추가했습니다.
+
+### 바뀜
+
+- 저장소를 언어별 독립 루트 구조로 재구성했습니다. Gradle 래퍼, 빌드 설정, `build-logic/`, `commons-e2e/`, 11개 Java 모듈 전체를 `java/` 아래로 이동했으며 공통 문서, 라이선스, 저장소 지침, `dev/test-db/`는 루트에 유지했습니다. **Maven 좌표(`io.github.jaeseongs95.commons:commons-<영역>:<버전>`)와 Java 패키지 이름은 바뀌지 않습니다.**
+- 릴리즈 워크플로를 `.github/workflows/publish-java.yml`로 분리해 `java/` 안에서 빌드하고 `vX.Y.Z` 태그에만 실행되도록 제한하여 향후 언어 접두사 태그(`<lang>-vX.Y.Z`)가 Java 발행을 유발하지 않도록 했습니다.
+- `CommonsLibraryPlugin`이 `java/` 기준 `../dev/test-db`에서 공용 시험 DB 비밀번호 파일을 찾도록 수정하고 `.gitignore`·`.gitattributes`를 언어별 루트 구조에 맞췄으며 `AGENTS.md`, `README*`, `CONTRIBUTING*`, `SECURITY*`(지원 버전을 `0.4.x (>= 0.4.0)`으로 갱신), `docs/*`를 함께 갱신했습니다.
+
 ## [0.4.0] - 2026-12-31
 
 ### 추가

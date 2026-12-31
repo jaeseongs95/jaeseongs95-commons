@@ -1,6 +1,6 @@
 # Contribution policy
 
-[한국어](CONTRIBUTING.ko.md) · [Documentation](docs/README.md)
+**English** | [한국어](CONTRIBUTING.ko.md) · [Documentation](docs/README.md)
 
 **This repository does not accept outside contributions.** Only the owner writes its code.
 
@@ -11,7 +11,7 @@
 
 ## Using the modules
 
-Everyone may use the modules under the [Apache License 2.0](LICENSE). Versioning and releases are described in [`docs/RELEASING.md`](docs/RELEASING.md).
+Everyone may use the modules under the [Apache License 2.0](LICENSE). Versioning, multi-language layout, and releases are described in [`docs/RELEASING.md`](docs/RELEASING.md) and [`docs/ADDING_A_LANGUAGE.md`](docs/ADDING_A_LANGUAGE.md).
 
 ## Maintenance rules
 

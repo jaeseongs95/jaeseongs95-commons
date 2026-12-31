@@ -4,19 +4,30 @@
 
 ## 구조
 
+이 저장소는 언어별로 **완전 독립된 최상위 폴더**를 둔 다언어 공통 프레임워크 저장소다. 각 언어 폴더는 자기 툴체인·빌드·시험·발행 설정을 직접 갖고, 저장소 루트에는 공통 지침·라이선스·문서·공용 시험 DB(`dev/test-db/`)만 둔다.
+
 ```text
-settings.gradle.kts         # 모듈 목록(모듈은 여기에만 추가)
-gradle.properties           # 저장소 전체의 버전(SemVer)과 group
-gradle/libs.versions.toml   # Spring Boot BOM 밖의 버전만
-build-logic/                # 컨벤션 플러그인 io.github.jaeseongs95.commons.library
-commons-<영역>/             # 공통 모듈 하나(예: commons-database)
-commons-e2e/                # 발행하지 않는 E2E 시험: 발행 산출물만 받아 쓰는 빌드
-docs/                       # 발행 절차 등 사람용 문서(영·한)
+.github/workflows/
+  publish-java.yml            # Java 발행 워크플로(태그 vX.Y.Z)
+dev/test-db/                  # 모든 언어가 공유하는 6종 시험 DB Docker Compose
+docs/                         # 공통 가이드·시험·발행·새 언어 추가 절차(영·한)
+java/                         # Java 공통 프레임워크 독립 루트
+  gradlew, gradlew.bat        # Gradle 9.9.4 래퍼
+  settings.gradle.kts         # Java 모듈 목록(모듈은 여기에만 추가)
+  build.gradle.kts            # 통합 커버리지 보고서(testCodeCoverageReport)
+  gradle.properties           # Java 전체 버전(SemVer)과 group
+  gradle/libs.versions.toml   # Spring Boot BOM 밖의 버전만
+  lombok.config               # Lombok 설정
+  build-logic/                # 컨벤션 플러그인 io.github.jaeseongs95.commons.library
+  commons-<영역>/             # 공통 모듈 하나(예: commons-database)
+  commons-e2e/                # 발행하지 않는 E2E 시험: 발행 산출물만 받아 쓰는 빌드
+  README.md / README.ko.md    # Java 루트 빠른 시작 안내
 ```
 
-- Maven 좌표: `io.github.jaeseongs95.commons:commons-<영역>:<버전>`
-- 패키지: `io.github.jaeseongs95.commons.<영역>[.<하위>]`
-- 모든 모듈은 `build-logic`의 `io.github.jaeseongs95.commons.library` 플러그인 하나만 적용하고, 자기 의존성만 적는다. 컴파일 규칙·발행 설정을 모듈 스크립트에 따로 쓰지 않는다.
+- Java Maven 좌표: `io.github.jaeseongs95.commons:commons-<영역>:<버전>` (`java/`로 옮긴 뒤에도 좌표·패키지 이름 불변)
+- Java 패키지: `io.github.jaeseongs95.commons.<영역>[.<하위>]`
+- 모든 Java 모듈은 `java/build-logic`의 `io.github.jaeseongs95.commons.library` 플러그인 하나만 적용하고, 자기 의존성만 적는다. 컴파일 규칙·발행 설정을 모듈 스크립트에 따로 쓰지 않는다.
+- 앞으로 `node/`(TypeScript), `python/` 등 다른 언어를 더할 때는 `docs/ADDING_A_LANGUAGE.ko.md`를 따른다.
 
 ## 무엇을 넣는가 (편입 기준)
 
@@ -59,7 +70,7 @@ docs/                       # 발행 절차 등 사람용 문서(영·한)
 
 ## API 호환과 버전(SemVer)
 
-- 버전은 [SemVer(Semantic Versioning 2.0.0)](https://semver.org/)를 따르며 **저장소 전체가 한 버전**을 쓴다(모듈마다 따로 매기지 않는다).
+- 버전은 [SemVer(Semantic Versioning 2.0.0)](https://semver.org/)를 따르며 **각 언어 루트가 자기 버전 하나**를 쓴다(Java는 `java/gradle.properties`; 모듈마다 따로 매기지 않는다).
 - 1.0.0 전(0.y.z)에도 공개 API를 깨는 변경은 y를 올리고, 변경 기록에 옮기는 방법을 적는다.
 - 공개 API는 이 저장소를 쓰는 모든 프로젝트가 같은 것을 쓴다. 특정 프로젝트를 위한 갈래 API, 프로젝트 이름이 붙은 분기나 설정을 만들지 않는다.
 - 공개 API를 바꾸거나 지우기 전에 주인이 아는 사용처(주인의 프로젝트들)를 확인하고, 변경 설명(PR 본문)과 `CHANGELOG.md`에 깨지는 점과 옮기는 방법을 적는다. 모르는 사용자는 버전 숫자만 보고 올릴지 판단하므로, 깨지는 변경에는 반드시 MAJOR(0.y.z 동안은 y)를 올린다.
@@ -72,7 +83,7 @@ docs/                       # 발행 절차 등 사람용 문서(영·한)
 1. 변경할 일을 이슈로 연다(무엇을, 왜, 공개 API 영향).
 2. 아래 GitFlow대로 가지를 따서 고친다. 커밋 메시지는 Conventional Commits 1.0.0(`feat(database): …`)을 따른다. 한 커밋에는 한 가지 변경만 담고, 커밋은 서명한다(저장소 규칙이 서명 없는 커밋을 거부한다).
 3. 시험을 함께 쓴다. 고친 동작을 실패로 보여 주는 시험을 먼저 쓰고 고친다. 기대값은 요구에서 정하며, 통과시키려고 기대값을 바꾸지 않는다. 시험을 빼거나 줄이거나 skip하지 않는다.
-4. 로컬에서 `./gradlew build`가 통과해야 한다. 시험 실행 시 시험 전용 `org.veridger:ledger-test-adapter` 의존성을 해석하므로 GitHub Packages `read:packages` 자격증명(`githubUser`/`githubToken` 또는 `GitHubPackagesUsername`/`GitHubPackagesPassword`, 혹은 `GITHUB_ACTOR`/`GITHUB_TOKEN`), `-PveridgerLocalRepository=<dir>`, 또는 `--init-script`가 필요하다(`docs/TESTING.ko.md`). DB에 닿는 시험은 각 DBMS의 시험 DB에서 돌린다(`./gradlew databaseTest`, 띄우는 방법과 DBMS별 명령은 `docs/TESTING.ko.md`).
+4. `java/` 안에서 `./gradlew build`가 통과해야 한다. 시험 실행 시 시험 전용 `org.veridger:ledger-test-adapter` 의존성을 해석하므로 GitHub Packages `read:packages` 자격증명(`githubUser`/`githubToken` 또는 `GitHubPackagesUsername`/`GitHubPackagesPassword`, 혹은 `GITHUB_ACTOR`/`GITHUB_TOKEN`), `-PveridgerLocalRepository=<dir>`, 또는 `--init-script`가 필요하다(`docs/TESTING.ko.md`). DB에 닿는 시험은 각 DBMS의 시험 DB에서 돌린다(`cd java && ./gradlew databaseTest`, 띄우는 방법과 DBMS별 명령은 `docs/TESTING.ko.md`).
 5. PR 본문에 Why / What / Trade-offs / Verification과 공개 API 영향을 적고, 주인이 검토한 뒤 merge 커밋으로 합친다.
 
 ## 가지 전략: GitFlow
@@ -90,7 +101,7 @@ docs/                       # 발행 절차 등 사람용 문서(영·한)
 
 - 이 이름 밖의 가지는 만들 수 없다. `main`·`develop`는 지울 수 없고 강제 푸시할 수 없다.
 - `main`에는 `release/*`·`hotfix/*`의 PR만 합친다. `feature/*`·`fix/*`를 `main`에 바로 합치지 않는다.
-- 발행: `release/X.Y.Z`에서 `gradle.properties`의 `version`을 `X.Y.Z`로, `CHANGELOG.md`와 `CHANGELOG.ko.md`의 `Unreleased`를 그 버전으로 바꾼다 → `main`에 PR로 합친다 → `main`의 merge 커밋에 태그 `vX.Y.Z`를 달고 GitHub Release를 발행한다(워크플로가 GitHub Packages에 올린다) → 같은 가지를 `develop`에 합치고 `develop`의 `version`을 다음 `-SNAPSHOT`으로 올린다.
+- 발행: `release/X.Y.Z`에서 `java/gradle.properties`의 `version`을 `X.Y.Z`로, `CHANGELOG.md`와 `CHANGELOG.ko.md`의 `Unreleased`를 그 버전으로 바꾼다 → `main`에 PR로 합친다 → `main`의 merge 커밋에 태그 `vX.Y.Z`를 달고 GitHub Release를 발행한다(워크플로가 GitHub Packages에 올린다) → 같은 가지를 `develop`에 합치고 `develop`의 `java/gradle.properties` `version`을 다음 `-SNAPSHOT`으로 올린다. 향후 추가되는 언어는 `<lang>-vX.Y.Z` 태그와 `.github/workflows/publish-<lang>.yml`을 사용한다.
 - hotfix도 같은 방식으로 PATCH 버전을 올려 낸다.
 
 ## 의존성과 보안
@@ -111,8 +122,8 @@ docs/                       # 발행 절차 등 사람용 문서(영·한)
 
 모듈은 **GitHub Packages**(이 저장소의 Maven 레지스트리 `https://maven.pkg.github.com/jaeseongs95/jaeseongs95-commons`)로 제공한다. 다른 곳(Maven Central, 사내 저장소, 프록시 미러)에 따로 올리거나 프록시하지 않으며, 쓰는 쪽은 GitHub Packages에서 직접 받는다.
 
-- 발행은 GitHub Release를 발행하면 워크플로 `.github/workflows/publish.yml`이 두 잡으로 나누어 처리한다: `build` 잡(`contents: read`, `packages: read`)에서 태그 `vX.Y.Z` 형식, 태그가 `main`의 커밋인지, `gradle.properties`의 `version`과 태그가 같은지 확인 → `./gradlew --no-daemon build publishAllPublicationsToStagingRepository` 및 SHA-256 매니페스트 생성·업로드 → `publish` 잡(`packages: write`)에서 체크섬과 허용 좌표를 검증한 뒤 검증된 산출물만 GitHub Packages에 올린다. 자격은 `publish` 잡의 `GITHUB_TOKEN`(`packages: write`)이다.
-- 손으로 발행하지 않는다. 꼭 필요하면 `write:packages` 토큰을 자기 컴퓨터의 Gradle 사용자 홈 `gradle.properties`에 `GitHubPackagesUsername`·`GitHubPackagesPassword`로 두고 `./gradlew publish`한다. 토큰은 저장소에 넣지 않는다.
+- Java 발행은 GitHub Release(`vX.Y.Z`)를 발행하면 워크플로 `.github/workflows/publish-java.yml`이 두 잡으로 나누어 처리한다: `build` 잡(`contents: read`, `packages: read`)에서 태그 `vX.Y.Z` 형식, 태그가 `main`의 커밋인지, `java/gradle.properties`의 `version`과 태그가 같은지 확인 → `java/` 디렉터리에서 `./gradlew --no-daemon build publishAllPublicationsToStagingRepository` 및 SHA-256 매니페스트 생성·업로드 → `publish` 잡(`packages: write`)에서 체크섬과 허용 좌표를 검증한 뒤 검증된 산출물만 GitHub Packages에 올린다. 자격은 `publish` 잡의 `GITHUB_TOKEN`(`packages: write`)이다.
+- 손으로 발행하지 않는다. 꼭 필요하면 `write:packages` 토큰을 자기 컴퓨터의 Gradle 사용자 홈 `gradle.properties`에 `GitHubPackagesUsername`·`GitHubPackagesPassword`로 두고 `java/`에서 `./gradlew publish`한다. 토큰은 저장소에 넣지 않는다.
 - 한 번 올린 버전은 다시 올리지 않는다(GitHub Packages는 같은 버전을 덮어쓰지 않는다). 고칠 것이 있으면 다음 버전을 낸다.
 - 쓰는 쪽은 공개 패키지라도 로그인이 필요하다(GitHub Packages의 제약). `read:packages` 권한 토큰을 쓰고, GitHub Actions에서는 `GITHUB_TOKEN`을 쓴다. 받는 설정은 README에 있다.
 - 절차 전체는 `docs/RELEASING.ko.md`를 따른다. 워크플로는 액션을 40자리 커밋 SHA로 고정하고 권한을 최소로 둔다(`permissions: {}` 기본, 작업에만 `contents: read`, `packages: read`, `packages: write`).

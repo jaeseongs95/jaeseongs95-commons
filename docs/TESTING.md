@@ -2,11 +2,12 @@
 
 **English** | [한국어](TESTING.ko.md) · [Documentation](README.md)
 
-Run every command from the repository root. On Windows use `.\gradlew.bat` instead of `./gradlew`.
+Run Docker Compose commands from the repository root and Gradle commands from inside `java/`. On Windows use `.\gradlew.bat` instead of `./gradlew`.
 
 ## Tests that need no database server
 
 ```sh
+cd java
 ./gradlew build
 ```
 
@@ -14,7 +15,7 @@ Run every command from the repository root. On Windows use `.\gradlew.bat` inste
 
 ### Test dependency credentials
 
-Running `./gradlew build` or any test task resolves the test-only dependency `org.veridger:ledger-test-adapter` from GitHub Packages (this dependency is never included in published artifacts). Because GitHub Packages requires authentication even for public packages, configure one of the following before building:
+Running `cd java && ./gradlew build` or any test task resolves the test-only dependency `org.veridger:ledger-test-adapter` from GitHub Packages (this dependency is never included in published artifacts). Because GitHub Packages requires authentication even for public packages, configure one of the following before building:
 
 - **GitHub Packages (`read:packages` classic token)**: add `githubUser` and `githubToken` (or `GitHubPackagesUsername` and `GitHubPackagesPassword`) to your user-level `~/.gradle/gradle.properties`, or set `GITHUB_ACTOR` and `GITHUB_TOKEN` environment variables. Never commit tokens to the repository.
 - **Local Maven directory**: pass `-PveridgerLocalRepository=<dir>` pointing to a local Maven repository directory containing `org.veridger:ledger-test-adapter`.
@@ -57,7 +58,7 @@ The first start downloads the images. Oracle and Db2 take several minutes to bec
 
 ### Run the tests
 
-The property `commons.test.db.product` picks the server; without it the tests run on PostgreSQL. The build downloads the JDBC driver of that product.
+The property `commons.test.db.product` picks the server; without it the tests run on PostgreSQL. The build downloads the JDBC driver of that product. Run the following from inside `java/`:
 
 | Product | Command | Port |
 |---|---|---|

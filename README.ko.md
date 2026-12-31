@@ -1,10 +1,22 @@
 # jaeseongs95-commons
 
-어떤 프로젝트든 가져다 쓸 수 있는 범용 공통 프레임워크 모듈입니다. 현재 Java 모듈은 Spring Boot 4.1 위의 Java 25 라이브러리이며(다른 언어로도 같은 원칙으로 확장 예정), Windows·Linux·macOS에서 같게 동작하고 쓰는 프로젝트를 알지 못합니다.
+언어별 독립 루트로 구성한 범용 공통 프레임워크 모듈입니다. 모든 모듈은 Windows·Linux·macOS에서 같게 동작하고 쓰는 프로젝트를 알지 못합니다.
 
 [English](README.md) | **한국어**
 
-## 모듈
+## 언어
+
+| 폴더 | 생태계 | 상태 | 안내 |
+|---|---|---|---|
+| [`java/`](java/) | Java 25 / Spring Boot 4.1 (Gradle 9.9.4) | 운영 중 | [java/README.ko.md](java/README.ko.md) |
+| `node/` | TypeScript / Node.js | 예정 | [docs/ADDING_A_LANGUAGE.ko.md](docs/ADDING_A_LANGUAGE.ko.md) |
+| `python/` | Python | 예정 | [docs/ADDING_A_LANGUAGE.ko.md](docs/ADDING_A_LANGUAGE.ko.md) |
+
+각 언어 루트가 자기 빌드·시험·발행 설정을 직접 갖습니다. 저장소 루트에는 공통 규칙, 라이선스, 문서, 공용 시험 DB([`dev/test-db/`](dev/test-db/))만 둡니다.
+
+## Java 모듈 (`java/`)
+
+`java/` 아래로 옮긴 뒤에도 Maven 좌표(`io.github.jaeseongs95.commons:commons-<영역>:<버전>`)와 Java 패키지 이름은 바뀌지 않습니다.
 
 | 아티팩트 | 하는 일 |
 |---|---|
@@ -47,7 +59,14 @@ dependencies {
 }
 ```
 
-버전은 정확히 고정합니다. `-SNAPSHOT`이나 범위 버전은 쓰지 않습니다. 이 저장소 소스를 빌드할 때는 `./gradlew build`를 실행합니다(JDK 25가 없으면 Gradle이 내려받습니다). 시험 실행 시 시험 전용 의존성 `org.veridger:ledger-test-adapter`를 GitHub Packages에서 받으므로 `read:packages` 권한 토큰(사용자 홈 `gradle.properties`의 `githubUser`/`githubToken` 또는 `GitHubPackagesUsername`/`GitHubPackagesPassword`, 혹은 `GITHUB_ACTOR`/`GITHUB_TOKEN` 환경변수)을 설정하거나 `-PveridgerLocalRepository=<dir>` 또는 `--init-script`로 저장소를 지정하세요. 자세한 내용은 [docs/TESTING.ko.md](docs/TESTING.ko.md)를 보세요.
+버전은 정확히 고정합니다. `-SNAPSHOT`이나 범위 버전은 쓰지 않습니다. Java 모듈을 소스에서 빌드할 때는 `java/` 폴더 안에서 실행합니다(JDK 25가 없으면 Gradle이 내려받습니다).
+
+```sh
+cd java
+./gradlew build
+```
+
+시험 실행 시 시험 전용 의존성 `org.veridger:ledger-test-adapter`를 GitHub Packages에서 받으므로 `read:packages` 권한 토큰(사용자 홈 `gradle.properties`의 `githubUser`/`githubToken` 또는 `GitHubPackagesUsername`/`GitHubPackagesPassword`, 혹은 `GITHUB_ACTOR`/`GITHUB_TOKEN` 환경변수)을 설정하거나 `-PveridgerLocalRepository=<dir>` 또는 `--init-script`로 저장소를 지정하세요. 자세한 내용은 [docs/TESTING.ko.md](docs/TESTING.ko.md)를 보세요.
 
 ## 지원 데이터베이스
 
@@ -109,11 +128,11 @@ commons:
 
 ## 문서
 
-시험 방법([docs/TESTING.ko.md](docs/TESTING.ko.md))과 발행 절차([docs/RELEASING.ko.md](docs/RELEASING.ko.md))는 [docs/README.ko.md](docs/README.ko.md)를 보세요.
+Java 안내([java/README.ko.md](java/README.ko.md)), 시험 방법([docs/TESTING.ko.md](docs/TESTING.ko.md)), 발행 절차([docs/RELEASING.ko.md](docs/RELEASING.ko.md)), 새 언어 추가([docs/ADDING_A_LANGUAGE.ko.md](docs/ADDING_A_LANGUAGE.ko.md))는 [docs/README.ko.md](docs/README.ko.md)를 보세요.
 
 ## 버전
 
-모든 모듈이 한 버전을 쓰며 [SemVer(Semantic Versioning)](https://semver.org/)를 따릅니다. [docs/RELEASING.ko.md](docs/RELEASING.ko.md)를 보세요.
+각 언어 루트가 자기 모듈들의 단일 버전을 쓰며 [SemVer(Semantic Versioning)](https://semver.org/)를 따릅니다. [docs/RELEASING.ko.md](docs/RELEASING.ko.md)를 보세요.
 
 ## 보안
 
