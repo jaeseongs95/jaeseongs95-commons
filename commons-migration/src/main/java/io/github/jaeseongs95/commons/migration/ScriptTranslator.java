@@ -6,30 +6,39 @@ package io.github.jaeseongs95.commons.migration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.Objects;
 import java.util.Optional;
-import java.util.Set;
 import java.util.function.Predicate;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
-import java.util.stream.Collectors;
 
 import org.checkerframework.checker.tainting.qual.Untainted;
 import org.jspecify.annotations.Nullable;
 
 import io.github.jaeseongs95.commons.database.syntax.ColumnTypes;
 import io.github.jaeseongs95.commons.database.syntax.DdlSyntax;
+import io.github.jaeseongs95.commons.database.syntax.SqlTarget;
 
 /**
- * Writes a migration script as the database takes it. A script that has run is never edited (its digest is in the history), so what a product refuses in one is spelled here, and a
- * script written now uses placeholders. This class knows no product: every spelling is an answer of {@link ColumnTypes} or {@link DdlSyntax}, and a phrase whose answer is the
- * ANSI one the script already has stays as it was written. The one change made for every product is the order of {@code NOT NULL DEFAULT x}, written as the standard has it. The digest is that of the file as it is in the jar, whatever this class makes of it for a database.
+ * Translates a migration script into the SQL spelling accepted by a target database. A script that has run is never edited (its digest is recorded in the history), so forms a
+ * product rejects are rewritten here, and portable scripts use placeholders resolved strictly from {@link ColumnTypes} and {@link DdlSyntax}. This class knows no specific DBMS:
+ * an ANSI phrase whose target spelling already matches the script is left untouched, and {@code NOT NULL DEFAULT x} is reordered to the standard {@code DEFAULT x NOT NULL}.
+ * Foreign key referential actions such as {@code ON DELETE CASCADE} are preserved as written.
  *
- * <p>{@code DROP COLUMN} and {@code ALTER COLUMN .. SET NOT NULL} statements are left in the text: how a product does either can depend on the table as it is when the statement runs,
- * so the runner spells each one at its turn ({@link #columnDrops}, {@link #notNulls}).
+ * <p>Supported placeholders (matched case-insensitively inside SQL code spans only):
+ * <ul>
+ *   <li>Data types (13): {@code ${boolean}}, {@code ${smallint}}, {@code ${integer}}, {@code ${bigint}}, {@code ${decimal(p, s)}}, {@code ${char(n)}}, {@code ${varchar(n)}},
+ *       {@code ${nvarchar(n)}}, {@code ${clob}}, {@code ${date}}, {@code ${timestamp}}, {@code ${varbinary(n)}}, {@code ${blob}}</li>
+ *   <li>Boolean literals and identity: {@code ${true}}, {@code ${false}}, {@code ${identity}}</li>
+ *   <li>Functions/DDL (2): {@code ${empty_text(col)}}, {@code ${drop_index(schema, table, index)}}</li>
+ * </ul>
+ * Any unrecognized {@code ${...}} token remaining inside a SQL code span fails closed with {@link IllegalArgumentException}; tokens inside string literals, quoted identifiers,
+ * and comments are never modified or rejected.
  *
- * <p>The foreign keys and the CHECKs of the earlier scripts are taken away again by later ones, so a spelling that leaves out the action of a foreign key gives the same schema in the end.
+ * <p>{@code DROP COLUMN} and {@code ALTER COLUMN .. SET NOT NULL} statements are left in the text because their target spelling can depend on live catalog metadata at execution
+ * time ({@link #columnDrops}, {@link #notNulls}).
  */
-final class ScriptTranslator {
+public final class ScriptTranslator {
     /** One {@code ALTER TABLE t DROP COLUMN ...} statement of a translated script: where it starts, where it ends (after its semicolon), the table and the columns as written. */
     record ColumnDrop(int start, int end, @Untainted String table, List<@Untainted String> columns) implements TableChange {
     }
@@ -57,6 +66,7 @@ final class ScriptTranslator {
         private static final byte STRING = 1;
         private static final byte IDENTIFIER = 2;
         private static final byte COMMENT = 3;
+        private static final byte PLACEHOLDER_SPAN = 4;
 
         private static SqlSpans of(String sql) {
             int length = sql.length();
@@ -92,6 +102,13 @@ final class ScriptTranslator {
                             }
                         }
                     }
+                } else if (c == '$' && i + 1 < length && sql.charAt(i + 1) == '{') {
+                    int end = sql.indexOf('}', i + 2);
+                    int stop = end < 0 ? length : end + 1;
+                    for (int j = i; j < stop; j++) {
+                        kind[j] = PLACEHOLDER_SPAN;
+                    }
+                    i = stop;
                 } else {
                     i++;
                 }
@@ -101,6 +118,11 @@ final class ScriptTranslator {
 
         boolean isOutsideCode(int index) {
             return index < 0 || index >= kind.length || kind[index] != CODE;
+        }
+
+        boolean isInLiteralOrComment(int index) {
+            return index < 0 || index >= kind.length
+                    || kind[index] == STRING || kind[index] == IDENTIFIER || kind[index] == COMMENT;
         }
 
         boolean isFollowedByStringLiteral(String sql, int from) {
@@ -182,52 +204,97 @@ final class ScriptTranslator {
     };
 
     /** The placeholders without an argument, by the names {@link #PLACEHOLDER} lets through. */
-    private enum Placeholder { BOOLEAN, TIMESTAMP, LONG_TEXT, IDENTITY, BIGINT, TRUE, FALSE }
+    private enum Placeholder { BOOLEAN, TRUE, FALSE, SMALLINT, INTEGER, BIGINT, CLOB, DATE, TIMESTAMP, BLOB, IDENTITY }
 
     private static final String ANSI_IDENTITY = "GENERATED BY DEFAULT AS IDENTITY";
     /** A default written after NOT NULL; the standard's column definition has the default before the column's constraints, and Oracle takes only that order. */
     private static final Pattern NOT_NULL_DEFAULT = Pattern.compile("\\bNOT\\s+NULL\\s+DEFAULT\\s+('(?:[^']|'')*'|\\$\\{\\w+}|-?[\\w.]+)");
-    private static final Pattern BIGINT_TYPE = Pattern.compile("\\bBIGINT\\b");
     private static final Pattern IDENTITY = Pattern.compile("\\bGENERATED\\s+BY\\s+DEFAULT\\s+AS\\s+IDENTITY\\b");
-    /** The word TIMESTAMP alone; {@link #timestamps} skips precision parentheses, string literals, and WITH [LOCAL] / WITHOUT TIME ZONE clauses past whitespace and comments. */
-    private static final Pattern TIMESTAMP_TYPE = Pattern.compile("\\bTIMESTAMP\\b");
-    private static final Pattern CASCADE = Pattern.compile("\\s+ON\\s+DELETE\\s+CASCADE\\b");
-    private static final Pattern BOOLEAN_TYPE = Pattern.compile("\\bBOOLEAN\\b");
+    /** Uppercase ANSI type keywords only so unquoted lowercase column names such as {@code date}, {@code timestamp}, {@code boolean}, {@code integer}, or {@code bigint} are never rewritten. */
+    private static final Pattern ANSI_TYPES = Pattern.compile(
+            "\\b(?:"
+                    + "(?<decimal>DECIMAL)\\(\\s*(?<decP>\\d+)\\s*,\\s*(?<decS>\\d+)\\s*\\)"
+                    + "|(?<charType>CHAR)\\(\\s*(?<charLen>\\d+)\\s*\\)(?!\\s+FOR\\s+BIT\\s+DATA\\b)"
+                    + "|(?<varchar>VARCHAR)\\(\\s*(?<varcharLen>\\d+)\\s*\\)(?!\\s+FOR\\s+BIT\\s+DATA\\b)"
+                    + "|(?<nvarchar>NVARCHAR)\\(\\s*(?<nvarcharLen>\\d+)\\s*\\)"
+                    + "|(?<varbinary>VARBINARY)\\(\\s*(?<varbinaryLen>\\d+)\\s*\\)"
+                    + "|(?<simpleType>SMALLINT|INTEGER|BIGINT|CLOB|DATE|TIMESTAMP|BOOLEAN|BLOB)\\b"
+                    + ")");
     private static final Pattern DEFAULT_BOOLEAN = Pattern.compile("\\bDEFAULT\\s+(TRUE|FALSE)\\b");
     private static final Pattern OCTET_LENGTH = Pattern.compile("\\bOCTET_LENGTH\\(");
     private static final Pattern POSITION = Pattern.compile("\\bPOSITION\\(('(?:[^']|'')*')\\s+IN\\s+(\\w+)\\)");
     private static final Pattern SUBSTRING = Pattern.compile("\\bSUBSTRING\\((\\w+)\\s+FROM\\s+(\\d+)\\s+FOR\\s+");
-    private static final Pattern PLACEHOLDER = Pattern.compile("\\$\\{(boolean|timestamp|long_text|identity|bigint|true|false|text\\((\\d+)\\)|person_text\\((\\d+)\\)|empty_text\\(([\\w.]+)\\)|drop_index\\((\\w+),\\s*(\\w+),\\s*(\\w+)\\))}");
-    private static final Pattern ADD_COLUMNS = Pattern.compile("(?s)ALTER\\s+TABLE\\s+([\\w.]+)\\s+(ADD\\s+COLUMN\\s.*)");
-    private static final Pattern ONE_ADD = Pattern.compile("(?s)ADD\\s+COLUMN\\s+(?!IF\\b)(\\w+)\\s+(.*\\S)");
-    private static final Pattern DROP_COLUMNS = Pattern.compile("(?s)ALTER\\s+TABLE\\s+([\\w.]+)\\s+(DROP\\s+COLUMN\\s.*)");
-    private static final Pattern SET_NOT_NULL = Pattern.compile("(?s)ALTER\\s+TABLE\\s+([\\w.]+)\\s+ALTER\\s+COLUMN\\s+(\\w+)\\s+SET\\s+NOT\\s+NULL");
-    private static final Pattern ONE_DROP = Pattern.compile("DROP\\s+COLUMN\\s+(\\w+)");
+    private static final Pattern PLACEHOLDER = Pattern.compile(
+            "(?i)\\$\\{(?:"
+                    + "(?<simple>boolean|true|false|smallint|integer|bigint|clob|date|timestamp|blob|identity)"
+                    + "|decimal\\(\\s*(?<decP>\\d+)\\s*,\\s*(?<decS>\\d+)\\s*\\)"
+                    + "|char\\(\\s*(?<charLen>\\d+)\\s*\\)"
+                    + "|varchar\\(\\s*(?<varcharLen>\\d+)\\s*\\)"
+                    + "|nvarchar\\(\\s*(?<nvarcharLen>\\d+)\\s*\\)"
+                    + "|varbinary\\(\\s*(?<varbinaryLen>\\d+)\\s*\\)"
+                    + "|empty_text\\(\\s*(?<emptyCol>[\\w.]+)\\s*\\)"
+                    + "|drop_index\\(\\s*(?<dropSchema>\\w+)\\s*,\\s*(?<dropTable>\\w+)\\s*,\\s*(?<dropIndex>\\w+)\\s*\\)"
+                    + ")}");
+    private static final Pattern UNRECOGNIZED_PLACEHOLDER = Pattern.compile("\\$\\{[^}]*}|\\$\\{");
+    private static final Pattern ADD_COLUMNS = Pattern.compile("(?is)ALTER\\s+TABLE\\s+([\\w.]+)\\s+(ADD\\s+COLUMN\\s.*)");
+    private static final Pattern ONE_ADD = Pattern.compile("(?is)ADD\\s+COLUMN\\s+(?!IF\\b)(\\w+)\\s+(.*\\S)");
+    private static final Pattern DROP_COLUMNS = Pattern.compile("(?is)ALTER\\s+TABLE\\s+([\\w.]+)\\s+(DROP\\s+COLUMN\\s.*)");
+    private static final Pattern SET_NOT_NULL = Pattern.compile("(?is)ALTER\\s+TABLE\\s+([\\w.]+)\\s+ALTER\\s+COLUMN\\s+(\\w+)\\s+SET\\s+NOT\\s+NULL");
+    private static final Pattern ONE_DROP = Pattern.compile("(?i)DROP\\s+COLUMN\\s+(\\w+)");
     private static final Pattern CREATE_INDEX = Pattern.compile(
             "(?is)^CREATE\\s+(?:(UNIQUE)\\s+)?INDEX\\s+(?:([A-Za-z_][A-Za-z0-9_]*)\\.)?([A-Za-z_][A-Za-z0-9_]*)\\s+ON\\s+(?:([A-Za-z_][A-Za-z0-9_]*)\\.)?([A-Za-z_][A-Za-z0-9_]*)\\s*\\(([^()]+)\\)$");
     private static final Pattern ONE_INDEX_COLUMN = Pattern.compile("(?i)^([A-Za-z_][A-Za-z0-9_]*)(?:\\s+(ASC|DESC))?$");
-    private static final Pattern PLAIN_VARCHAR = Pattern.compile("\\bVARCHAR\\((\\d+)\\)(?!\\s+FOR\\s+BIT\\s+DATA\\b)");
 
     private final ColumnTypes types;
     private final DdlSyntax ddl;
 
-    /** A VARCHAR, with the name of the column before it when it is one whose text a person or an agent writes. */
-    private final Pattern varchar;
-
-    /** @param personTextColumns the columns, by name, whose text a person or an agent writes and the product limits by its characters; may be empty */
-    ScriptTranslator(ColumnTypes types, DdlSyntax ddl, Set<String> personTextColumns) {
-        this.types = types;
-        this.ddl = ddl;
-        this.varchar = personTextColumns.isEmpty() ? PLAIN_VARCHAR : varcharWithPersonColumns(personTextColumns);
+    /**
+     * Creates a translator configured from a {@link SqlTarget}.
+     *
+     * @param target the target database syntax bundle
+     * @throws NullPointerException if {@code target} is {@code null}
+     */
+    public ScriptTranslator(SqlTarget target) {
+        this(Objects.requireNonNull(target, "target").columnTypes(), target.ddl());
     }
 
-    private static Pattern varcharWithPersonColumns(Set<String> personTextColumns) {
-        String prefixes = personTextColumns.stream().sorted().map(name -> "\\b" + Pattern.quote(name) + "\\s+").collect(Collectors.joining("|"));
-        return Pattern.compile("(" + prefixes + ")?\\bVARCHAR\\((\\d+)\\)(?!\\s+FOR\\s+BIT\\s+DATA\\b)");
+    /**
+     * Creates a translator configured from column type spellings and DDL syntax rules.
+     *
+     * @param types the target column type spellings
+     * @param ddl the target DDL and scalar function syntax
+     * @throws NullPointerException if {@code types} or {@code ddl} is {@code null}
+     */
+    public ScriptTranslator(ColumnTypes types, DdlSyntax ddl) {
+        this.types = Objects.requireNonNull(types, "types");
+        this.ddl = Objects.requireNonNull(ddl, "ddl");
     }
 
-    /** The script as the database takes it, except its {@code DROP COLUMN} statements. */
-    @Untainted String translate(@Untainted String script) {
+    /**
+     * Translates a portable SQL migration script into the target database's dialect.
+     *
+     * <p>Performs the following transformations strictly inside SQL code spans (string literals, quoted identifiers, and comments are left untouched):
+     * <ol>
+     *   <li>Reorders {@code NOT NULL DEFAULT x} to ANSI {@code DEFAULT x NOT NULL}.</li>
+     *   <li>Rewrites uppercase ANSI type keywords, boolean defaults, and {@code GENERATED BY DEFAULT AS IDENTITY} when the target spelling differs, preserving
+     *       {@code DATE '...'}, {@code DATE(...)}, {@code TIMESTAMP '...'}, {@code TIMESTAMP(...)}, {@code TIMESTAMP WITH [LOCAL] / WITHOUT TIME ZONE},
+     *       explicit-length {@code CLOB(n)}/{@code BLOB(n)}, and {@code FOR BIT DATA} binary strings.</li>
+     *   <li>Rewrites {@code OCTET_LENGTH(...)}, {@code POSITION('...' IN col)}, and {@code SUBSTRING(expr FROM n FOR len)}.</li>
+     *   <li>Resolves case-insensitive {@code ${...}} placeholders and fails closed with {@link IllegalArgumentException} if any unrecognized {@code ${...}} token
+     *       remains in a SQL code span.</li>
+     *   <li>Rewrites {@code ALTER TABLE ... ADD COLUMN ...} and plain unquoted {@code CREATE [UNIQUE] INDEX ...} statements using {@link DdlSyntax}
+     *       (matching statements case-insensitively).</li>
+     * </ol>
+     * {@code DROP COLUMN} and {@code ALTER COLUMN ... SET NOT NULL} statements are kept for execution-time translation.
+     *
+     * @param script the trusted SQL script text to translate
+     * @return the translated SQL script text
+     * @throws NullPointerException if {@code script} is {@code null}
+     * @throws IllegalArgumentException if an unrecognized {@code ${...}} placeholder remains in SQL code, if a placeholder parameter is out of range,
+     *     or if a {@code CREATE INDEX} statement has invalid schema qualification or duplicate columns
+     */
+    public @Untainted String translate(@Untainted String script) {
+        Objects.requireNonNull(script, "script");
         return createIndexes(addColumns(placeholders(characterFunctions(standardNames(script)))));
     }
 
@@ -273,35 +340,69 @@ final class ScriptTranslator {
         return changes;
     }
 
-    /** The script with each place of the ANSI spelling written as the product spells it; unchanged when the product takes the ANSI one. */
-    private static @Untainted String respelled(@Untainted String script, Pattern places, String ansi, @Untainted String own) {
-        return ansi.equals(own) ? script : replaceInCode(places, script, _ -> true, (_, _) -> own);
+    /** The script with each place of the ANSI identity clause written as the product spells it; unchanged when the product takes the ANSI one. */
+    private static @Untainted String respelledIdentity(@Untainted String script, @Untainted String own) {
+        return ANSI_IDENTITY.equals(own) ? script : replaceInCode(IDENTITY, script, _ -> true, (_, _) -> own);
     }
 
     /** The ANSI names and clauses that the scripts which have already run are written with. */
     private @Untainted String standardNames(@Untainted String script) {
         @Untainted String spelled = replaceInCode(NOT_NULL_DEFAULT, script, _ -> true,
                 (text, found) -> "DEFAULT " + text.substring(found.start(1), found.end(1)) + " NOT NULL");
-        spelled = respelled(spelled, BIGINT_TYPE, "BIGINT", types.bigintType());
-        spelled = respelled(spelled, IDENTITY, ANSI_IDENTITY, types.identityClause());
-        if (!"TIMESTAMP".equals(types.timestampType())) {
-            spelled = timestamps(spelled);
-        }
-        spelled = respelled(spelled, BOOLEAN_TYPE, "BOOLEAN", types.booleanType());
-        spelled = defaultBooleans(spelled);
-        if (!ddl.keepsCascade()) {
-            spelled = replaceInCode(CASCADE, spelled, _ -> true, (_, _) -> "");
-        }
-        return varchars(spelled);
+        spelled = ansiTypes(spelled);
+        spelled = respelledIdentity(spelled, types.identityClause());
+        return defaultBooleans(spelled);
     }
 
-    private @Untainted String timestamps(@Untainted String script) {
+    private @Untainted String ansiTypes(@Untainted String script) {
         SqlSpans spans = SqlSpans.of(script);
-        return replaceInCode(TIMESTAMP_TYPE, script, spans,
-                found -> !spans.isFollowedByStringLiteral(script, found.end())
-                        && !spans.isFollowedByOpenParen(script, found.end())
-                        && !spans.isFollowedByTimeZone(script, found.end()),
-                (_, _) -> types.timestampType());
+        return replaceInCode(ANSI_TYPES, script, spans, _ -> true, (text, found) -> translateAnsiType(text, found, spans));
+    }
+
+    private @Nullable @Untainted String translateAnsiType(@Untainted String text, Matcher found, SqlSpans spans) {
+        if (found.group("decimal") != null) {
+            int precision = Integer.parseInt(text.substring(found.start("decP"), found.end("decP")));
+            int scale = Integer.parseInt(text.substring(found.start("decS"), found.end("decS")));
+            @Untainted String target = types.decimalType(precision, scale);
+            return target.equals("DECIMAL(" + precision + ", " + scale + ")") ? null : target;
+        }
+        if (found.group("charType") != null) {
+            int length = Integer.parseInt(text.substring(found.start("charLen"), found.end("charLen")));
+            @Untainted String target = types.charType(length);
+            return target.equals("CHAR(" + length + ")") ? null : target;
+        }
+        if (found.group("varchar") != null) {
+            int length = Integer.parseInt(text.substring(found.start("varcharLen"), found.end("varcharLen")));
+            @Untainted String target = types.varcharType(length);
+            return target.equals("VARCHAR(" + length + ")") ? null : target;
+        }
+        if (found.group("nvarchar") != null) {
+            int length = Integer.parseInt(text.substring(found.start("nvarcharLen"), found.end("nvarcharLen")));
+            @Untainted String target = types.nvarcharType(length);
+            return target.equals("NVARCHAR(" + length + ")") ? null : target;
+        }
+        if (found.group("varbinary") != null) {
+            int length = Integer.parseInt(text.substring(found.start("varbinaryLen"), found.end("varbinaryLen")));
+            @Untainted String target = types.varbinaryType(length);
+            return target.equals("VARBINARY(" + length + ")") ? null : target;
+        }
+        String keyword = text.substring(found.start("simpleType"), found.end("simpleType"));
+        return switch (keyword) {
+            case "SMALLINT" -> "SMALLINT".equals(types.smallintType()) ? null : types.smallintType();
+            case "INTEGER" -> "INTEGER".equals(types.integerType()) ? null : types.integerType();
+            case "BIGINT" -> "BIGINT".equals(types.bigintType()) ? null : types.bigintType();
+            case "CLOB" -> spans.isFollowedByOpenParen(text, found.end()) || "CLOB".equals(types.clobType()) ? null : types.clobType();
+            case "DATE" -> spans.isFollowedByStringLiteral(text, found.end())
+                    || spans.isFollowedByOpenParen(text, found.end())
+                    || "DATE".equals(types.dateType()) ? null : types.dateType();
+            case "TIMESTAMP" -> spans.isFollowedByStringLiteral(text, found.end())
+                    || spans.isFollowedByOpenParen(text, found.end())
+                    || spans.isFollowedByTimeZone(text, found.end())
+                    || "TIMESTAMP".equals(types.timestampType()) ? null : types.timestampType();
+            case "BOOLEAN" -> "BOOLEAN".equals(types.booleanType()) ? null : types.booleanType();
+            case "BLOB" -> spans.isFollowedByOpenParen(text, found.end()) || "BLOB".equals(types.blobType()) ? null : types.blobType();
+            default -> null;
+        };
     }
 
     private @Untainted String defaultBooleans(@Untainted String script) {
@@ -310,31 +411,6 @@ final class ScriptTranslator {
             @Untainted String literal = types.booleanLiteral(Boolean.parseBoolean(original));
             return literal.equals(original) ? null : "DEFAULT " + literal;
         });
-    }
-
-    private @Untainted String varchars(@Untainted String script) {
-        SqlSpans spans = SqlSpans.of(script);
-        StringBuilder spelled = new StringBuilder(script.length());
-        Matcher found = varchar.matcher(script);
-        int done = 0;
-        int searchFrom = 0;
-        while (searchFrom <= script.length() && found.find(searchFrom)) {
-            if (spans.isOutsideCode(found.start())) {
-                searchFrom = found.start() + 1;
-                continue;
-            }
-            boolean person = found.groupCount() > 1 && found.start(1) >= 0;
-            int typeStart = person ? found.end(1) : found.start();
-            int digitsGroup = found.groupCount() == 1 ? 1 : 2;
-            int characters = Integer.parseInt(script.substring(found.start(digitsGroup), found.end(digitsGroup)));
-            @Untainted String type = person ? types.personTextType(characters) : types.textType(characters);
-            if (!type.equals("VARCHAR(" + characters + ")")) {
-                spelled.append(script, done, typeStart).append(type);
-                done = found.end();
-            }
-            searchFrom = Math.max(found.end(), found.start() + 1);
-        }
-        return done == 0 ? script : spelled.append(script, done, script.length()).toString();
     }
 
     /** OCTET_LENGTH first and POSITION before SUBSTRING, whose length may hold a POSITION. */
@@ -444,7 +520,7 @@ final class ScriptTranslator {
         return done == 0 ? script : spelled.append(script, done, script.length()).toString();
     }
 
-    /** Each placeholder as the product spells it; the column an empty text is compared in and the names of a dropped index are names cut from the script as it is written. */
+    /** Each placeholder as the product spells it; any unrecognized {@code ${...}} token remaining in a SQL code span fails closed. */
     private @Untainted String placeholders(@Untainted String script) {
         SqlSpans spans = SqlSpans.of(script);
         StringBuilder spelled = new StringBuilder();
@@ -452,41 +528,73 @@ final class ScriptTranslator {
         int done = 0;
         int searchFrom = 0;
         while (searchFrom <= script.length() && found.find(searchFrom)) {
-            if (spans.isOutsideCode(found.start())) {
+            if (spans.isInLiteralOrComment(found.start())) {
                 searchFrom = found.start() + 1;
                 continue;
             }
             @Untainted String answer;
-            if (found.group(4) != null) {
-                answer = ddl.emptyText(script.substring(found.start(4), found.end(4)));
-            } else if (found.group(5) != null) {
-                answer = ddl.dropIndex(script.substring(found.start(5), found.end(5)), script.substring(found.start(6), found.end(6)), script.substring(found.start(7), found.end(7)));
+            if (found.group("emptyCol") != null) {
+                answer = ddl.emptyText(script.substring(found.start("emptyCol"), found.end("emptyCol")));
+            } else if (found.group("dropSchema") != null) {
+                answer = ddl.dropIndex(
+                        script.substring(found.start("dropSchema"), found.end("dropSchema")),
+                        script.substring(found.start("dropTable"), found.end("dropTable")),
+                        script.substring(found.start("dropIndex"), found.end("dropIndex")));
             } else {
-                answer = placeholder(found);
+                answer = placeholder(script, found);
             }
             spelled.append(script, done, found.start()).append(answer);
             done = found.end();
             searchFrom = done;
         }
-        return done == 0 ? script : spelled.append(script, done, script.length()).toString();
+        @Untainted String result = done == 0 ? script : spelled.append(script, done, script.length()).toString();
+        rejectUnrecognizedPlaceholders(result, done == 0 ? spans : SqlSpans.of(result));
+        return result;
+    }
+
+    private static void rejectUnrecognizedPlaceholders(String script, SqlSpans spans) {
+        Matcher stray = UNRECOGNIZED_PLACEHOLDER.matcher(script);
+        int searchFrom = 0;
+        while (searchFrom <= script.length() && stray.find(searchFrom)) {
+            if (!spans.isInLiteralOrComment(stray.start())) {
+                throw new IllegalArgumentException("Unrecognized migration placeholder in SQL script.");
+            }
+            searchFrom = stray.start() + 1;
+        }
     }
 
     /** A placeholder that names a type or a literal. */
-    private @Untainted String placeholder(Matcher found) {
-        if (found.group(2) != null) {
-            return types.textType(Integer.parseInt(found.group(2)));
+    private @Untainted String placeholder(String script, Matcher found) {
+        if (found.group("decP") != null) {
+            return types.decimalType(
+                    Integer.parseInt(script.substring(found.start("decP"), found.end("decP"))),
+                    Integer.parseInt(script.substring(found.start("decS"), found.end("decS"))));
         }
-        if (found.group(3) != null) {
-            return types.personTextType(Integer.parseInt(found.group(3)));
+        if (found.group("charLen") != null) {
+            return types.charType(Integer.parseInt(script.substring(found.start("charLen"), found.end("charLen"))));
         }
-        return switch (Placeholder.valueOf(found.group(1).toUpperCase(Locale.ROOT))) {
+        if (found.group("varcharLen") != null) {
+            return types.varcharType(Integer.parseInt(script.substring(found.start("varcharLen"), found.end("varcharLen"))));
+        }
+        if (found.group("nvarcharLen") != null) {
+            return types.nvarcharType(Integer.parseInt(script.substring(found.start("nvarcharLen"), found.end("nvarcharLen"))));
+        }
+        if (found.group("varbinaryLen") != null) {
+            return types.varbinaryType(Integer.parseInt(script.substring(found.start("varbinaryLen"), found.end("varbinaryLen"))));
+        }
+        String name = script.substring(found.start("simple"), found.end("simple"));
+        return switch (Placeholder.valueOf(name.toUpperCase(Locale.ROOT))) {
             case BOOLEAN -> types.booleanType();
-            case TIMESTAMP -> types.timestampType();
-            case LONG_TEXT -> types.longTextType();
-            case IDENTITY -> types.identityClause();
-            case BIGINT -> types.bigintType();
             case TRUE -> types.booleanLiteral(true);
             case FALSE -> types.booleanLiteral(false);
+            case SMALLINT -> types.smallintType();
+            case INTEGER -> types.integerType();
+            case BIGINT -> types.bigintType();
+            case CLOB -> types.clobType();
+            case DATE -> types.dateType();
+            case TIMESTAMP -> types.timestampType();
+            case BLOB -> types.blobType();
+            case IDENTITY -> types.identityClause();
         };
     }
 

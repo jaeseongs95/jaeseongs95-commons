@@ -14,6 +14,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.regex.Matcher;
@@ -36,7 +37,7 @@ public final class SchemaMetadata {
     record TableColumn(DdlSyntax.Column column, boolean identity) {
     }
 
-    private static final Pattern IDENTIFIER = Pattern.compile("^[A-Za-z_][A-Za-z0-9_$]*$");
+    private static final Pattern IDENTIFIER = Pattern.compile("^[A-Za-z_][A-Za-z0-9_]*$");
     private static final Set<String> ALLOWED_BASE_TYPE_NAMES = Set.of(
             "BIGINT", "INT8", "INT", "INTEGER", "INT4", "SMALLINT", "INT2", "TINYINT", "MEDIUMINT",
             "SERIAL", "BIGSERIAL", "SMALLSERIAL", "SERIAL2", "SERIAL4", "SERIAL8",
@@ -101,7 +102,7 @@ public final class SchemaMetadata {
     private final @Untainted String resolvedName;
     /** Whether the connected product treats backslash as an escape inside single-quoted default literals (MySQL and MariaDB only). */
     private final boolean backslashEscapes;
-    /** Whether metadata LIKE patterns must leave backslash unescaped because the session enabled NO_BACKSLASH_ESCAPES while the driver still reports "\". */
+    /** Whether metadata LIKE patterns must leave backslash unescaped because the session disabled backslash escapes while the driver still reports "\". */
     private final boolean literalBackslashInPatterns;
 
     /**
@@ -120,8 +121,9 @@ public final class SchemaMetadata {
         catalog = schemas ? connection.getCatalog() : storedName;
         schema = schemas ? storedName : null;
         resolvedName = storedName;
-        boolean dialectDefault = defaultBackslashEscapes(metadata.getDatabaseProductName());
-        backslashEscapes = dialectDefault && usesBackslashEscapesSession(connection);
+        Optional<@Untainted String> query = defaultBackslashEscapesQuery(metadata.getDatabaseProductName());
+        boolean dialectDefault = query.isPresent();
+        backslashEscapes = dialectDefault && usesBackslashEscapesSession(connection, query.get());
         literalBackslashInPatterns = dialectDefault && !backslashEscapes && "\\".equals(metadata.getSearchStringEscape());
     }
 
@@ -145,20 +147,27 @@ public final class SchemaMetadata {
         schema = schemas ? storedName : null;
         resolvedName = storedName;
         boolean dialectDefault = ddl.escapesBackslashInStringLiterals();
-        backslashEscapes = dialectDefault && usesBackslashEscapesSession(connection);
+        Optional<@Untainted String> query = ddl.sessionBackslashEscapesQuery();
+        backslashEscapes = dialectDefault && (query.isEmpty() || usesBackslashEscapesSession(connection, query.get()));
         literalBackslashInPatterns = dialectDefault && !backslashEscapes && "\\".equals(metadata.getSearchStringEscape());
     }
 
-    private static boolean usesBackslashEscapesSession(Connection connection) throws SQLException {
-        // Only MySQL/MariaDB escape backslashes by default, unless NO_BACKSLASH_ESCAPES is active in the session sql_mode.
+    private static boolean usesBackslashEscapesSession(Connection connection, @Untainted String query) throws SQLException {
         try (java.sql.Statement statement = connection.createStatement()) {
             if (statement != null) {
-                try (ResultSet rows = statement.executeQuery("SELECT @@SESSION.sql_mode")) {
+                try (ResultSet rows = statement.executeQuery(query)) {
                     if (rows != null && rows.next()) {
-                        String mode = rows.getString(1);
-                        if (mode != null && mode.toUpperCase(Locale.ROOT).contains("NO_BACKSLASH_ESCAPES")) {
+                        int flag = rows.getInt(1);
+                        if (rows.wasNull()) {
+                            throw new SQLException("Session backslash-escape query returned NULL.");
+                        }
+                        if (flag == 1) {
+                            return true;
+                        }
+                        if (flag == 0) {
                             return false;
                         }
+                        throw new SQLException("Session backslash-escape query returned unexpected value: " + flag);
                     }
                 }
             }
@@ -166,14 +175,15 @@ public final class SchemaMetadata {
         return true;
     }
 
-    private static boolean defaultBackslashEscapes(@Nullable String productName) {
+    private static Optional<@Untainted String> defaultBackslashEscapesQuery(@Nullable String productName) {
         if (productName == null) {
-            return false;
+            return Optional.empty();
         }
         try {
-            return DatabaseProduct.ofProductName(productName).ddl().escapesBackslashInStringLiterals();
+            DdlSyntax ddl = DatabaseProduct.ofProductName(productName).ddl();
+            return ddl.escapesBackslashInStringLiterals() ? ddl.sessionBackslashEscapesQuery() : Optional.empty();
         } catch (DatabaseException | IllegalArgumentException _) {
-            return false;
+            return Optional.empty();
         }
     }
 
@@ -948,13 +958,14 @@ public final class SchemaMetadata {
         String name = rows.getString("TYPE_NAME");
         int size = rows.getInt("COLUMN_SIZE");
         return switch (type) {
-            case Types.VARCHAR -> size <= 0 || size >= Integer.MAX_VALUE / 2 ? types.longTextType() : types.textType(size);
-            case Types.NVARCHAR -> size <= 0 || size >= Integer.MAX_VALUE / 2 ? types.longTextType() : types.personTextType(size);
-            case Types.CLOB, Types.NCLOB, Types.LONGVARCHAR, Types.LONGNVARCHAR -> types.longTextType();
-            case Types.CHAR -> size > 0 ? "CHAR(" + size + ')' : "CHAR";
+            case Types.VARCHAR -> size <= 0 || size >= Integer.MAX_VALUE / 2 ? types.clobType() : types.varcharType(size);
+            case Types.NVARCHAR -> size <= 0 || size >= Integer.MAX_VALUE / 2 ? types.clobType() : types.nvarcharType(size);
+            case Types.CLOB, Types.NCLOB, Types.LONGVARCHAR, Types.LONGNVARCHAR -> types.clobType();
+            case Types.CHAR -> size > 0 ? types.charType(size) : "CHAR";
             case Types.NCHAR -> size > 0 ? "NCHAR(" + size + ')' : "NCHAR";
-            case Types.BINARY -> binaryType(name, size, "BINARY", false);
-            case Types.VARBINARY -> binaryType(name, size, "VARBINARY", true);
+            case Types.BINARY -> binaryType(name, size);
+            case Types.VARBINARY -> varbinaryType(name, size, types);
+            case Types.BLOB, Types.LONGVARBINARY -> types.blobType();
             case Types.DECIMAL, Types.NUMERIC -> {
                 int digits = rows.getInt("DECIMAL_DIGITS");
                 if (name != null) {
@@ -966,6 +977,7 @@ public final class SchemaMetadata {
                 }
                 yield "DECIMAL(" + size + ", " + digits + ')';
             }
+            case Types.DATE -> types.dateType();
             case Types.TIMESTAMP -> types.timestampType();
             case Types.BOOLEAN -> types.booleanType();
             default -> {
@@ -975,7 +987,7 @@ public final class SchemaMetadata {
         };
     }
 
-    private static String binaryType(@Nullable String name, int size, String fallback, boolean allowMax) {
+    private static String binaryType(@Nullable String name, int size) {
         if ("bytea".equalsIgnoreCase(name)) {
             checkSafeTypeName(name);
             return name;
@@ -984,21 +996,29 @@ public final class SchemaMetadata {
             checkSafeTypeName(name);
             return name.replace("()", "(" + size + ')');
         }
-        if (allowMax && (size <= 0 || size >= Integer.MAX_VALUE / 2)) {
-            return "VARBINARY(MAX)";
-        }
         if (size > 0 && size < Integer.MAX_VALUE / 2) {
-            if ("RAW".equalsIgnoreCase(name)) {
-                checkSafeTypeName(name);
-                return name + '(' + size + ')';
-            }
-            return fallback + '(' + size + ')';
+            return "BINARY(" + size + ')';
         }
         if (name != null) {
             checkSafeTypeName(name);
             return name;
         }
-        return fallback;
+        return "BINARY";
+    }
+
+    private static String varbinaryType(@Nullable String name, int size, ColumnTypes types) {
+        if ("bytea".equalsIgnoreCase(name)) {
+            checkSafeTypeName(name);
+            return name;
+        }
+        if (name != null && name.contains("()") && size > 0) {
+            checkSafeTypeName(name);
+            return name.replace("()", "(" + size + ')');
+        }
+        if (size <= 0 || size >= Integer.MAX_VALUE / 2) {
+            return types.blobType();
+        }
+        return types.varbinaryType(size);
     }
 
     private static List<String> namesOf(ResultSet rows, String column) throws SQLException {

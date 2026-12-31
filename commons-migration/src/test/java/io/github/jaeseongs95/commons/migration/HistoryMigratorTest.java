@@ -28,8 +28,8 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
-import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -49,6 +49,12 @@ import org.springframework.jdbc.datasource.embedded.EmbeddedDatabaseBuilder;
 import org.springframework.jdbc.datasource.embedded.EmbeddedDatabaseType;
 
 import io.github.jaeseongs95.commons.base.Digests;
+import io.github.jaeseongs95.commons.database.DatabaseProduct;
+import io.github.jaeseongs95.commons.database.syntax.ColumnTypeOverrides;
+import io.github.jaeseongs95.commons.database.syntax.ColumnTypes;
+import io.github.jaeseongs95.commons.database.syntax.DdlSyntax;
+import io.github.jaeseongs95.commons.database.syntax.SqlDialect;
+import io.github.jaeseongs95.commons.database.syntax.SqlTarget;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 
@@ -62,7 +68,7 @@ class HistoryMigratorTest {
     private static final MigrationTarget TARGET = new MigrationTarget("app", "history", "db/main");
     private static final MigrationScript SCRIPT = script("CREATE TABLE app.t (id INTEGER)");
 
-    private final HistoryMigrator migrator = new HistoryMigrator(Clock.fixed(Instant.parse("2026-06-01T10:00:00Z"), ZoneOffset.UTC), "Example", Set.of());
+    private final HistoryMigrator migrator = new HistoryMigrator(Clock.fixed(Instant.parse("2026-06-01T10:00:00Z"), ZoneOffset.UTC), "Example");
     private final String name = UUID.randomUUID().toString();
     private EmbeddedDatabase database;
     private Connection other;
@@ -513,10 +519,10 @@ class HistoryMigratorTest {
                     return Proxy.newProxyInstance(Statement.class.getClassLoader(), new Class<?>[] {Statement.class}, (_, stmtMethod, stmtArgs) -> {
                         if ("executeQuery".equals(stmtMethod.getName())
                                 && stmtArgs != null && stmtArgs.length == 1
-                                && "SELECT @@SESSION.sql_mode".equals(stmtArgs[0])) {
+                                && DatabaseProduct.MARIADB.ddl().sessionBackslashEscapesQuery().orElseThrow().equals(stmtArgs[0])) {
                             ResultSet modeRows = mock(ResultSet.class);
                             when(modeRows.next()).thenReturn(true, false);
-                            when(modeRows.getString(1)).thenReturn("");
+                            when(modeRows.getInt(1)).thenReturn(1);
                             return modeRows;
                         }
                         return invoke(realStmt, stmtMethod, stmtArgs);
@@ -571,5 +577,83 @@ class HistoryMigratorTest {
         assertFalse(message.contains("CREATE INDEX"), message);
         assertEquals(List.of(), attempts());
         assertEquals(List.of(), madeTables());
+    }
+
+    @Test
+    @VeridgerCase("CF-TC-MIG-0007")
+    void customSqlTargetAndOverridesPropagateToTranslatorAndAlterMetadata() throws SQLException {
+        // Custom 8th SqlTarget bypasses DatabaseProduct.ofProductName entirely and applies shared overrides.
+        DdlSyntax recordingDdl = new DdlSyntax() {
+            @Override
+            public boolean ddlCommitsImmediately() {
+                return DatabaseProduct.H2.ddl().ddlCommitsImmediately();
+            }
+
+            @Override
+            public boolean needsColumnMetadataForSetNotNull() {
+                return true;
+            }
+
+            @Override
+            public List<String> setNotNull(String table, String column, List<Column> currentColumns, List<String> currentIndexes) {
+                Column found = DdlSyntax.columnNamed(table, column, currentColumns);
+                assertEquals("CHARACTER VARYING(64)", found.type());
+                return DatabaseProduct.H2.ddl().setNotNull(table, column, currentColumns, currentIndexes);
+            }
+
+            @Override
+            public String checksQuery(String schema) {
+                return DatabaseProduct.H2.ddl().checksQuery(schema);
+            }
+
+            @Override
+            public Optional<String> identityRestart(String table, String column, long next) {
+                return Optional.empty();
+            }
+
+            @Override
+            public List<String> addColumns(String table, List<Column> columns) {
+                return DatabaseProduct.H2.ddl().addColumns(table, columns);
+            }
+        };
+        SqlTarget customTarget = new SqlTarget() {
+            @Override
+            public SqlDialect dialect() {
+                return DatabaseProduct.H2.dialect();
+            }
+
+            @Override
+            public ColumnTypes columnTypes() {
+                return DatabaseProduct.H2.columnTypes();
+            }
+
+            @Override
+            public DdlSyntax ddl() {
+                return recordingDdl;
+            }
+        };
+        ColumnTypeOverrides overrides = new ColumnTypeOverrides(Map.of("varchar", "CHARACTER VARYING(64)"), Map.of());
+        HistoryMigrator customMigrator = new HistoryMigrator(Clock.fixed(Instant.parse("2026-06-01T10:00:00Z"), ZoneOffset.UTC), "Custom", overrides);
+        MigrationScript customScript = MigrationScript.of(1, "V1__custom.sql",
+                "CREATE TABLE app.custom_override (id ${bigint} PRIMARY KEY, note ${varchar(12)});\n"
+                        + "ALTER TABLE app.custom_override ALTER COLUMN note SET NOT NULL;");
+        AtomicBoolean sawConfiguredTarget = new AtomicBoolean();
+        try (Connection real = database.getConnection()) {
+            Connection unknownProduct = (Connection) Proxy.newProxyInstance(Connection.class.getClassLoader(), new Class<?>[] {Connection.class}, (_, method, args) -> {
+                if ("getMetaData".equals(method.getName())) {
+                    DatabaseMetaData realMeta = real.getMetaData();
+                    return Proxy.newProxyInstance(DatabaseMetaData.class.getClassLoader(), new Class<?>[] {DatabaseMetaData.class}, (_, asked, params) ->
+                            "getDatabaseProductName".equals(asked.getName()) ? "CustomEngine" : invoke(realMeta, asked, params));
+                }
+                return invoke(real, method, args);
+            });
+            assertEquals(1, customMigrator.run(unknownProduct, customTarget, new MigrationTarget("app", "custom_history", "db/custom"),
+                    List.of(customScript), _ -> List.of(), (effectiveTarget, _, _) ->
+                            sawConfiguredTarget.set("CHARACTER VARYING(64)".equals(effectiveTarget.columnTypes().varcharType(12)))));
+        }
+        assertTrue(sawConfiguredTarget.get());
+        assertEquals(List.of(64), onOther.sql(
+                "SELECT character_maximum_length FROM information_schema.columns WHERE LOWER(table_name) = 'custom_override' AND LOWER(column_name) = 'note'")
+                .query(Integer.class).list());
     }
 }
