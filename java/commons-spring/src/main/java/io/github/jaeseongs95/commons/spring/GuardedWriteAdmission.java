@@ -17,6 +17,7 @@ import org.springframework.aop.support.AbstractPointcutAdvisor;
 import org.springframework.aop.support.annotation.AnnotationMatchingPointcut;
 import org.springframework.beans.factory.BeanFactory;
 import org.springframework.beans.factory.BeanFactoryAware;
+import org.springframework.beans.factory.BeanFactoryUtils;
 import org.springframework.beans.factory.ListableBeanFactory;
 import org.springframework.beans.factory.NoUniqueBeanDefinitionException;
 import org.springframework.beans.factory.config.BeanDefinition;
@@ -192,11 +193,12 @@ public final class GuardedWriteAdmission extends AbstractPointcutAdvisor impleme
         if (unique != null) {
             return unique;
         }
-        if (factory.containsBean(DEFAULT_TRANSACTION_MANAGER)) {
+        if (factory.containsBean(DEFAULT_TRANSACTION_MANAGER)
+                && factory.isTypeMatch(DEFAULT_TRANSACTION_MANAGER, PlatformTransactionManager.class)) {
             return factory.getBean(DEFAULT_TRANSACTION_MANAGER, PlatformTransactionManager.class);
         }
         int count = factory instanceof ListableBeanFactory listable
-                ? listable.getBeanNamesForType(PlatformTransactionManager.class).length
+                ? BeanFactoryUtils.beanNamesForTypeIncludingAncestors(listable, PlatformTransactionManager.class).length
                 : (int) factory.getBeanProvider(PlatformTransactionManager.class).stream().limit(2).count();
         if (count > 1) {
             throw new NoUniqueBeanDefinitionException(

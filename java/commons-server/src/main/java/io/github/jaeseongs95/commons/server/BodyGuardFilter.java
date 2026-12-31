@@ -7,8 +7,11 @@ import java.io.BufferedReader;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStreamReader;
+import java.io.UnsupportedEncodingException;
 import java.nio.charset.Charset;
+import java.nio.charset.IllegalCharsetNameException;
 import java.nio.charset.StandardCharsets;
+import java.nio.charset.UnsupportedCharsetException;
 import java.util.Objects;
 import java.util.Set;
 import java.util.function.Predicate;
@@ -195,19 +198,22 @@ public final class BodyGuardFilter extends OncePerRequestFilter {
         if (contentType == null) {
             return true;
         }
+        MediaType media;
         try {
-            MediaType media = MediaType.parseMediaType(contentType);
-            return !mediaTypeAllowed.test(media);
+            media = MediaType.parseMediaType(contentType);
         } catch (IllegalArgumentException unusable) {
             // Spring has no parse that reports a malformed media type as a value; the header is the client's input and a malformed one is a refusal.
             LOG.debug("The Content-Type header is not a usable media type", unusable);
             return true;
         }
+        return !mediaTypeAllowed.test(media);
     }
 
-    /** A body of undeclared length, already read and within the limit. */
+    /** A body of undeclared length, already read and within the limit. Enforces Servlet 6.1 single-state mutual exclusion between stream and reader. */
     private static final class BufferedBodyRequest extends HttpServletRequestWrapper {
         private final byte[] body;
+        private @Nullable ServletInputStream stream;
+        private @Nullable BufferedReader reader;
 
         BufferedBodyRequest(HttpServletRequest request, byte[] body) {
             super(request);
@@ -226,40 +232,63 @@ public final class BodyGuardFilter extends OncePerRequestFilter {
 
         @Override
         public ServletInputStream getInputStream() {
-            ByteArrayInputStream bytes = new ByteArrayInputStream(body);
-            return new ServletInputStream() {
-                @Override
-                public int read() {
-                    return bytes.read();
-                }
+            if (reader != null) {
+                throw new IllegalStateException("getReader() has already been called for this request");
+            }
+            if (stream == null) {
+                ByteArrayInputStream bytes = new ByteArrayInputStream(body);
+                stream = new ServletInputStream() {
+                    @Override
+                    public int read() {
+                        return bytes.read();
+                    }
 
-                @Override
-                public int read(byte[] target, int offset, int length) {
-                    return bytes.read(target, offset, length);
-                }
+                    @Override
+                    public int read(byte[] target, int offset, int length) {
+                        return bytes.read(target, offset, length);
+                    }
 
-                @Override
-                public boolean isFinished() {
-                    return bytes.available() == 0;
-                }
+                    @Override
+                    public boolean isFinished() {
+                        return bytes.available() == 0;
+                    }
 
-                @Override
-                public boolean isReady() {
-                    return true;
-                }
+                    @Override
+                    public boolean isReady() {
+                        return true;
+                    }
 
-                @Override
-                public void setReadListener(ReadListener listener) {
-                    throw new UnsupportedOperationException("The server does not read request bodies asynchronously.");
-                }
-            };
+                    @Override
+                    public void setReadListener(ReadListener listener) {
+                        throw new UnsupportedOperationException("The server does not read request bodies asynchronously.");
+                    }
+                };
+            }
+            return stream;
         }
 
         @Override
-        public BufferedReader getReader() {
-            String encoding = getCharacterEncoding();
-            Charset charset = encoding == null ? StandardCharsets.UTF_8 : Charset.forName(encoding);
-            return new BufferedReader(new InputStreamReader(getInputStream(), charset));
+        public BufferedReader getReader() throws IOException {
+            if (stream != null) {
+                throw new IllegalStateException("getInputStream() has already been called for this request");
+            }
+            if (reader == null) {
+                String encoding = getCharacterEncoding();
+                Charset charset;
+                if (encoding == null) {
+                    charset = StandardCharsets.UTF_8;
+                } else {
+                    try {
+                        charset = Charset.forName(encoding);
+                    } catch (IllegalCharsetNameException | UnsupportedCharsetException invalid) {
+                        UnsupportedEncodingException checked = new UnsupportedEncodingException(encoding);
+                        checked.initCause(invalid);
+                        throw checked;
+                    }
+                }
+                reader = new BufferedReader(new InputStreamReader(new ByteArrayInputStream(body), charset));
+            }
+            return reader;
         }
     }
 }

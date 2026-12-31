@@ -40,8 +40,42 @@ class RandomConfigurationTest {
     static class RandomBeforeCustomConfig {
     }
 
+    @Configuration(proxyBeanMethods = false)
+    @Import({CustomRandomConfig.class, RandomConfiguration.class})
+    static class CustomBeforeRandomConfig {
+    }
+
+    @Configuration(proxyBeanMethods = false)
+    static class OnlyCustomRandomConfig {
+        @Bean
+        SecureRandom customRandom() {
+            return IMPORTED_RANDOM;
+        }
+    }
+
+    @Configuration(proxyBeanMethods = false)
+    static class OnlyCustomIdGeneratorConfig {
+        @Bean
+        IdGenerator customIdGenerator() {
+            return IMPORTED_GENERATOR;
+        }
+    }
+
+    @Configuration(proxyBeanMethods = false)
+    static class TwoCustomRandomsConfig {
+        @Bean
+        SecureRandom randomOne() {
+            return new SecureRandom();
+        }
+
+        @Bean
+        SecureRandom randomTwo() {
+            return new SecureRandom();
+        }
+    }
+
     @Test
-    void backsOffWhenCustomConfigurationIsImportedAfterRandomConfiguration() {
+    void backsOffWhenCustomConfigurationIsImportedAfterOrBeforeRandomConfiguration() {
         new ApplicationContextRunner()
                 .withUserConfiguration(RandomBeforeCustomConfig.class)
                 .run(context -> {
@@ -49,6 +83,35 @@ class RandomConfigurationTest {
                     assertSame(IMPORTED_GENERATOR, context.getBean(IdGenerator.class));
                     assertSame(IMPORTED_UUID, context.getBean(IdGenerator.class).generateId());
                 });
+        new ApplicationContextRunner()
+                .withUserConfiguration(CustomBeforeRandomConfig.class)
+                .run(context -> {
+                    assertSame(IMPORTED_RANDOM, context.getBean(SecureRandom.class));
+                    assertSame(IMPORTED_GENERATOR, context.getBean(IdGenerator.class));
+                    assertSame(IMPORTED_UUID, context.getBean(IdGenerator.class).generateId());
+                });
+    }
+
+    @Test
+    void supportsPartialOverrideAndSurfacesAmbiguousCustomRandomBeans() {
+        new ApplicationContextRunner()
+                .withUserConfiguration(RandomConfiguration.class, OnlyCustomRandomConfig.class)
+                .run(context -> {
+                    assertSame(IMPORTED_RANDOM, context.getBean(SecureRandom.class));
+                    assertNotNull(context.getBean(IdGenerator.class));
+                    assertNotEquals(IMPORTED_UUID, context.getBean(IdGenerator.class).generateId());
+                });
+        new ApplicationContextRunner()
+                .withUserConfiguration(RandomConfiguration.class, OnlyCustomIdGeneratorConfig.class)
+                .run(context -> {
+                    assertNotNull(context.getBean(SecureRandom.class));
+                    assertSame(IMPORTED_GENERATOR, context.getBean(IdGenerator.class));
+                });
+        new ApplicationContextRunner()
+                .withUserConfiguration(RandomConfiguration.class, TwoCustomRandomsConfig.class)
+                .run(context -> org.junit.jupiter.api.Assertions.assertThrows(
+                        org.springframework.beans.factory.NoUniqueBeanDefinitionException.class,
+                        () -> context.getBean(SecureRandom.class)));
     }
     @Test
     void registersSecureRandomAndIdGeneratorBeans() {

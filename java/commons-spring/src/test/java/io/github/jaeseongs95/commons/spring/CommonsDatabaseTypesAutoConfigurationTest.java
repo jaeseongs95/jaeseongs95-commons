@@ -138,6 +138,34 @@ class CommonsDatabaseTypesAutoConfigurationTest {
             });
         }
 
+        @Test
+        void negativeLengthTemplateAndProductOverrideKeyWorkProperly() {
+            String yamlNegative = """
+                    commons:
+                      database:
+                        types:
+                          defaults:
+                            varchar: "VARCHAR(-5)"
+                    """;
+            runnerWithYaml(yamlNegative).run(context -> assertNotNull(context.getStartupFailure()));
+
+            String yamlOverride = """
+                    commons:
+                      database:
+                        types:
+                          defaults:
+                            decimal: "NUMERIC({precision}, {scale})"
+                          products:
+                            postgresql:
+                              decimal: "DECIMAL({precision}, {scale})"
+                    """;
+            runnerWithYaml(yamlOverride).run(context -> {
+                ColumnTypeOverrides overrides = context.getBean(ColumnTypeOverrides.class);
+                assertEquals("DECIMAL(12, 3)", overrides.applyTo(io.github.jaeseongs95.commons.database.DatabaseProduct.POSTGRESQL).columnTypes().decimalType(12, 3));
+                assertEquals("NUMERIC(12, 3)", overrides.applyTo(io.github.jaeseongs95.commons.database.DatabaseProduct.H2).columnTypes().decimalType(12, 3));
+            });
+        }
+
         private static Throwable rootCause(Throwable failure) {
             Throwable current = failure;
             while (current.getCause() != null) {

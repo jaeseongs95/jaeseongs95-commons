@@ -5,6 +5,7 @@ package io.github.jaeseongs95.commons.spring;
 
 import jakarta.validation.constraints.Min;
 import org.jspecify.annotations.Nullable;
+import org.springframework.boot.context.properties.bind.ConstructorBinding;
 
 /**
  * Configures how many {@link GuardedWrite} transactions of this process may hold a connection at
@@ -27,6 +28,7 @@ public record GuardedWriteProperties(@Min(1) int permits, @Nullable String trans
      *
      * @throws IllegalArgumentException when {@code permits} is below one
      */
+    @ConstructorBinding
     public GuardedWriteProperties {
         if (permits < 1) {
             throw new IllegalArgumentException("permits must be at least 1: " + permits);

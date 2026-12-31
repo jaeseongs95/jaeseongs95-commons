@@ -3,7 +3,6 @@
 
 package io.github.jaeseongs95.commons.server;
 
-import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -143,8 +142,27 @@ class BodyGuardFilterTest {
         assertTrue(stream.isFinished());
         assertEquals(-1, stream.read());
         assertThrows(UnsupportedOperationException.class, () -> stream.setReadListener(null));
-        assertEquals("\"한\"", forwarded.getReader().readLine(), "a reader starts from the first byte and reads UTF-8");
-        assertArrayEquals(body, forwarded.getInputStream().readAllBytes());
+        assertThrows(IllegalStateException.class, forwarded::getReader, "getReader() after getInputStream() must throw IllegalStateException");
+        assertSame(stream, forwarded.getInputStream(), "getInputStream() returns the same single instance");
+
+        // Separate chunked request verified via getReader() advances to EOF and forbids getInputStream().
+        HttpServletRequest readerForwarded = passed(chunked(body), new MockHttpServletResponse());
+        var reader = readerForwarded.getReader();
+        assertSame(reader, readerForwarded.getReader(), "getReader() returns the same single instance");
+        assertThrows(IllegalStateException.class, readerForwarded::getInputStream, "getInputStream() after getReader() must throw IllegalStateException");
+        assertEquals("\"한\"", reader.readLine(), "a reader starts from the first byte and reads UTF-8");
+        assertNull(reader.readLine(), "second readLine reaches EOF");
+
+        // Invalid or blank character encoding throws checked UnsupportedEncodingException per Servlet 6.1.
+        MockHttpServletRequest badEncoding = chunked(body);
+        badEncoding.setCharacterEncoding("no-such-charset");
+        HttpServletRequest badEncodingForwarded = passed(badEncoding, new MockHttpServletResponse());
+        assertThrows(java.io.UnsupportedEncodingException.class, badEncodingForwarded::getReader);
+
+        MockHttpServletRequest blankEncoding = chunked(body);
+        blankEncoding.setCharacterEncoding("   ");
+        HttpServletRequest blankEncodingForwarded = passed(blankEncoding, new MockHttpServletResponse());
+        assertThrows(java.io.UnsupportedEncodingException.class, blankEncodingForwarded::getReader);
     }
 
     @Test
@@ -222,6 +240,13 @@ class BodyGuardFilterTest {
         HttpServletRequest bufferedLatin1 = (HttpServletRequest) latin1ChunkedChain.getRequest();
         assertNotNull(bufferedLatin1);
         assertEquals("é", bufferedLatin1.getReader().readLine());
+
+        // Caller predicate bug (IllegalArgumentException) must propagate rather than being disguised as HTTP 415.
+        BodyGuardFilter throwingPredicate = new BodyGuardFilter(LIMIT, Set.of(), _ -> {
+            throw new IllegalArgumentException("predicate bug");
+        }, (_, _, _, _) -> {});
+        assertThrows(IllegalArgumentException.class, () -> throwingPredicate.doFilter(
+                post("/api", "application/json", new byte[] {'{'}), new MockHttpServletResponse(), new MockFilterChain()));
     }
 
     private static <T> T nullValue() {
