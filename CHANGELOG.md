@@ -6,6 +6,8 @@ All notable changes to this repository are documented here. The format follows [
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-31
+
 ### Added
 
 - Added `java/README.md` and `java/README.ko.md` as the Java language-root quick start guides.
@@ -17,6 +19,7 @@ All notable changes to this repository are documented here. The format follows [
 - Split the release workflow into `.github/workflows/publish-java.yml`, running builds inside `java/` and gating execution on Java release tags (`vX.Y.Z`, excluding language-prefixed `*-vX.Y.Z` tags) so future language releases do not trigger Java publishing.
 - Updated `CommonsLibraryPlugin` to locate the shared test database password files at `../dev/test-db` relative to `java/`, consolidated test repository resolution into `build-logic` (`VeridgerSettingsPlugin` and `VeridgerTestRepositoryPlugin`) supporting settings-level `dependencyResolutionManagement` repositories with null-safe URL checks, updated `.gitignore` and `.gitattributes` (`*.pw`, `*.sh` LF), and refreshed `AGENTS.md`, `README*`, `CONTRIBUTING*`, `SECURITY*`, and `docs/*` (including IDE `java/` root guidance).
 - Hardened `PortableGlob` with a code-point Thompson NFA (fixing supplementary-character matching, empty character class rejection, symmetric Unicode simple case folding, NUL class endpoints, and strict `below(...)` segment validation), `PathText` end-of-string anchors and `overlaps` checks, `OwnerOnly` probe cleanup exception preservation and normalized parent lookup, `AtomicFiles`/`LocalFileSealer` single-source target path validation, `FrozenValues` single-step transform semantics, `EnvironmentNames` null-key safety, `ClosedSqlParser` reserved-keyword union coverage, `ConfiguredColumnTypes` pre-rendered fixed type caching, `SchemaMetadata` empty bit-literal rejection, `BodyGuardFilter` Servlet 6.1 stream/reader mutual exclusion and checked encoding errors, `GuardedWriteAdmission` ancestor transaction manager counting and bean type checks, and `GuardedWriteProperties` explicit `@ConstructorBinding` for Spring Boot 4 property binding.
+- Enforced strict test idempotency and concurrency isolation across Java test suites (unique per-test H2 databases and pools, isolated TestKit and Spring test contexts, `@ResourceLock(Resources.TIME_ZONE)`, guaranteed `Thread.interrupted()` cleanup in `finally`, per-method `@TempDir` isolation, scoped child-process assertions, and generous `assertTimeoutPreemptively` bounds).
 
 ## [0.4.0] - 2026-12-31
 
@@ -200,7 +203,8 @@ During `0.y.z`, breaking cleanups are shipped directly in a minor version bump w
 - `dev/test-db`: a Docker Compose file with pinned images of the six test database servers, bound to the loopback address.
 - Repository rules: GitFlow branching, signed commits, Apache-2.0 license and the release procedure in `docs/RELEASING.md`.
 
-[Unreleased]: https://github.com/jaeseongs95/jaeseongs95-commons/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/jaeseongs95/jaeseongs95-commons/compare/v0.5.0...HEAD
+[0.5.0]: https://github.com/jaeseongs95/jaeseongs95-commons/releases/tag/v0.5.0
 [0.4.0]: https://github.com/jaeseongs95/jaeseongs95-commons/releases/tag/v0.4.0
 [0.3.0]: https://github.com/jaeseongs95/jaeseongs95-commons/releases/tag/v0.3.0
 [0.2.1]: https://github.com/jaeseongs95/jaeseongs95-commons/releases/tag/v0.2.1

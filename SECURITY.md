@@ -24,8 +24,8 @@ Security fixes are provided for the latest release line.
 
 | Version | Supported | Notes |
 |---|---|---|
-| `0.4.x` (`>= 0.4.0`) | Yes | Active release line receiving security fixes |
-| `< 0.4.0` | No | Upgrade to `0.4.0` or later recommended |
+| `0.5.x` (`>= 0.5.0`) | Yes | Active release line receiving security fixes |
+| `< 0.5.0` | No | Upgrade to `0.5.0` or later recommended |
 
 ## Coordinated Vulnerability Disclosure
 
