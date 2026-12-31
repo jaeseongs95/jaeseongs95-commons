@@ -86,9 +86,11 @@ import io.github.jaeseongs95.commons.database.syntax.SqlDialect;
 final class ClosedSqlParser {
     private static final int MAX_NESTING_DEPTH = 64;
     private static final Set<String> DISALLOWED_IDENTIFIERS = Set.of(
-            "ROWNUM", "ROWID", "UROWID", "LEVEL",
+            "ROWNUM", "ROWID", "UROWID", "LEVEL", "ROW", "PERCENT",
             "SYSDATE", "SYSTIMESTAMP",
             "CURRENT_DATE", "CURRENT_TIME", "CURRENT_TIMESTAMP",
+            "CURRENT_SCHEMA", "CURRENT_CATALOG", "CURRENT_ROLE", "CURRENT_PATH",
+            "UID", "SESSIONTIMEZONE", "DBTIMEZONE",
             "LOCALTIME", "LOCALTIMESTAMP",
             "CURRENT_USER", "SESSION_USER", "SYSTEM_USER", "USER",
             "ORA_ROWSCN", "CONNECT_BY_ISLEAF", "CONNECT_BY_ISCYCLE", "CONNECT_BY_ROOT",
@@ -400,6 +402,9 @@ final class ClosedSqlParser {
                 }
                 if (containsColumn(exprItem.expr())) {
                     throw new IllegalArgumentException("Column references require a FROM clause.");
+                }
+                if (containsAggregate(exprItem.expr())) {
+                    throw new IllegalArgumentException("Aggregate functions require a FROM clause.");
                 }
             }
         }
@@ -910,7 +915,7 @@ final class ClosedSqlParser {
             case POSITION -> parsePosition();
             case EXTRACT -> parseExtract();
             case CAST -> parseCast();
-            case IDENT, YEAR, MONTH, DAY, HOUR, MINUTE, FIRST, LAST -> {
+            case IDENT, FIRST, LAST -> {
                 if (peekAt(1).kind() == Kind.LPAREN) {
                     throw new IllegalArgumentException("Unsupported SQL function at offset " + token.offset() + ".");
                 }
@@ -1107,6 +1112,8 @@ final class ClosedSqlParser {
             case StringLiteral _, CaseTransform _, Substring _ -> true;
             case Cast(_, CastType targetType) -> targetType instanceof VarcharType;
             case Coalesce(List<ScalarExpr> args) -> args.stream().anyMatch(ClosedSqlParser::isStaticStringResult);
+            case Aggregate(AggFunc func, _, _, ScalarExpr arg) ->
+                    (func == AggFunc.MIN || func == AggFunc.MAX) && arg != null && isStaticStringResult(arg);
             case CaseWhen(List<WhenClause> whens, ScalarExpr elseExpr) ->
                     whens.stream().anyMatch(w -> isStaticStringResult(w.result()))
                             || (elseExpr != null && isStaticStringResult(elseExpr));
@@ -1211,7 +1218,7 @@ final class ClosedSqlParser {
 
     private static boolean isIdentifierToken(Kind kind) {
         return switch (kind) {
-            case IDENT, YEAR, MONTH, DAY, HOUR, MINUTE, FIRST, LAST -> true;
+            case IDENT, FIRST, LAST -> true;
             default -> false;
         };
     }

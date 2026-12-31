@@ -240,6 +240,14 @@ class DdlSyntaxTest {
                 DatabaseProduct.DB2.ddl().identityNextValueQuery());
         assertTrue(DatabaseProduct.MYSQL.ddl().columnDefaultsQuery("s", "t").orElseThrow().contains("WHERE TABLE_SCHEMA = 's' AND TABLE_NAME = 't'"));
         assertTrue(DatabaseProduct.MYSQL.ddl().columnDefaultsQuery().orElseThrow().contains("WHERE TABLE_SCHEMA = ? AND TABLE_NAME = ?"));
+        String mariaDefaultsLiteral = DatabaseProduct.MARIADB.ddl().columnDefaultsQuery("s", "t").orElseThrow();
+        assertTrue(mariaDefaultsLiteral.contains("WHERE TABLE_SCHEMA = 's' AND TABLE_NAME = 't'"));
+        assertTrue(mariaDefaultsLiteral.contains("NO_BACKSLASH_ESCAPES"));
+        assertTrue(mariaDefaultsLiteral.contains("CHAR(92 USING utf8mb4)"));
+        String mariaDefaultsBound = DatabaseProduct.MARIADB.ddl().columnDefaultsQuery().orElseThrow();
+        assertTrue(mariaDefaultsBound.contains("WHERE TABLE_SCHEMA = ? AND TABLE_NAME = ?"));
+        assertTrue(mariaDefaultsBound.contains("NO_BACKSLASH_ESCAPES"));
+        assertTrue(mariaDefaultsBound.contains("CHAR(92 USING utf8mb4)"));
     }
 
     @ParameterizedTest
@@ -250,7 +258,7 @@ class DdlSyntaxTest {
     }
 
     @ParameterizedTest
-    @EnumSource(mode = EnumSource.Mode.EXCLUDE, names = "MYSQL")
+    @EnumSource(mode = EnumSource.Mode.EXCLUDE, names = {"MYSQL", "MARIADB"})
     void asksNoColumnDefaultsQueryWhereJdbcMetadataSuffices(DatabaseProduct product) {
         assertEquals(Optional.empty(), product.ddl().columnDefaultsQuery("s", "t"));
         assertEquals(Optional.empty(), product.ddl().columnDefaultsQuery());

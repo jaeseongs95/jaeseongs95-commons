@@ -18,7 +18,7 @@ import org.jspecify.annotations.Nullable;
  *   <li>a property naming a direct database authentication password, token, API key, secret, credentials, or client key/wallet password ({@code password}, {@code password1}–{@code password3},
  *       {@code newPassword}, {@code radius_password}, {@code sslpassword}, {@code wallet_password}, {@code seps_wallet_password}, {@code walletPassword}, {@code keyPassword},
  *       {@code keyStorePassword}, {@code keystore_password}, {@code clientKeyPassword}, {@code clientCertificatePassword}, {@code clientCertificateKeyStorePassword}, {@code sslKeyStorePassword},
- *       {@code ssl-keystore-password}, {@code websocketPassword}, {@code passwd}, {@code pwd}, {@code passfile}, {@code clientSecret}, {@code AADSecurePrincipalSecret},
+ *       {@code ssl-keystore-password}, {@code xdevapiSslKeyStorePassword}, {@code websocketPassword}, {@code passwd}, {@code pwd}, {@code passfile}, {@code clientSecret}, {@code AADSecurePrincipalSecret},
  *       {@code keyStoreSecret}, {@code accessToken}, {@code apiKey}, {@code azureCredentials}, {@code credentials}, {@code keyVaultProviderClientKey}, {@code idTokenFile},
  *       {@code token_location}, {@code tokenLocation},
  *       with optional dotted driver prefixes such as {@code oracle.jdbc.*}, {@code oracle.net.*}, or {@code javax.net.ssl.*}) followed by {@code =}, wherever a name can start: after {@code ?}, {@code &},
@@ -34,7 +34,7 @@ public final class JdbcUrlPassword {
                     + "password[1-3]?"
                     + "|newpassword|radius_password|sslpassword|wallet_password|seps_wallet_password|walletpassword"
                     + "|keypassword|keystorepassword|keystore_password|clientkeypassword|clientcertificatepassword|clientcertificatekeystorepassword"
-                    + "|sslkeystorepassword|ssl-keystore-password|websocketpassword"
+                    + "|sslkeystorepassword|ssl-keystore-password|xdevapisslkeystorepassword|websocketpassword"
                     + "|passwd|pwd|passfile"
                     + "|clientsecret|aadsecureprincipalsecret|keystoresecret"
                     + "|accesstoken|apikey|azurecredentials|credentials|keyvaultproviderclientkey|idtokenfile|token_location|tokenlocation"

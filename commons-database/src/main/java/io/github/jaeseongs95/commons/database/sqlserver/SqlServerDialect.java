@@ -74,6 +74,10 @@ public class SqlServerDialect extends JdbcSqlServerDialect implements SqlDialect
         return "DATEPART(" + part + ", " + column + ")";
     }
 
+    /**
+     * Emits {@code NVARCHAR(<length>)}, whose length is measured in UTF-16 code units (maximum
+     * {@code 4000} for non-{@code MAX} {@code NVARCHAR}).
+     */
     @Override
     public @Untainted String castVarcharType(int length) {
         if (length < 1) {

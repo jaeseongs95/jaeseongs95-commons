@@ -177,6 +177,7 @@ class JdbcUrlPasswordTest {
             "jdbc:mariadb://h:3306/db?keyStorePassword=p",
             "jdbc:mysql://h:3306/db?clientCertificateKeyStorePassword=p",
             "jdbc:mysql://h:3306/db?xdevapi.ssl-keystore-password=p",
+            "jdbc:mysql://h:3306/db?xdevapiSslKeyStorePassword=p",
             "jdbc:oracle:thin: scott/tiger@//h:1521/svc",
             "jdbc:oracle:thin:@//h:1521/svc?keystore_password=p",
             "jdbc:oracle:thin:@//h:1521/svc?javax.net.ssl.keyStorePassword=p",

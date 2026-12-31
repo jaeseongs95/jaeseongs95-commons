@@ -22,7 +22,9 @@ import io.github.jaeseongs95.commons.database.syntax.SqlTarget;
  * Multilingual Plane characters; for supplementary characters, all six server engines count Unicode
  * code points across {@code textType(...)}, {@code personTextType(...)}, literals, and bound
  * {@code :named} parameters, while H2 counts UTF-16 code units (slice or locate supplementary
- * characters in Java via {@link String#codePoints()} when targeting H2 as well).
+ * characters in Java via {@link String#codePoints()} when targeting H2 as well). For
+ * {@code CAST(... AS VARCHAR(n))}, SQL Server emits {@code NVARCHAR(n)} (maximum {@code n <= 4000})
+ * and both SQL Server and H2 measure {@code n} in UTF-16 code units.
  */
 public final class CommonSql {
     private CommonSql() {

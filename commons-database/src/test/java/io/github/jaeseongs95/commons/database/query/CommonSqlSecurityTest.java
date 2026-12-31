@@ -3,6 +3,7 @@
 
 package io.github.jaeseongs95.commons.database.query;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -244,6 +245,7 @@ class CommonSqlSecurityTest {
             assertFalse(ex.getMessage().contains("OR 1"), ex.getMessage());
         }
         // Subtraction followed by unary minus never synthesizes "--".
+        assertEquals("SELECT 1 - (-1) FROM t", CommonSql.compile(DatabaseProduct.H2, "SELECT 1 - -1 FROM t").sql());
         for (String safeExpr : List.of(
                 "SELECT 1 - (-2) FROM t",
                 "SELECT 1 - -1 FROM t",
@@ -253,5 +255,36 @@ class CommonSqlSecurityTest {
             assertFalse(safeSub.sql().contains("/*"), safeSub.sql());
             assertFalse(safeSub.sql().contains("*/"), safeSub.sql());
         }
+    }
+
+    @Test
+    void rejectsNonPortableReservedIdentifiersFromLessAggregatesAndStaticAggregateCasts() {
+        List<String> disallowed = List.of(
+                "SELECT YEAR FROM t",
+                "SELECT MONTH FROM t",
+                "SELECT DAY FROM t",
+                "SELECT HOUR FROM t",
+                "SELECT MINUTE FROM t",
+                "SELECT ROW FROM t",
+                "SELECT PERCENT FROM t",
+                "SELECT CURRENT_SCHEMA FROM t",
+                "SELECT CURRENT_CATALOG FROM t",
+                "SELECT CURRENT_ROLE FROM t",
+                "SELECT CURRENT_PATH FROM t",
+                "SELECT UID FROM t",
+                "SELECT SESSIONTIMEZONE FROM t",
+                "SELECT DBTIMEZONE FROM t",
+                "SELECT COUNT(*)",
+                "SELECT COUNT(1)",
+                "SELECT SUM(1)",
+                "SELECT CAST(MIN('2026-01-01 00:00:00') AS TIMESTAMP) FROM t",
+                "SELECT CAST(MAX('2026-01-01 00:00:00') AS TIMESTAMP) FROM t");
+        for (String sql : disallowed) {
+            assertThrows(IllegalArgumentException.class,
+                    () -> CommonSql.compile(DatabaseProduct.H2, sql), sql);
+        }
+        // EXTRACT still accepts temporal field keywords.
+        assertEquals("SELECT EXTRACT(YEAR FROM created_at) FROM t",
+                CommonSql.compile(DatabaseProduct.POSTGRESQL, "SELECT EXTRACT(YEAR FROM created_at) FROM t").sql());
     }
 }

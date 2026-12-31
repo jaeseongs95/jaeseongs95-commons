@@ -33,6 +33,31 @@ public final class MariaDbDdl implements DdlSyntax {
     }
 
     /**
+     * MariaDB's {@code information_schema.COLUMNS.COLUMN_DEFAULT} (and JDBC {@code COLUMN_DEF})
+     * still doubles literal backslashes inside single-quoted defaults even when
+     * {@code NO_BACKSLASH_ESCAPES} is active in {@code @@SESSION.sql_mode}, while keeping single
+     * quotes doubled ({@code ''}). Under {@code NO_BACKSLASH_ESCAPES}, unescape {@code \\} to
+     * {@code \} via {@code CHAR(92 USING utf8mb4)} so the SQL expression stays independent of the
+     * session escaping mode and preserves the exact default value during table rebuilds or
+     * {@code MODIFY COLUMN}.
+     */
+    @Override
+    public Optional<@Untainted String> columnDefaultsQuery(@Untainted String schema, @Untainted String table) {
+        return Optional.of("SELECT COLUMN_NAME, CASE WHEN COLUMN_DEFAULT IS NULL THEN NULL"
+                + " WHEN @@SESSION.sql_mode LIKE '%NO_BACKSLASH_ESCAPES%' AND LEFT(COLUMN_DEFAULT, 1) = '''' AND RIGHT(COLUMN_DEFAULT, 1) = ''''"
+                + " THEN REPLACE(COLUMN_DEFAULT, CONCAT(CHAR(92 USING utf8mb4), CHAR(92 USING utf8mb4)), CHAR(92 USING utf8mb4))"
+                + " ELSE COLUMN_DEFAULT END FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = '" + schema + "' AND TABLE_NAME = '" + table + "'");
+    }
+
+    @Override
+    public Optional<@Untainted String> columnDefaultsQuery() {
+        return Optional.of("SELECT COLUMN_NAME, CASE WHEN COLUMN_DEFAULT IS NULL THEN NULL"
+                + " WHEN @@SESSION.sql_mode LIKE '%NO_BACKSLASH_ESCAPES%' AND LEFT(COLUMN_DEFAULT, 1) = '''' AND RIGHT(COLUMN_DEFAULT, 1) = ''''"
+                + " THEN REPLACE(COLUMN_DEFAULT, CONCAT(CHAR(92 USING utf8mb4), CHAR(92 USING utf8mb4)), CHAR(92 USING utf8mb4))"
+                + " ELSE COLUMN_DEFAULT END FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = ? AND TABLE_NAME = ?");
+    }
+
+    /**
      * Restates the column definition with {@code NOT NULL} using {@code MODIFY COLUMN}; returns an empty list when the column is already {@code NOT NULL}.
      */
     @Override

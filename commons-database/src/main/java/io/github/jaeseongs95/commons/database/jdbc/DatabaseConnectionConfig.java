@@ -78,7 +78,8 @@ public record DatabaseConnectionConfig(String jdbcUrl, String ownerUser, Path ow
         },
         /**
          * The thin driver's Easy Connect Plus form, {@code jdbc:oracle:thin:@[tcp:|tcps:]//host[:port]/service[?name=value&...]} (Oracle Net, "Easy Connect Plus"). A connect
-         * descriptor or a TNS name has no one host that could be judged. The names are not case-sensitive.
+         * descriptor or a TNS name has no one host that could be judged. Easy Connect Plus aliases are matched case-insensitively, whereas driver properties ({@code oracle.net.*},
+         * {@code oracle.jdbc.*}, {@code defaultRowPrefetch}, {@code defaultExecuteBatch}) are case-sensitive.
          */
         ORACLE_EASY_CONNECT {
             @Override
@@ -658,7 +659,7 @@ public record DatabaseConnectionConfig(String jdbcUrl, String ownerUser, Path ow
 
     private static void requireFileUrl(String name, String value) {
         String trimmed = value.strip();
-        if (trimmed.isEmpty()) {
+        if (trimmed.isEmpty() || !value.equals(trimmed)) {
             throw new DatabaseException(DatabaseFailure.INVALID_DATABASE_CONFIG,
                     "The JDBC URL option " + name + " must be a local file: URL.");
         }

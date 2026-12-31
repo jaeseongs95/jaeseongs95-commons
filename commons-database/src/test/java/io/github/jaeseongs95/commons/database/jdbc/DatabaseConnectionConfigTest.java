@@ -433,6 +433,8 @@ class DatabaseConnectionConfigTest {
             "jdbc:oracle:thin:@//127.0.0.1:1521/app?defaultrowprefetch=10",
             "jdbc:oracle:thin:@//127.0.0.1:1521/app?defaultexecutebatch=10",
             "jdbc:postgresql://db.example.com:5432/app?sslmode=verify-full&sslrootcert=%20system%20",
+            "jdbc:mysql://db.example.com:3306/app?sslMode=VERIFY_IDENTITY&trustCertificateKeyStoreUrl=%20file:///etc/ssl/truststore.jks",
+            "jdbc:mysql://db.example.com:3306/app?sslMode=VERIFY_IDENTITY&trustCertificateKeyStoreUrl=file:///etc/ssl/truststore.jks%20",
             "jdbc:mariadb://db.example.com:3306/app?sslMode=verify-full&enabledSslCipherSuites=TLS_RSA_WITH_AES_128_CBC_SHA",
             "jdbc:mariadb://db.example.com:3306/app?sslMode=verify-full&enabledSslCipherSuites=SSL_RSA_WITH_AES_128_GCM_SHA256",
             "jdbc:mariadb://db.example.com:3306/app?sslMode=verify-full&enabledSslCipherSuites=TLS_RSA_WITH_eNULL_SHA256",

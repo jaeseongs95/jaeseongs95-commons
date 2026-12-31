@@ -127,8 +127,10 @@ public interface SqlDialect extends JdbcDialect {
     /**
      * Target SQL type name for {@code CAST(... AS <type>)} when converting to a variable-length
      * character string of non-truncating buffer size {@code length}. Callers must stay within the
-     * target engine's physical limits (for example Oracle 4000 bytes, SQL Server 8000 bytes,
-     * Db2 8168 {@code CODEUNITS32}). ANSI default: {@code VARCHAR(<length>)}.
+     * target engine's physical limits (for example Oracle 4000 bytes, SQL Server
+     * {@code NVARCHAR(<length>)} with {@code length <= 4000}, Db2 8168 {@code CODEUNITS32}). Note
+     * that SQL Server ({@code NVARCHAR(n)}) and H2 measure {@code VARCHAR(n)} cast lengths in
+     * UTF-16 code units rather than Unicode code points. ANSI default: {@code VARCHAR(<length>)}.
      *
      * @param length positive character buffer length
      * @return the target character cast type
