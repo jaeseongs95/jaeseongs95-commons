@@ -98,14 +98,14 @@ public final class AtomicFiles {
         Objects.requireNonNull(properties, "properties");
         Path normalized = requireTargetFile(file, "A folder root is not a file to write: ");
         Path draft = createDraft(normalized);
-        IOException failure = null;
+        Throwable failure = null;
         IOException leftover;
         try {
             try (Writer writer = Files.newBufferedWriter(draft, StandardCharsets.UTF_8)) {
                 properties.store(writer, comment);
             }
             Files.move(draft, normalized, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
-        } catch (IOException failed) {
+        } catch (IOException | RuntimeException | Error failed) {
             failure = failed;
             throw failed;
         } finally {

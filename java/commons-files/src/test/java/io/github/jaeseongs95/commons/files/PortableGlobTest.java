@@ -150,16 +150,27 @@ class PortableGlobTest {
     void belowRejectsNullInvalidPrefixesAndMatchesNestedPaths() {
         assertThrows(NullPointerException.class, () -> PortableGlob.below(null));
         for (String bad : List.of("", ".", "..", "/src", "src/", "src//main", "./src", "src/.", "src/../other",
-                "\\.", "\\.\\.", "\\/src", "src\\/", "src/\\/", "{,src}", "{.,src}", "{..,src}", "a/{.,b}", "a/{,b}")) {
+                "\\.", "\\.\\.", "\\/src", "src\\/", "src/\\/", "{,src}", "{.,src}", "{..,src}", "a/{.,b}", "a/{,b}",
+                "[.]", "[.-.]", "[.][.]", "a/[.][.]", "a/{[.],b}", "a/{[.],b}[.]", "a{,b}", "{a,}", "a{/,b}/c",
+                "{/a,b}", "{a/,b}", "{}", "{a,,b}")) {
             assertThrows(IllegalArgumentException.class, () -> PortableGlob.below(bad), bad);
         }
         assertThrows(PatternSyntaxException.class, () -> PortableGlob.below("\\"));
         assertThrows(PatternSyntaxException.class, () -> PortableGlob.below("a\\"));
+        assertTrue(PortableGlob.below("a{/,b}c").matches("a/c/file.txt"));
+        assertTrue(PortableGlob.below("a/..{.,b}").matches("a/.../file.txt"));
+        assertTrue(PortableGlob.below("src/*").matches("src/main/App.java"));
         PortableGlob below = PortableGlob.below("src");
         assertTrue(below.matches("src/App.java"));
         assertTrue(below.matches("src/a/b/App.java"));
         assertFalse(below.matches("other/App.java"));
         assertFalse(below.equals(null));
+
+        assertTimeoutPreemptively(Duration.ofSeconds(5), () -> {
+            assertTrue(PortableGlob.below("{a,b}".repeat(100)).matches("a".repeat(100) + "/x"));
+            assertTrue(PortableGlob.below("{a,b,c,d,e,f,g,h,i,j}".repeat(20)).matches("a".repeat(20) + "/x"));
+            assertThrows(IllegalArgumentException.class, () -> PortableGlob.below("{a,b}".repeat(50) + "/[.]"));
+        });
     }
 
     @Test
@@ -172,7 +183,27 @@ class PortableGlobTest {
 
         assertTrue(PortableGlob.compile("[\u03C2]", true).matches("\u03C3"));
         assertTrue(PortableGlob.compile("[\u212A]", true).matches("k"));
+        assertTrue(PortableGlob.compile("[K]", true).matches("\u212A"));
+        assertTrue(PortableGlob.compile("[J-L]", true).matches("\u212A"));
+        assertTrue(PortableGlob.compile("[A-Z]", true).matches("\u212A"));
+        assertTrue(PortableGlob.compile("[\u00DF]", true).matches("\u1E9E"));
+        assertTrue(PortableGlob.compile("[\u00DE-\u00E0]", true).matches("\u1E9E"));
+        assertTrue(PortableGlob.compile("[\u03B1-\u03B3]", true).matches("\u03D0"));
+        assertTrue(PortableGlob.compile("[\u00E4-\u00E6]", true).matches("\u212B"));
+        assertTrue(PortableGlob.compile("[\u03C8-\u03CA]", true).matches("\u2126"));
         assertTrue(PortableGlob.compile("[\\0-\\0]".replace("\\0", "\0")).matches("\0"));
+
+        // Monotonicity across Unicode case-folding equivalence classes: [x] matches y implies [x-(x+1)] matches y.
+        int[] samples = {0x004B, 0x006B, 0x212A, 0x00DF, 0x1E9E, 0x03B2, 0x03D0, 0x00E5, 0x212B, 0x03C9, 0x2126, 0x03C2, 0x03C3, 0x017F, 0x00B5, 0x03BC};
+        for (int target : samples) {
+            String targetText = new String(Character.toChars(target));
+            for (int candidate : samples) {
+                if (PortableGlob.compile("[" + new String(Character.toChars(candidate)) + "]", true).matches(targetText)) {
+                    String range = "[" + new String(Character.toChars(candidate)) + "-" + new String(Character.toChars(candidate + 1)) + "]";
+                    assertTrue(PortableGlob.compile(range, true).matches(targetText), range + " must match U+" + Integer.toHexString(target));
+                }
+            }
+        }
     }
 
     @Test

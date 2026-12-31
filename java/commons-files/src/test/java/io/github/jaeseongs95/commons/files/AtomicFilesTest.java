@@ -113,6 +113,115 @@ class AtomicFilesTest {
     }
 
     @Test
+    void replaceWithPropertiesPreservesRuntimeExceptionOverDeleteFailure() {
+        java.nio.file.spi.FileSystemProvider delegate = folder.getFileSystem().provider();
+        java.nio.file.spi.FileSystemProvider failing = new java.nio.file.spi.FileSystemProvider() {
+            private final java.nio.file.spi.FileSystemProvider self = this;
+            private final FileSystem fs = new FileSystem() {
+                @Override public java.nio.file.spi.FileSystemProvider provider() { return self; }
+                @Override public void close() {}
+                @Override public boolean isOpen() { return true; }
+                @Override public boolean isReadOnly() { return false; }
+                @Override public String getSeparator() { return folder.getFileSystem().getSeparator(); }
+                @Override public Iterable<Path> getRootDirectories() { return folder.getFileSystem().getRootDirectories(); }
+                @Override public Iterable<java.nio.file.FileStore> getFileStores() { return folder.getFileSystem().getFileStores(); }
+                @Override public Set<String> supportedFileAttributeViews() { return folder.getFileSystem().supportedFileAttributeViews(); }
+                @Override public Path getPath(String first, String... more) { return wrap(folder.getFileSystem().getPath(first, more)); }
+                @Override public java.nio.file.PathMatcher getPathMatcher(String syntaxAndPattern) { return folder.getFileSystem().getPathMatcher(syntaxAndPattern); }
+                @Override public java.nio.file.attribute.UserPrincipalLookupService getUserPrincipalLookupService() { return folder.getFileSystem().getUserPrincipalLookupService(); }
+                @Override public java.nio.file.WatchService newWatchService() throws IOException { return folder.getFileSystem().newWatchService(); }
+            };
+
+            private Path wrap(Path real) {
+                return (Path) java.lang.reflect.Proxy.newProxyInstance(
+                        Path.class.getClassLoader(),
+                        new Class<?>[] {Path.class},
+                        (_, method, args) -> switch (method.getName()) {
+                            case "getFileSystem" -> fs;
+                            case "toAbsolutePath" -> wrap(real.toAbsolutePath());
+                            case "normalize" -> wrap(real.normalize());
+                            case "getParent" -> { Path p = real.getParent(); yield p == null ? null : wrap(p); }
+                            case "getFileName" -> { Path p = real.getFileName(); yield p == null ? null : wrap(p); }
+                            case "resolve" -> {
+                                Object arg = args != null ? args[0] : null;
+                                yield wrap(arg instanceof Path p ? real.resolve(unwrap(p)) : real.resolve(java.util.Objects.requireNonNull((String) arg)));
+                            }
+                            case "toString" -> real.toString();
+                            case "equals" -> args != null && args.length == 1 && args[0] instanceof Path other && real.equals(unwrap(other));
+                            case "hashCode" -> real.hashCode();
+                            default -> method.invoke(real, args);
+                        });
+            }
+
+            private Path unwrap(Path path) {
+                return java.lang.reflect.Proxy.isProxyClass(path.getClass()) ? folder.getFileSystem().getPath(path.toString()) : path;
+            }
+
+            @Override public String getScheme() { return "atomicfail"; }
+            @Override public FileSystem newFileSystem(java.net.URI uri, java.util.Map<String, ?> env) { return fs; }
+            @Override public FileSystem getFileSystem(java.net.URI uri) { return fs; }
+            @Override public Path getPath(java.net.URI uri) { return wrap(delegate.getPath(uri)); }
+            @Override public java.nio.channels.SeekableByteChannel newByteChannel(Path path, Set<? extends java.nio.file.OpenOption> options, java.nio.file.attribute.FileAttribute<?>... attrs) throws IOException {
+                return delegate.newByteChannel(unwrap(path), options, attrs);
+            }
+            @Override public java.nio.file.DirectoryStream<Path> newDirectoryStream(Path dir, java.nio.file.DirectoryStream.Filter<? super Path> filter) throws IOException {
+                return delegate.newDirectoryStream(unwrap(dir), filter);
+            }
+            @Override public void createDirectory(Path dir, java.nio.file.attribute.FileAttribute<?>... attrs) throws IOException {
+                delegate.createDirectory(unwrap(dir), attrs);
+            }
+            @Override public void delete(Path path) throws IOException {
+                if (path.toString().endsWith(".tmp")) {
+                    throw new IOException("CLEANUP_BOOM");
+                }
+                delegate.delete(unwrap(path));
+            }
+            @Override public void copy(Path source, Path target, java.nio.file.CopyOption... options) throws IOException {
+                delegate.copy(unwrap(source), unwrap(target), options);
+            }
+            @Override public void move(Path source, Path target, java.nio.file.CopyOption... options) throws IOException {
+                delegate.move(unwrap(source), unwrap(target), options);
+            }
+            @Override public boolean isSameFile(Path path, Path path2) throws IOException {
+                return delegate.isSameFile(unwrap(path), unwrap(path2));
+            }
+            @Override public boolean isHidden(Path path) throws IOException {
+                return delegate.isHidden(unwrap(path));
+            }
+            @Override public java.nio.file.FileStore getFileStore(Path path) throws IOException {
+                return delegate.getFileStore(unwrap(path));
+            }
+            @Override public void checkAccess(Path path, java.nio.file.AccessMode... modes) throws IOException {
+                delegate.checkAccess(unwrap(path), modes);
+            }
+            @Override public <V extends java.nio.file.attribute.FileAttributeView> V getFileAttributeView(Path path, Class<V> type, java.nio.file.LinkOption... options) {
+                return delegate.getFileAttributeView(unwrap(path), type, options);
+            }
+            @Override public <A extends java.nio.file.attribute.BasicFileAttributes> A readAttributes(Path path, Class<A> type, java.nio.file.LinkOption... options) throws IOException {
+                return delegate.readAttributes(unwrap(path), type, options);
+            }
+            @Override public java.util.Map<String, Object> readAttributes(Path path, String attributes, java.nio.file.LinkOption... options) throws IOException {
+                return delegate.readAttributes(unwrap(path), attributes, options);
+            }
+            @Override public void setAttribute(Path path, String attribute, Object value, java.nio.file.LinkOption... options) throws IOException {
+                delegate.setAttribute(unwrap(path), attribute, value, options);
+            }
+        };
+        Path target = failing.getFileSystem(java.net.URI.create("atomicfail:///")).getPath(folder.resolve("props.properties").toString());
+        java.util.Properties failingProps = new java.util.Properties() {
+            @Override
+            public void store(java.io.Writer writer, String comments) {
+                throw new IllegalStateException("PRIMARY_STORE_BOOM");
+            }
+        };
+        IllegalStateException thrown = assertThrows(IllegalStateException.class,
+                () -> AtomicFiles.replaceWithProperties(target, failingProps, null));
+        assertEquals("PRIMARY_STORE_BOOM", thrown.getMessage());
+        assertEquals(1, thrown.getSuppressed().length);
+        assertEquals("CLEANUP_BOOM", thrown.getSuppressed()[0].getMessage());
+    }
+
+    @Test
     void createNewGivesTheDraftTheNameWhenNoFileHasIt() throws IOException {
         Path target = folder.resolve("host-id");
         assertTrue(AtomicFiles.createNew(draftWith(target, "mine"), target));
