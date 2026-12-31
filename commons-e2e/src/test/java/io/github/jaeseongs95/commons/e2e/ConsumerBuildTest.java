@@ -104,43 +104,66 @@ class ConsumerBuildTest {
 
     @Test
     @VeridgerCase("CF-TC-E2E-0009")
-    void publishedCommonsTestArtifactsContainNoProductSpecificMarkers() throws IOException {
+    void publishedArtifactsAcrossAllModulesContainNoProductSpecificMarkers() throws IOException {
         Path repoDir = Path.of(java.net.URI.create(Objects.requireNonNull(System.getProperty("commons.e2e.repository"))));
         String version = Objects.requireNonNull(System.getProperty("commons.e2e.version"));
-        Path artifactDir = repoDir.resolve("io/github/jaeseongs95/commons/commons-test/" + version);
-        assertThat(artifactDir).isDirectory();
-        List<Path> jars;
-        try (var stream = Files.list(artifactDir)) {
-            jars = stream
-                    .filter(path -> path.getFileName().toString().endsWith(".jar"))
-                    .sorted()
-                    .toList();
-        }
-        assertThat(jars).hasSizeGreaterThanOrEqualTo(3);
-        for (Path jar : jars) {
-            try (ZipFile zip = new ZipFile(jar.toFile())) {
-                List<String> offending = zip.stream()
-                        .map(ZipEntry::getName)
-                        .filter(name -> name.toLowerCase(java.util.Locale.ROOT).contains("veridger"))
-                        .toList();
-                assertThat(offending).as("no product-specific markers in %s", jar.getFileName()).isEmpty();
+        List<String> modules = List.of(
+                "commons-base", "commons-files", "commons-crypto", "commons-process", "commons-json",
+                "commons-database", "commons-migration", "commons-spring", "commons-server", "commons-test", "commons-gradle");
+        for (String module : modules) {
+            Path artifactDir = repoDir.resolve("io/github/jaeseongs95/commons/" + module + "/" + version);
+            assertThat(artifactDir).as("published module dir for %s", module).isDirectory();
+            try (var stream = Files.list(artifactDir)) {
+                List<String> files = stream.map(Path::getFileName).map(Path::toString).toList();
+                assertThat(files.stream().filter(name -> name.endsWith(".jar")).count())
+                        .as("jar count for %s", module)
+                        .isGreaterThanOrEqualTo(3);
+                assertThat(files.stream().anyMatch(name -> name.endsWith(".pom")))
+                        .as("pom present for %s", module)
+                        .isTrue();
+                assertThat(files.stream().anyMatch(name -> name.endsWith(".module")))
+                        .as("module metadata present for %s", module)
+                        .isTrue();
             }
         }
-        try (var stream = Files.list(artifactDir)) {
-            List<Path> metadataFiles = stream
-                    .filter(path -> {
-                        String name = path.getFileName().toString();
-                        return name.endsWith(".pom") || name.endsWith(".module");
-                    })
-                    .sorted()
-                    .toList();
-            assertThat(metadataFiles).hasSizeGreaterThanOrEqualTo(2);
-            for (Path meta : metadataFiles) {
-                assertThat(Files.readString(meta).toLowerCase(java.util.Locale.ROOT))
-                        .as("no product-specific markers in %s", meta.getFileName())
+        List<Path> allFiles;
+        try (Stream<Path> walk = Files.walk(repoDir)) {
+            allFiles = walk.filter(Files::isRegularFile).sorted().toList();
+        }
+        int scannedJars = 0;
+        int scannedMetadata = 0;
+        for (Path file : allFiles) {
+            String fileName = file.getFileName().toString();
+            if (fileName.endsWith(".jar")) {
+                scannedJars++;
+                try (ZipFile zip = new ZipFile(file.toFile())) {
+                    var entries = zip.entries();
+                    while (entries.hasMoreElements()) {
+                        ZipEntry entry = entries.nextElement();
+                        assertThat(entry.getName().toLowerCase(java.util.Locale.ROOT))
+                                .as("no product-specific marker in entry name %s!%s", fileName, entry.getName())
+                                .doesNotContain("veridger");
+                        if (!entry.isDirectory()) {
+                            try (var in = zip.getInputStream(entry)) {
+                                String body = new String(in.readAllBytes(), StandardCharsets.ISO_8859_1)
+                                        .toLowerCase(java.util.Locale.ROOT);
+                                assertThat(body)
+                                        .as("no product-specific marker in entry body %s!%s", fileName, entry.getName())
+                                        .doesNotContain("veridger");
+                            }
+                        }
+                    }
+                }
+            } else if (fileName.endsWith(".pom") || fileName.endsWith(".module")) {
+                scannedMetadata++;
+                String text = Files.readString(file, StandardCharsets.UTF_8).toLowerCase(java.util.Locale.ROOT);
+                assertThat(text)
+                        .as("no product-specific marker in %s", file)
                         .doesNotContain("veridger");
             }
         }
+        assertThat(scannedJars).isGreaterThanOrEqualTo(modules.size() * 3);
+        assertThat(scannedMetadata).isGreaterThanOrEqualTo(modules.size() * 2);
     }
 
     @Test
