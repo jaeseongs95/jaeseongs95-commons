@@ -268,6 +268,14 @@ public final class BodyGuardFilter extends OncePerRequestFilter {
         }
 
         @Override
+        public void setCharacterEncoding(String encoding) throws UnsupportedEncodingException {
+            if (reader != null) {
+                return;
+            }
+            super.setCharacterEncoding(encoding);
+        }
+
+        @Override
         public BufferedReader getReader() throws IOException {
             if (stream != null) {
                 throw new IllegalStateException("getInputStream() has already been called for this request");

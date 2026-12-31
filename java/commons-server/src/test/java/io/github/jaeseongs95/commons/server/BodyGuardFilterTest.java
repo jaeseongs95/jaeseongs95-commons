@@ -240,6 +240,9 @@ class BodyGuardFilterTest {
         HttpServletRequest bufferedLatin1 = (HttpServletRequest) latin1ChunkedChain.getRequest();
         assertNotNull(bufferedLatin1);
         assertEquals("é", bufferedLatin1.getReader().readLine());
+        // Servlet 6.1: setCharacterEncoding after getReader() is a no-op and must not change the encoding.
+        bufferedLatin1.setCharacterEncoding("US-ASCII");
+        assertEquals("ISO-8859-1", bufferedLatin1.getCharacterEncoding());
 
         // Caller predicate bug (IllegalArgumentException) must propagate rather than being disguised as HTTP 415.
         BodyGuardFilter throwingPredicate = new BodyGuardFilter(LIMIT, Set.of(), _ -> {
