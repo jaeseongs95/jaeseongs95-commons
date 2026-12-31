@@ -16,7 +16,7 @@ import java.util.List;
 
 import org.gradle.testkit.runner.BuildResult;
 import org.gradle.testkit.runner.TaskOutcome;
-import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -36,12 +36,12 @@ class VerifyRequestedPomsBuildTest {
     private static final String METADATA = "gradle/verification-metadata.xml";
 
     @TempDir
-    static Path project;
+    Path project;
 
-    private static GradleFixture build;
+    private GradleFixture build;
 
-    @BeforeAll
-    static void writeTheBuild() throws IOException {
+    @BeforeEach
+    void writeTheBuild() throws IOException {
         build = new GradleFixture(project);
         build.write("settings.gradle.kts", """
                 dependencyResolutionManagement {
@@ -96,7 +96,7 @@ class VerifyRequestedPomsBuildTest {
     }
 
     /** Metadata with lib 2.0 and, when asked, the POM of lib 1.0. */
-    private static void verification(boolean listsThePushedAsidePom) throws IOException {
+    private void verification(boolean listsThePushedAsidePom) throws IOException {
         String components = "<component group=\"fixture.requested\" name=\"lib\" version=\"2.0\">" + artifact("lib-2.0.pom", pom("2.0")) + artifact("lib-2.0.jar", jar("2.0"))
                 + "</component>\n";
         if (listsThePushedAsidePom) {

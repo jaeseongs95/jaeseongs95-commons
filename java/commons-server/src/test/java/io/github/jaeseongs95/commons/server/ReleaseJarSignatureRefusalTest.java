@@ -58,10 +58,10 @@ class ReleaseJarSignatureRefusalTest {
     }
 
     @Test
-    void entriesSignedByDifferentCertificatesAreRefused() throws Exception {
+    void entriesSignedByDifferentCertificatesAreRefused(@TempDir Path work) throws Exception {
         Path first = release.signed("2.1.0");
-        Path second = other.signedAs(renamed(release.unsigned("2.1.0")), "SECOND");
-        Path merged = folder.resolve("merged.jar");
+        Path second = other.signedAs(renamed(release.unsigned("2.1.0"), work), "SECOND");
+        Path merged = work.resolve("merged.jar");
         try (JarFile one = new JarFile(first.toFile()); JarFile two = new JarFile(second.toFile())) {
             Manifest manifest = new Manifest(one.getManifest());
             manifest.getEntries().putAll(two.getManifest().getEntries());
@@ -200,9 +200,9 @@ class ReleaseJarSignatureRefusalTest {
     }
 
     @Test
-    void duplicateZipEntryNamesAreRefused() throws Exception {
+    void duplicateZipEntryNamesAreRefused(@TempDir Path work) throws Exception {
         Path jar = release.signed("2.1.0");
-        Path withTwoDirs = folder.resolve("two-dirs.jar");
+        Path withTwoDirs = work.resolve("two-dirs.jar");
         try (JarFile source = new JarFile(jar.toFile()); JarOutputStream out = new JarOutputStream(Files.newOutputStream(withTwoDirs))) {
             for (JarEntry entry : source.stream().toList()) {
                 copy(source, entry, out);
@@ -231,7 +231,7 @@ class ReleaseJarSignatureRefusalTest {
             }
         }
         assertEquals(2, replaced, "expected local header and central directory occurrences");
-        Path duplicated = folder.resolve("duplicate-entry.jar");
+        Path duplicated = work.resolve("duplicate-entry.jar");
         Files.write(duplicated, raw);
 
         JarSignatureException refusal = assertThrows(JarSignatureException.class,
@@ -241,8 +241,8 @@ class ReleaseJarSignatureRefusalTest {
     }
 
     /** An unsigned jar with the manifest of {@code source} and one entry named {@code b.txt}. */
-    private static Path renamed(Path source) throws IOException {
-        Path jar = folder.resolve("renamed-b.txt.jar");
+    private static Path renamed(Path source, Path work) throws IOException {
+        Path jar = work.resolve("renamed-b.txt.jar");
         try (JarFile file = new JarFile(source.toFile()); JarOutputStream out = new JarOutputStream(Files.newOutputStream(jar), file.getManifest())) {
             out.putNextEntry(new JarEntry("b.txt"));
             out.write("second".getBytes(StandardCharsets.UTF_8));

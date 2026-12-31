@@ -11,7 +11,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.stream.Stream;
 
-import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -34,15 +34,15 @@ import org.veridger.adapter.junit5.VeridgerKind;
 @VeridgerKind("CLI")
 class CoverageMeasurementBuildTest {
     @TempDir
-    static Path project;
+    Path project;
 
     @TempDir
-    static Path ledgerFolder;
+    Path ledgerFolder;
 
-    private static GradleFixture build;
+    private GradleFixture build;
 
-    @BeforeAll
-    static void writeTheBuild() throws IOException {
+    @BeforeEach
+    void writeTheBuild() throws IOException {
         build = new GradleFixture(project);
         build.write("settings.gradle.kts", """
                 plugins {
@@ -88,11 +88,11 @@ class CoverageMeasurementBuildTest {
         }
     }
 
-    private static boolean agentOfB(String... request) throws IOException {
+    private boolean agentOfB(String... request) throws IOException {
         return agentOfB(true, request);
     }
 
-    private static boolean agentOfB(boolean isolated, String... request) throws IOException {
+    private boolean agentOfB(boolean isolated, String... request) throws IOException {
         build.succeeds(Stream.concat(Stream.of(request), Stream.of("--rerun-tasks", "-Dorg.gradle.isolated-projects=" + isolated, "-Pcommons.heap.ledger=true",
                 "-Pcommons.build.heapLimitMiB=4096", "-Pcommons.heap.ledgerDir=" + ledgerFolder)).toArray(String[]::new));
         String arguments = Files.readString(build.resolve("b/build/test-results/test/TEST-PlainTest.xml")).lines().filter(line -> line.contains("jvm arguments")).findFirst().orElseThrow();

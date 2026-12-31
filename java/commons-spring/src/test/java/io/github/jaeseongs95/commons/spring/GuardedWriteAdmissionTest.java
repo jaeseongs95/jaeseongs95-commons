@@ -41,6 +41,8 @@ import org.springframework.aop.support.AopUtils;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
+import org.springframework.boot.test.util.TestPropertyValues;
+import org.springframework.context.annotation.AnnotationConfigApplicationContext;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Import;
@@ -52,10 +54,6 @@ import org.springframework.jdbc.datasource.embedded.EmbeddedDatabase;
 import org.springframework.jdbc.datasource.embedded.EmbeddedDatabaseBuilder;
 import org.springframework.jdbc.datasource.embedded.EmbeddedDatabaseType;
 import org.springframework.stereotype.Service;
-import org.springframework.test.annotation.DirtiesContext;
-import org.springframework.test.context.TestConstructor;
-import org.springframework.test.context.TestPropertySource;
-import org.springframework.test.context.junit.jupiter.SpringJUnitConfig;
 import org.springframework.transaction.annotation.EnableTransactionManagement;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -84,38 +82,38 @@ import org.veridger.adapter.junit5.VeridgerKind;
  *     the turn needs</li>
  * </ul>
  */
-@SpringJUnitConfig(GuardedWriteAdmissionTest.Context.class)
-@TestPropertySource(properties = "test.guarded-writes.permits=1")
-@TestConstructor(autowireMode = TestConstructor.AutowireMode.ALL)
-@DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_EACH_TEST_METHOD) // the turns, the order of the calls and the connections are counted from the start of the context
 @VeridgerKind("UNIT")
 class GuardedWriteAdmissionTest {
     private static final long WAIT_SECONDS = 20;
 
-    private final Writes writes;
-    private final Nested nested;
-    private final CountingDataSource connections;
-    private final DataSourceTransactionManager transactionManager;
-    private final DataSourceTransactionManager settingsTransactionManager;
+    private AnnotationConfigApplicationContext context;
+    private Writes writes;
+    private Nested nested;
+    private CountingDataSource connections;
+    private DataSourceTransactionManager transactionManager;
+    private DataSourceTransactionManager settingsTransactionManager;
     private final ExecutorService threads = Executors.newVirtualThreadPerTaskExecutor();
 
-    GuardedWriteAdmissionTest(Writes writes, Nested nested, CountingDataSource connections, DataSourceTransactionManager transactionManager,
-            @Qualifier("settingsTransactionManager") DataSourceTransactionManager settingsTransactionManager) {
-        this.writes = writes;
-        this.nested = nested;
-        this.connections = connections;
-        this.transactionManager = transactionManager;
-        this.settingsTransactionManager = settingsTransactionManager;
-    }
-
     @BeforeEach
-    void theServiceIsAdvised() {
+    void openContextAndCheckAdvised() {
+        context = new AnnotationConfigApplicationContext();
+        TestPropertyValues.of("test.guarded-writes.permits=1").applyTo(context);
+        context.register(Context.class);
+        context.refresh();
+        writes = context.getBean(Writes.class);
+        nested = context.getBean(Nested.class);
+        connections = context.getBean(CountingDataSource.class);
+        transactionManager = context.getBean("transactionManager", DataSourceTransactionManager.class);
+        settingsTransactionManager = context.getBean("settingsTransactionManager", DataSourceTransactionManager.class);
         assertTrue(AopUtils.isAopProxy(writes));
     }
 
     @AfterEach
     void close() {
         threads.shutdownNow();
+        if (context != null) {
+            context.close();
+        }
     }
 
     /** The connections of the embedded database, counted as they are borrowed and given back. */
@@ -576,6 +574,164 @@ class GuardedWriteAdmissionTest {
             assertEquals("held", holder.get(WAIT_SECONDS, TimeUnit.SECONDS));
             assertEquals("after-wait", blocked.get(WAIT_SECONDS, TimeUnit.SECONDS));
         });
+    }
+
+    @Configuration(proxyBeanMethods = false)
+    @org.springframework.boot.context.properties.EnableConfigurationProperties(BoundPropsTarget.class)
+    static class BindingConfig {
+    }
+
+    @org.springframework.boot.context.properties.ConfigurationProperties(prefix = "app.guarded")
+    record BoundPropsTarget(GuardedWriteProperties write) {
+    }
+
+    @Test
+    void bindsGuardedWritePropertiesViaSpringBoot4BinderAndConfigurationProperties() {
+        var sourceOnlyPermits = new org.springframework.boot.context.properties.source.MapConfigurationPropertySource(
+                Map.of("app.guarded.permits", "3"));
+        GuardedWriteProperties permitsOnly = new org.springframework.boot.context.properties.bind.Binder(sourceOnlyPermits)
+                .bindOrCreate("app.guarded", GuardedWriteProperties.class);
+        assertEquals(3, permitsOnly.permits());
+        assertNull(permitsOnly.transactionManagerBeanName());
+
+        var sourceBoth = new org.springframework.boot.context.properties.source.MapConfigurationPropertySource(
+                Map.of("app.guarded.permits", "4", "app.guarded.transaction-manager-bean-name", " customTx "));
+        GuardedWriteProperties both = new org.springframework.boot.context.properties.bind.Binder(sourceBoth)
+                .bindOrCreate("app.guarded", GuardedWriteProperties.class);
+        assertEquals(4, both.permits());
+        assertEquals("customTx", both.transactionManagerBeanName());
+
+        var invalidSource = new org.springframework.boot.context.properties.source.MapConfigurationPropertySource(
+                Map.of("app.guarded.permits", "0"));
+        assertThrows(org.springframework.boot.context.properties.bind.BindException.class,
+                () -> new org.springframework.boot.context.properties.bind.Binder(invalidSource)
+                        .bindOrCreate("app.guarded", GuardedWriteProperties.class));
+
+        new ApplicationContextRunner()
+                .withUserConfiguration(BindingConfig.class)
+                .withPropertyValues("app.guarded.write.permits=2", "app.guarded.write.transaction-manager-bean-name=primaryCustomTx")
+                .run(ctx -> {
+                    BoundPropsTarget target = ctx.getBean(BoundPropsTarget.class);
+                    assertEquals(2, target.write().permits());
+                    assertEquals("primaryCustomTx", target.write().transactionManagerBeanName());
+                });
+    }
+
+    @Configuration(proxyBeanMethods = false)
+    static class NonTxNamedBeanConfig {
+        @Bean("transactionManager")
+        String notATransactionManager() {
+            return "not-a-tx-manager";
+        }
+    }
+
+    @Configuration(proxyBeanMethods = false)
+    @EnableTransactionManagement(proxyTargetClass = true)
+    @Import({GuardedWriteAdmission.class, GuardedOnly.class, NonTxNamedBeanConfig.class})
+    static class NonTxNamedWithZeroManagersConfig {
+    }
+
+    @Configuration(proxyBeanMethods = false)
+    @EnableTransactionManagement(proxyTargetClass = true)
+    @Import({GuardedWriteAdmission.class, GuardedOnly.class, NonTxNamedBeanConfig.class})
+    static class NonTxNamedWithTwoManagersConfig {
+        @Bean
+        EmbeddedDatabase firstDatabase() {
+            return emptyDatabase();
+        }
+
+        @Bean
+        EmbeddedDatabase secondDatabase() {
+            return emptyDatabase();
+        }
+
+        @Bean
+        DataSourceTransactionManager firstTx(@Qualifier("firstDatabase") EmbeddedDatabase firstDatabase) {
+            return new DataSourceTransactionManager(firstDatabase);
+        }
+
+        @Bean
+        DataSourceTransactionManager secondTx(@Qualifier("secondDatabase") EmbeddedDatabase secondDatabase) {
+            return new DataSourceTransactionManager(secondDatabase);
+        }
+    }
+
+    @Configuration(proxyBeanMethods = false)
+    @EnableTransactionManagement(proxyTargetClass = true)
+    @Import({GuardedWriteAdmission.class, GuardedOnly.class})
+    static class PrimaryAmongCustomNamedManagersConfig {
+        @Bean
+        EmbeddedDatabase firstDatabase() {
+            return emptyDatabase();
+        }
+
+        @Bean
+        EmbeddedDatabase secondDatabase() {
+            return emptyDatabase();
+        }
+
+        @Bean
+        @Primary
+        DataSourceTransactionManager customPrimary(@Qualifier("firstDatabase") EmbeddedDatabase firstDatabase) {
+            DataSourceTransactionManager tx = new DataSourceTransactionManager(firstDatabase);
+            tx.setDefaultTimeout(2);
+            return tx;
+        }
+
+        @Bean
+        DataSourceTransactionManager customSecondary(@Qualifier("secondDatabase") EmbeddedDatabase secondDatabase) {
+            return new DataSourceTransactionManager(secondDatabase);
+        }
+    }
+
+    @Test
+    void detectsAmbiguousManagersInParentContextAndChecksDefaultBeanType() {
+        try (var parent = new org.springframework.context.annotation.AnnotationConfigApplicationContext(ParentTwoManagersConfig.class);
+             var child = new org.springframework.context.annotation.AnnotationConfigApplicationContext()) {
+            child.setParent(parent);
+            child.register(ChildGuardedConfig.class);
+            child.refresh();
+            GuardedOnly service = child.getBean(GuardedOnly.class);
+            assertThrows(org.springframework.beans.factory.NoUniqueBeanDefinitionException.class, service::call);
+        }
+
+        new ApplicationContextRunner().withUserConfiguration(NonTxNamedWithZeroManagersConfig.class).run(ctx ->
+                assertEquals("ran", ctx.getBean(GuardedOnly.class).call()));
+
+        new ApplicationContextRunner().withUserConfiguration(NonTxNamedWithTwoManagersConfig.class).run(ctx ->
+                assertThrows(org.springframework.beans.factory.NoUniqueBeanDefinitionException.class, () -> ctx.getBean(GuardedOnly.class).call()));
+
+        new ApplicationContextRunner().withUserConfiguration(PrimaryAmongCustomNamedManagersConfig.class).run(ctx ->
+                assertEquals("ran", ctx.getBean(GuardedOnly.class).call()));
+    }
+
+    @Configuration(proxyBeanMethods = false)
+    static class ParentTwoManagersConfig {
+        @Bean
+        EmbeddedDatabase parentDbOne() {
+            return emptyDatabase();
+        }
+
+        @Bean
+        EmbeddedDatabase parentDbTwo() {
+            return emptyDatabase();
+        }
+
+        @Bean
+        DataSourceTransactionManager parentTxOne(@Qualifier("parentDbOne") EmbeddedDatabase db) {
+            return new DataSourceTransactionManager(db);
+        }
+
+        @Bean
+        DataSourceTransactionManager parentTxTwo(@Qualifier("parentDbTwo") EmbeddedDatabase db) {
+            return new DataSourceTransactionManager(db);
+        }
+    }
+
+    @Configuration(proxyBeanMethods = false)
+    @EnableTransactionManagement(proxyTargetClass = true)
+    @Import({GuardedWriteAdmission.class, GuardedOnly.class})
+    static class ChildGuardedConfig {
     }
 
     /** Makes the call on a thread of its own and returns once that thread waits for its turn. */

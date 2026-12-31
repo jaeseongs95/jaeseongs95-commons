@@ -11,6 +11,8 @@ import java.time.Instant;
 import java.util.TimeZone;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.parallel.ResourceLock;
+import org.junit.jupiter.api.parallel.Resources;
 
 import ch.qos.logback.classic.spi.ThrowableProxy;
 import ch.qos.logback.classic.spi.ThrowableProxyUtil;
@@ -21,6 +23,7 @@ import org.veridger.adapter.junit5.VeridgerKind;
 @VeridgerKind("UNIT")
 class BaseContractTest {
     @Test
+    @ResourceLock(Resources.TIME_ZONE)
     @VeridgerCase("CF-TC-UNIT-0001")
     void aSecretStaysOutOfTextsAndDigestsAndUtcTimesHaveOneForm() {
         SecretValue secret = SecretValue.of("abc");

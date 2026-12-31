@@ -15,7 +15,7 @@ import java.util.stream.Stream;
 
 import org.gradle.testkit.runner.BuildResult;
 import org.gradle.testkit.runner.TaskOutcome;
-import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -39,12 +39,12 @@ import org.junit.jupiter.params.provider.CsvSource;
  */
 class ConventionPluginsBuildTest {
     @TempDir
-    static Path folder;
+    Path folder;
 
-    private static GradleFixture build;
+    private GradleFixture build;
 
-    @BeforeAll
-    static void writeTheBuild() throws IOException {
+    @BeforeEach
+    void writeTheBuild() throws IOException {
         build = new GradleFixture(folder);
         build.write("settings.gradle.kts", """
                 dependencyResolutionManagement {
@@ -107,7 +107,7 @@ class ConventionPluginsBuildTest {
     }
 
     /** The result files of a task, one for each test class that ran. */
-    private static List<String> results(String task) throws IOException {
+    private List<String> results(String task) throws IOException {
         Path results = build.resolve("database/build/test-results/" + task);
         if (!Files.isDirectory(results)) {
             return List.of();
@@ -117,7 +117,7 @@ class ConventionPluginsBuildTest {
         }
     }
 
-    private static String jvmArguments() throws IOException {
+    private String jvmArguments() throws IOException {
         return Files.readString(build.resolve("database/build/test-results/test/TEST-PlainTest.xml")).lines().filter(line -> line.contains("jvm arguments")).findFirst().orElseThrow();
     }
 

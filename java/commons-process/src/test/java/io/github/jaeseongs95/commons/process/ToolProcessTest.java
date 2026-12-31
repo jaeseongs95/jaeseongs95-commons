@@ -182,10 +182,19 @@ class ToolProcessTest {
     /** The tool sleeps for two minutes, so it cannot end by itself; how far it had come when the time was up does not matter. */
     @Test
     void aToolPastItsDeadlineIsTimedOutAndKilled() throws Exception {
-        List<ProcessHandle> before = ProcessHandle.current().children().toList();
-        ToolProcess.Outcome outcome = run(request(ToolProcess.Stderr.DISCARD, Duration.ofMillis(200), "sleep", temporary.resolve("sleeper.pid").toString()));
+        Path sleeperPid = temporary.resolve("sleeper.pid");
+        ToolProcess.Outcome outcome = run(request(ToolProcess.Stderr.DISCARD, Duration.ofMillis(200), "sleep", sleeperPid.toString()));
         assertEquals(new ToolProcess.TimedOut(), outcome);
-        assertEquals(List.of(), ProcessHandle.current().children().filter(child -> !before.contains(child) && child.isAlive()).toList(), "the tool is gone");
+        if (Files.exists(sleeperPid)) {
+            assertDead(pid(sleeperPid));
+        }
+        String marker = sleeperPid.toString();
+        assertEquals(
+                List.of(),
+                ProcessHandle.current().children()
+                        .filter(child -> child.isAlive() && child.info().commandLine().map(line -> line.contains(marker)).orElse(false))
+                        .toList(),
+                "the tool is gone");
     }
 
     /** The tool has started another process, as a launcher starts a server: the deadline ends both, and the run is told as timed out. */

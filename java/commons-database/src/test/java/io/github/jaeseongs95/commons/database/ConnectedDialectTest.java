@@ -132,7 +132,7 @@ class ConnectedDialectTest {
 
     private static HikariDataSource poolOfOne() {
         HikariDataSource pool = new HikariDataSource();
-        pool.setJdbcUrl("jdbc:h2:mem:connectedDialectConnections");
+        pool.setJdbcUrl("jdbc:h2:mem:connected_dialect_" + java.util.UUID.randomUUID());
         pool.setUsername("sa");
         pool.setMaximumPoolSize(1);
         return pool;

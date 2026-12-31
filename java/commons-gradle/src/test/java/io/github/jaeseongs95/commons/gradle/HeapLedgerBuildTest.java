@@ -17,7 +17,7 @@ import java.util.stream.Stream;
 
 import org.gradle.testkit.runner.BuildResult;
 import org.gradle.testkit.runner.TaskOutcome;
-import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -52,12 +52,12 @@ class HeapLedgerBuildTest {
      * are compiled once and not once a case.
      */
     @TempDir
-    static Path project;
+    Path project;
 
-    private static GradleFixture fixture;
+    private GradleFixture fixture;
 
-    @BeforeAll
-    static void writeTheBuild() throws IOException {
+    @BeforeEach
+    void writeTheBuild() throws IOException {
         fixture = new GradleFixture(project);
         writeBuild();
     }
@@ -139,7 +139,7 @@ class HeapLedgerBuildTest {
      * counted at the larger of two sums (2 x 256 and 256 + 512 MiB), 768 MiB, so a Test task reserves 1024 MiB, and two of them with the daemon (512 + 2048) are over 2048 MiB.
      * Module a has a JavaExec task (hello) and an Exec task (javaVersion), which start a JVM each when a case runs them.
      */
-    private static void writeBuild() throws IOException {
+    private void writeBuild() throws IOException {
         fixture.write("settings.gradle.kts", """
                 plugins {
                     id("io.github.jaeseongs95.commons.heap-ledger-guard")

@@ -84,9 +84,14 @@ public class ToolProcessGapTest {
         ToolProcess.Stdio stdio = ToolProcess.startStdio(javaCommand(ToolProcessProbe.class, "sleep", pidFile.toString()), temporary, System.getenv(), Duration.ofSeconds(10));
         ProcessHandle child = ProcessHandle.of(Long.parseLong(Awaiting.textOf(pidFile, LONG))).orElseThrow();
         try {
+            boolean interruptKept;
             Thread.currentThread().interrupt();
-            stdio.close();
-            assertTrue(Thread.interrupted(), "kill must preserve the caller interrupt flag");
+            try {
+                stdio.close();
+            } finally {
+                interruptKept = Thread.interrupted();
+            }
+            assertTrue(interruptKept, "kill must preserve the caller interrupt flag");
             // The child sleeps longer than this wait: its end within it is the kill's.
             child.onExit().get(30, TimeUnit.SECONDS);
             // On Windows that answer comes a few milliseconds before the system has closed what the child held, its working folder among it. The wait of the Process that started the

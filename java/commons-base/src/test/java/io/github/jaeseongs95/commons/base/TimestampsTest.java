@@ -12,6 +12,8 @@ import java.util.List;
 import java.util.TimeZone;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.parallel.ResourceLock;
+import org.junit.jupiter.api.parallel.Resources;
 
 /**
  * The one conversion between an instant and a {@code TIMESTAMP} value. The cases that decide it: the same instant gives the same fields under every
@@ -34,6 +36,7 @@ class TimestampsTest {
     }
 
     @Test
+    @ResourceLock(Resources.TIME_ZONE)
     void anInstantIsStoredAsItsUtcFieldsAndReadBackUnderEveryJvmZone() {
         for (Instant instant : INSTANTS) {
             LocalDateTime utc = LocalDateTime.ofInstant(instant, java.time.ZoneOffset.UTC);

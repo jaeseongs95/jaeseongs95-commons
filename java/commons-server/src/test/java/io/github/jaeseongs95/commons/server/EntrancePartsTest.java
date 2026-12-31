@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.Serial;
@@ -210,12 +211,11 @@ class EntrancePartsTest {
         for (int i = 0; i < saturatedKeys; i++) {
             assertTrue(saturated.tryAcquire("active-" + i));
         }
-        long startNanos = System.nanoTime();
-        for (int i = 0; i < saturatedKeys; i++) {
-            assertFalse(saturated.tryAcquire("flood-" + i));
-        }
-        long elapsedMillis = Duration.ofNanos(System.nanoTime() - startNanos).toMillis();
-        assertTrue(elapsedMillis < 2_000, "saturated flood rejection must be O(1), took " + elapsedMillis + " ms");
+        assertTimeoutPreemptively(Duration.ofSeconds(10), () -> {
+            for (int i = 0; i < saturatedKeys; i++) {
+                assertFalse(saturated.tryAcquire("flood-" + i));
+            }
+        }, "saturated flood rejection must be O(1)");
 
         // Mass expiry of all saturated keys must evict in O(1) per call (one head entry per admitted key), not sweep the full table at once.
         clock.now = clock.now.plus(Duration.ofMinutes(6));

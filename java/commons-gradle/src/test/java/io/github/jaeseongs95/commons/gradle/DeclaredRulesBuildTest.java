@@ -12,7 +12,7 @@ import java.nio.file.Path;
 
 import org.gradle.testkit.runner.BuildResult;
 import org.gradle.testkit.runner.TaskOutcome;
-import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -32,12 +32,12 @@ import org.junit.jupiter.params.provider.CsvSource;
  */
 class DeclaredRulesBuildTest {
     @TempDir
-    static Path project;
+    Path project;
 
-    private static GradleFixture build;
+    private GradleFixture build;
 
-    @BeforeAll
-    static void writeTheBuild() throws IOException {
+    @BeforeEach
+    void writeTheBuild() throws IOException {
         build = new GradleFixture(project);
         build.write("settings.gradle.kts", """
                 dependencyResolutionManagement {

@@ -197,9 +197,11 @@ class CommonSqlConformanceTest {
 
         CompiledQuery casts = CommonSql.compile(
                 CUSTOM_TARGET,
-                "SELECT CAST(1 AS BIGINT), CAST('x' AS VARCHAR(20)), CAST(:ts AS TIMESTAMP), TIMESTAMP '2026-01-15 10:20:30.123'");
-        assertEquals("SELECT CAST(1 AS INT64_CUSTOM), CAST('x' AS STR_CUSTOM(20)), CAST(? AS DT_CUSTOM), TS_CUSTOM '2026-01-15 10:20:30.123' FROM SYNTH_DUAL", casts.sql());
-        assertEquals(List.of("ts"), casts.bindOrder());
+                "SELECT CAST(1 AS BIGINT), CAST('x' AS VARCHAR(20)), CAST(:ts AS TIMESTAMP), TIMESTAMP '2026-01-15 10:20:30.123', "
+                        + "DATE '2026-05-19', CAST(1 AS SMALLINT), CAST(2 AS INTEGER), CAST(3.5 AS DECIMAL(10, 2)), CAST(:ts AS DATE)");
+        assertEquals("SELECT CAST(1 AS INT64_CUSTOM), CAST('x' AS STR_CUSTOM(20)), CAST(? AS DT_CUSTOM), TS_CUSTOM '2026-01-15 10:20:30.123', "
+                + "DATE '2026-05-19', CAST(1 AS SMALLINT), CAST(2 AS INTEGER), CAST(3.5 AS DECIMAL(10, 2)), CAST(? AS DATE) FROM SYNTH_DUAL", casts.sql());
+        assertEquals(List.of("ts", "ts"), casts.bindOrder());
     }
 
     @Test
@@ -416,7 +418,7 @@ class CommonSqlConformanceTest {
     @Test
     void connectedDialectDelegatesCompileToTargetProduct() {
         JdbcDataSource ds = new JdbcDataSource();
-        ds.setURL("jdbc:h2:mem:commons_sql_connected_compile;DB_CLOSE_DELAY=-1");
+        ds.setURL("jdbc:h2:mem:commons_sql_connected_" + java.util.UUID.randomUUID());
         ds.setUser("sa");
         ds.setPassword("");
 

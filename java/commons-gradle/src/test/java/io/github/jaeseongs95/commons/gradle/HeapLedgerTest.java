@@ -252,12 +252,21 @@ class HeapLedgerTest {
     void anInterruptedCallerIsNotAdmittedAndAReleaseKeepsItsInterrupt() throws Exception {
         HeapLedger ledger = ledger(Duration.ofSeconds(5));
         Thread.currentThread().interrupt();
-        assertThrows(InterruptedException.class, () -> request(ledger, "interrupted", 64).close());
+        try {
+            assertThrows(InterruptedException.class, () -> request(ledger, "interrupted", 64).close());
+        } finally {
+            Thread.interrupted();
+        }
 
         HeapLedger.BuildReservation build = request(ledger, "build", 64);
+        boolean interruptKept;
         Thread.currentThread().interrupt();
-        build.close();
-        assertTrue(Thread.interrupted(), "the caller still learns of its interrupt");
+        try {
+            build.close();
+        } finally {
+            interruptKept = Thread.interrupted();
+        }
+        assertTrue(interruptKept, "the caller still learns of its interrupt");
         build.close(); // a second close finds nothing to release
 
         try (Stream<Path> left = Files.list(folder)) {

@@ -81,7 +81,7 @@ class ColumnTypeOverridesTest {
         assertTrue(ColumnTypeOverrides.EMPTY.isEmpty());
 
         JdbcDataSource ds = new JdbcDataSource();
-        ds.setURL("jdbc:h2:mem:column_type_overrides_connected;DB_CLOSE_DELAY=-1");
+        ds.setURL("jdbc:h2:mem:col_overrides_" + java.util.UUID.randomUUID());
         ds.setUser("sa");
         ds.setPassword("");
         ConnectedDialect connected = new ConnectedDialect(ds, overrides);

@@ -18,6 +18,8 @@ import java.util.TimeZone;
 
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.parallel.ResourceLock;
+import org.junit.jupiter.api.parallel.Resources;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.core.convert.converter.Converter;
@@ -42,6 +44,7 @@ class UtcTimestampColumnsTest {
     }
 
     @ParameterizedTest
+    @ResourceLock(Resources.TIME_ZONE)
     @ValueSource(strings = {"Asia/Seoul", "America/New_York", "UTC"})
     void whatTheDriverReadsIsTheInstantOfTheStoredFieldsInAnyZone(String zone) {
         TimeZone before = TimeZone.getDefault();
@@ -55,6 +58,7 @@ class UtcTimestampColumnsTest {
 
     /** The zone of the JVM that stored a time is not the zone of the JVM that reads it: the moment is the same. */
     @Test
+    @ResourceLock(Resources.TIME_ZONE)
     @VeridgerCase("CF-TC-UNIT-0005")
     void aTimeStoredInOneZoneIsReadAsTheSameMomentInAnother() {
         // A moment that is a local time of neither zone's gap, so the driver's Timestamp of the stored fields is not moved.
@@ -75,6 +79,7 @@ class UtcTimestampColumnsTest {
     }
 
     @Test
+    @ResourceLock(Resources.TIME_ZONE)
     void utcAsTheJvmZoneMakesTheDriverReadATimestampOfTheStoredFieldsSoNoWallTimeFallsInAnotherZonesGap() {
         TimeZone before = TimeZone.getDefault();
         try {

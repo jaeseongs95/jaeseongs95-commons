@@ -7,9 +7,11 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import java.util.Locale;
+import java.util.UUID;
 import java.util.concurrent.atomic.AtomicReference;
 
-import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.parallel.ResourceLock;
 import org.junit.jupiter.api.parallel.Resources;
@@ -18,21 +20,22 @@ import com.zaxxer.hikari.HikariDataSource;
 
 /** Cases: a statement is assembled from its pieces; its parameter names keep ASCII digits in any locale; the row limit is the database's. */
 class SqlStatementTest {
-    private static final HikariDataSource POOL = pool();
+    private HikariDataSource pool;
+    private ConnectedDialect database;
 
-    private final ConnectedDialect database = new ConnectedDialect(POOL);
-
-    private static HikariDataSource pool() {
-        HikariDataSource pool = new HikariDataSource();
-        pool.setJdbcUrl("jdbc:h2:mem:sqlStatementTest");
+    @BeforeEach
+    void openPool() {
+        pool = new HikariDataSource();
+        pool.setPoolName("sql-stmt-" + UUID.randomUUID());
+        pool.setJdbcUrl("jdbc:h2:mem:sql_stmt_" + UUID.randomUUID());
         pool.setUsername("sa");
         pool.setMaximumPoolSize(2);
-        return pool;
+        database = new ConnectedDialect(pool);
     }
 
-    @AfterAll
-    static void closePool() {
-        POOL.close();
+    @AfterEach
+    void closePool() {
+        pool.close();
     }
 
     /** The alternatives of a group are positional; an empty group cannot match any row. */
