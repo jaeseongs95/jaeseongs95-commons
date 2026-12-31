@@ -1,6 +1,6 @@
 # 시험
 
-[English](TESTING.md) · [문서 목록](README.ko.md)
+[**English**](TESTING.md) · [문서 목록](README.ko.md)
 
 모든 명령은 저장소 최상위에서 실행한다. Windows에서는 `./gradlew` 대신 `.\gradlew.bat`을 쓴다.
 
@@ -12,6 +12,16 @@
 
 `build`는 단위 시험을 돌린다. 데이터베이스가 필요한 단위 시험은 내장 H2를 쓴다. `business-db` 태그가 붙은 시험은 빠진다.
 
+### 시험 의존성 자격증명
+
+`./gradlew build` 또는 시험 작업을 실행하면 시험 전용 의존성 `org.veridger:ledger-test-adapter`를 GitHub Packages에서 내려받는다(발행 산출물에는 포함되지 않는다). GitHub Packages는 공개 패키지에도 인증을 요구하므로 빌드 전에 다음 중 하나를 설정한다.
+
+- **GitHub Packages (`read:packages` 권한 classic 토큰)**: 사용자 홈의 `~/.gradle/gradle.properties`에 `githubUser`/`githubToken`(또는 `GitHubPackagesUsername`/`GitHubPackagesPassword`)을 두거나, 환경변수 `GITHUB_ACTOR`/`GITHUB_TOKEN`을 설정한다. 토큰은 저장소에 넣지 않는다.
+- **로컬 Maven 디렉터리**: `org.veridger:ledger-test-adapter`가 들어 있는 디렉터리를 `-PveridgerLocalRepository=<dir>`로 지정한다.
+- **사용자 정의 Maven 저장소**: Gradle `--init-script`로 `org.veridger` 저장소를 등록한다.
+
+위 설정이 없으면 불투명한 Maven Central 404 오류 대신 위 해결 방법을 안내하며 즉시 실패한다.
+
 ## 지원 데이터베이스 버전
 
 | DBMS | 최소 지원 버전 | 시험 서버 (`dev/test-db/compose.yaml`) |
@@ -20,7 +30,7 @@
 | Oracle | 12.2+ (Oracle 12.2 문법 계약; 23ai Free 및 12.2 문법 격리 시험으로 검증) | Oracle Database 23ai Free |
 | MySQL | 8.0+ | MySQL 8.4 LTS |
 | MariaDB | 10.11 LTS+ | MariaDB 11.8 LTS |
-| SQL Server | 2019+ (UTF-8 콜레이션 권장) | SQL Server 2022 |
+| SQL Server | 2019+ (UTF-8 콜레이션 권장; 비-UTF-8 컬럼에서도 `CommonSql`·`DdlSyntax` 문자 연산은 UTF-8 코드 포인트 단위로 정규화) | SQL Server 2022 |
 | IBM Db2 (LUW) | 11.5+ | Db2 12.1 Community |
 | H2 | 2.2+ | H2 2.x (Spring Boot BOM) |
 

@@ -2,7 +2,7 @@
 
 어떤 프로젝트든 가져다 쓸 수 있는 범용 공통 프레임워크 모듈입니다. 현재 Java 모듈은 Spring Boot 4.1 위의 Java 25 라이브러리이며(다른 언어로도 같은 원칙으로 확장 예정), Windows·Linux·macOS에서 같게 동작하고 쓰는 프로젝트를 알지 못합니다.
 
-[English](README.md)
+[**English**](README.md)
 
 ## 모듈
 
@@ -47,7 +47,7 @@ dependencies {
 }
 ```
 
-버전은 정확히 고정합니다. `-SNAPSHOT`이나 범위 버전은 쓰지 않습니다. 이 저장소는 `./gradlew build`로 빌드합니다(JDK 25가 없으면 Gradle이 내려받습니다).
+버전은 정확히 고정합니다. `-SNAPSHOT`이나 범위 버전은 쓰지 않습니다. 이 저장소 소스를 빌드할 때는 `./gradlew build`를 실행합니다(JDK 25가 없으면 Gradle이 내려받습니다). 시험 실행 시 시험 전용 의존성 `org.veridger:ledger-test-adapter`를 GitHub Packages에서 받으므로 `read:packages` 권한 토큰(사용자 홈 `gradle.properties`의 `githubUser`/`githubToken` 또는 `GitHubPackagesUsername`/`GitHubPackagesPassword`, 혹은 `GITHUB_ACTOR`/`GITHUB_TOKEN` 환경변수)을 설정하거나 `-PveridgerLocalRepository=<dir>` 또는 `--init-script`로 저장소를 지정하세요. 자세한 내용은 [docs/TESTING.ko.md](docs/TESTING.ko.md)를 보세요.
 
 ## 지원 데이터베이스
 

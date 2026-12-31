@@ -8,10 +8,11 @@ All notable changes to this repository are documented here. The format follows [
 
 ### Security
 
-- `commons-database`: Hardened `JdbcUrlPassword` to detect additional keystore/token aliases and spaces in URI user info; aligned `DatabaseConnectionConfig` Oracle property validation with exact case-sensitive driver keys, expanded weak cipher checks, and rejected leading/trailing whitespace in certificate paths.
-- `commons-database`: Hardened the closed ANSI SQL compiler against chained unary negation, control characters inside string literals, flat binary expression chains exceeding stack safety, non-portable syntax/semantics across the 7 supported engines, and year `0000` timestamps.
-- `commons-migration`: Replaced `SchemaMetadata` SQL type checking with a strict allowlist, rejected escaped string prefixes, respected MySQL/MariaDB `NO_BACKSLASH_ESCAPES` session mode, and hardened `indexStatements` identifier and expression-index validation.
-- `commons-gradle`: Rejected hostless or user-info TSA URLs in `SignJarTask` and normalized path separator handling for reserved device names in `TestIsolation`.
+- `commons-database`: Tightened JDBC URL secret detection, per-driver option validation, weak cipher screening, and local certificate path checks.
+- `commons-database`: Hardened the closed ANSI SQL compiler's input validation, resource limits, cross-engine portability guards, and timestamp range checks.
+- `commons-migration`: Tightened `SchemaMetadata` SQL type, column default literal, session escaping mode, and index metadata validation.
+- `commons-gradle`: Hardened timestamp authority URL validation in `SignJarTask` and reserved device-name validation for isolated test directories.
+- Users on `0.2.1` or earlier are recommended to upgrade to the next release.
 
 ### Removed
 
@@ -29,7 +30,7 @@ All notable changes to this repository are documented here. The format follows [
 
 - `commons-database`: `Db2Ddl.position` and `Db2Ddl.substring` now emit `CODEUNITS32` string-unit clauses; `SqlServerDdl.emitOctetLength`, `emitSubstring`, and `emitPosition` normalize inputs to UTF-8 code points across `VARCHAR`, `NVARCHAR`, bound parameters, and non-UTF-8 collations; `SqlServerDialect.castVarcharType` emits `NVARCHAR(n)` to prevent multi-byte truncation.
 - `commons-database`: `SqlDialect.validateIsoTimestamp` accepts years `0001`–`9999` and rejects year `0000` (MySQL/MariaDB `DATETIME` minimum year `1000` is documented in Javadoc).
-- `commons-migration`: `SchemaMetadata.indexStatements` now delegates index DDL generation to `DdlSyntax.createIndex` and fails closed on filtered or non-column catalog indexes; `ScriptTranslator` translates plain `CREATE [UNIQUE] INDEX` statements via `DdlSyntax.createIndex`; `HistoryMigrator` wraps script translation `IllegalArgumentException` failures as `MigrationException(MigrationCode.FAILED)` and passes `DdlSyntax` to `SchemaMetadata`.
+- `commons-migration`: `SchemaMetadata` now delegates table-rebuild index DDL generation to `DdlSyntax.createIndex` and fails closed on unsupported catalog index definitions; `ScriptTranslator` translates plain `CREATE [UNIQUE] INDEX` statements via `DdlSyntax.createIndex`; `HistoryMigrator` wraps script translation `IllegalArgumentException` failures as `MigrationException(MigrationCode.FAILED)` and passes `DdlSyntax` to `SchemaMetadata`.
 - Documentation: Published minimum supported versions for all 7 database products and aligned character-unit contracts across English and Korean documentation.
 
 ## [0.2.1] - 2026-12-30

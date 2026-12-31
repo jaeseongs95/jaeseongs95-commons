@@ -2,7 +2,7 @@
 
 General-purpose framework modules that any project can use. Every module is a Java 25 library on Spring Boot 4.1 (future language ecosystems can follow the same contracts), works the same on Windows, Linux and macOS, and knows nothing about the projects that use it.
 
-[한국어](README.ko.md)
+[**한국어**](README.ko.md)
 
 ## Modules
 
@@ -47,7 +47,7 @@ dependencies {
 }
 ```
 
-Pin an exact version; do not use `-SNAPSHOT` or version ranges. Build this repository with `./gradlew build` (JDK 25 is downloaded by Gradle if missing).
+Pin an exact version; do not use `-SNAPSHOT` or version ranges. Build this repository from source with `./gradlew build` (JDK 25 is downloaded by Gradle if missing). Running tests resolves the test-only `org.veridger:ledger-test-adapter` dependency from GitHub Packages, so configure a `read:packages` token (`githubUser`/`githubToken` or `GitHubPackagesUsername`/`GitHubPackagesPassword` in your user `gradle.properties`, or `GITHUB_ACTOR`/`GITHUB_TOKEN` environment variables), pass `-PveridgerLocalRepository=<dir>`, or provide a custom repository via `--init-script`; see [docs/TESTING.md](docs/TESTING.md).
 
 ## Supported databases
 
