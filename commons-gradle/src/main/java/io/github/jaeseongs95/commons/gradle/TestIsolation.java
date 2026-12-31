@@ -135,11 +135,14 @@ final class TestIsolation {
         return new String[] {entry.substring(0, at), entry.substring(at + 1)};
     }
 
-    /** Reserved DOS/Windows device names rejected OS-neutrally in isolated folder segments. */
+    /** Reserved DOS/Windows device names rejected OS-neutrally in isolated folder segments, aligned with {@code FileNames}. */
     private static final Set<String> RESERVED_DEVICE_NAMES = Set.of(
             "CON", "PRN", "AUX", "NUL",
-            "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8", "COM9",
-            "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9");
+            "CONIN$", "CONOUT$",
+            "COM0", "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8", "COM9",
+            "COM¹", "COM²", "COM³",
+            "LPT0", "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9",
+            "LPT¹", "LPT²", "LPT³");
 
     /** Resolves a configured isolated folder strictly beneath {@code taskRoot}, refusing blank, absolute, drive-qualified, reserved device name, or escaping paths. */
     static File resolveIsolatedFolder(String property, File taskRoot, String relative) {
@@ -162,13 +165,9 @@ final class TestIsolation {
             if (segmentName.isEmpty()) {
                 continue;
             }
-            int end = segmentName.length();
-            while (end > 0 && (segmentName.charAt(end - 1) == '.' || segmentName.charAt(end - 1) == ' ')) {
-                end--;
-            }
-            String trimmed = segmentName.substring(0, end);
+            String trimmed = segmentName.stripTrailing();
             int dot = trimmed.indexOf('.');
-            String baseName = dot >= 0 ? trimmed.substring(0, dot) : trimmed;
+            String baseName = dot >= 0 ? trimmed.substring(0, dot).stripTrailing() : trimmed;
             if (RESERVED_DEVICE_NAMES.contains(baseName.toUpperCase(Locale.ROOT))) {
                 throw new GradleException(property + " folder contains a reserved device name: '" + relative + "'");
             }

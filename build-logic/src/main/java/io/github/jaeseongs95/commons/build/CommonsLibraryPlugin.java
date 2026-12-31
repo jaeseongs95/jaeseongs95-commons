@@ -3,12 +3,16 @@
 
 package io.github.jaeseongs95.commons.build;
 
+import java.net.URI;
+import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeSet;
 
 import org.gradle.api.Action;
 import org.gradle.api.GradleException;
+import org.gradle.api.artifacts.ArtifactRepositoryContainer;
+import org.gradle.api.artifacts.repositories.MavenArtifactRepository;
 import org.gradle.api.file.RegularFile;
 import org.gradle.testing.jacoco.plugins.JacocoTaskExtension;
 import org.gradle.api.Plugin;
@@ -135,6 +139,40 @@ public final class CommonsLibraryPlugin implements Plugin<Project> {
                 repository.content(content -> content.includeGroup("org.veridger"));
             });
         }
+        String veridgerLocalRepo = providers.gradleProperty("veridgerLocalRepository").getOrNull();
+        if (veridgerLocalRepo != null && !veridgerLocalRepo.isBlank()) {
+            Path localRepoDir = project.getRootDir().toPath().resolve(veridgerLocalRepo).normalize();
+            URI localRepoUri = localRepoDir.toUri();
+            project.getRepositories().maven(repository -> {
+                repository.setName("VeridgerLocal");
+                repository.setUrl(localRepoUri);
+                repository.content(content -> content.includeGroup("org.veridger"));
+            });
+        }
+        project.afterEvaluate(evaluated -> {
+            boolean hasVeridgerRepo = evaluated.getRepositories().stream().anyMatch(repo -> {
+                if (repo instanceof MavenArtifactRepository maven) {
+                    return !ArtifactRepositoryContainer.DEFAULT_MAVEN_CENTRAL_REPO_NAME.equals(maven.getName())
+                            || !maven.getUrl().toString().startsWith("https://repo.maven.apache.org/maven2");
+                }
+                return false;
+            });
+            if (!hasVeridgerRepo) {
+                for (String configName : List.of(
+                        JavaPlugin.TEST_COMPILE_CLASSPATH_CONFIGURATION_NAME,
+                        JavaPlugin.TEST_RUNTIME_CLASSPATH_CONFIGURATION_NAME)) {
+                    evaluated.getConfigurations().named(configName).configure(config ->
+                            config.getIncoming().beforeResolve(_ -> {
+                                throw new GradleException(
+                                        "Cannot resolve test dependency org.veridger:ledger-test-adapter without repository access. "
+                                                + "Configure GitHub Packages credentials with read:packages "
+                                                + "(Gradle properties githubUser/githubToken or GitHubPackagesUsername/GitHubPackagesPassword, "
+                                                + "or env vars GITHUB_ACTOR/GITHUB_TOKEN), pass -PveridgerLocalRepository=<dir>, "
+                                                + "or provide a custom Maven repository via --init-script. See docs/TESTING.md for details.");
+                            }));
+                }
+            }
+        });
         project.getPluginManager().apply(JavaLibraryPlugin.class);
         project.getPluginManager().apply(MavenPublishPlugin.class);
         java(project);

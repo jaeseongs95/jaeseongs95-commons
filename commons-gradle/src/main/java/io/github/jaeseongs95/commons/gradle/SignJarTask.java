@@ -168,13 +168,13 @@ public abstract class SignJarTask extends DefaultTask {
             try {
                 tsaUri = URI.create(timestampAuthority);
             } catch (IllegalArgumentException invalid) {
-                throw new GradleException(settings.name("sign.tsa") + " must be a valid https or http URL, not '" + timestampAuthority + "'", invalid);
+                throw new GradleException(settings.name("sign.tsa") + " must be a valid https or http URL without user info.", invalid);
             }
             String scheme = tsaUri.getScheme();
             String host = tsaUri.getHost();
             if ((!"https".equalsIgnoreCase(scheme) && !"http".equalsIgnoreCase(scheme))
                     || host == null || host.isBlank() || tsaUri.getRawUserInfo() != null) {
-                throw new GradleException(settings.name("sign.tsa") + " must be an https or http URL with a host, not '" + timestampAuthority + "'");
+                throw new GradleException(settings.name("sign.tsa") + " must be an https or http URL with a host and no user info.");
             }
         }
         Path keystorePath = Path.of(keystore).toAbsolutePath().normalize();

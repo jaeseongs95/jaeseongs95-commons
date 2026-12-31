@@ -27,6 +27,39 @@ repositories {
             content { includeGroup("org.veridger") }
         }
     }
+    val veridgerLocalRepo = providers.gradleProperty("veridgerLocalRepository").orNull
+    if (!veridgerLocalRepo.isNullOrBlank()) {
+        val localRepoDir = rootDir.toPath().resolve(veridgerLocalRepo).normalize()
+        maven {
+            name = "VeridgerLocal"
+            url = localRepoDir.toUri()
+            content { includeGroup("org.veridger") }
+        }
+    }
+}
+
+afterEvaluate {
+    val hasVeridgerRepo = repositories.any { repo ->
+        repo is org.gradle.api.artifacts.repositories.MavenArtifactRepository && (
+            repo.name != org.gradle.api.artifacts.ArtifactRepositoryContainer.DEFAULT_MAVEN_CENTRAL_REPO_NAME ||
+                !repo.url.toString().startsWith("https://repo.maven.apache.org/maven2")
+            )
+    }
+    if (!hasVeridgerRepo) {
+        listOf("testCompileClasspath", "testRuntimeClasspath").forEach { configName ->
+            configurations.named(configName).configure {
+                incoming.beforeResolve {
+                    throw org.gradle.api.GradleException(
+                        "Cannot resolve test dependency org.veridger:ledger-test-adapter without repository access. " +
+                            "Configure GitHub Packages credentials with read:packages " +
+                            "(Gradle properties githubUser/githubToken or GitHubPackagesUsername/GitHubPackagesPassword, " +
+                            "or env vars GITHUB_ACTOR/GITHUB_TOKEN), pass -PveridgerLocalRepository=<dir>, " +
+                            "or provide a custom Maven repository via --init-script. See docs/TESTING.md for details.",
+                    )
+                }
+            }
+        }
+    }
 }
 
 java {

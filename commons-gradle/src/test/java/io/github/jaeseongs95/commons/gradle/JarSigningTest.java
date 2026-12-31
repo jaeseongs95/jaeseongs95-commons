@@ -430,6 +430,7 @@ class JarSigningTest {
         signEnv.put("LANG", "en_US.UTF-8");
         signEnv.put("LC_ALL", "C.UTF-8");
         signEnv.put("commons_jarsigner_storepass", "STALE_LOWER");
+        signEnv.put("commons_jarsigner_keypass", "STALE_LOWER_KEY");
         signEnv.put("COMMONS_JARSIGNER_KEYPASS", "STALE_UPPER");
         ExecOperations signOps = recordingExecOperations(signCommand, signEnv);
         SignJarTask recordingSign = project.getTasks().register("recordingSign", RecordingSignJarTask.class, signOps).get();
@@ -441,7 +442,7 @@ class JarSigningTest {
         recordingSign.getKeyPassword().set(PASSWORD);
         recordingSign.getStoreType().set("PKCS12");
         recordingSign.getTimestampAuthority().set("");
-        assertThrows(Exception.class, recordingSign::sign); // fake exec writes no signed jar for sha256 step
+        assertThrows(GradleException.class, recordingSign::sign); // fake exec writes no signed jar for sha256 step
 
         assertTrue(signCommand.contains("-J-Duser.language=en"), signCommand.toString());
         assertTrue(signCommand.contains("-J-Duser.country=US"), signCommand.toString());
@@ -452,9 +453,15 @@ class JarSigningTest {
         assertFalse(containsKeyIgnoreCase(signEnv, "JDK_JAVA_OPTIONS"), signEnv.keySet().toString());
         assertEquals("en_US.UTF-8", signEnv.get("LANG"));
         assertEquals("C.UTF-8", signEnv.get("LC_ALL"));
-        assertFalse(signEnv.containsKey("commons_jarsigner_storepass"), "duplicate lowercase password env must be removed");
+        assertFalse(signEnv.containsKey("commons_jarsigner_storepass"), "duplicate lowercase storepass env must be removed");
+        assertFalse(signEnv.containsKey("commons_jarsigner_keypass"), "duplicate lowercase keypass env must be removed");
         assertEquals(PASSWORD, signEnv.get("COMMONS_JARSIGNER_STOREPASS"));
         assertEquals(PASSWORD, signEnv.get("COMMONS_JARSIGNER_KEYPASS"));
+
+        SignJarTask badTsaTask = signTask("signBadTsa", folder.resolve("test.p12").toString());
+        badTsaTask.getTimestampAuthority().set("https://user:s3cr3t-tsa@tsa.example.com");
+        GradleException tsaFailure = assertThrows(GradleException.class, badTsaTask::sign);
+        assertFalse(tsaFailure.getMessage().contains("s3cr3t-tsa"), tsaFailure.getMessage());
 
         List<String> verifyCommand = new ArrayList<>();
         Map<String, Object> verifyEnv = new LinkedHashMap<>();
