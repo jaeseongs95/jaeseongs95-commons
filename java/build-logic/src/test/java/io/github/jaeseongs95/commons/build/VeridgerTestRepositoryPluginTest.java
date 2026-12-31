@@ -10,7 +10,10 @@ import java.io.IOException;
 import java.net.URI;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
+import java.util.Map;
 
 import org.gradle.api.Project;
 import org.gradle.api.artifacts.repositories.MavenArtifactRepository;
@@ -137,14 +140,40 @@ class VeridgerTestRepositoryPluginTest {
 
         BuildResult withLocalProp = runner(dir, "checkRepo", "-PveridgerLocalRepository=" + repoDir).build();
         assertTrue(withLocalProp.getOutput().contains("BUILD SUCCESSFUL"));
+
+        Map<String, String> withCreds = cleanEnvironment();
+        withCreds.put("GITHUB_ACTOR", "test-user");
+        withCreds.put("GITHUB_TOKEN", "test-token");
+        BuildResult withEnvCreds = runner(dir, withCreds, "checkRepo").build();
+        assertTrue(withEnvCreds.getOutput().contains("BUILD SUCCESSFUL"));
     }
 
     private static GradleRunner runner(Path dir, String... args) {
+        return runner(dir, cleanEnvironment(), args);
+    }
+
+    private static GradleRunner runner(Path dir, Map<String, String> env, String... args) {
         return GradleRunner.create()
                 .withProjectDir(dir.toFile())
                 .withPluginClasspath()
+                .withEnvironment(env)
                 .withArguments(List.of(args))
                 .forwardOutput();
+    }
+
+    private static Map<String, String> cleanEnvironment() {
+        Map<String, String> env = new LinkedHashMap<>();
+        for (Map.Entry<String, String> entry : System.getenv().entrySet()) {
+            String key = entry.getKey().toUpperCase(Locale.ROOT);
+            if ("GITHUB_ACTOR".equals(key)
+                    || "GITHUB_TOKEN".equals(key)
+                    || "GRADLE_USER_HOME".equals(key)
+                    || key.startsWith("ORG_GRADLE_PROJECT_")) {
+                continue;
+            }
+            env.put(entry.getKey(), entry.getValue());
+        }
+        return env;
     }
 
     private static void writeConsumerProject(Path dir, String drmBlock, boolean addProjectCentral) throws IOException {
