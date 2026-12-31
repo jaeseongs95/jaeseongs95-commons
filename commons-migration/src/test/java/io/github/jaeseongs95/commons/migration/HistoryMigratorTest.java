@@ -508,6 +508,20 @@ class HistoryMigratorTest {
                 init.execute("CREATE SCHEMA IF NOT EXISTS app");
             }
             Connection mariaView = (Connection) Proxy.newProxyInstance(Connection.class.getClassLoader(), new Class<?>[] {Connection.class}, (_, method, args) -> {
+                if ("createStatement".equals(method.getName()) && (args == null || args.length == 0)) {
+                    Statement realStmt = real.createStatement();
+                    return Proxy.newProxyInstance(Statement.class.getClassLoader(), new Class<?>[] {Statement.class}, (_, stmtMethod, stmtArgs) -> {
+                        if ("executeQuery".equals(stmtMethod.getName())
+                                && stmtArgs != null && stmtArgs.length == 1
+                                && "SELECT @@SESSION.sql_mode".equals(stmtArgs[0])) {
+                            ResultSet modeRows = mock(ResultSet.class);
+                            when(modeRows.next()).thenReturn(true, false);
+                            when(modeRows.getString(1)).thenReturn("");
+                            return modeRows;
+                        }
+                        return invoke(realStmt, stmtMethod, stmtArgs);
+                    });
+                }
                 if ("getMetaData".equals(method.getName())) {
                     DatabaseMetaData realMeta = real.getMetaData();
                     return Proxy.newProxyInstance(DatabaseMetaData.class.getClassLoader(), new Class<?>[] {DatabaseMetaData.class}, (_, asked, params) -> {

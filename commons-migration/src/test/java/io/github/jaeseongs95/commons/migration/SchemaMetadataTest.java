@@ -348,7 +348,9 @@ class SchemaMetadataTest {
             "0::INT PRIMARY KEY",
             "0::DEFAULT pg_read_file('/etc/passwd')",
             "X'GG'",
-            "B'102'"})
+            "X'12''34'",
+            "B'102'",
+            "B'01''10'"})
     void unsafeDefaultExpressionsAreRejectedByAllowlist(String unsafeDefault) throws SQLException {
         try (Connection mockConn = mock(Connection.class)) {
             DatabaseMetaData meta = mock(DatabaseMetaData.class);
@@ -410,7 +412,9 @@ class SchemaMetadataTest {
             "bigint identity",
             "int identity",
             "VARCHAR () FOR BIT DATA",
-            "CHAR () FOR BIT DATA"})
+            "CHAR () FOR BIT DATA",
+            "BINARY LARGE OBJECT",
+            "LONG VARCHAR"})
     void legitimateDatabaseTypeNamesAcrossAllProductsAreAccepted(String typeName) throws SQLException {
         try (Connection mockConn = mock(Connection.class)) {
             DatabaseMetaData meta = mock(DatabaseMetaData.class);
@@ -443,7 +447,12 @@ class SchemaMetadataTest {
             "VARCHAR()",
             "INT UNSIGNED REFERENCES secret(id)",
             "ENUM('a',)",
-            "ENUM(123)"})
+            "ENUM(123)",
+            "INT\n",
+            "VARCHAR(10)\r",
+            "INT\tUNSIGNED",
+            "INT\u000B",
+            "INT\f"})
     void unsafeDatabaseTypeNamesAreRejected(String badTypeName) throws SQLException {
         try (Connection mockConn = mock(Connection.class)) {
             DatabaseMetaData meta = mock(DatabaseMetaData.class);
@@ -735,6 +744,192 @@ class SchemaMetadataTest {
             assertEquals("VARCHAR(20) DEFAULT 'C:\\'", migCols.getFirst().column().definition());
             verify(meta).getColumns(org.mockito.ArgumentMatchers.eq("app"), org.mockito.ArgumentMatchers.isNull(),
                     org.mockito.ArgumentMatchers.eq("mig_nbe"), org.mockito.ArgumentMatchers.eq("%"));
+        }
+    }
+
+    @Test
+    void isNoBackslashEscapesSessionPropagatesSqlExceptionInsteadOfFailingOpen() throws SQLException {
+        try (Connection mysqlConn = mock(Connection.class)) {
+            DatabaseMetaData meta = mock(DatabaseMetaData.class);
+            Statement stmt = mock(Statement.class);
+            when(mysqlConn.getMetaData()).thenReturn(meta);
+            when(meta.getDatabaseProductName()).thenReturn("MySQL");
+            when(meta.supportsSchemasInTableDefinitions()).thenReturn(false);
+            when(meta.getSearchStringEscape()).thenReturn("\\");
+            when(mysqlConn.createStatement()).thenReturn(stmt);
+            when(stmt.executeQuery("SELECT @@SESSION.sql_mode")).thenThrow(new SQLException("sql_mode query failed"));
+
+            assertThrows(SQLException.class, () -> new SchemaMetadata(mysqlConn, "app"));
+        }
+    }
+
+    @Test
+    void mysqlRejectsBackslashEscapesInsideHexAndBitDefaults() throws SQLException {
+        try (Connection mysqlConn = mock(Connection.class)) {
+            DatabaseMetaData meta = mock(DatabaseMetaData.class);
+            when(mysqlConn.getMetaData()).thenReturn(meta);
+            when(meta.getDatabaseProductName()).thenReturn("MySQL");
+            when(meta.supportsSchemasInTableDefinitions()).thenReturn(false);
+            when(meta.getSearchStringEscape()).thenReturn("\\");
+            SchemaMetadata schema = new SchemaMetadata(mysqlConn, "app");
+
+            for (String badLiteral : List.of("X'12\\'34'", "B'01\\\\'", "X'12''34'", "B'01''10'")) {
+                when(meta.getColumns(any(), any(), anyString(), anyString()))
+                        .thenAnswer(_ -> singleColumnResultSet("raw_col", Types.VARCHAR, "VARCHAR", 16, badLiteral));
+                assertThrows(IllegalArgumentException.class,
+                        () -> schema.tableColumnsOf("t", DatabaseProduct.MYSQL.columnTypes(), null),
+                        badLiteral);
+            }
+        }
+    }
+
+    @Test
+    void rejectsInvalidEnumLiteralWithoutEchoingOriginalValueAndFormatsDecimalModifier() throws SQLException {
+        try (Connection mockConn = mock(Connection.class)) {
+            DatabaseMetaData meta = mock(DatabaseMetaData.class);
+            when(mockConn.getMetaData()).thenReturn(meta);
+            when(meta.supportsSchemasInTableDefinitions()).thenReturn(true);
+            when(meta.getSearchStringEscape()).thenReturn("\\");
+            when(mockConn.getCatalog()).thenReturn("db");
+            SchemaMetadata schema = new SchemaMetadata(mockConn, "app");
+
+            when(meta.getColumns(any(), any(), anyString(), anyString()))
+                    .thenAnswer(_ -> singleColumnResultSet("e", Types.OTHER, "ENUM('secret_val\\')", 0, null));
+            IllegalArgumentException badEscape = assertThrows(IllegalArgumentException.class,
+                    () -> schema.tableColumnsOf("t", DatabaseProduct.MYSQL.columnTypes(), null));
+            assertFalse(badEscape.getMessage().contains("secret_val"), badEscape.getMessage());
+
+            when(meta.getColumns(any(), any(), anyString(), anyString()))
+                    .thenAnswer(_ -> singleColumnResultSet("e", Types.OTHER, "ENUM('unterminated_secret)", 0, null));
+            IllegalArgumentException unterminated = assertThrows(IllegalArgumentException.class,
+                    () -> schema.tableColumnsOf("t", DatabaseProduct.MYSQL.columnTypes(), null));
+            assertFalse(unterminated.getMessage().contains("unterminated_secret"), unterminated.getMessage());
+
+            ResultSet decimalCols = singleColumnResultSet("amt", Types.DECIMAL, "DECIMAL UNSIGNED", 10, null);
+            when(decimalCols.getInt("DECIMAL_DIGITS")).thenReturn(2);
+            when(meta.getColumns(any(), any(), anyString(), anyString())).thenReturn(decimalCols);
+            assertEquals("DECIMAL(10, 2) UNSIGNED",
+                    schema.tableColumnsOf("t", DatabaseProduct.MYSQL.columnTypes(), null).getFirst().column().type());
+        }
+    }
+
+    @Test
+    void forCurrentSchemaChecksNullAndFallsBackToUserNameWhenSchemaIsNull() throws SQLException {
+        assertThrows(NullPointerException.class, () -> SchemaMetadata.forCurrentSchema(nullValue()));
+        assertThrows(NullPointerException.class, () -> SchemaMetadata.forCurrentSchema(nullValue(), DatabaseProduct.H2.ddl()));
+
+        try (Connection mockConn = mock(Connection.class)) {
+            DatabaseMetaData meta = mock(DatabaseMetaData.class);
+            when(mockConn.getMetaData()).thenReturn(meta);
+            when(meta.supportsSchemasInTableDefinitions()).thenReturn(true);
+            when(meta.storesUpperCaseIdentifiers()).thenReturn(true);
+            when(mockConn.getSchema()).thenReturn(null);
+            when(meta.getUserName()).thenReturn("app_user");
+
+            SchemaMetadata resolved = SchemaMetadata.forCurrentSchema(mockConn);
+            assertEquals("APP_USER", resolved.resolvedSchema());
+        }
+    }
+
+    @Test
+    void indexStatementsRejectInvalidSequencesOrdinalsSortDirectionsAndUniquenessConflicts() throws SQLException {
+        try (Connection mockConn = mock(Connection.class)) {
+            DatabaseMetaData meta = mock(DatabaseMetaData.class);
+            when(mockConn.getMetaData()).thenReturn(meta);
+            when(meta.supportsSchemasInTableDefinitions()).thenReturn(true);
+            when(meta.getSearchStringEscape()).thenReturn("\\");
+            when(mockConn.getCatalog()).thenReturn("db");
+            SchemaMetadata schema = new SchemaMetadata(mockConn, "app", DatabaseProduct.H2.ddl());
+
+            // Invalid KEY_SEQ values: <= 0, duplicate, non-contiguous gap.
+            for (short[] seqs : List.of(new short[] {0}, new short[] {-1}, new short[] {1, 1}, new short[] {1, 3})) {
+                when(meta.getPrimaryKeys(any(), any(), anyString())).thenAnswer(_ -> {
+                    ResultSet pks = mock(ResultSet.class);
+                    if (seqs.length == 1) {
+                        when(pks.next()).thenReturn(true, false);
+                        when(pks.getString("COLUMN_NAME")).thenReturn("id");
+                        when(pks.getShort("KEY_SEQ")).thenReturn(seqs[0]);
+                    } else {
+                        when(pks.next()).thenReturn(true, true, false);
+                        when(pks.getString("COLUMN_NAME")).thenReturn("id", "id2");
+                        when(pks.getShort("KEY_SEQ")).thenReturn(seqs[0], seqs[1]);
+                    }
+                    when(pks.getString("PK_NAME")).thenReturn("pk_t");
+                    return pks;
+                });
+                when(meta.getIndexInfo(any(), any(), anyString(), anyBoolean(), anyBoolean())).thenAnswer(_ -> {
+                    ResultSet idx = mock(ResultSet.class);
+                    when(idx.next()).thenReturn(false);
+                    return idx;
+                });
+                assertThrows(IllegalArgumentException.class,
+                        () -> schema.indexStatements("t", "app", DatabaseProduct.H2.ddl(), List.of()));
+            }
+
+            // Empty PKs for index checks.
+            when(meta.getPrimaryKeys(any(), any(), anyString())).thenAnswer(_ -> {
+                ResultSet pks = mock(ResultSet.class);
+                when(pks.next()).thenReturn(false);
+                return pks;
+            });
+
+            // Invalid ORDINAL_POSITION values: <= 0, duplicate, gap.
+            for (short[] ords : List.of(new short[] {0}, new short[] {-1}, new short[] {1, 1}, new short[] {1, 3})) {
+                when(meta.getIndexInfo(any(), any(), anyString(), anyBoolean(), anyBoolean())).thenAnswer(_ -> {
+                    ResultSet idx = mock(ResultSet.class);
+                    if (ords.length == 1) {
+                        when(idx.next()).thenReturn(true, false);
+                        when(idx.getString("COLUMN_NAME")).thenReturn("a");
+                        when(idx.getShort("ORDINAL_POSITION")).thenReturn(ords[0]);
+                    } else {
+                        when(idx.next()).thenReturn(true, true, false);
+                        when(idx.getString("COLUMN_NAME")).thenReturn("a", "b");
+                        when(idx.getShort("ORDINAL_POSITION")).thenReturn(ords[0], ords[1]);
+                    }
+                    when(idx.getShort("TYPE")).thenReturn(DatabaseMetaData.tableIndexOther);
+                    when(idx.getString("INDEX_NAME")).thenReturn("ix_bad");
+                    when(idx.getBoolean("NON_UNIQUE")).thenReturn(true);
+                    when(idx.getString("ASC_OR_DESC")).thenReturn("A");
+                    when(idx.getString("FILTER_CONDITION")).thenReturn(null);
+                    return idx;
+                });
+                assertThrows(IllegalArgumentException.class,
+                        () -> schema.indexStatements("t", "app", DatabaseProduct.H2.ddl(), List.of()));
+            }
+
+            // Unsupported ASC_OR_DESC values ("I" for Db2 INCLUDE, "X").
+            for (String dir : List.of("I", "X")) {
+                when(meta.getIndexInfo(any(), any(), anyString(), anyBoolean(), anyBoolean())).thenAnswer(_ -> {
+                    ResultSet idx = mock(ResultSet.class);
+                    when(idx.next()).thenReturn(true, false);
+                    when(idx.getShort("TYPE")).thenReturn(DatabaseMetaData.tableIndexOther);
+                    when(idx.getString("INDEX_NAME")).thenReturn("ix_dir");
+                    when(idx.getBoolean("NON_UNIQUE")).thenReturn(true);
+                    when(idx.getShort("ORDINAL_POSITION")).thenReturn((short) 1);
+                    when(idx.getString("COLUMN_NAME")).thenReturn("a");
+                    when(idx.getString("ASC_OR_DESC")).thenReturn(dir);
+                    when(idx.getString("FILTER_CONDITION")).thenReturn(null);
+                    return idx;
+                });
+                assertThrows(IllegalArgumentException.class,
+                        () -> schema.indexStatements("t", "app", DatabaseProduct.DB2.ddl(), List.of()), dir);
+            }
+
+            // Conflicting NON_UNIQUE flags on the same index.
+            when(meta.getIndexInfo(any(), any(), anyString(), anyBoolean(), anyBoolean())).thenAnswer(_ -> {
+                ResultSet idx = mock(ResultSet.class);
+                when(idx.next()).thenReturn(true, true, false);
+                when(idx.getShort("TYPE")).thenReturn(DatabaseMetaData.tableIndexOther);
+                when(idx.getString("INDEX_NAME")).thenReturn("ix_conflict", "ix_conflict");
+                when(idx.getBoolean("NON_UNIQUE")).thenReturn(true, false);
+                when(idx.getShort("ORDINAL_POSITION")).thenReturn((short) 1, (short) 2);
+                when(idx.getString("COLUMN_NAME")).thenReturn("a", "b");
+                when(idx.getString("ASC_OR_DESC")).thenReturn("A", "A");
+                when(idx.getString("FILTER_CONDITION")).thenReturn(null);
+                return idx;
+            });
+            assertThrows(IllegalArgumentException.class,
+                    () -> schema.indexStatements("t", "app", DatabaseProduct.H2.ddl(), List.of()));
         }
     }
 }

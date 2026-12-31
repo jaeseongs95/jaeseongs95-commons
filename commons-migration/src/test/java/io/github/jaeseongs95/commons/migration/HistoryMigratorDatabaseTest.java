@@ -326,7 +326,7 @@ class HistoryMigratorDatabaseTest {
 
     @Test
     void mysqlNoBackslashEscapesPreservesLiteralBackslashDefaultDuringSetNotNull() throws SQLException {
-        if (TestDatabase.product() != DatabaseProduct.MYSQL) {
+        if (TestDatabase.product() != DatabaseProduct.MYSQL && TestDatabase.product() != DatabaseProduct.MARIADB) {
             return;
         }
         MigrationTarget target = target("mig_nbe_history");
