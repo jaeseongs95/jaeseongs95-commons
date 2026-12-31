@@ -42,12 +42,12 @@ public final class PathText {
         RELATIVE
     }
 
-    private static final Pattern URI = Pattern.compile("^([a-z][a-z0-9+.-]*://)(.*)$", Pattern.CASE_INSENSITIVE);
+    private static final Pattern URI = Pattern.compile("^([a-z][a-z0-9+.-]*://)(.*)$", Pattern.CASE_INSENSITIVE | Pattern.DOTALL);
     private static final Pattern DRIVE_START = Pattern.compile("^[a-z]:", Pattern.CASE_INSENSITIVE);
-    private static final Pattern DRIVE_ALONE = Pattern.compile("^[a-z]:$", Pattern.CASE_INSENSITIVE);
-    private static final Pattern DRIVE_PREFIX = Pattern.compile("^[a-z]:.*", Pattern.CASE_INSENSITIVE);
-    private static final Pattern DRIVE_ROOT = Pattern.compile("^[a-z]:/$", Pattern.CASE_INSENSITIVE);
-    private static final Pattern UPPER_DRIVE_PREFIX = Pattern.compile("^[A-Z]:.*");
+    private static final Pattern DRIVE_ALONE = Pattern.compile("^[a-z]:\\z", Pattern.CASE_INSENSITIVE);
+    private static final Pattern DRIVE_PREFIX = Pattern.compile("^[a-z]:.*", Pattern.CASE_INSENSITIVE | Pattern.DOTALL);
+    private static final Pattern DRIVE_ROOT = Pattern.compile("^[a-z]:/\\z", Pattern.CASE_INSENSITIVE);
+    private static final Pattern UPPER_DRIVE_PREFIX = Pattern.compile("^[A-Z]:.*", Pattern.DOTALL);
     private static final Pattern REPEATED_SLASH = Pattern.compile("/+");
     private static final Pattern TRAILING_SLASH = Pattern.compile("/$");
     private static final Pattern SLASH = Pattern.compile("/");

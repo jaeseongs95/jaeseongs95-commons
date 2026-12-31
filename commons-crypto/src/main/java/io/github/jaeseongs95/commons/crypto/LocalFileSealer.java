@@ -85,7 +85,9 @@ public final class LocalFileSealer implements SecretSealer {
      */
     public LocalFileSealer(Path keyFile, SecureRandom random, PrivateStorage storages, String aadPrefix) {
         this.keyFile = Objects.requireNonNull(keyFile, "keyFile");
-        if (keyFile.toAbsolutePath().getParent() == null) {
+        Path normalized = keyFile.toAbsolutePath().normalize();
+        Path rawName = keyFile.getFileName();
+        if (normalized.getParent() == null || rawName == null || ".".equals(rawName.toString()) || "..".equals(rawName.toString())) {
             throw new IllegalArgumentException("keyFile must have a parent directory: " + keyFile);
         }
         this.random = Objects.requireNonNull(random, "random");
@@ -202,7 +204,7 @@ public final class LocalFileSealer implements SecretSealer {
             throw new SecretSealException(SecretSealFailure.SECRET_KEY_UNAVAILABLE);
         }
         try {
-            Path folder = keyFile.toAbsolutePath().getParent();
+            Path folder = keyFile.toAbsolutePath().normalize().getParent();
             storages.createFolder(folder);
             storages.requireSafeFolder(folder);
             Path temporary = storages.createDraft(keyFile);

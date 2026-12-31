@@ -3,8 +3,9 @@
 
 package io.github.jaeseongs95.commons.files;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Objects;
-import java.util.regex.Pattern;
 import java.util.regex.PatternSyntaxException;
 
 import org.jspecify.annotations.Nullable;
@@ -15,26 +16,76 @@ import org.jspecify.annotations.Nullable;
  * another, and its case rule is that of the platform's path class), so one pattern would mean different things on different machines.
  *
  * <p>The syntax is that of {@link java.nio.file.FileSystem#getPathMatcher} with {@code glob:}, with {@code /} as the one name separator: {@code *} matches any run of characters
- * inside one name, {@code **} matches across names (also {@code /}), {@code ?} one character of a name, {@code [abc]}, {@code [a-z]} and {@code [!a-z]} one character of a class,
- * {@code {a,b}} either alternative (groups do not nest), and {@code \} makes the next character literal. The whole text has to match. As in the JDK, {@code **}{@code /x} needs a
- * {@code /} before {@code x}, so it does not match {@code x} at the top. A backslash is an escape here and never a separator: pattern text written for another platform is converted
- * first ({@link PathText#slashed(String)}).
+ * inside one name (including line terminators), {@code **} matches across names (also {@code /} and line terminators), {@code ?} one character of a name, {@code [abc]},
+ * {@code [a-z]} and {@code [!a-z]} one character of a class, {@code {a,b}} either alternative (groups do not nest), and {@code \} makes the next character literal. The whole text
+ * has to match. As in the JDK, {@code **}{@code /x} needs a {@code /} before {@code x}, so it does not match {@code x} at the top. A backslash is an escape here and never a
+ * separator: pattern text written for another platform is converted first ({@link PathText#slashed(String)}).
+ *
+ * <p>Matching uses a non-backtracking Thompson NFA simulation in {@code O(N * M)} worst-case time, avoiding catastrophic regex backtracking on repeated wildcards.
  *
  * <p>The match is case-sensitive unless {@code ignoreCase} is asked; whether a folder's file system folds case is {@link CaseSensitivity}'s question and the caller passes the answer.
  */
 public final class PortableGlob {
-    private static final String REGEX_META = ".^$+{[]|()";
-    private static final String GLOB_META = "\\*?[{";
     private static final char EOL = 0;
+
+    private enum Kind {
+        LITERAL,
+        ANY_NAME_CHAR,
+        CHAR_CLASS,
+        STAR,
+        DOUBLE_STAR,
+        SPLIT,
+        JUMP,
+        MATCH
+    }
+
+    private record CharClass(char[] starts, char[] ends, boolean negated) {
+        boolean matches(char c, boolean ignoreCase) {
+            boolean found = false;
+            for (int i = 0; i < starts.length; i++) {
+                if (inRange(c, starts[i], ends[i], ignoreCase)) {
+                    found = true;
+                    break;
+                }
+            }
+            return negated != found;
+        }
+    }
+
+    private static final class Builder {
+        final List<Kind> kinds = new ArrayList<>();
+        final List<Character> chars = new ArrayList<>();
+        final List<@Nullable CharClass> classes = new ArrayList<>();
+        final List<int[]> targets = new ArrayList<>();
+
+        int add(Kind kind, char ch, @Nullable CharClass charClass, int[] stateTargets) {
+            int index = kinds.size();
+            kinds.add(kind);
+            chars.add(ch);
+            classes.add(charClass);
+            targets.add(stateTargets);
+            return index;
+        }
+    }
 
     private final String glob;
     private final boolean ignoreCase;
-    private final Pattern pattern;
+    private final Kind[] kinds;
+    private final char[] chars;
+    private final @Nullable CharClass[] classes;
+    private final int[][] targets;
 
-    private PortableGlob(String glob, boolean ignoreCase, Pattern pattern) {
+    private PortableGlob(String glob, boolean ignoreCase, Builder builder) {
         this.glob = glob;
         this.ignoreCase = ignoreCase;
-        this.pattern = pattern;
+        int size = builder.kinds.size();
+        this.kinds = builder.kinds.toArray(Kind[]::new);
+        this.chars = new char[size];
+        this.classes = builder.classes.toArray(CharClass[]::new);
+        this.targets = builder.targets.toArray(int[][]::new);
+        for (int i = 0; i < size; i++) {
+            this.chars[i] = builder.chars.get(i);
+        }
     }
 
     /**
@@ -42,6 +93,7 @@ public final class PortableGlob {
      *
      * @param glob the glob expression
      * @return the compiled {@code PortableGlob}
+     * @throws NullPointerException when {@code glob} is {@code null}
      * @throws PatternSyntaxException when the glob is malformed
      */
     public static PortableGlob compile(String glob) {
@@ -54,24 +106,33 @@ public final class PortableGlob {
      * @param glob the glob expression
      * @param ignoreCase whether names that differ by case only match each other (Unicode simple case folding)
      * @return the compiled {@code PortableGlob}
+     * @throws NullPointerException when {@code glob} is {@code null}
      * @throws PatternSyntaxException when the glob is malformed (an escape with nothing after it, an unclosed class or group, a nested group, a {@code /} or a bad range in a class)
      */
     public static PortableGlob compile(String glob, boolean ignoreCase) {
         Objects.requireNonNull(glob, "glob");
-        int flags = ignoreCase ? Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE : 0;
-        return new PortableGlob(glob, ignoreCase, Pattern.compile(toRegex(glob), flags));
+        return new PortableGlob(glob, ignoreCase, build(glob));
     }
 
     /**
      * Compiles a case-sensitive glob matching everything below the folders matched by {@code folder}.
      *
-     * @param folder the folder glob prefix
+     * @param folder the non-empty relative folder glob prefix (no leading, trailing, or doubled {@code /}, and no {@code .} or {@code ..} segments)
      * @return the compiled {@code PortableGlob} for {@code folder + "/**"}
      * @throws NullPointerException when {@code folder} is {@code null}
+     * @throws IllegalArgumentException when {@code folder} is empty, starts or ends with {@code /}, contains {@code //}, or contains {@code .} or {@code ..} segments
      * @throws PatternSyntaxException when the resulting glob is malformed
      */
     public static PortableGlob below(String folder) {
         Objects.requireNonNull(folder, "folder");
+        if (folder.isEmpty() || folder.startsWith("/") || folder.endsWith("/") || folder.contains("//")) {
+            throw new IllegalArgumentException("folder must be a non-empty relative prefix without leading, trailing, or doubled '/': " + folder);
+        }
+        for (String segment : folder.split("/", -1)) {
+            if (".".equals(segment) || "..".equals(segment)) {
+                throw new IllegalArgumentException("folder must not contain '.' or '..' segments: " + folder);
+            }
+        }
         return compile(folder + "/**");
     }
 
@@ -80,9 +141,86 @@ public final class PortableGlob {
      *
      * @param portablePath the portable path text to test
      * @return {@code true} when {@code portablePath} matches this glob
+     * @throws NullPointerException when {@code portablePath} is {@code null}
      */
     public boolean matches(String portablePath) {
-        return pattern.matcher(portablePath).matches();
+        Objects.requireNonNull(portablePath, "portablePath");
+        int stateCount = kinds.length;
+        boolean[] current = new boolean[stateCount];
+        boolean[] next = new boolean[stateCount];
+        current[0] = true;
+        epsilonClosure(current);
+        for (int pos = 0; pos < portablePath.length(); pos++) {
+            char ch = portablePath.charAt(pos);
+            boolean any = false;
+            for (int s = 0; s < stateCount; s++) {
+                if (!current[s]) {
+                    continue;
+                }
+                switch (kinds[s]) {
+                    case LITERAL -> {
+                        if (charsEqual(ch, chars[s], ignoreCase)) {
+                            next[s + 1] = true;
+                            any = true;
+                        }
+                    }
+                    case ANY_NAME_CHAR -> {
+                        if (ch != '/') {
+                            next[s + 1] = true;
+                            any = true;
+                        }
+                    }
+                    case CHAR_CLASS -> {
+                        CharClass charClass = classes[s];
+                        if (ch != '/' && charClass != null && charClass.matches(ch, ignoreCase)) {
+                            next[s + 1] = true;
+                            any = true;
+                        }
+                    }
+                    case STAR -> {
+                        if (ch != '/') {
+                            next[s] = true;
+                            any = true;
+                        }
+                    }
+                    case DOUBLE_STAR -> {
+                        next[s] = true;
+                        any = true;
+                    }
+                    default -> {
+                    }
+                }
+            }
+            if (!any) {
+                return false;
+            }
+            epsilonClosure(next);
+            boolean[] swap = current;
+            current = next;
+            next = swap;
+            java.util.Arrays.fill(next, false);
+        }
+        return current[stateCount - 1];
+    }
+
+    /** Forward-only epsilon closure: every epsilon target index is strictly greater than its source index. */
+    private void epsilonClosure(boolean[] active) {
+        for (int s = 0; s < kinds.length; s++) {
+            if (!active[s]) {
+                continue;
+            }
+            switch (kinds[s]) {
+                case STAR, DOUBLE_STAR -> active[s + 1] = true;
+                case JUMP -> active[targets[s][0]] = true;
+                case SPLIT -> {
+                    for (int target : targets[s]) {
+                        active[target] = true;
+                    }
+                }
+                default -> {
+                }
+            }
+        }
     }
 
     /**
@@ -109,9 +247,13 @@ public final class PortableGlob {
         return (ignoreCase ? "glob(ignoreCase):" : "glob:") + glob;
     }
 
-    private static String toRegex(String glob) {
-        StringBuilder regex = new StringBuilder("^");
-        boolean inGroup = false;
+    private static final int[] EMPTY = new int[0];
+
+    private static Builder build(String glob) {
+        Builder builder = new Builder();
+        int splitIndex = -1;
+        List<Integer> altStarts = new ArrayList<>();
+        List<Integer> altJumps = new ArrayList<>();
         int i = 0;
         while (i < glob.length()) {
             char c = glob.charAt(i++);
@@ -120,66 +262,79 @@ public final class PortableGlob {
                     if (i == glob.length()) {
                         throw new PatternSyntaxException("No character to escape", glob, i - 1);
                     }
-                    char next = glob.charAt(i++);
-                    if (GLOB_META.indexOf(next) >= 0 || REGEX_META.indexOf(next) >= 0) {
-                        regex.append('\\');
-                    }
-                    regex.append(next);
+                    builder.add(Kind.LITERAL, glob.charAt(i++), null, EMPTY);
                 }
-                case '[' -> i = appendClass(glob, i, regex);
+                case '[' -> i = appendClass(glob, i, builder);
                 case '{' -> {
-                    if (inGroup) {
+                    if (splitIndex >= 0) {
                         throw new PatternSyntaxException("Cannot nest groups", glob, i - 1);
                     }
-                    regex.append("(?:(?:");
-                    inGroup = true;
+                    altStarts.clear();
+                    altJumps.clear();
+                    splitIndex = builder.add(Kind.SPLIT, EOL, null, EMPTY);
+                    altStarts.add(builder.kinds.size());
+                }
+                case ',' -> {
+                    if (splitIndex >= 0) {
+                        altJumps.add(builder.add(Kind.JUMP, EOL, null, new int[] {0}));
+                        altStarts.add(builder.kinds.size());
+                    } else {
+                        builder.add(Kind.LITERAL, ',', null, EMPTY);
+                    }
                 }
                 case '}' -> {
-                    if (inGroup) {
-                        regex.append("))");
-                        inGroup = false;
+                    if (splitIndex >= 0) {
+                        int afterIndex = builder.kinds.size();
+                        int[] branchTargets = new int[altStarts.size()];
+                        for (int b = 0; b < altStarts.size(); b++) {
+                            branchTargets[b] = altStarts.get(b);
+                        }
+                        builder.targets.set(splitIndex, branchTargets);
+                        for (int jumpIndex : altJumps) {
+                            builder.targets.get(jumpIndex)[0] = afterIndex;
+                        }
+                        splitIndex = -1;
                     } else {
-                        regex.append("\\}");
+                        builder.add(Kind.LITERAL, '}', null, EMPTY);
                     }
                 }
-                case ',' -> regex.append(inGroup ? ")|(?:" : ",");
                 case '*' -> {
                     if (i < glob.length() && glob.charAt(i) == '*') {
-                        regex.append(".*");
+                        builder.add(Kind.DOUBLE_STAR, EOL, null, EMPTY);
                         i++;
                     } else {
-                        regex.append("[^/]*");
+                        builder.add(Kind.STAR, EOL, null, EMPTY);
                     }
                 }
-                case '?' -> regex.append("[^/]");
-                default -> {
-                    if (REGEX_META.indexOf(c) >= 0) {
-                        regex.append('\\');
-                    }
-                    regex.append(c);
-                }
+                case '?' -> builder.add(Kind.ANY_NAME_CHAR, EOL, null, EMPTY);
+                default -> builder.add(Kind.LITERAL, c, null, EMPTY);
             }
         }
-        if (inGroup) {
+        if (splitIndex >= 0) {
             throw new PatternSyntaxException("Missing '}'", glob, glob.length() - 1);
         }
-        return regex.append('$').toString();
+        builder.add(Kind.MATCH, EOL, null, EMPTY);
+        return builder;
     }
 
-    /** Appends the class that starts at {@code i} (just after the {@code [}) and returns the index after its {@code ]}. */
-    private static int appendClass(String glob, int start, StringBuilder regex) {
+    /** Parses the character class starting at {@code start} (just after {@code [}) and returns the index after its {@code ]}. */
+    private static int appendClass(String glob, int start, Builder builder) {
         int i = start;
-        regex.append("[[^/]&&[");
+        boolean negated = false;
+        List<Character> starts = new ArrayList<>();
+        List<Character> ends = new ArrayList<>();
         if (peek(glob, i) == '^') {
-            regex.append("\\^");
+            starts.add('^');
+            ends.add('^');
             i++;
         } else {
             if (peek(glob, i) == '!') {
-                regex.append('^');
+                negated = true;
                 i++;
             }
             if (peek(glob, i) == '-') {
-                regex.append('-');
+                starts.add('-');
+                ends.add('-');
                 i++;
             }
         }
@@ -194,13 +349,14 @@ public final class PortableGlob {
             if (c == '/') {
                 throw new PatternSyntaxException("Explicit 'name separator' in class", glob, i - 1);
             }
-            appendClassChar(glob, i, c, regex);
             if (c == '-') {
                 if (!hasRangeStart) {
                     throw new PatternSyntaxException("Invalid range", glob, i - 1);
                 }
                 c = i < glob.length() ? glob.charAt(i++) : EOL;
                 if (c == EOL || c == ']') {
+                    starts.add('-');
+                    ends.add('-');
                     break;
                 }
                 if (c == '/') {
@@ -209,9 +365,11 @@ public final class PortableGlob {
                 if (c < last) {
                     throw new PatternSyntaxException("Invalid range", glob, i - 3);
                 }
-                appendClassChar(glob, i, c, regex);
+                ends.set(ends.size() - 1, c);
                 hasRangeStart = false;
             } else {
+                starts.add(c);
+                ends.add(c);
                 hasRangeStart = true;
                 last = c;
             }
@@ -219,15 +377,41 @@ public final class PortableGlob {
         if (c != ']') {
             throw new PatternSyntaxException("Missing ']'", glob, i - 1);
         }
-        regex.append("]]");
+        char[] lo = new char[starts.size()];
+        char[] hi = new char[ends.size()];
+        for (int r = 0; r < lo.length; r++) {
+            lo[r] = starts.get(r);
+            hi[r] = ends.get(r);
+        }
+        builder.add(Kind.CHAR_CLASS, EOL, new CharClass(lo, hi, negated), EMPTY);
         return i;
     }
 
-    private static void appendClassChar(String glob, int nextIndex, char c, StringBuilder regex) {
-        if (c == '\\' || c == '[' || c == '&' && peek(glob, nextIndex) == '&') {
-            regex.append('\\');
+    private static boolean charsEqual(char a, char b, boolean ignoreCase) {
+        if (a == b) {
+            return true;
         }
-        regex.append(c);
+        if (!ignoreCase) {
+            return false;
+        }
+        char ua = Character.toUpperCase(a);
+        char ub = Character.toUpperCase(b);
+        return ua == ub || Character.toLowerCase(ua) == Character.toLowerCase(ub);
+    }
+
+    private static boolean inRange(char c, char lo, char hi, boolean ignoreCase) {
+        if (c >= lo && c <= hi) {
+            return true;
+        }
+        if (!ignoreCase) {
+            return false;
+        }
+        char u = Character.toUpperCase(c);
+        if (u >= lo && u <= hi) {
+            return true;
+        }
+        char l = Character.toLowerCase(u);
+        return l >= lo && l <= hi;
     }
 
     private static char peek(String text, int index) {

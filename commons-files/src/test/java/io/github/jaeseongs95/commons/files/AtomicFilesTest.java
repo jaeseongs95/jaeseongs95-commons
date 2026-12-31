@@ -220,6 +220,23 @@ class AtomicFilesTest {
     }
 
     @Test
+    void rootAndDotSegmentTargetsAreRejectedAcrossAllOperations() throws IOException {
+        Path dot = folder.resolve(".");
+        Path dotDot = folder.resolve("..");
+        Path normalizedRoot = folder.getRoot().resolve(".");
+        for (Path bad : List.of(dot, dotDot, normalizedRoot)) {
+            assertThrows(IllegalArgumentException.class, () -> AtomicFiles.createDraft(bad), bad.toString());
+            assertThrows(IllegalArgumentException.class, () -> AtomicFiles.replaceWithProperties(bad, new java.util.Properties(), null), bad.toString());
+            Path draft1 = draftWith(folder.resolve("s1.tmp"), "x");
+            assertThrows(IllegalArgumentException.class, () -> AtomicFiles.replace(draft1, bad), bad.toString());
+            assertFalse(Files.exists(draft1));
+            Path draft2 = draftWith(folder.resolve("s2.tmp"), "x");
+            assertThrows(IllegalArgumentException.class, () -> AtomicFiles.createNew(draft2, bad), bad.toString());
+            assertFalse(Files.exists(draft2));
+        }
+    }
+
+    @Test
     void replaceReplacesAnExistingFileOnJimfsWithAtomicMoveAndReplaceExisting() throws IOException {
         try (FileSystem fs = Jimfs.newFileSystem(Configuration.unix())) {
             Path dir = Files.createDirectories(fs.getPath("/work/sub"));

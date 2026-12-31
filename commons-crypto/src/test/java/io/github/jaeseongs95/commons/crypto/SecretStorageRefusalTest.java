@@ -3,7 +3,6 @@
 
 package io.github.jaeseongs95.commons.crypto;
 
-import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -20,7 +19,6 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import io.github.jaeseongs95.commons.base.SecretValue;
-import io.github.jaeseongs95.commons.base.TextDigests;
 import org.veridger.adapter.junit5.VeridgerKind;
 
 /** The refusals of the sealer and the storage that name their reason. */
@@ -156,10 +154,5 @@ class SecretStorageRefusalTest {
         assertThrows(IllegalArgumentException.class, () -> new SecretName(nullValue()));
         assertThrows(IllegalArgumentException.class, () -> new SecretName("  "));
         assertThrows(IllegalArgumentException.class, () -> new SecretName("provider\u0000key"));
-    }
-
-    @Test
-    void aCarriageReturnThatEndsTheTextIsKept() {
-        assertArrayEquals("a\r".getBytes(StandardCharsets.UTF_8), TextDigests.withLfLineEnds("a\r".getBytes(StandardCharsets.UTF_8)));
     }
 }

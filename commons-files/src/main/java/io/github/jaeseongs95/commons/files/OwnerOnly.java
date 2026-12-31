@@ -181,11 +181,16 @@ public final class OwnerOnly {
         if (folder == null) {
             throw new OwnerUnknownException(path);
         }
+        FileTime before = readModifiedTime(folder);
         Path probe = Files.createTempFile(folder, probeFilePrefix, ".tmp");
         try {
             return Files.getOwner(probe, LinkOption.NOFOLLOW_LINKS);
         } finally {
-            Files.deleteIfExists(probe);
+            try {
+                Files.deleteIfExists(probe);
+            } finally {
+                restoreModifiedTime(folder, before);
+            }
         }
     }
 
@@ -389,7 +394,7 @@ public final class OwnerOnly {
             return !owner.equals(expectedOwner);
         }
         String prefix = validateProbePrefix(Objects.requireNonNull(probeFilePrefix, "probeFilePrefix"));
-        Path candidateDir = folder ? path : path.toAbsolutePath().getParent();
+        Path candidateDir = folder ? path.toAbsolutePath().normalize() : path.toAbsolutePath().normalize().getParent();
         if (candidateDir == null) {
             return true;
         }
@@ -400,7 +405,7 @@ public final class OwnerOnly {
                 if (!Files.getFileStore(probeDir).equals(targetStore)) {
                     return true;
                 }
-                FileTime before = Files.getLastModifiedTime(probeDir);
+                FileTime before = readModifiedTime(probeDir);
                 Path probe = Files.createTempFile(probeDir, prefix, ".tmp");
                 try {
                     return !owner.equals(Files.getOwner(probe, LinkOption.NOFOLLOW_LINKS));
@@ -419,9 +424,24 @@ public final class OwnerOnly {
         return true;
     }
 
-    private static void restoreModifiedTime(Path probeDir, FileTime before) {
+    private static @Nullable FileTime readModifiedTime(Path probeDir) {
         try {
-            Files.setLastModifiedTime(probeDir, before);
+            return Files.getLastModifiedTime(probeDir);
+        } catch (IOException | SecurityException unreadable) {
+            LOG.log(System.Logger.Level.DEBUG, "Could not read directory modification time before owner probe ({0})", unreadable.getClass().getSimpleName());
+            return null;
+        }
+    }
+
+    private static void restoreModifiedTime(Path probeDir, @Nullable FileTime before) {
+        if (before == null) {
+            return;
+        }
+        try {
+            java.nio.file.attribute.BasicFileAttributeView view = Files.getFileAttributeView(probeDir, java.nio.file.attribute.BasicFileAttributeView.class);
+            if (view != null) {
+                view.setTimes(before, null, null);
+            }
         } catch (IOException | SecurityException notRestored) {
             LOG.log(System.Logger.Level.DEBUG, "Could not restore directory modification time after owner probe ({0})", notRestored.getClass().getSimpleName());
         }

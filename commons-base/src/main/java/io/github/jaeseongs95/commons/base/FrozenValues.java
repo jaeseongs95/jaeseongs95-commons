@@ -92,44 +92,40 @@ public final class FrozenValues {
         if (value == null) {
             return null;
         }
-        Object current = unwrap(value, transform);
-        return switch (current) {
-            case null -> null;
-            case Map<?, ?> map -> enter(current, visiting, () -> freezeMapEntries(map, transform, visiting));
-            case List<?> list -> enter(current, visiting, () -> freezeList(list, transform, visiting));
-            case Set<?> set -> enter(current, visiting, () -> freezeSet(set, transform, visiting));
-            case Collection<?> collection -> enter(current, visiting, () -> freezeList(collection, transform, visiting));
-            default -> current.getClass().isArray() ? enter(current, visiting, () -> freezeArray(current, transform, visiting)) : current;
-        };
-    }
-
-    private static @Nullable Object unwrap(Object value, UnaryOperator<@Nullable Object> transform) {
+        List<Object> extra = null;
         Object current = value;
-        IdentityHashMap<Object, Boolean> seen = null;
-        while (current != null) {
-            Object next = transform.apply(current);
-            if (next == current) {
-                return current;
-            }
-            if (seen == null) {
-                seen = new IdentityHashMap<>();
-            }
-            if (seen.put(current, Boolean.TRUE) != null) {
-                throw new IllegalArgumentException("Cyclic transform cannot be frozen");
-            }
-            current = next;
-        }
-        return null;
-    }
-
-    private static <T> T enter(Object container, IdentityHashMap<Object, Boolean> visiting, java.util.function.Supplier<T> action) {
-        if (visiting.put(container, Boolean.TRUE) != null) {
-            throw new IllegalArgumentException("Cyclic container cannot be frozen");
-        }
         try {
-            return action.get();
+            while (current != null) {
+                if (visiting.put(current, Boolean.TRUE) != null) {
+                    throw new IllegalArgumentException("Cyclic container or transform cannot be frozen");
+                }
+                if (current != value) {
+                    if (extra == null) {
+                        extra = new ArrayList<>(2);
+                    }
+                    extra.add(current);
+                }
+                Object next = transform.apply(current);
+                if (next == current) {
+                    break;
+                }
+                current = next;
+            }
+            return switch (current) {
+                case null -> null;
+                case Map<?, ?> map -> freezeMapEntries(map, transform, visiting);
+                case List<?> list -> freezeList(list, transform, visiting);
+                case Set<?> set -> freezeSet(set, transform, visiting);
+                case Collection<?> collection -> freezeList(collection, transform, visiting);
+                default -> current.getClass().isArray() ? freezeArray(current, transform, visiting) : current;
+            };
         } finally {
-            visiting.remove(container);
+            visiting.remove(value);
+            if (extra != null) {
+                for (Object item : extra) {
+                    visiting.remove(item);
+                }
+            }
         }
     }
 

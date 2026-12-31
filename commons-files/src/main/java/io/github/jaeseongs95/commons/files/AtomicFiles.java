@@ -49,16 +49,14 @@ public final class AtomicFiles {
      * @param target the eventual target path beside which the draft is created
      * @param attributes optional file attributes to set atomically on creation
      * @return the path of the newly created draft file
-     * @throws IllegalArgumentException when {@code target} is a root path with no file name
+     * @throws IllegalArgumentException when {@code target} is a root path or ends with {@code .} or {@code ..}
      * @throws IOException when creating the draft fails
      */
     public static Path createDraft(Path target, FileAttribute<?>... attributes) throws IOException {
         Objects.requireNonNull(target, "target");
-        Path name = target.getFileName();
-        if (name == null) {
-            throw new IllegalArgumentException("A folder root has no file to draft: " + target);
-        }
-        return Files.createTempFile(target.toAbsolutePath().getParent(), "." + name + "-", ".tmp", attributes);
+        Path normalized = target.toAbsolutePath().normalize();
+        Path name = requireFileName(target, normalized, "A folder root has no file to draft: ");
+        return Files.createTempFile(normalized.getParent(), "." + name + "-", ".tmp", attributes);
     }
 
     /**
@@ -76,6 +74,7 @@ public final class AtomicFiles {
         Objects.requireNonNull(draft, "draft");
         Objects.requireNonNull(target, "target");
         try {
+            requireFileName(target, target.toAbsolutePath().normalize(), "A folder root is not a file to replace: ");
             Files.move(draft, target, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
         } finally {
             discard(draft);
@@ -98,10 +97,7 @@ public final class AtomicFiles {
     public static void replaceWithProperties(Path file, Properties properties, @Nullable String comment) throws IOException {
         Objects.requireNonNull(file, "file");
         Objects.requireNonNull(properties, "properties");
-        Path name = file.getFileName();
-        if (name == null) {
-            throw new IllegalArgumentException("A folder root is not a file to write: " + file);
-        }
+        requireFileName(file, file.toAbsolutePath().normalize(), "A folder root is not a file to write: ");
         Path draft = createDraft(file);
         IOException failure = null;
         IOException leftover;
@@ -140,9 +136,7 @@ public final class AtomicFiles {
         Objects.requireNonNull(draft, "draft");
         Objects.requireNonNull(target, "target");
         try {
-            if (target.getFileName() == null) {
-                throw new IllegalArgumentException("A folder root is not a file to create: " + target);
-            }
+            requireFileName(target, target.toAbsolutePath().normalize(), "A folder root is not a file to create: ");
             try {
                 Files.createLink(target, draft);
                 return true;
@@ -163,11 +157,9 @@ public final class AtomicFiles {
      * so a lock file beside the target keeps the writers of every program apart. The lock file stays: removing it would let a writer lock a new one while another still waits for the old.
      */
     static boolean moveInTurn(Path draft, Path target) throws IOException {
-        Path name = target.getFileName();
-        if (name == null) {
-            throw new IllegalArgumentException("A folder root is not a file to create: " + target);
-        }
-        Path turns = target.resolveSibling("." + name + ".lock");
+        Path normalized = target.toAbsolutePath().normalize();
+        Path name = requireFileName(target, normalized, "A folder root is not a file to create: ");
+        Path turns = normalized.resolveSibling("." + name + ".lock");
         synchronized (IN_THIS_JVM) {
             try (FileChannel channel = FileChannel.open(turns, StandardOpenOption.CREATE, StandardOpenOption.WRITE); FileLock turn = channel.lock()) {
                 LOG.log(System.Logger.Level.DEBUG, "The turn to name a file is taken: {0}", turn.getClass().getSimpleName());
@@ -178,6 +170,17 @@ public final class AtomicFiles {
                 return false;
             }
         }
+    }
+
+    /** Validates that {@code target} names a concrete file rather than a root or a {@code .}/{@code ..} directory reference. */
+    private static Path requireFileName(Path target, Path normalized, String message) {
+        Path rawName = target.getFileName();
+        Path normalizedName = normalized.getFileName();
+        if (normalized.getParent() == null || normalizedName == null
+                || rawName == null || ".".equals(rawName.toString()) || "..".equals(rawName.toString())) {
+            throw new IllegalArgumentException(message + target);
+        }
+        return normalizedName;
     }
 
     /** Removes the draft; the failure to remove it, or null. */

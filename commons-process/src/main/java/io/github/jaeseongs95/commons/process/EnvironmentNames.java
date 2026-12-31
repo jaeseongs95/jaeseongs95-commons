@@ -76,7 +76,9 @@ public final class EnvironmentNames {
         if (!ignoreCase) {
             return Optional.empty();
         }
-        return environment.entrySet().stream().filter(variable -> variable.getKey().equalsIgnoreCase(name)).min(Map.Entry.comparingByKey())
+        return environment.entrySet().stream()
+                .filter(variable -> variable.getKey().equalsIgnoreCase(name) && variable.getValue() != null)
+                .min(Map.Entry.comparingByKey())
                 .map(variable -> Map.entry(variable.getKey(), variable.getValue()));
     }
 

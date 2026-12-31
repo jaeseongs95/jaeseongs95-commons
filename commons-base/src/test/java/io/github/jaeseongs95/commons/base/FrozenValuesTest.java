@@ -128,6 +128,34 @@ class FrozenValuesTest {
         assertThrows(NullPointerException.class, () -> FrozenValues.freezeMap(null, nullTransform()));
     }
 
+    @Test
+    void cyclicTransformOutputsAreRejectedAsIllegalArgument() {
+        class Node {
+            Node child;
+        }
+        Node self = new Node();
+        self.child = self;
+        UnaryOperator<Object> nodeToMap = value -> {
+            if (value instanceof Node n) {
+                Map<String, Object> mapped = new LinkedHashMap<>();
+                mapped.put("child", n.child);
+                return mapped;
+            }
+            return value;
+        };
+        assertThrows(IllegalArgumentException.class, () -> FrozenValues.freeze(self, nodeToMap));
+
+        // Shared DAG with transforming wrapper nodes must still succeed.
+        Node leaf = new Node();
+        Map<String, Object> dag = new LinkedHashMap<>();
+        dag.put("left", leaf);
+        dag.put("right", leaf);
+        Map<String, Object> frozen = FrozenValues.freezeMap(dag, nodeToMap);
+        assertNotNull(frozen);
+        assertEquals(Map.of("left", Map.of(), "right", Map.of()), frozen.entrySet().stream()
+                .collect(LinkedHashMap::new, (m, e) -> m.put(e.getKey(), ((Map<?, ?>) e.getValue()).get("child") == null ? Map.of() : e.getValue()), Map::putAll));
+    }
+
     private static UnaryOperator<Object> nullTransform() {
         return new java.util.concurrent.atomic.AtomicReference<UnaryOperator<Object>>().get();
     }

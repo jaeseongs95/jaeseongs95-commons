@@ -112,13 +112,49 @@ class OwnerOnlyCheckTest {
         OwnerOnly.requireFolder(folder, PREFIX);
         assertEquals(earlier.toInstant().getEpochSecond(), Files.getLastModifiedTime(folder).toInstant().getEpochSecond());
 
-        if (posix) {
-            Files.setPosixFilePermissions(folder, PosixFilePermissions.fromString("r-x------"));
-            try {
-                OwnerOnly.requireFolder(folder, PREFIX);
-            } finally {
-                Files.setPosixFilePermissions(folder, PosixFilePermissions.fromString("rwx------"));
+        // ownerOfNewFiles must also preserve the directory modification time.
+        Files.setLastModifiedTime(folder, earlier);
+        OwnerOnly.ownerOfNewFiles(folder.resolve("probe-target"), PREFIX);
+        assertEquals(earlier.toInstant().getEpochSecond(), Files.getLastModifiedTime(folder).toInstant().getEpochSecond());
+
+        // Read-only owned directory (POSIX mode or Windows ACL / relative path).
+        Path cwd = Path.of("").toAbsolutePath().normalize();
+        Path localDir = Files.createTempDirectory(cwd.resolve("build"), "owner-ro-rel-");
+        try {
+            OwnerOnly.requireFolder(localDir, PREFIX);
+            Path relative = cwd.relativize(localDir);
+            if (posix) {
+                Files.setPosixFilePermissions(localDir, PosixFilePermissions.fromString("r-x------"));
+                try {
+                    OwnerOnly.requireFolder(localDir, PREFIX);
+                    OwnerOnly.requireFolder(relative, PREFIX);
+                } finally {
+                    Files.setPosixFilePermissions(localDir, PosixFilePermissions.fromString("rwx------"));
+                }
+            } else {
+                java.nio.file.attribute.AclFileAttributeView view = Files.getFileAttributeView(localDir, java.nio.file.attribute.AclFileAttributeView.class);
+                java.util.List<java.nio.file.attribute.AclEntry> saved = view.getAcl();
+                java.nio.file.attribute.UserPrincipal owner = Files.getOwner(localDir);
+                try {
+                    java.nio.file.attribute.AclEntry readOnly = java.nio.file.attribute.AclEntry.newBuilder()
+                            .setType(java.nio.file.attribute.AclEntryType.ALLOW)
+                            .setPrincipal(owner)
+                            .setPermissions(java.util.EnumSet.of(
+                                    java.nio.file.attribute.AclEntryPermission.READ_DATA,
+                                    java.nio.file.attribute.AclEntryPermission.READ_ATTRIBUTES,
+                                    java.nio.file.attribute.AclEntryPermission.READ_NAMED_ATTRS,
+                                    java.nio.file.attribute.AclEntryPermission.READ_ACL,
+                                    java.nio.file.attribute.AclEntryPermission.SYNCHRONIZE))
+                            .build();
+                    view.setAcl(java.util.List.of(readOnly));
+                    OwnerOnly.requireFolder(localDir, PREFIX);
+                    OwnerOnly.requireFolder(relative, PREFIX);
+                } finally {
+                    view.setAcl(saved);
+                }
             }
+        } finally {
+            Files.deleteIfExists(localDir);
         }
     }
 
