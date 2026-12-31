@@ -147,7 +147,12 @@ class CommonsDatabaseTypesAutoConfigurationTest {
                           defaults:
                             varchar: "VARCHAR(-5)"
                     """;
-            runnerWithYaml(yamlNegative).run(context -> assertNotNull(context.getStartupFailure()));
+            runnerWithYaml(yamlNegative).run(context -> {
+                Throwable failure = context.getStartupFailure();
+                assertNotNull(failure);
+                assertInstanceOf(IllegalArgumentException.class, rootCause(failure));
+                assertNoMessageContains(failure, "-5");
+            });
 
             String yamlOverride = """
                     commons:

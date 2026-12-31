@@ -5,6 +5,7 @@ package io.github.jaeseongs95.commons.database.syntax;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.Map;
@@ -79,6 +80,9 @@ class ColumnTypeOverridesTest {
         assertSame(DatabaseProduct.H2.columnTypes(), ColumnTypeOverrides.EMPTY.applyTo("h2", DatabaseProduct.H2.columnTypes()));
         assertSame(DatabaseProduct.H2, ColumnTypeOverrides.EMPTY.applyTo(DatabaseProduct.H2));
         assertTrue(ColumnTypeOverrides.EMPTY.isEmpty());
+        io.github.jaeseongs95.commons.database.syntax.ColumnTypes nullTypes =
+                new java.util.concurrent.atomic.AtomicReference<io.github.jaeseongs95.commons.database.syntax.ColumnTypes>().get();
+        assertThrows(NullPointerException.class, () -> new ConfiguredColumnTypes(nullTypes, Map.of("bad", "bad")));
 
         JdbcDataSource ds = new JdbcDataSource();
         ds.setURL("jdbc:h2:mem:col_overrides_" + java.util.UUID.randomUUID());

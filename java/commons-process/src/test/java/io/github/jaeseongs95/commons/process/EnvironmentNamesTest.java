@@ -54,6 +54,10 @@ class EnvironmentNamesTest {
     void anEnvironmentWithNoNameThatHasALetterCannotTellAndIsTakenAsCountingCase() {
         assertFalse(EnvironmentNames.ignoresCase(Map.of(), _ -> "found"));
         assertFalse(EnvironmentNames.ignoresCase(Map.of("123", "x", "_", "y"), _ -> "found"));
+        Map<String, String> withNullKey = new HashMap<>();
+        withNullKey.put(null, "ignored");
+        withNullKey.put("Path", "C:\\bin");
+        assertTrue(EnvironmentNames.ignoresCase(withNullKey, ignoring(Map.of("Path", "C:\\bin"))));
     }
 
     @Test

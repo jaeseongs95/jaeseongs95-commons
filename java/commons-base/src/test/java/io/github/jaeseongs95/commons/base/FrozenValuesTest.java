@@ -146,7 +146,7 @@ class FrozenValuesTest {
         assertThrows(IllegalArgumentException.class, () -> FrozenValues.freeze(self, nodeToMap));
 
         // Generative wrapping transform must terminate immediately with IllegalArgumentException (no infinite loop/OOM).
-        assertThrows(IllegalArgumentException.class, () -> FrozenValues.freeze("seed", x -> List.of(x)));
+        assertThrows(IllegalArgumentException.class, () -> FrozenValues.freeze("seed", List::of));
 
         // Defensive-copy transform terminates in a single step per value and returns an unmodifiable snapshot.
         List<String> source = new ArrayList<>(List.of("a", "b"));

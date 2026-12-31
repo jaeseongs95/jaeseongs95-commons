@@ -44,20 +44,20 @@ class ReleaseJarSignatureTest {
     }
 
     @Test
-    void whatIsNotThatReleaseIsRefused() throws Exception {
+    void whatIsNotThatReleaseIsRefused(@TempDir Path work) throws Exception {
         Path jar = release.signed("2.1.0");
         Path plain = release.unsigned("2.1.0");
 
         assertTrue(ReleaseJarSignature.signer(plain).isEmpty());
         assertEquals(JarSignatureException.Refusal.NOT_SIGNED, refusal(plain, release.certificate()));
-        assertEquals(JarSignatureException.Refusal.OTHER_SIGNER, refusal(jar, SignedReleaseJars.in(folder.resolve("other")).certificate()));
+        assertEquals(JarSignatureException.Refusal.OTHER_SIGNER, refusal(jar, SignedReleaseJars.in(work.resolve("other")).certificate()));
         assertThrows(IOException.class, () -> ReleaseJarSignature.verify(jar, release.certificate(), "2.2.0"), "an older release under a newer name");
     }
 
     @Test
-    void anEntryAddedAfterSigningIsRefused() throws Exception {
+    void anEntryAddedAfterSigningIsRefused(@TempDir Path work) throws Exception {
         Path jar = release.signed("2.1.0");
-        Path added = folder.resolve("added.jar");
+        Path added = work.resolve("added.jar");
         try (ZipFile source = new ZipFile(jar.toFile()); JarOutputStream out = new JarOutputStream(Files.newOutputStream(added))) {
             for (var entry : source.stream().toList()) {
                 out.putNextEntry(new JarEntry(entry.getName()));

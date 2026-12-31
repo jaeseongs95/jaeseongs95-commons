@@ -5,8 +5,10 @@ package io.github.jaeseongs95.commons.database.transaction;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNotSame;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
@@ -62,18 +64,14 @@ class DatabaseTransactionSupportTest {
     }
 
     interface GreetingService {
-        String publicCall();
+        void publicCall();
     }
 
     @Service
     static class GreetingServiceImpl implements GreetingService {
         @Override
-        public String publicCall() {
+        public void publicCall() {
             throw new DataAccessResourceFailureException("dup", new SQLException("dup", "23505"));
-        }
-
-        String packagePrivateCall() {
-            return "ok";
         }
     }
 
@@ -105,7 +103,7 @@ class DatabaseTransactionSupportTest {
             Advisor advisor = context.getBean("databaseErrorTranslationAdvisor", Advisor.class);
             DatabaseTransactionBinding binding = context.getBean("databaseTransactionBinding", DatabaseTransactionBinding.class);
             assertFalse(binding.isActive());
-            assertTrue(advisor instanceof DatabaseErrorAdvisor);
+            assertInstanceOf(DatabaseErrorAdvisor.class, advisor);
             assertFalse(((DatabaseErrorAdvisor) advisor).getPointcut().getClassFilter().matches(GreetingServiceImpl.class));
         }
     }
@@ -136,12 +134,20 @@ class DatabaseTransactionSupportTest {
 
     @Test
     void rejectsNullEmptyAndBlankAdvisedPackagePrefixes() {
-        assertThrows(IllegalArgumentException.class, () -> new AdvisedPackages(null, List.of()));
-        assertThrows(IllegalArgumentException.class, () -> new AdvisedPackages(List.of(), null));
+        assertThrows(IllegalArgumentException.class, () -> new AdvisedPackages(nullStrings(), List.of()));
+        assertThrows(IllegalArgumentException.class, () -> new AdvisedPackages(List.of(), nullStrings()));
         assertThrows(IllegalArgumentException.class, () -> new AdvisedPackages(List.of(""), List.of()));
         assertThrows(IllegalArgumentException.class, () -> new AdvisedPackages(List.of("   "), List.of()));
-        assertThrows(IllegalArgumentException.class, () -> new AdvisedPackages(List.of(), java.util.Arrays.asList((String) null)));
+        assertThrows(IllegalArgumentException.class, () -> new AdvisedPackages(List.of(), listWithNull()));
         assertThrows(IllegalArgumentException.class, () -> new AdvisedPackages(List.of(), List.of("\t")));
+    }
+
+    private static List<String> nullStrings() {
+        return new java.util.concurrent.atomic.AtomicReference<List<String>>().get();
+    }
+
+    private static List<String> listWithNull() {
+        return java.util.Collections.singletonList(new java.util.concurrent.atomic.AtomicReference<String>().get());
     }
 
     @Test
@@ -176,8 +182,8 @@ class DatabaseTransactionSupportTest {
         assertFalse(advisor.getPointcut().getMethodMatcher().matches(bridge, ConcreteRepo.class));
         assertTrue(advisor.getPointcut().getMethodMatcher().matches(ConcreteRepo.class.getMethod("save", String.class), ConcreteRepo.class));
 
-        // Suppress unused import note by verifying TransactionTemplate compatibility with DatabaseTransactionManager.
-        assertNotNull(new TransactionTemplate(DatabaseTransactionSupport.transactionManager(new NoConnections())));
+        DatabaseTransactionManager tx = DatabaseTransactionSupport.transactionManager(new NoConnections());
+        assertSame(tx, new TransactionTemplate(tx).getTransactionManager());
     }
 
     @Configuration(proxyBeanMethods = false)

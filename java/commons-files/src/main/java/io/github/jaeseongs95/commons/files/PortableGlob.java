@@ -4,7 +4,9 @@
 package io.github.jaeseongs95.commons.files;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.regex.PatternSyntaxException;
 
@@ -114,13 +116,19 @@ public final class PortableGlob {
         return new PortableGlob(glob, ignoreCase, build(glob));
     }
 
+    private static final int SEG_EMPTY = 1;
+    private static final int SEG_ONE_DOT = 2;
+    private static final int SEG_TWO_DOTS = 4;
+    private static final int SEG_VALID = 8;
+    private static final int SEG_BAD_END = SEG_EMPTY | SEG_ONE_DOT | SEG_TWO_DOTS;
+
     /**
      * Compiles a case-sensitive glob matching everything below the folders matched by {@code folder}.
      *
-     * @param folder the non-empty relative folder glob prefix (no leading, trailing, or doubled {@code /}, no empty group alternatives, and no {@code .} or {@code ..} segments, whether escaped or inside groups)
+     * @param folder the non-empty relative folder glob prefix (no leading, trailing, or doubled {@code /}, no empty group alternatives, and no {@code .} or {@code ..} segments, whether escaped, inside groups, or written as dot-only character classes)
      * @return the compiled {@code PortableGlob} for {@code folder + "/**"}
      * @throws NullPointerException when {@code folder} is {@code null}
-     * @throws IllegalArgumentException when {@code folder} is empty, starts or ends with {@code /}, contains {@code //}, contains an empty alternative, or contains {@code .} or {@code ..} segments
+     * @throws IllegalArgumentException when {@code folder} is empty, starts or ends with {@code /}, contains {@code //}, contains an empty alternative, or can match {@code .} or {@code ..} segments
      * @throws PatternSyntaxException when {@code folder} is malformed (for example a trailing unescaped backslash)
      */
     public static PortableGlob below(String folder) {
@@ -129,178 +137,151 @@ public final class PortableGlob {
             throw new IllegalArgumentException("folder must be a non-empty relative prefix");
         }
         // Validate glob syntax first so trailing unescaped '\' fails loudly instead of escaping the appended '/'.
-        compile(folder);
-        validateBelowPrefix(folder);
+        PortableGlob prefix = compile(folder);
+        rejectEmptyGroupAlternatives(folder);
+        prefix.validateBelowNfa();
         return compile(folder + "/**");
     }
 
-    /**
-     * Rejects leading/trailing/doubled literal {@code /}, empty segments, and {@code .}/{@code ..} segments across all flat {@code {a,b}} alternatives.
-     * Escapes are unescaped for segment comparison so {@code \.}, {@code \.\.}, and {@code \/} cannot bypass the relative-prefix contract.
-     */
-    private static void validateBelowPrefix(String folder) {
-        List<String> expanded = expandFlatGroups(folder);
-        for (String candidate : expanded) {
-            List<String> segments = splitUnescapedSlash(candidate);
-            if (segments.isEmpty()) {
-                throw new IllegalArgumentException("folder must be a non-empty relative prefix");
-            }
-            for (String segment : segments) {
-                if (segment.isEmpty() || ".".equals(segment) || "..".equals(segment)) {
-                    throw new IllegalArgumentException("folder must not contain empty, leading/trailing '/', '.', or '..' segments");
-                }
-            }
-        }
-    }
-
-    private static List<String> expandFlatGroups(String folder) {
-        List<String> paths = new ArrayList<>();
-        paths.add("");
+    /** Rejects empty {@code {...}} group alternatives in a single linear pass over the validated glob text. */
+    private static void rejectEmptyGroupAlternatives(String folder) {
         boolean inClass = false;
+        boolean inGroup = false;
+        boolean altHasToken = false;
         int i = 0;
         while (i < folder.length()) {
-            char c = folder.charAt(i);
-            if (c == '\\' && !inClass && i + 1 < folder.length()) {
-                char next = folder.charAt(i + 1);
-                appendAll(paths, "\\" + next);
-                i += 2;
+            int c = folder.codePointAt(i);
+            i += Character.charCount(c);
+            if (inClass) {
+                if (c == ']') {
+                    inClass = false;
+                }
                 continue;
             }
-            if (c == '[' && !inClass) {
+            if (c == '\\' && i < folder.length()) {
+                int escaped = folder.codePointAt(i);
+                i += Character.charCount(escaped);
+                if (inGroup) {
+                    altHasToken = true;
+                }
+                continue;
+            }
+            if (c == '[') {
                 inClass = true;
-                appendAll(paths, "[");
-                i++;
-                if (i < folder.length() && folder.charAt(i) == '!') {
-                    appendAll(paths, "!");
-                    i++;
+                if (inGroup) {
+                    altHasToken = true;
                 }
-                if (i < folder.length() && folder.charAt(i) == ']') {
-                    appendAll(paths, "]");
+                if (peek(folder, i) == '^') {
                     i++;
-                }
-                continue;
-            }
-            if (c == ']' && inClass) {
-                inClass = false;
-                appendAll(paths, "]");
-                i++;
-                continue;
-            }
-            if (c == '{' && !inClass) {
-                int close = findGroupEnd(folder, i + 1);
-                List<String> alts = splitGroupAlternatives(folder, i + 1, close);
-                List<String> nextPaths = new ArrayList<>(paths.size() * alts.size());
-                for (String prefix : paths) {
-                    for (String alt : alts) {
-                        nextPaths.add(prefix + alt);
+                } else {
+                    if (peek(folder, i) == '!') {
+                        i++;
+                    }
+                    if (peek(folder, i) == '-') {
+                        i++;
                     }
                 }
-                paths = nextPaths;
-                i = close + 1;
                 continue;
             }
-            appendAll(paths, String.valueOf(c));
-            i++;
-        }
-        return paths;
-    }
-
-    private static void appendAll(List<String> targets, String suffix) {
-        targets.replaceAll(target -> target + suffix);
-    }
-
-    private static int findGroupEnd(String folder, int start) {
-        boolean inClass = false;
-        for (int i = start; i < folder.length(); i++) {
-            char c = folder.charAt(i);
-            if (c == '\\' && !inClass) {
-                i++;
+            if (c == '{') {
+                inGroup = true;
+                altHasToken = false;
                 continue;
             }
-            if (c == '[' && !inClass) {
-                inClass = true;
-                if (i + 1 < folder.length() && folder.charAt(i + 1) == '!') {
-                    i++;
+            if (c == ',' && inGroup) {
+                if (!altHasToken) {
+                    throw new IllegalArgumentException("folder must not contain empty group alternatives");
                 }
+                altHasToken = false;
                 continue;
             }
-            if (c == ']' && inClass) {
-                inClass = false;
-                continue;
-            }
-            if (c == '}' && !inClass) {
-                return i;
-            }
-        }
-        throw new IllegalArgumentException("Unclosed group in folder prefix");
-    }
-
-    private static List<String> splitGroupAlternatives(String folder, int start, int end) {
-        List<String> alts = new ArrayList<>();
-        StringBuilder current = new StringBuilder();
-        boolean inClass = false;
-        for (int i = start; i < end; i++) {
-            char c = folder.charAt(i);
-            if (c == '\\' && !inClass && i + 1 < end) {
-                current.append('\\').append(folder.charAt(++i));
-                continue;
-            }
-            if (c == '[' && !inClass) {
-                inClass = true;
-                current.append(c);
-                continue;
-            }
-            if (c == ']' && inClass) {
-                inClass = false;
-                current.append(c);
-                continue;
-            }
-            if (c == ',' && !inClass) {
-                alts.add(current.toString());
-                current.setLength(0);
-                continue;
-            }
-            current.append(c);
-        }
-        alts.add(current.toString());
-        return alts;
-    }
-
-    private static List<String> splitUnescapedSlash(String candidate) {
-        List<String> segments = new ArrayList<>();
-        StringBuilder current = new StringBuilder();
-        boolean inClass = false;
-        for (int i = 0; i < candidate.length(); i++) {
-            char c = candidate.charAt(i);
-            if (c == '\\' && !inClass && i + 1 < candidate.length()) {
-                char escaped = candidate.charAt(++i);
-                if (escaped == '/') {
-                    segments.add(current.toString());
-                    current.setLength(0);
-                } else {
-                    current.append(escaped);
+            if (c == '}' && inGroup) {
+                if (!altHasToken) {
+                    throw new IllegalArgumentException("folder must not contain empty group alternatives");
                 }
+                inGroup = false;
                 continue;
             }
-            if (c == '[' && !inClass) {
-                inClass = true;
-                current.append(c);
-                continue;
+            if (inGroup) {
+                altHasToken = true;
             }
-            if (c == ']' && inClass) {
-                inClass = false;
-                current.append(c);
-                continue;
-            }
-            if (c == '/' && !inClass) {
-                segments.add(current.toString());
-                current.setLength(0);
-                continue;
-            }
-            current.append(c);
         }
-        segments.add(current.toString());
-        return segments;
+    }
+
+    /**
+     * Validates in {@code O(M)} time and space over the forward DAG NFA that no matched path can have an empty,
+     * leading/trailing {@code /}, {@code //}, {@code .}, or {@code ..} segment.
+     */
+    private void validateBelowNfa() {
+        int[] mask = new int[kinds.length];
+        mask[0] = SEG_EMPTY;
+        for (int s = 0; s < kinds.length; s++) {
+            int m = mask[s];
+            if (m == 0) {
+                continue;
+            }
+            switch (kinds[s]) {
+                case SPLIT -> {
+                    for (int target : targets[s]) {
+                        mask[target] |= m;
+                    }
+                }
+                case JUMP -> mask[targets[s][0]] |= m;
+                case MATCH -> {
+                    if ((m & SEG_BAD_END) != 0) {
+                        throw new IllegalArgumentException("folder must not contain empty, leading/trailing '/', '.', or '..' segments");
+                    }
+                }
+                case LITERAL -> {
+                    int cp = codePoints[s];
+                    if (cp == '/') {
+                        if ((m & SEG_BAD_END) != 0) {
+                            throw new IllegalArgumentException("folder must not contain empty, leading/trailing '/', '.', or '..' segments");
+                        }
+                        mask[s + 1] |= SEG_EMPTY;
+                    } else if (cp == '.') {
+                        mask[s + 1] |= advanceDot(m);
+                    } else {
+                        mask[s + 1] |= SEG_VALID;
+                    }
+                }
+                case CHAR_CLASS -> {
+                    CharClass charClass = classes[s];
+                    if (charClass != null && isSingletonDot(charClass)) {
+                        mask[s + 1] |= advanceDot(m);
+                    } else {
+                        mask[s + 1] |= SEG_VALID;
+                    }
+                }
+                case ANY_NAME_CHAR, STAR, DOUBLE_STAR -> mask[s + 1] |= SEG_VALID;
+            }
+        }
+    }
+
+    private static int advanceDot(int mask) {
+        int next = 0;
+        if ((mask & SEG_EMPTY) != 0) {
+            next |= SEG_ONE_DOT;
+        }
+        if ((mask & SEG_ONE_DOT) != 0) {
+            next |= SEG_TWO_DOTS;
+        }
+        if ((mask & (SEG_TWO_DOTS | SEG_VALID)) != 0) {
+            next |= SEG_VALID;
+        }
+        return next;
+    }
+
+    private static boolean isSingletonDot(CharClass charClass) {
+        if (charClass.negated() || charClass.starts().length == 0) {
+            return false;
+        }
+        for (int i = 0; i < charClass.starts().length; i++) {
+            if (charClass.starts()[i] != '.' || charClass.ends()[i] != '.') {
+                return false;
+            }
+        }
+        return true;
     }
 
     /**
@@ -578,14 +559,16 @@ public final class PortableGlob {
         if (!ignoreCase) {
             return false;
         }
-        int ua = Character.toUpperCase(a);
-        int ub = Character.toUpperCase(b);
-        if (ua == ub) {
-            return true;
+        int[] equivalents = CaseFolding.equivalents(a);
+        if (equivalents == null) {
+            return false;
         }
-        int la = Character.toLowerCase(a);
-        int lb = Character.toLowerCase(b);
-        return la == lb || Character.toLowerCase(ua) == Character.toLowerCase(ub);
+        for (int eq : equivalents) {
+            if (eq == b) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static boolean inRange(int cp, int lo, int hi, boolean ignoreCase) {
@@ -595,35 +578,89 @@ public final class PortableGlob {
         if (!ignoreCase) {
             return false;
         }
-        if (lo == hi) {
-            return codePointsEqual(cp, lo, true);
+        int[] equivalents = CaseFolding.equivalents(cp);
+        if (equivalents == null) {
+            return false;
         }
-        int u = Character.toUpperCase(cp);
-        int l = Character.toLowerCase(cp);
-        int lu = Character.toLowerCase(u);
-        if ((u >= lo && u <= hi) || (l >= lo && l <= hi) || (lu >= lo && lu <= hi)) {
-            return true;
+        for (int eq : equivalents) {
+            if (eq >= lo && eq <= hi) {
+                return true;
+            }
         }
-        if (codePointsEqual(cp, lo, true) || codePointsEqual(cp, hi, true)) {
-            return true;
-        }
-        int alias = unicodeSimpleCaseAlias(cp);
-        return alias != EOL && alias >= lo && alias <= hi;
+        return false;
     }
 
-    /** Handles asymmetric Unicode simple-case folding pairs where {@code toUpperCase}/{@code toLowerCase} do not enumerate the alternate glyph. */
-    private static int unicodeSimpleCaseAlias(int cp) {
-        return switch (cp) {
-            case 0x03C3, 0x03A3 -> 0x03C2; // Greek sigma <-> final sigma
-            case 0x03C2 -> 0x03C3;
-            case 'k', 'K' -> 0x212A; // Kelvin sign
-            case 0x212A -> 'k';
-            case 's', 'S' -> 0x017F; // Latin long s
-            case 0x017F -> 's';
-            case 0x03BC, 0x039C -> 0x00B5; // Micro sign <-> Greek mu
-            case 0x00B5 -> 0x03BC;
-            default -> EOL;
-        };
+    /** Lazy Union-Find equivalence table over all Unicode simple case-folding relationships. */
+    private static final class CaseFolding {
+        private static final Map<Integer, int[]> EQUIVALENTS = buildEquivalents();
+
+        private CaseFolding() {
+        }
+
+        static int @Nullable [] equivalents(int codePoint) {
+            return EQUIVALENTS.get(codePoint);
+        }
+
+        private static Map<Integer, int[]> buildEquivalents() {
+            Map<Integer, Integer> parent = new HashMap<>();
+            for (int cp = 0; cp <= Character.MAX_CODE_POINT; cp++) {
+                int upper = Character.toUpperCase(cp);
+                int lower = Character.toLowerCase(cp);
+                int title = Character.toTitleCase(cp);
+                if (upper != cp) {
+                    union(parent, cp, upper);
+                }
+                if (lower != cp) {
+                    union(parent, cp, lower);
+                }
+                if (title != cp) {
+                    union(parent, cp, title);
+                }
+            }
+            Map<Integer, List<Integer>> groups = new HashMap<>();
+            for (int cp : parent.keySet()) {
+                groups.computeIfAbsent(find(parent, cp), _ -> new ArrayList<>()).add(cp);
+            }
+            Map<Integer, int[]> table = HashMap.newHashMap(parent.size());
+            for (List<Integer> group : groups.values()) {
+                int[] members = new int[group.size()];
+                for (int i = 0; i < group.size(); i++) {
+                    members[i] = group.get(i);
+                }
+                for (int member : members) {
+                    table.put(member, members);
+                }
+            }
+            return table;
+        }
+
+        private static int find(Map<Integer, Integer> parent, int x) {
+            int root = x;
+            while (true) {
+                Integer next = parent.get(root);
+                if (next == null || next == root) {
+                    break;
+                }
+                root = next;
+            }
+            int current = x;
+            while (current != root) {
+                int next = parent.get(current);
+                parent.put(current, root);
+                current = next;
+            }
+            return root;
+        }
+
+        private static void union(Map<Integer, Integer> parent, int a, int b) {
+            parent.putIfAbsent(a, a);
+            parent.putIfAbsent(b, b);
+            int rootA = find(parent, a);
+            int rootB = find(parent, b);
+            if (rootA != rootB) {
+                parent.put(rootB, rootA);
+            }
+        }
     }
 
     private static int peek(String text, int index) {

@@ -120,9 +120,11 @@ class OwnerOnlyCheckTest {
         // Read-only owned directory (POSIX mode or Windows ACL / relative path).
         Path cwd = Path.of("").toAbsolutePath().normalize();
         boolean sameRoot = cwd.getRoot() != null && cwd.getRoot().equals(temporary.toAbsolutePath().getRoot());
+        Path cwdBuild = cwd.resolve("build");
+        boolean createdBuild = !sameRoot && !Files.exists(cwdBuild);
         Path localDir = sameRoot
                 ? Files.createTempDirectory(temporary, "owner-ro-rel-")
-                : Files.createTempDirectory(Files.createDirectories(cwd.resolve("build")), "owner-ro-rel-");
+                : Files.createTempDirectory(Files.createDirectories(cwdBuild), "owner-ro-rel-");
         try {
             OwnerOnly.requireFolder(localDir, PREFIX);
             Path relative = cwd.relativize(localDir);
@@ -164,6 +166,9 @@ class OwnerOnlyCheckTest {
                     }
                 }
             }
+            if (createdBuild) {
+                Files.deleteIfExists(cwdBuild);
+            }
         }
     }
 
@@ -202,8 +207,8 @@ class OwnerOnlyCheckTest {
                                 case "getParent" -> { Path p = real.getParent(); return p == null ? null : wrap(p); }
                                 case "getFileName" -> { Path p = real.getFileName(); return p == null ? null : wrap(p); }
                                 case "resolve" -> {
-                                    Object arg = args[0];
-                                    return wrap(arg instanceof Path p ? real.resolve(unwrap(p)) : real.resolve((String) arg));
+                                    Object arg = args != null ? args[0] : null;
+                                    return wrap(arg instanceof Path p ? real.resolve(unwrap(p)) : real.resolve(java.util.Objects.requireNonNull((String) arg)));
                                 }
                                 case "toString" -> { return real.toString(); }
                                 case "equals" -> { return args != null && args.length == 1 && args[0] instanceof Path other && real.equals(unwrap(other)); }
@@ -259,15 +264,18 @@ class OwnerOnlyCheckTest {
             }
             @Override public <V extends java.nio.file.attribute.FileAttributeView> V getFileAttributeView(Path path, Class<V> type, java.nio.file.LinkOption... options) {
                 if (type == java.nio.file.attribute.FileOwnerAttributeView.class && path.toString().endsWith(".tmp")) {
+                    java.lang.reflect.InvocationHandler handler = (proxyObj, m, callArgs) -> switch (m.getName()) {
+                        case "getOwner" -> throw new IOException("PRIMARY_GET_OWNER_FAILED");
+                        case "name" -> "owner";
+                        case "equals" -> callArgs != null && callArgs.length == 1 && proxyObj == callArgs[0];
+                        case "hashCode" -> System.identityHashCode(proxyObj);
+                        case "toString" -> "FailingFileOwnerAttributeView";
+                        default -> throw new UnsupportedOperationException(m.getName());
+                    };
                     return type.cast(java.lang.reflect.Proxy.newProxyInstance(
                             type.getClassLoader(),
                             new Class<?>[] {type},
-                            (_, m, _) -> {
-                                if ("getOwner".equals(m.getName())) {
-                                    throw new IOException("PRIMARY_GET_OWNER_FAILED");
-                                }
-                                return "owner";
-                            }));
+                            handler));
                 }
                 return delegate.getFileAttributeView(unwrap(path), type, options);
             }
@@ -282,7 +290,7 @@ class OwnerOnlyCheckTest {
             }
         };
 
-        Path wrappedTarget = failing.getFileSystem(null).getPath(temporary.resolve("target").toString());
+        Path wrappedTarget = failing.getFileSystem(java.net.URI.create("failprobe:///")).getPath(temporary.resolve("target").toString());
         IOException thrown = assertThrows(IOException.class, () -> OwnerOnly.ownerOfNewFiles(wrappedTarget, PREFIX));
         assertEquals("PRIMARY_GET_OWNER_FAILED", thrown.getMessage());
         assertEquals(1, thrown.getSuppressed().length);

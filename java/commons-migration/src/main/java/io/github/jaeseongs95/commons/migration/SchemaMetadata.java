@@ -3,6 +3,7 @@
 
 package io.github.jaeseongs95.commons.migration;
 
+import java.io.Serial;
 import java.sql.Connection;
 import java.sql.DatabaseMetaData;
 import java.sql.ResultSet;
@@ -114,10 +115,10 @@ public final class SchemaMetadata {
      * @throws IllegalArgumentException if {@code name} is not a valid unquoted SQL identifier
      */
     public SchemaMetadata(Connection connection, String name) throws SQLException {
-        checkIdentifier(name, "schema");
+        @Untainted String safeName = requireIdentifier(name, "schema");
         metadata = connection.getMetaData();
         boolean schemas = metadata.supportsSchemasInTableDefinitions();
-        String storedName = storedName(name);
+        @Untainted String storedName = storedUntainted(safeName);
         catalog = schemas ? connection.getCatalog() : storedName;
         schema = schemas ? storedName : null;
         resolvedName = storedName;
@@ -139,17 +140,43 @@ public final class SchemaMetadata {
      */
     public SchemaMetadata(Connection connection, String name, DdlSyntax ddl) throws SQLException {
         Objects.requireNonNull(ddl, "ddl");
-        checkIdentifier(name, "schema");
+        @Untainted String safeName = requireIdentifier(name, "schema");
         metadata = connection.getMetaData();
         boolean schemas = metadata.supportsSchemasInTableDefinitions();
-        String storedName = storedName(name);
+        @Untainted String storedName = storedUntainted(safeName);
         catalog = schemas ? connection.getCatalog() : storedName;
         schema = schemas ? storedName : null;
         resolvedName = storedName;
         boolean dialectDefault = ddl.escapesBackslashInStringLiterals();
-        Optional<@Untainted String> query = ddl.sessionBackslashEscapesQuery();
-        backslashEscapes = dialectDefault && (query.isEmpty() || usesBackslashEscapesSession(connection, query.get()));
+        backslashEscapes = dialectDefault && usesBackslashEscapesSession(connection, ddl);
         literalBackslashInPatterns = dialectDefault && !backslashEscapes && "\\".equals(metadata.getSearchStringEscape());
+    }
+
+    private static boolean usesBackslashEscapesSession(Connection connection, DdlSyntax ddl) throws SQLException {
+        try {
+            return ddl.sessionBackslashEscapesQuery()
+                    .map(query -> {
+                        try {
+                            return usesBackslashEscapesSession(connection, query);
+                        } catch (SQLException ex) {
+                            throw new UncheckedSqlException(ex);
+                        }
+                    })
+                    .orElse(true);
+        } catch (UncheckedSqlException ex) {
+            throw ex.sqlException;
+        }
+    }
+
+    private static final class UncheckedSqlException extends RuntimeException {
+        @Serial
+        private static final long serialVersionUID = 1L;
+        final SQLException sqlException;
+
+        UncheckedSqlException(SQLException sqlException) {
+            super(sqlException);
+            this.sqlException = sqlException;
+        }
     }
 
     private static boolean usesBackslashEscapesSession(Connection connection, @Untainted String query) throws SQLException {
@@ -677,7 +704,7 @@ public final class SchemaMetadata {
      * @throws SQLException if reading JDBC metadata fails
      */
     public boolean hasTable(String name) throws SQLException {
-        String stored = storedName(name);
+        String stored = stored(name);
         try (ResultSet rows = metadata.getTables(catalog, schemaPattern(), pattern(stored), tableTypes())) {
             return namesOf(rows, "TABLE_NAME").contains(stored);
         }
@@ -695,14 +722,14 @@ public final class SchemaMetadata {
     public boolean hasIndex(String table, String index) throws SQLException {
         checkIdentifier(table, "table");
         checkIdentifier(index, "index");
-        String storedTable = storedName(table);
-        String storedIndex = storedName(index);
+        String storedTable = stored(table);
+        String storedIndex = stored(index);
         try (ResultSet rows = metadata.getIndexInfo(catalog, schema, storedTable, false, true)) {
             while (rows.next()) {
                 String indexName = rows.getString("INDEX_NAME");
                 if (rows.getShort("TYPE") != DatabaseMetaData.tableIndexStatistic
                         && indexName != null
-                        && storedIndex.equals(storedName(indexName))) {
+                        && storedIndex.equals(stored(indexName))) {
                     return true;
                 }
             }
@@ -786,7 +813,7 @@ public final class SchemaMetadata {
      * Single-pass inspection of a table's columns together with whether each column is an identity column.
      */
     List<TableColumn> tableColumnsOf(String table, ColumnTypes types, @Nullable Map<String, String> defaults) throws SQLException {
-        String stored = storedName(table);
+        String stored = stored(table);
         List<TableColumn> columns = new ArrayList<>();
         try (ResultSet rows = metadata.getColumns(catalog, schemaPattern(), pattern(stored), "%")) {
             while (rows.next()) {
@@ -842,11 +869,11 @@ public final class SchemaMetadata {
     List<@Untainted String> indexStatements(String table, @Nullable @Untainted String schemaName, DdlSyntax ddl, List<@Untainted String> dropped) throws SQLException {
         Objects.requireNonNull(ddl, "ddl");
         Objects.requireNonNull(dropped, "dropped");
-        checkIdentifier(table, "table");
+        @Untainted String safeTable = requireIdentifier(table, "table");
         if (schemaName != null) {
             checkIdentifier(schemaName, "schema");
         }
-        @Untainted String stored = storedName(table);
+        @Untainted String stored = storedUntainted(safeTable);
         @Untainted String qualified = schemaName != null ? schemaName + "." + stored : stored;
         List<@Untainted String> statements = new ArrayList<>();
         Map<Short, String> key = new TreeMap<>();
@@ -1043,15 +1070,31 @@ public final class SchemaMetadata {
         return names;
     }
 
+    private static final String SAFE_IDENT_CHARS = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_";
+
+    private static @Untainted String requireIdentifier(String value, String kind) {
+        checkIdentifier(value, kind);
+        StringBuilder copy = new StringBuilder(value.length());
+        for (int i = 0; i < value.length(); i++) {
+            int idx = SAFE_IDENT_CHARS.indexOf(value.charAt(i));
+            if (idx < 0) {
+                throw new IllegalArgumentException("Invalid " + kind + " identifier.");
+            }
+            copy.append(SAFE_IDENT_CHARS.charAt(idx));
+        }
+        return copy.toString();
+    }
+
     /** An unquoted name as the product stores it. */
-    @Untainted String stored(@Untainted String name) throws SQLException {
+    String stored(String name) throws SQLException {
         if (metadata.storesUpperCaseIdentifiers()) {
             return name.toUpperCase(Locale.ROOT);
         }
         return metadata.storesLowerCaseIdentifiers() ? name.toLowerCase(Locale.ROOT) : name;
     }
 
-    String storedName(String name) throws SQLException {
+    /** An unquoted validated name as the product stores it, preserving {@link Untainted}. */
+    private @Untainted String storedUntainted(@Untainted String name) throws SQLException {
         if (metadata.storesUpperCaseIdentifiers()) {
             return name.toUpperCase(Locale.ROOT);
         }
