@@ -18,6 +18,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Supplier;
 import java.util.stream.Stream;
 
@@ -365,15 +366,19 @@ class ProcessTreeTest {
         assertNotNull(ProcessTree.Processes.SYSTEM.children(current).toList());
     }
 
+    private static <T> T nullValue() {
+        return new AtomicReference<T>().get();
+    }
+
     @Test
     void endRejectsInvalidArguments() {
         World world = new World();
         Fake root = world.start(100, 1, 0);
-        assertThrows(NullPointerException.class, () -> ProcessTree.end(null, Optional::empty, world, world.clock, Duration.ZERO, 1));
-        assertThrows(NullPointerException.class, () -> ProcessTree.end(root, null, world, world.clock, Duration.ZERO, 1));
-        assertThrows(NullPointerException.class, () -> ProcessTree.end(root, Optional::empty, null, world.clock, Duration.ZERO, 1));
-        assertThrows(NullPointerException.class, () -> ProcessTree.end(root, Optional::empty, world, null, Duration.ZERO, 1));
-        assertThrows(NullPointerException.class, () -> ProcessTree.end(root, Optional::empty, world, world.clock, null, 1));
+        assertThrows(NullPointerException.class, () -> ProcessTree.end(nullValue(), Optional::empty, world, world.clock, Duration.ZERO, 1));
+        assertThrows(NullPointerException.class, () -> ProcessTree.end(root, nullValue(), world, world.clock, Duration.ZERO, 1));
+        assertThrows(NullPointerException.class, () -> ProcessTree.end(root, Optional::empty, nullValue(), world.clock, Duration.ZERO, 1));
+        assertThrows(NullPointerException.class, () -> ProcessTree.end(root, Optional::empty, world, nullValue(), Duration.ZERO, 1));
+        assertThrows(NullPointerException.class, () -> ProcessTree.end(root, Optional::empty, world, world.clock, nullValue(), 1));
         assertThrows(IllegalArgumentException.class, () -> ProcessTree.end(root, Optional::empty, world, world.clock, Duration.ofMillis(-1), 1));
         assertThrows(IllegalArgumentException.class, () -> ProcessTree.end(root, Optional::empty, world, world.clock, Duration.ZERO, 0));
     }

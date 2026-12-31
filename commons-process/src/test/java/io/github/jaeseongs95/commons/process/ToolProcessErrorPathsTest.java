@@ -9,6 +9,7 @@ import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.fail;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -24,6 +25,7 @@ import java.util.Optional;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -54,6 +56,10 @@ class ToolProcessErrorPathsTest {
         return ToolProcess.run(request, home, ScratchHomes.PREFIX, KILL_GRACE);
     }
 
+    private static <T> T nullValue() {
+        return new AtomicReference<T>().get();
+    }
+
     @Test
     void requestConstructorRejectsInvalidCommandTimeoutAndOutputLimit() {
         assertThrows(IllegalArgumentException.class,
@@ -65,9 +71,9 @@ class ToolProcessErrorPathsTest {
         assertThrows(IllegalArgumentException.class,
                 () -> ToolProcess.Request.of(List.of("cmd"), ToolProcess.Stderr.DISCARD, Duration.ofSeconds(1)).limitedTo(-1));
         assertThrows(NullPointerException.class,
-                () -> ToolProcess.Request.of(List.of("cmd"), null, Duration.ofSeconds(1)));
+                () -> ToolProcess.Request.of(List.of("cmd"), nullValue(), Duration.ofSeconds(1)));
         assertThrows(NullPointerException.class,
-                () -> ToolProcess.Request.of(List.of("cmd"), ToolProcess.Stderr.DISCARD, null));
+                () -> ToolProcess.Request.of(List.of("cmd"), ToolProcess.Stderr.DISCARD, nullValue()));
         Map<String, String> nullKey = new HashMap<>();
         nullKey.put(null, "v");
         assertThrows(NullPointerException.class,
@@ -75,7 +81,7 @@ class ToolProcessErrorPathsTest {
         assertThrows(IllegalArgumentException.class,
                 () -> ToolProcess.run(ToolProcess.Request.of(List.of("cmd"), ToolProcess.Stderr.DISCARD, LONG), scratchHome, ScratchHomes.PREFIX, Duration.ofMillis(-1)));
         assertThrows(NullPointerException.class,
-                () -> ToolProcess.run(ToolProcess.Request.of(List.of("cmd"), ToolProcess.Stderr.DISCARD, LONG), scratchHome, ScratchHomes.PREFIX, null));
+                () -> ToolProcess.run(ToolProcess.Request.of(List.of("cmd"), ToolProcess.Stderr.DISCARD, LONG), scratchHome, ScratchHomes.PREFIX, nullValue()));
     }
 
     @Test
@@ -120,12 +126,36 @@ class ToolProcessErrorPathsTest {
 
     @Test
     void startStdioRejectsInvalidArguments() {
-        assertThrows(IllegalArgumentException.class, () -> ToolProcess.startStdio(List.of(), temporary, Map.of(), KILL_GRACE));
-        assertThrows(NullPointerException.class, () -> ToolProcess.startStdio(null, temporary, Map.of(), KILL_GRACE));
-        assertThrows(NullPointerException.class, () -> ToolProcess.startStdio(List.of("cmd"), null, Map.of(), KILL_GRACE));
-        assertThrows(NullPointerException.class, () -> ToolProcess.startStdio(List.of("cmd"), temporary, null, KILL_GRACE));
-        assertThrows(NullPointerException.class, () -> ToolProcess.startStdio(List.of("cmd"), temporary, Map.of(), null));
-        assertThrows(IllegalArgumentException.class, () -> ToolProcess.startStdio(List.of("cmd"), temporary, Map.of(), Duration.ofMillis(-1)));
+        assertThrows(IllegalArgumentException.class, () -> {
+            try (ToolProcess.Stdio stdio = ToolProcess.startStdio(List.of(), temporary, Map.of(), KILL_GRACE)) {
+                fail("expected IllegalArgumentException, got " + stdio);
+            }
+        });
+        assertThrows(NullPointerException.class, () -> {
+            try (ToolProcess.Stdio stdio = ToolProcess.startStdio(nullValue(), temporary, Map.of(), KILL_GRACE)) {
+                fail("expected NullPointerException, got " + stdio);
+            }
+        });
+        assertThrows(NullPointerException.class, () -> {
+            try (ToolProcess.Stdio stdio = ToolProcess.startStdio(List.of("cmd"), nullValue(), Map.of(), KILL_GRACE)) {
+                fail("expected NullPointerException, got " + stdio);
+            }
+        });
+        assertThrows(NullPointerException.class, () -> {
+            try (ToolProcess.Stdio stdio = ToolProcess.startStdio(List.of("cmd"), temporary, nullValue(), KILL_GRACE)) {
+                fail("expected NullPointerException, got " + stdio);
+            }
+        });
+        assertThrows(NullPointerException.class, () -> {
+            try (ToolProcess.Stdio stdio = ToolProcess.startStdio(List.of("cmd"), temporary, Map.of(), nullValue())) {
+                fail("expected NullPointerException, got " + stdio);
+            }
+        });
+        assertThrows(IllegalArgumentException.class, () -> {
+            try (ToolProcess.Stdio stdio = ToolProcess.startStdio(List.of("cmd"), temporary, Map.of(), Duration.ofMillis(-1))) {
+                fail("expected IllegalArgumentException, got " + stdio);
+            }
+        });
     }
 
     @Test

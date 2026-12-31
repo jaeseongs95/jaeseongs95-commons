@@ -14,8 +14,8 @@ import org.gradle.testkit.runner.TaskOutcome;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
-import io.github.jaeseongs95.commons.test.VeridgerCase;
-import io.github.jaeseongs95.commons.test.VeridgerKind;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /** A module that applies {@code io.github.jaeseongs95.commons.java-conventions} does not compile a source the compiler warns of. */
 @VeridgerKind("CLI")

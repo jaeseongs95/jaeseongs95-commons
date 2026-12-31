@@ -8,6 +8,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import java.util.List;
+import java.util.concurrent.atomic.AtomicReference;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.core.convert.converter.Converter;
@@ -32,9 +33,13 @@ class ContentTextTest {
 
     @Test
     void noValueStaysNoValueAndIsNeverAnInstance() {
-        assertNull(ContentText.of(null));
-        assertNull(ContentText.textOf(null));
+        assertNull(ContentText.of(nullValue()));
+        assertNull(ContentText.textOf(nullValue()));
         assertEquals("a", ContentText.textOf(ContentText.of("a")));
-        assertThrows(NullPointerException.class, () -> new ContentText(null));
+        assertThrows(NullPointerException.class, () -> new ContentText(nullValue()));
+    }
+
+    private static <T> T nullValue() {
+        return new AtomicReference<T>().get();
     }
 }

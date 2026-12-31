@@ -35,15 +35,15 @@ class DatabaseClockTest {
     private static final Clock NOW = Clock.fixed(Instant.parse("2026-03-04T05:06:07Z"), ZoneOffset.UTC);
 
     /** A connection to a MariaDB database whose clock reads {@code local}. */
-    private static Connection database(String productName, LocalDateTime local, boolean autoCommit) throws SQLException {
+    private static Connection database(LocalDateTime local) throws SQLException {
         Connection connection = mock(Connection.class);
         DatabaseMetaData meta = mock(DatabaseMetaData.class);
         Statement statement = mock(Statement.class);
         PreparedStatement prepared = mock(PreparedStatement.class);
         ResultSet row = mock(ResultSet.class);
         when(connection.getMetaData()).thenReturn(meta);
-        when(meta.getDatabaseProductName()).thenReturn(productName);
-        when(connection.getAutoCommit()).thenReturn(autoCommit);
+        when(meta.getDatabaseProductName()).thenReturn("MariaDB");
+        when(connection.getAutoCommit()).thenReturn(false);
         when(connection.createStatement()).thenReturn(statement);
         when(statement.executeQuery(anyString())).thenReturn(row);
         when(connection.prepareStatement(anyString())).thenReturn(prepared);
@@ -56,7 +56,7 @@ class DatabaseClockTest {
     @ParameterizedTest
     @ValueSource(strings = {"2026-03-04T14:06:07", "2026-03-04T00:06:07", "2026-03-04T05:21:07", "2026-03-04T04:51:07"})
     void aClockThatIsATimeZoneAwayIsRefused(String local) throws SQLException {
-        try (Connection connection = database("MariaDB", LocalDateTime.parse(local), false)) {
+        try (Connection connection = database(LocalDateTime.parse(local))) {
             DatabaseException refused = assertThrows(DatabaseException.class, () -> DatabaseClock.requireUtc(connection, NOW));
 
             assertEquals(DatabaseFailure.DB_TIME_ZONE_NOT_UTC, refused.code());
@@ -67,7 +67,7 @@ class DatabaseClockTest {
     @ParameterizedTest
     @ValueSource(strings = {"2026-03-04T05:06:07", "2026-03-04T05:07:07", "2026-03-04T05:21:06", "2026-03-04T04:51:08"})
     void aClockWithinFourteenMinutesFiftyNineSecondsIsAccepted(String local) throws SQLException {
-        try (Connection connection = database("MariaDB", LocalDateTime.parse(local), false)) {
+        try (Connection connection = database(LocalDateTime.parse(local))) {
             assertDoesNotThrow(() -> DatabaseClock.requireUtc(connection, NOW));
             verify(connection).rollback();
         }
@@ -88,7 +88,7 @@ class DatabaseClockTest {
 
     @Test
     void nullProbeValueIsRefusedAsStoreFailure() throws SQLException {
-        try (Connection connection = database("MariaDB", null, false)) {
+        try (Connection connection = database(null)) {
             DatabaseException failure = assertThrows(DatabaseException.class, () -> DatabaseClock.requireUtc(connection, NOW));
             assertEquals(DatabaseFailure.STORE_FAILURE, failure.code());
             verify(connection).rollback();

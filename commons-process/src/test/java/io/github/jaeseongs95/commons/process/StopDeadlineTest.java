@@ -8,6 +8,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.time.Duration;
+import java.util.concurrent.atomic.AtomicReference;
 
 import org.junit.jupiter.api.Test;
 
@@ -79,12 +80,16 @@ class StopDeadlineTest {
         assertEquals(Duration.ZERO, deadline.limit(Duration.ofMinutes(5)));
     }
 
+    private static <T> T nullValue() {
+        return new AtomicReference<T>().get();
+    }
+
     @Test
     void aNegativeOrNullDeadlineOrWaitIsRefused() {
-        assertThrows(NullPointerException.class, () -> new StopDeadline(null));
+        assertThrows(NullPointerException.class, () -> new StopDeadline(nullValue()));
         assertThrows(IllegalArgumentException.class, () -> new StopDeadline(Duration.ofMillis(-1)));
         StopDeadline deadline = new StopDeadline(SHORT);
-        assertThrows(NullPointerException.class, () -> deadline.limit(null));
+        assertThrows(NullPointerException.class, () -> deadline.limit(nullValue()));
         assertThrows(IllegalArgumentException.class, () -> deadline.limit(Duration.ofMillis(-1)));
         assertEquals(Duration.ZERO, deadline.limit(Duration.ZERO));
         deadline.arm();

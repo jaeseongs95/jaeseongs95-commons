@@ -21,6 +21,7 @@ import java.nio.file.attribute.PosixFilePermissions;
 import java.nio.file.attribute.UserPrincipal;
 import java.util.EnumSet;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.Stream;
 
 import org.junit.jupiter.api.Test;
@@ -28,8 +29,8 @@ import org.junit.jupiter.api.io.TempDir;
 
 import io.github.jaeseongs95.commons.files.OwnerOnly;
 import io.github.jaeseongs95.commons.process.VirtualScratch.NamedPrincipal;
-import io.github.jaeseongs95.commons.test.VeridgerCase;
-import io.github.jaeseongs95.commons.test.VeridgerKind;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 @VeridgerKind("SEC")
 class ProcessScratchBoundaryTest {
@@ -275,9 +276,13 @@ class ProcessScratchBoundaryTest {
         assertEquals(List.of(), entries(backingOther.resolve(scratch.directory().getFileName().toString())));
     }
 
+    private static <T> T nullValue() {
+        return new AtomicReference<T>().get();
+    }
+
     @Test
     void rejectsInvalidPrefix() {
-        assertThrows(NullPointerException.class, () -> ProcessScratch.open(temporary, null));
+        assertThrows(NullPointerException.class, () -> ProcessScratch.open(temporary, nullValue()));
         assertThrows(IllegalArgumentException.class, () -> ProcessScratch.open(temporary, ""));
         assertThrows(IllegalArgumentException.class, () -> ProcessScratch.open(temporary, "a/b"));
         assertThrows(IllegalArgumentException.class, () -> ProcessScratch.open(temporary, "a\\b"));

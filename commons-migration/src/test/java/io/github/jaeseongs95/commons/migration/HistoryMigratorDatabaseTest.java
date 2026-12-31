@@ -39,8 +39,8 @@ import io.github.jaeseongs95.commons.database.DatabaseProduct;
 import io.github.jaeseongs95.commons.test.database.DatabaseTest;
 import io.github.jaeseongs95.commons.test.database.LockWaits;
 import io.github.jaeseongs95.commons.test.database.TestDatabase;
-import io.github.jaeseongs95.commons.test.VeridgerCase;
-import io.github.jaeseongs95.commons.test.VeridgerKind;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /** {@link HistoryMigrator} on the database of the run: translated scripts apply, the history says what happened, and a stopped or a second run does nothing twice. */
 @VeridgerKind("MIG")
@@ -52,7 +52,7 @@ class HistoryMigratorDatabaseTest {
     private static final List<@Untainted String> TABLES = List.of("mig_full", "mig_full_history", "mig_full_history_progress", "mig_number", "mig_number_history",
             "mig_number_history_progress", "mig_resume", "mig_resume_late", "mig_resume_history", "mig_resume_history_progress", "mig_twice", "mig_twice_history",
             "mig_twice_history_progress", "mig_types_nn", "mig_types_nn_history", "mig_types_nn_history_progress", "mig_ident_nn", "mig_ident_nn_history",
-            "mig_ident_nn_history_progress");
+            "mig_ident_nn_history_progress", "mig_nbe", "mig_nbe_history", "mig_nbe_history_progress");
 
     private final HistoryMigrator migrator = new HistoryMigrator(Clock.fixed(Instant.parse("2026-06-01T10:00:00Z"), ZoneOffset.UTC), "Example", Set.of("title"));
     private Connection connection;
@@ -322,5 +322,25 @@ class HistoryMigratorDatabaseTest {
         long nextId = jdbc.sql("SELECT id FROM commons_test.mig_ident_nn WHERE note = 'c'").query(Long.class).single();
         assertTrue(nextId > 2, "removed identity number must not be reused: " + nextId);
         assertThrows(DataAccessException.class, () -> jdbc.sql("INSERT INTO commons_test.mig_ident_nn (note) VALUES (NULL)").update());
+    }
+
+    @Test
+    void mysqlNoBackslashEscapesPreservesLiteralBackslashDefaultDuringSetNotNull() throws SQLException {
+        if (TestDatabase.product() != DatabaseProduct.MYSQL && TestDatabase.product() != DatabaseProduct.MARIADB) {
+            return;
+        }
+        MigrationTarget target = target("mig_nbe_history");
+        String originalMode = jdbc.sql("SELECT @@SESSION.sql_mode").query(String.class).single();
+        jdbc.sql("SET SESSION sql_mode = CONCAT(@@SESSION.sql_mode, ',NO_BACKSLASH_ESCAPES')").update();
+        try {
+            List<MigrationScript> scripts = List.of(
+                    script(1, "CREATE TABLE commons_test.mig_nbe (id ${bigint} NOT NULL PRIMARY KEY, p ${text(20)} DEFAULT 'C:\\');"),
+                    script(2, "ALTER TABLE commons_test.mig_nbe ALTER COLUMN p SET NOT NULL;"));
+            assertEquals(2, migrator.run(connection, target, scripts));
+            jdbc.sql("INSERT INTO commons_test.mig_nbe (id) VALUES (1)").update();
+            assertEquals("C:\\", jdbc.sql("SELECT p FROM commons_test.mig_nbe WHERE id = 1").query(String.class).single());
+        } finally {
+            jdbc.sql("SET SESSION sql_mode = ?").param(originalMode).update();
+        }
     }
 }

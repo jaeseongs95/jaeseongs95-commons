@@ -23,6 +23,7 @@ import java.util.List;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.UnaryOperator;
 
 import org.jspecify.annotations.NullMarked;
@@ -43,6 +44,10 @@ class ProcessOutputTest {
     private static final long BIG = 64L * 1024 * 1024;
     private static final String LAST_LINE = "the command's last line";
     private static final AtomicInteger FILES = new AtomicInteger();
+
+    private static <T> T nullValue() {
+        return new AtomicReference<T>().get();
+    }
 
     @Test
     void whatIsKeptDoesNotShowTheOutputWhenItIsPrinted() {
@@ -69,8 +74,8 @@ class ProcessOutputTest {
         leakedTail[0] = 'W';
         assertEquals("a token", new String(kept.tail(), StandardCharsets.UTF_8));
 
-        assertThrows(NullPointerException.class, () -> new ProcessOutput.Kept(null, new byte[0], 0, false));
-        assertThrows(NullPointerException.class, () -> new ProcessOutput.Kept(new byte[0], null, 0, false));
+        assertThrows(NullPointerException.class, () -> new ProcessOutput.Kept(nullValue(), new byte[0], 0, false));
+        assertThrows(NullPointerException.class, () -> new ProcessOutput.Kept(new byte[0], nullValue(), 0, false));
         assertThrows(IllegalArgumentException.class, () -> new ProcessOutput.Kept(new byte[0], new byte[0], -1, false));
         assertThrows(IllegalArgumentException.class, () -> new ProcessOutput.Kept(new byte[2], new byte[2], 3, false));
     }
@@ -542,7 +547,7 @@ class ProcessOutputTest {
         LogFile outLog = log();
         LogFile errLog = log();
         try (outLog; errLog) {
-            assertThrows(NullPointerException.class, () -> ProcessOutput.of(null, Duration.ZERO, outLog, errLog, 0, 0));
+            assertThrows(NullPointerException.class, () -> ProcessOutput.of(nullValue(), Duration.ZERO, outLog, errLog, 0, 0));
             assertThrows(IllegalArgumentException.class, () -> new ProcessOutput(empty, empty, Duration.ofMillis(-1), outLog, errLog, 0, 0));
             assertThrows(IllegalArgumentException.class, () -> new ProcessOutput(empty, empty, Duration.ZERO, outLog, errLog, -1, 0));
             assertThrows(IllegalArgumentException.class, () -> new ProcessOutput(empty, empty, Duration.ZERO, outLog, errLog, 0, -1));

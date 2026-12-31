@@ -49,12 +49,17 @@ import org.gradle.process.JavaForkOptions;
  * nothing of the folders above them, so no checkout needs its test folders moved elsewhere.
  */
 final class TestIsolation {
+    private static final String HOST_AGENT_PREFIXES = "CLAUDE|CODEX|GEMINI|ANTIGRAVITY|ANTHROPIC|OPENAI";
+
     /** The variables the host agents set in their session and those of the product, which a test must not see. */
     static Pattern hostSessionVariables(String environmentPrefix) {
-        String agents = "CLAUDE|CODEX|GEMINI|ANTIGRAVITY|ANTHROPIC|OPENAI";
         String prefix = environmentPrefix.strip();
-        String names = prefix.isEmpty() ? agents : Pattern.quote(prefix) + "|" + agents;
-        return Pattern.compile("(?:" + names + ")(?:_.*|$)", Pattern.CASE_INSENSITIVE);
+        StringBuilder pattern = new StringBuilder("(?:");
+        if (!prefix.isEmpty()) {
+            pattern.append(Pattern.quote(prefix)).append('|');
+        }
+        pattern.append(HOST_AGENT_PREFIXES).append(")(?:_.*|$)");
+        return Pattern.compile(pattern.toString(), Pattern.CASE_INSENSITIVE);
     }
 
     private TestIsolation() {
@@ -130,11 +135,14 @@ final class TestIsolation {
         return new String[] {entry.substring(0, at), entry.substring(at + 1)};
     }
 
-    /** Reserved DOS/Windows device names rejected OS-neutrally in isolated folder segments. */
+    /** Reserved DOS/Windows device names rejected OS-neutrally in isolated folder segments, aligned with {@code FileNames}. */
     private static final Set<String> RESERVED_DEVICE_NAMES = Set.of(
             "CON", "PRN", "AUX", "NUL",
-            "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8", "COM9",
-            "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9");
+            "CONIN$", "CONOUT$",
+            "COM0", "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8", "COM9",
+            "COM¹", "COM²", "COM³",
+            "LPT0", "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9",
+            "LPT¹", "LPT²", "LPT³");
 
     /** Resolves a configured isolated folder strictly beneath {@code taskRoot}, refusing blank, absolute, drive-qualified, reserved device name, or escaping paths. */
     static File resolveIsolatedFolder(String property, File taskRoot, String relative) {
@@ -153,15 +161,13 @@ final class TestIsolation {
         if (relativePath.isAbsolute()) {
             throw new GradleException(property + " folder must be a relative path inside the task's isolated directory, not '" + relative + "'");
         }
-        for (Path segment : relativePath) {
-            String segmentName = segment.toString();
-            int end = segmentName.length();
-            while (end > 0 && (segmentName.charAt(end - 1) == '.' || segmentName.charAt(end - 1) == ' ')) {
-                end--;
+        for (String segmentName : relative.split("[/\\\\]", -1)) {
+            if (segmentName.isEmpty()) {
+                continue;
             }
-            String trimmed = segmentName.substring(0, end);
+            String trimmed = segmentName.stripTrailing();
             int dot = trimmed.indexOf('.');
-            String baseName = dot >= 0 ? trimmed.substring(0, dot) : trimmed;
+            String baseName = dot >= 0 ? trimmed.substring(0, dot).stripTrailing() : trimmed;
             if (RESERVED_DEVICE_NAMES.contains(baseName.toUpperCase(Locale.ROOT))) {
                 throw new GradleException(property + " folder contains a reserved device name: '" + relative + "'");
             }
@@ -298,10 +304,10 @@ final class TestIsolation {
             }
             return;
         }
-        AclFileAttributeView view = Files.getFileAttributeView(folder, AclFileAttributeView.class, LinkOption.NOFOLLOW_LINKS);
-        if (view == null) {
+        if (!Files.getFileStore(folder).supportsFileAttributeView(AclFileAttributeView.class)) {
             throw new FileSystemException(folder.toString(), null, "the file store has neither permission bits nor an access list");
         }
+        AclFileAttributeView view = Files.getFileAttributeView(folder, AclFileAttributeView.class, LinkOption.NOFOLLOW_LINKS);
         var owner = Files.getOwner(folder, LinkOption.NOFOLLOW_LINKS);
         Set<AclEntryFlag> inheritance = Set.of(AclEntryFlag.FILE_INHERIT, AclEntryFlag.DIRECTORY_INHERIT);
         view.setAcl(List.of(AclEntry.newBuilder().setType(AclEntryType.ALLOW).setPrincipal(owner).setPermissions(EnumSet.allOf(AclEntryPermission.class)).setFlags(inheritance).build()));

@@ -48,7 +48,7 @@ public final class H2ColumnTypes implements ColumnTypes {
         if (characters < 1) {
             throw new IllegalArgumentException("characters must be at least 1: " + characters);
         }
-        return new StringBuilder("VARCHAR(").append(characters).append(')').toString();
+        return "VARCHAR(" + characters + ")";
     }
 
     @Override

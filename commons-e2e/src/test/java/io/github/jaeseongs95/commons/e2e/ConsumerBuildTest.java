@@ -19,6 +19,8 @@ import java.util.HexFormat;
 import java.util.List;
 import java.util.Objects;
 import java.util.stream.Stream;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipFile;
 
 import org.gradle.testkit.runner.BuildResult;
 import org.gradle.testkit.runner.BuildTask;
@@ -27,8 +29,8 @@ import org.gradle.testkit.runner.TaskOutcome;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
-import io.github.jaeseongs95.commons.test.VeridgerCase;
-import io.github.jaeseongs95.commons.test.VeridgerKind;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
  * Builds that use the modules as a consumer does: from the Maven repository that this build published them to, never from their sources. Each build is a folder under
@@ -82,6 +84,86 @@ class ConsumerBuildTest {
 
         assertThat(output).contains("e2e.applied=1", "e2e.applied.again=0", "e2e.note=migrated");
         assertThat(output).filteredOn(line -> line.startsWith("e2e.history=")).containsExactly("e2e.history=1 1 V1__create_note.sql SUCCEEDED");
+    }
+
+    @Test
+    @VeridgerCase("CF-TC-E2E-0008")
+    void indexDdlAndCommonSqlWorkFromThePublishedModules() throws IOException, URISyntaxException {
+        List<String> output = lines(build("database-migration", "run"));
+
+        assertThat(output).contains(
+                "e2e.index.migrated=true",
+                "e2e.index.created=true",
+                "e2e.index.dropped=true",
+                "e2e.commonSql.body=migrated",
+                "e2e.commonSql.refused=true",
+                "e2e.commonSql.leaked=false",
+                "e2e.oracle.pos=SELECT INSTR(?, ?) FROM DUAL|[b, a]",
+                "e2e.sqlserver.paged=SELECT id FROM app.note ORDER BY id ASC OFFSET ? ROWS FETCH NEXT ? ROWS ONLY");
+    }
+
+    @Test
+    @VeridgerCase("CF-TC-E2E-0009")
+    void publishedArtifactsAcrossAllModulesContainNoProductSpecificMarkers() throws IOException {
+        Path repoDir = Path.of(java.net.URI.create(Objects.requireNonNull(System.getProperty("commons.e2e.repository"))));
+        String version = Objects.requireNonNull(System.getProperty("commons.e2e.version"));
+        List<String> modules = List.of(
+                "commons-base", "commons-files", "commons-crypto", "commons-process", "commons-json",
+                "commons-database", "commons-migration", "commons-spring", "commons-server", "commons-test", "commons-gradle");
+        for (String module : modules) {
+            Path artifactDir = repoDir.resolve("io/github/jaeseongs95/commons/" + module + "/" + version);
+            assertThat(artifactDir).as("published module dir for %s", module).isDirectory();
+            try (var stream = Files.list(artifactDir)) {
+                List<String> files = stream.map(Path::getFileName).map(Path::toString).toList();
+                assertThat(files.stream().filter(name -> name.endsWith(".jar")).count())
+                        .as("jar count for %s", module)
+                        .isGreaterThanOrEqualTo(3);
+                assertThat(files.stream().anyMatch(name -> name.endsWith(".pom")))
+                        .as("pom present for %s", module)
+                        .isTrue();
+                assertThat(files.stream().anyMatch(name -> name.endsWith(".module")))
+                        .as("module metadata present for %s", module)
+                        .isTrue();
+            }
+        }
+        List<Path> allFiles;
+        try (Stream<Path> walk = Files.walk(repoDir)) {
+            allFiles = walk.filter(Files::isRegularFile).sorted().toList();
+        }
+        int scannedJars = 0;
+        int scannedMetadata = 0;
+        for (Path file : allFiles) {
+            String fileName = file.getFileName().toString();
+            if (fileName.endsWith(".jar")) {
+                scannedJars++;
+                try (ZipFile zip = new ZipFile(file.toFile())) {
+                    var entries = zip.entries();
+                    while (entries.hasMoreElements()) {
+                        ZipEntry entry = entries.nextElement();
+                        assertThat(entry.getName().toLowerCase(java.util.Locale.ROOT))
+                                .as("no product-specific marker in entry name %s!%s", fileName, entry.getName())
+                                .doesNotContain("veridger");
+                        if (!entry.isDirectory()) {
+                            try (var in = zip.getInputStream(entry)) {
+                                String body = new String(in.readAllBytes(), StandardCharsets.ISO_8859_1)
+                                        .toLowerCase(java.util.Locale.ROOT);
+                                assertThat(body)
+                                        .as("no product-specific marker in entry body %s!%s", fileName, entry.getName())
+                                        .doesNotContain("veridger");
+                            }
+                        }
+                    }
+                }
+            } else if (fileName.endsWith(".pom") || fileName.endsWith(".module")) {
+                scannedMetadata++;
+                String text = Files.readString(file, StandardCharsets.UTF_8).toLowerCase(java.util.Locale.ROOT);
+                assertThat(text)
+                        .as("no product-specific marker in %s", file)
+                        .doesNotContain("veridger");
+            }
+        }
+        assertThat(scannedJars).isGreaterThanOrEqualTo(modules.size() * 3);
+        assertThat(scannedMetadata).isGreaterThanOrEqualTo(modules.size() * 2);
     }
 
     @Test

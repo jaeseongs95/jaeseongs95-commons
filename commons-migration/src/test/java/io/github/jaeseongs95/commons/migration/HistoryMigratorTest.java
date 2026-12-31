@@ -4,6 +4,7 @@
 package io.github.jaeseongs95.commons.migration;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -48,8 +49,8 @@ import org.springframework.jdbc.datasource.embedded.EmbeddedDatabaseBuilder;
 import org.springframework.jdbc.datasource.embedded.EmbeddedDatabaseType;
 
 import io.github.jaeseongs95.commons.base.Digests;
-import io.github.jaeseongs95.commons.test.VeridgerCase;
-import io.github.jaeseongs95.commons.test.VeridgerKind;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
  * What the runner does when something else happens between two of its statements, on a real H2 database: another connection acts just before the statement named, so the failure the
@@ -507,6 +508,20 @@ class HistoryMigratorTest {
                 init.execute("CREATE SCHEMA IF NOT EXISTS app");
             }
             Connection mariaView = (Connection) Proxy.newProxyInstance(Connection.class.getClassLoader(), new Class<?>[] {Connection.class}, (_, method, args) -> {
+                if ("createStatement".equals(method.getName()) && (args == null || args.length == 0)) {
+                    Statement realStmt = real.createStatement();
+                    return Proxy.newProxyInstance(Statement.class.getClassLoader(), new Class<?>[] {Statement.class}, (_, stmtMethod, stmtArgs) -> {
+                        if ("executeQuery".equals(stmtMethod.getName())
+                                && stmtArgs != null && stmtArgs.length == 1
+                                && "SELECT @@SESSION.sql_mode".equals(stmtArgs[0])) {
+                            ResultSet modeRows = mock(ResultSet.class);
+                            when(modeRows.next()).thenReturn(true, false);
+                            when(modeRows.getString(1)).thenReturn("");
+                            return modeRows;
+                        }
+                        return invoke(realStmt, stmtMethod, stmtArgs);
+                    });
+                }
                 if ("getMetaData".equals(method.getName())) {
                     DatabaseMetaData realMeta = real.getMetaData();
                     return Proxy.newProxyInstance(DatabaseMetaData.class.getClassLoader(), new Class<?>[] {DatabaseMetaData.class}, (_, asked, params) -> {
@@ -543,5 +558,18 @@ class HistoryMigratorTest {
                 """);
         assertEquals(1, run(List.of(unqualified), _ -> { }));
         assertEquals(List.of("1 ok"), texts("SELECT id || ' ' || note FROM plain_unqualified"));
+    }
+
+    @Test
+    void ambiguousCreateIndexQualificationFailsWithoutEchoingRawSql() {
+        MigrationScript ambiguous = script("CREATE TABLE app.t (id INTEGER); CREATE INDEX s1.ix ON t (id);");
+        MigrationException failure = assertThrows(MigrationException.class, () -> run(List.of(ambiguous), _ -> { }));
+        assertEquals(MigrationCode.FAILED, failure.code());
+        String message = failure.getMessage();
+        assertTrue(message.contains(ambiguous.file()), message);
+        assertFalse(message.contains("s1.ix"), message);
+        assertFalse(message.contains("CREATE INDEX"), message);
+        assertEquals(List.of(), attempts());
+        assertEquals(List.of(), madeTables());
     }
 }

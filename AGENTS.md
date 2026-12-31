@@ -39,6 +39,23 @@ docs/                       # 발행 절차 등 사람용 문서(영·한)
 - 모든 소스 파일 머리에 두 줄 머리말 `// SPDX-License-Identifier: Apache-2.0`, `// Copyright (C) 2026 Jaeseong Song`을 둔다(해가 바뀌면 그 해).
 - 예외는 이 저장소의 예외 타입(모듈마다 `…Exception`)이나 JDK·Spring 표준 예외로 던진다. 쓰는 쪽의 오류 체계로 바꾸는 일은 쓰는 쪽이 한다.
 - 데이터베이스 SQL은 ANSI SQL과 각 DBMS 방언 클래스로만 만든다. DB 전용 문법과 인덱스 힌트를 공통 코드에 쓰지 않는다. Oracle 문법은 12.2에 맞춘다.
+- 공식 지원 최소 버전과 시험 서버는 아래와 같다. 이 표는 `README.md`/`README.ko.md`, `docs/TESTING.md`/`docs/TESTING.ko.md`와 항상 일치시킨다.
+
+| DBMS | 최소 지원 버전 | 시험 서버 (`dev/test-db/compose.yaml`) |
+|---|---|---|
+| PostgreSQL | 15+ | PostgreSQL 18 |
+| Oracle | 12.2+ (Oracle 12.2 문법 계약; 23ai Free 및 12.2 문법 격리 시험으로 검증) | Oracle Database 23ai Free |
+| MySQL | 8.0+ | MySQL 8.4 LTS |
+| MariaDB | 10.11 LTS+ | MariaDB 11.8 LTS |
+| SQL Server | 2019+ (UTF-8 콜레이션 권장; 비-UTF-8 컬럼에서도 `CommonSql`·`DdlSyntax` 문자 연산은 UTF-8 코드 포인트 단위로 정규화) | SQL Server 2022 |
+| IBM Db2 (LUW) | 11.5+ | Db2 12.1 Community |
+| H2 | 2.2+ | H2 2.x (Spring Boot BOM) |
+
+- `SqlTarget` 확장성 및 닫힌 ANSI SQL 범위:
+  - `SqlTarget`(`dialect()`, `columnTypes()`, `ddl()`)으로 향후 데이터베이스 대상을 컴파일러·이미터 핵심 코드 수정 없이 쿼리 컴파일러(`CommonSql`), 인덱스 DDL(`DdlSyntax`), `SchemaMetadata(Connection, String, DdlSyntax)`/`forCurrentSchema(Connection, DdlSyntax)`, 적합성 시험에 연결할 수 있다(내장 연결 자동 판별과 `HistoryMigrator`는 기존 `DatabaseProduct`를 계속 사용한다).
+  - 닫힌 ANSI SQL 컴파일러(`CommonSql.compile`/`ConnectedDialect.compile` → `CompiledQuery`)는 벤더 전용 함수·힌트·문법을 제외한다. 비-ANSI 변환은 애플리케이션 계층(Java)에서 수행한다.
+  - `DdlSyntax`의 교차 DBMS 인덱스 DDL(`IndexDefinition`, `IndexColumn`, `SortDirection`, `IndexRef`, `createIndex`, `dropIndex(IndexRef)`)에서 `UNIQUE` 인덱스는 `NOT NULL` 열에만 약속한다.
+  - 문자 단위 계약: `OCTET_LENGTH`는 비-LOB 문자 식(`CLOB`/`longTextType` 제외 — `Utf8Size` 사용)에서 7개 엔진 모두 동일한 UTF-8 바이트 길이를 보장한다(SQL Server 비-UTF-8 콜레이션 포함). `SUBSTRING`/`POSITION`은 BMP 문자에서 7개 엔진 모두, 보충 문자(supplementary character)에서 서버 엔진 6종이 모두(`textType`, `personTextType`, 리터럴, `:named` 파라미터) 유니코드 코드 포인트 단위로 일치한다(H2만 UTF-16 `char` 단위이므로 H2도 대상으로 하는 보충 문자 자르기·위치 탐색은 Java에서 처리한다).
 
 ## API 호환과 버전(SemVer)
 
@@ -55,7 +72,7 @@ docs/                       # 발행 절차 등 사람용 문서(영·한)
 1. 변경할 일을 이슈로 연다(무엇을, 왜, 공개 API 영향).
 2. 아래 GitFlow대로 가지를 따서 고친다. 커밋 메시지는 Conventional Commits 1.0.0(`feat(database): …`)을 따른다. 한 커밋에는 한 가지 변경만 담고, 커밋은 서명한다(저장소 규칙이 서명 없는 커밋을 거부한다).
 3. 시험을 함께 쓴다. 고친 동작을 실패로 보여 주는 시험을 먼저 쓰고 고친다. 기대값은 요구에서 정하며, 통과시키려고 기대값을 바꾸지 않는다. 시험을 빼거나 줄이거나 skip하지 않는다.
-4. 로컬에서 `./gradlew build`가 통과해야 한다. DB에 닿는 시험은 각 DBMS의 시험 DB에서 돌린다(`./gradlew databaseTest`, 띄우는 방법과 DBMS별 명령은 `docs/TESTING.ko.md`).
+4. 로컬에서 `./gradlew build`가 통과해야 한다. 시험 실행 시 시험 전용 `org.veridger:ledger-test-adapter` 의존성을 해석하므로 GitHub Packages `read:packages` 자격증명(`githubUser`/`githubToken` 또는 `GitHubPackagesUsername`/`GitHubPackagesPassword`, 혹은 `GITHUB_ACTOR`/`GITHUB_TOKEN`), `-PveridgerLocalRepository=<dir>`, 또는 `--init-script`가 필요하다(`docs/TESTING.ko.md`). DB에 닿는 시험은 각 DBMS의 시험 DB에서 돌린다(`./gradlew databaseTest`, 띄우는 방법과 DBMS별 명령은 `docs/TESTING.ko.md`).
 5. PR 본문에 Why / What / Trade-offs / Verification과 공개 API 영향을 적고, 주인이 검토한 뒤 merge 커밋으로 합친다.
 
 ## 가지 전략: GitFlow
@@ -80,25 +97,25 @@ docs/                       # 발행 절차 등 사람용 문서(영·한)
 
 - 새 의존성은 꼭 필요할 때만 더한다. 더하기 전에 라이선스가 Apache-2.0과 함께 배포할 수 있는지(Apache-2.0, MIT, BSD 등), 알려진 취약점(CVE)과 악성 패키지 여부를 확인한다.
 - 취약점이 있는 버전은 고친 버전으로 바꾸고, 바꾼 이유를 `because(...)`나 주석에 CVE 번호로 남긴다.
-- 의존성 미러(사내 Nexus 등)는 각 컴퓨터의 Gradle 설정(사용자 홈의 init 스크립트·gradle.properties)에서 정한다. 이 저장소에는 `mavenCentral()`만 적는다.
+- 의존성은 공식 저장소(`mavenCentral()` 및 테스트 전용 공개 GitHub Packages 저장소)에서 직접 받는다. 사내 미러·프록시 저장소 정책은 두지 않는다.
 
 ## 공개 텍스트 위생 (공개 저장소)
 
 커밋 메시지, 가지 이름, 이슈·PR 본문, README·docs, 코드 주석에 다음을 쓰지 않는다.
 
-- 비밀(토큰, 비밀번호, 키), 사내 서버 주소(사내 Nexus 주소 포함), 개발 PC의 로컬 경로
+- 비밀(토큰, 비밀번호, 키), 사내·비공개 서버 주소, 개발 PC의 로컬 경로
 - 쓰는 프로젝트들의 내부 장부 ID(작업·이슈·ADR 번호), 내부 감사 ID
 - 아직 고치지 않은 취약점의 공격 경로나 우회 방법
 
 ## 발행
 
-모듈은 **GitHub Packages**(이 저장소의 Maven 레지스트리 `https://maven.pkg.github.com/jaeseongs95/jaeseongs95-commons`)로 제공한다. 다른 곳(Maven Central, 사내 저장소)에 따로 올리지 않는다. 사내 미러가 필요하면 그 미러가 GitHub Packages를 프록시한다.
+모듈은 **GitHub Packages**(이 저장소의 Maven 레지스트리 `https://maven.pkg.github.com/jaeseongs95/jaeseongs95-commons`)로 제공한다. 다른 곳(Maven Central, 사내 저장소, 프록시 미러)에 따로 올리거나 프록시하지 않으며, 쓰는 쪽은 GitHub Packages에서 직접 받는다.
 
-- 발행은 GitHub Release를 발행하면 워크플로 `.github/workflows/publish.yml`이 두 잡으로 나누어 처리한다: `build` 잡(`contents: read`)에서 태그 `vX.Y.Z` 형식, 태그가 `main`의 커밋인지, `gradle.properties`의 `version`과 태그가 같은지 확인 → `./gradlew --no-daemon build publishAllPublicationsToStagingRepository` 및 SHA-256 매니페스트 생성·업로드 → `publish` 잡(`packages: write`)에서 체크섬과 허용 좌표를 검증한 뒤 검증된 산출물만 GitHub Packages에 올린다. 자격은 `publish` 잡의 `GITHUB_TOKEN`(`packages: write`)이다.
+- 발행은 GitHub Release를 발행하면 워크플로 `.github/workflows/publish.yml`이 두 잡으로 나누어 처리한다: `build` 잡(`contents: read`, `packages: read`)에서 태그 `vX.Y.Z` 형식, 태그가 `main`의 커밋인지, `gradle.properties`의 `version`과 태그가 같은지 확인 → `./gradlew --no-daemon build publishAllPublicationsToStagingRepository` 및 SHA-256 매니페스트 생성·업로드 → `publish` 잡(`packages: write`)에서 체크섬과 허용 좌표를 검증한 뒤 검증된 산출물만 GitHub Packages에 올린다. 자격은 `publish` 잡의 `GITHUB_TOKEN`(`packages: write`)이다.
 - 손으로 발행하지 않는다. 꼭 필요하면 `write:packages` 토큰을 자기 컴퓨터의 Gradle 사용자 홈 `gradle.properties`에 `GitHubPackagesUsername`·`GitHubPackagesPassword`로 두고 `./gradlew publish`한다. 토큰은 저장소에 넣지 않는다.
 - 한 번 올린 버전은 다시 올리지 않는다(GitHub Packages는 같은 버전을 덮어쓰지 않는다). 고칠 것이 있으면 다음 버전을 낸다.
 - 쓰는 쪽은 공개 패키지라도 로그인이 필요하다(GitHub Packages의 제약). `read:packages` 권한 토큰을 쓰고, GitHub Actions에서는 `GITHUB_TOKEN`을 쓴다. 받는 설정은 README에 있다.
-- 절차 전체는 `docs/RELEASING.ko.md`를 따른다. 워크플로는 액션을 40자리 커밋 SHA로 고정하고 권한을 최소로 둔다(`permissions: {}` 기본, 작업에만 `contents: read`, `packages: write`).
+- 절차 전체는 `docs/RELEASING.ko.md`를 따른다. 워크플로는 액션을 40자리 커밋 SHA로 고정하고 권한을 최소로 둔다(`permissions: {}` 기본, 작업에만 `contents: read`, `packages: read`, `packages: write`).
 
 ## 에이전트에게
 

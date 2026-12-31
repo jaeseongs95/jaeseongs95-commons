@@ -142,8 +142,12 @@ class PathTextTest {
         assertTrue(PathText.overlaps("..", "../a"));
         assertFalse(PathText.overlaps("..", "..a"));
 
-        assertThrows(NullPointerException.class, () -> PathText.overlaps(null, "a"));
-        assertThrows(NullPointerException.class, () -> PathText.overlaps("a", null));
+        assertThrows(NullPointerException.class, () -> PathText.overlaps(nullValue(), "a"));
+        assertThrows(NullPointerException.class, () -> PathText.overlaps("a", nullValue()));
+    }
+
+    private static <T> T nullValue() {
+        return new java.util.concurrent.atomic.AtomicReference<T>().get();
     }
 
     @Test

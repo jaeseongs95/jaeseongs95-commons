@@ -4,6 +4,7 @@
 package io.github.jaeseongs95.commons.database.mariadb;
 
 import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
 
 import org.checkerframework.checker.tainting.qual.Untainted;
@@ -32,6 +33,31 @@ public final class MariaDbDdl implements DdlSyntax {
     }
 
     /**
+     * MariaDB's {@code information_schema.COLUMNS.COLUMN_DEFAULT} (and JDBC {@code COLUMN_DEF})
+     * still doubles literal backslashes inside single-quoted defaults even when
+     * {@code NO_BACKSLASH_ESCAPES} is active in {@code @@SESSION.sql_mode}, while keeping single
+     * quotes doubled ({@code ''}). Under {@code NO_BACKSLASH_ESCAPES}, unescape {@code \\} to
+     * {@code \} via {@code CHAR(92 USING utf8mb4)} so the SQL expression stays independent of the
+     * session escaping mode and preserves the exact default value during table rebuilds or
+     * {@code MODIFY COLUMN}.
+     */
+    @Override
+    public Optional<@Untainted String> columnDefaultsQuery(@Untainted String schema, @Untainted String table) {
+        return Optional.of("SELECT COLUMN_NAME, CASE WHEN COLUMN_DEFAULT IS NULL THEN NULL"
+                + " WHEN @@SESSION.sql_mode LIKE '%NO_BACKSLASH_ESCAPES%' AND LEFT(COLUMN_DEFAULT, 1) = '''' AND RIGHT(COLUMN_DEFAULT, 1) = ''''"
+                + " THEN REPLACE(COLUMN_DEFAULT, CONCAT(CHAR(92 USING utf8mb4), CHAR(92 USING utf8mb4)), CHAR(92 USING utf8mb4))"
+                + " ELSE COLUMN_DEFAULT END FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = '" + schema + "' AND TABLE_NAME = '" + table + "'");
+    }
+
+    @Override
+    public Optional<@Untainted String> columnDefaultsQuery() {
+        return Optional.of("SELECT COLUMN_NAME, CASE WHEN COLUMN_DEFAULT IS NULL THEN NULL"
+                + " WHEN @@SESSION.sql_mode LIKE '%NO_BACKSLASH_ESCAPES%' AND LEFT(COLUMN_DEFAULT, 1) = '''' AND RIGHT(COLUMN_DEFAULT, 1) = ''''"
+                + " THEN REPLACE(COLUMN_DEFAULT, CONCAT(CHAR(92 USING utf8mb4), CHAR(92 USING utf8mb4)), CHAR(92 USING utf8mb4))"
+                + " ELSE COLUMN_DEFAULT END FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = ? AND TABLE_NAME = ?");
+    }
+
+    /**
      * Restates the column definition with {@code NOT NULL} using {@code MODIFY COLUMN}; returns an empty list when the column is already {@code NOT NULL}.
      */
     @Override
@@ -43,10 +69,28 @@ public final class MariaDbDdl implements DdlSyntax {
         return List.of("ALTER TABLE " + table + " MODIFY COLUMN " + column + " " + current.definition() + " NOT NULL");
     }
 
+    @Override
+    public @Untainted String createIndex(IndexDefinition index) {
+        return DdlSyntax.formatCreateIndex(index, false);
+    }
+
     /** An index name belongs to its table (<a href="https://mariadb.com/docs/server/reference/sql-statements/data-definition/drop/drop-index">DROP INDEX</a>). */
     @Override
     public @Untainted String dropIndex(@Untainted String schema, @Untainted String table, @Untainted String index) {
         return "DROP INDEX " + index + " ON " + schema + "." + table;
+    }
+
+    @Override
+    public @Untainted String dropIndex(IndexRef index) {
+        Objects.requireNonNull(index, "index");
+        return index.schema() != null
+                ? "DROP INDEX " + index.name() + " ON " + index.schema() + "." + index.table()
+                : "DROP INDEX " + index.name() + " ON " + index.table();
+    }
+
+    @Override
+    public boolean escapesBackslashInStringLiterals() {
+        return true;
     }
 
     @Override

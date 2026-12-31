@@ -22,8 +22,8 @@ import org.junit.jupiter.api.io.TempDir;
 import org.opentest4j.AssertionFailedError;
 
 import io.github.jaeseongs95.commons.test.ChildJvm;
-import io.github.jaeseongs95.commons.test.VeridgerCase;
-import io.github.jaeseongs95.commons.test.VeridgerKind;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /** Security boundary tests for case-variant inherited environment variable handling in {@link ToolProcess}. */
 @VeridgerKind("SEC")

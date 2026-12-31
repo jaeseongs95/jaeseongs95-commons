@@ -100,11 +100,15 @@ class SecretStorageRefusalTest {
         }
     }
 
+    private static <T> T nullValue() {
+        return new java.util.concurrent.atomic.AtomicReference<T>().get();
+    }
+
     @Test
     void aSealedValueAndAName() {
-        assertThrows(IllegalArgumentException.class, () -> new SealedValue(null));
+        assertThrows(IllegalArgumentException.class, () -> new SealedValue(nullValue()));
         assertThrows(IllegalArgumentException.class, () -> new SealedValue(""));
-        assertThrows(IllegalArgumentException.class, () -> new SecretName(null));
+        assertThrows(IllegalArgumentException.class, () -> new SecretName(nullValue()));
         assertThrows(IllegalArgumentException.class, () -> new SecretName("  "));
         assertThrows(IllegalArgumentException.class, () -> new SecretName("provider\u0000key"));
     }

@@ -1,6 +1,6 @@
 # Testing
 
-[한국어](TESTING.ko.md) · [Documentation](README.md)
+[**한국어**](TESTING.ko.md) · [Documentation](README.md)
 
 Run every command from the repository root. On Windows use `.\gradlew.bat` instead of `./gradlew`.
 
@@ -11,6 +11,28 @@ Run every command from the repository root. On Windows use `.\gradlew.bat` inste
 ```
 
 `build` runs the unit tests, which use the embedded H2 where they need a database. It leaves out the tests tagged `business-db`.
+
+### Test dependency credentials
+
+Running `./gradlew build` or any test task resolves the test-only dependency `org.veridger:ledger-test-adapter` from GitHub Packages (this dependency is never included in published artifacts). Because GitHub Packages requires authentication even for public packages, configure one of the following before building:
+
+- **GitHub Packages (`read:packages` classic token)**: add `githubUser` and `githubToken` (or `GitHubPackagesUsername` and `GitHubPackagesPassword`) to your user-level `~/.gradle/gradle.properties`, or set `GITHUB_ACTOR` and `GITHUB_TOKEN` environment variables. Never commit tokens to the repository.
+- **Local Maven directory**: pass `-PveridgerLocalRepository=<dir>` pointing to a local Maven repository directory containing `org.veridger:ledger-test-adapter`.
+- **Custom Maven repository**: register a repository for `org.veridger` via Gradle `--init-script`.
+
+Without one of these configured, test classpath resolution fails immediately with instructions instead of an opaque Maven Central 404 error.
+
+## Supported database versions
+
+| DBMS | Minimum Supported Version | Test Server (`dev/test-db/compose.yaml`) |
+|---|---|---|
+| PostgreSQL | 15+ | PostgreSQL 18 |
+| Oracle | 12.2+ (Oracle 12.2 syntax contract; verified against 23ai Free + 12.2 grammar isolation tests) | Oracle Database 23ai Free |
+| MySQL | 8.0+ | MySQL 8.4 LTS |
+| MariaDB | 10.11 LTS+ | MariaDB 11.8 LTS |
+| SQL Server | 2019+ (UTF-8 collation recommended; `CommonSql`/`DdlSyntax` normalize character operations to UTF-8 code points even on non-UTF-8 columns) | SQL Server 2022 |
+| IBM Db2 (LUW) | 11.5+ | Db2 12.1 Community |
+| H2 | 2.2+ | H2 2.x (Spring Boot BOM) |
 
 ## Database tests
 
@@ -41,10 +63,10 @@ The property `commons.test.db.product` picks the server; without it the tests ru
 |---|---|---|
 | PostgreSQL 18 | `./gradlew databaseTest` | 55450 |
 | Oracle Database 23ai Free | `./gradlew databaseTest -Pcommons.test.db.product=oracle` | 55451 |
-| Db2 | `./gradlew databaseTest -Pcommons.test.db.product=db2` | 55452 |
+| IBM Db2 (LUW) 12.1 Community | `./gradlew databaseTest -Pcommons.test.db.product=db2` | 55452 |
 | SQL Server 2022 | `./gradlew databaseTest -Pcommons.test.db.product=sqlserver` | 55453 |
-| MariaDB 11.8 | `./gradlew databaseTest -Pcommons.test.db.product=mariadb` | 55454 |
-| MySQL 8.4 | `./gradlew databaseTest -Pcommons.test.db.product=mysql` | 55455 |
+| MariaDB 11.8 LTS | `./gradlew databaseTest -Pcommons.test.db.product=mariadb` | 55454 |
+| MySQL 8.4 LTS | `./gradlew databaseTest -Pcommons.test.db.product=mysql` | 55455 |
 
 Run one `databaseTest` at a time on one server: the tests drop and create what is in its database.
 

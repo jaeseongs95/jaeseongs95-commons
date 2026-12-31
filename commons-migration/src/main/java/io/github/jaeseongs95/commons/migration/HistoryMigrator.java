@@ -334,7 +334,14 @@ public final class HistoryMigrator {
         Map<Long, Integer> finished = finishedStatements(pending, unfinished, target, productName);
         guard.check(product, pending, rows.stream().map(row -> new AttemptView(row.version(), row.script(), row.digest(), row.outcome() == Outcome.SUCCEEDED)).toList());
         // Every pending script is spelled before the first one runs: a script that cannot be spelled stops the run while nothing of it is applied.
-        List<@Untainted String> texts = pending.stream().map(script -> script.text(translator)).toList();
+        List<@Untainted String> texts = new ArrayList<>(pending.size());
+        for (MigrationScript script : pending) {
+            try {
+                texts.add(script.text(translator));
+            } catch (IllegalArgumentException failure) {
+                throw new MigrationException(MigrationCode.FAILED, "Migration script " + script.file() + " could not be translated.", failure);
+            }
+        }
         int applied = 0;
         for (int next = 0; next < pending.size(); next++) {
             MigrationScript script = pending.get(next);
@@ -350,7 +357,7 @@ public final class HistoryMigrator {
 
     /** Makes the schema and the history table when they are not there. */
     private static void ensureHistory(Connection connection, MigrationTarget target, DdlSyntax ddl, ScriptTranslator translator) throws SQLException {
-        SchemaMetadata schema = new SchemaMetadata(connection, target.schema());
+        SchemaMetadata schema = new SchemaMetadata(connection, target.schema(), ddl);
         Optional<@Untainted String> createSchema = ddl.createSchema(target.schema());
         if (createSchema.isEmpty()) {
             requireSchema(connection, target, ddl);
@@ -718,21 +725,21 @@ public final class HistoryMigrator {
      * and only products that rebuild tables inspect identity next values and indexes.
      */
     private static void alter(Connection connection, JdbcClient jdbc, ScriptTranslator.TableChange change, DatabaseProduct product) throws SQLException {
+        DdlSyntax ddl = product.ddl();
         @Untainted String qualifiedTable = change.table();
         int dot = qualifiedTable.indexOf('.');
-        String schema;
+        @Untainted String schema;
         @Untainted String name;
         SchemaMetadata table;
         if (dot > 0) {
             schema = qualifiedTable.substring(0, dot);
             name = qualifiedTable.substring(dot + 1);
-            table = new SchemaMetadata(connection, schema);
+            table = new SchemaMetadata(connection, schema, ddl);
         } else {
             name = qualifiedTable;
-            table = SchemaMetadata.forCurrentSchema(connection);
+            table = SchemaMetadata.forCurrentSchema(connection, ddl);
             schema = table.resolvedSchema();
         }
-        DdlSyntax ddl = product.ddl();
         boolean rebuilds = ddl.rebuildsOnColumnChange();
         boolean needColumns = rebuilds || (change instanceof ScriptTranslator.NotNull && ddl.needsColumnMetadataForSetNotNull());
         List<DdlSyntax.Column> current = List.of();
@@ -775,11 +782,11 @@ public final class HistoryMigrator {
                 for (@Untainted String column : drop.columns()) {
                     columns.add(table.stored(column));
                 }
-                List<@Untainted String> indexes = rebuilds ? table.indexStatements(name, drop.table(), columns) : List.of();
+                List<@Untainted String> indexes = rebuilds ? table.indexStatements(name, schema, ddl, columns) : List.of();
                 yield ddl.dropColumns(drop.table(), columns, current, indexes);
             }
             case ScriptTranslator.NotNull required -> {
-                List<@Untainted String> indexes = rebuilds && !alreadyNotNull ? table.indexStatements(name, required.table(), List.of()) : List.of();
+                List<@Untainted String> indexes = rebuilds && !alreadyNotNull ? table.indexStatements(name, schema, ddl, List.of()) : List.of();
                 yield ddl.setNotNull(required.table(), table.stored(required.column()), current, indexes);
             }
         };

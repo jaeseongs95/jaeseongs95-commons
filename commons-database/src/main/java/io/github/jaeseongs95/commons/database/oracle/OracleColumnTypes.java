@@ -50,7 +50,7 @@ public final class OracleColumnTypes implements ColumnTypes {
         if (characters < 1) {
             throw new IllegalArgumentException("characters must be at least 1: " + characters);
         }
-        return new StringBuilder("VARCHAR2(").append(characters).append(" CHAR)").toString();
+        return "VARCHAR2(" + characters + " CHAR)";
     }
 
     /** Oracle's table of ANSI types has no BIGINT; NUMBER(19) holds every 64-bit whole number. */

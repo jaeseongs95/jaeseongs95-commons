@@ -4,6 +4,7 @@
 package io.github.jaeseongs95.commons.database.mysql;
 
 import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
 
 import org.checkerframework.checker.tainting.qual.Untainted;
@@ -69,10 +70,28 @@ public final class MySqlDdl implements DdlSyntax {
         return List.of("ALTER TABLE " + table + " MODIFY COLUMN " + column + " " + current.definition() + " NOT NULL");
     }
 
+    @Override
+    public @Untainted String createIndex(IndexDefinition index) {
+        return DdlSyntax.formatCreateIndex(index, false);
+    }
+
     /** An index name belongs to its table (<a href="https://dev.mysql.com/doc/refman/8.4/en/drop-index.html">DROP INDEX</a>). */
     @Override
     public @Untainted String dropIndex(@Untainted String schema, @Untainted String table, @Untainted String index) {
         return "DROP INDEX " + index + " ON " + schema + "." + table;
+    }
+
+    @Override
+    public @Untainted String dropIndex(IndexRef index) {
+        Objects.requireNonNull(index, "index");
+        return index.schema() != null
+                ? "DROP INDEX " + index.name() + " ON " + index.schema() + "." + index.table()
+                : "DROP INDEX " + index.name() + " ON " + index.table();
+    }
+
+    @Override
+    public boolean escapesBackslashInStringLiterals() {
+        return true;
     }
 
     @Override

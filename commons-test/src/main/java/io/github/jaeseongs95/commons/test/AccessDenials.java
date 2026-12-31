@@ -6,6 +6,7 @@ package io.github.jaeseongs95.commons.test;
 import java.io.IOException;
 import java.nio.file.AccessDeniedException;
 import java.nio.file.DirectoryStream;
+import java.nio.file.FileStore;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.AclEntry;
@@ -100,16 +101,17 @@ public final class AccessDenials {
     }
 
     private static Denial deny(Path path, AclEntryPermission right) throws IOException {
-        AclFileAttributeView acl = Files.getFileAttributeView(path, AclFileAttributeView.class);
-        if (acl != null) {
+        FileStore store = Files.getFileStore(path);
+        if (store.supportsFileAttributeView(AclFileAttributeView.class)) {
+            AclFileAttributeView acl = Files.getFileAttributeView(path, AclFileAttributeView.class);
             List<AclEntry> original = acl.getAcl();
             List<AclEntry> restricted = new ArrayList<>(original);
             restricted.addFirst(AclEntry.newBuilder().setType(AclEntryType.DENY).setPrincipal(Files.getOwner(path)).setPermissions(right).build());
             acl.setAcl(restricted);
             return () -> acl.setAcl(original);
         }
-        PosixFileAttributeView posix = Files.getFileAttributeView(path, PosixFileAttributeView.class);
-        if (posix != null) {
+        if (store.supportsFileAttributeView(PosixFileAttributeView.class)) {
+            PosixFileAttributeView posix = Files.getFileAttributeView(path, PosixFileAttributeView.class);
             Set<PosixFilePermission> original = posix.readAttributes().permissions();
             Set<PosixFilePermission> restricted = EnumSet.noneOf(PosixFilePermission.class);
             restricted.addAll(original);

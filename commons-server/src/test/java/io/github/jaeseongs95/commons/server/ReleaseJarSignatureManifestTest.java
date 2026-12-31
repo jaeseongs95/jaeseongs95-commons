@@ -11,6 +11,7 @@ import java.io.InputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.jar.Attributes;
 import java.util.jar.JarEntry;
 import java.util.jar.JarFile;
@@ -20,14 +21,18 @@ import java.util.jar.Manifest;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
-import io.github.jaeseongs95.commons.test.VeridgerCase;
-import io.github.jaeseongs95.commons.test.VeridgerKind;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /** The version a release names is taken only from a manifest the signature covers. */
 @VeridgerKind("SEC")
 class ReleaseJarSignatureManifestTest {
     @TempDir
     Path folder;
+
+    private static <T> T nullValue() {
+        return new AtomicReference<T>().get();
+    }
 
     @Test
     @VeridgerCase("CF-TC-SEC-0004")
@@ -71,9 +76,9 @@ class ReleaseJarSignatureManifestTest {
         assertDoesNotThrow(() -> ReleaseJarSignature.verify(valid, release.certificate(), "2.1.0", swappingOpener));
         assertEquals(1, opens.get(), "verify must open the jar exactly once");
 
-        assertThrows(NullPointerException.class, () -> ReleaseJarSignature.signer(null));
-        assertThrows(NullPointerException.class, () -> ReleaseJarSignature.verify(null, release.certificate(), "2.1.0"));
-        assertThrows(NullPointerException.class, () -> ReleaseJarSignature.verify(valid, null, "2.1.0"));
-        assertThrows(NullPointerException.class, () -> ReleaseJarSignature.verify(valid, release.certificate(), null));
+        assertThrows(NullPointerException.class, () -> ReleaseJarSignature.signer(nullValue()));
+        assertThrows(NullPointerException.class, () -> ReleaseJarSignature.verify(nullValue(), release.certificate(), "2.1.0"));
+        assertThrows(NullPointerException.class, () -> ReleaseJarSignature.verify(valid, nullValue(), "2.1.0"));
+        assertThrows(NullPointerException.class, () -> ReleaseJarSignature.verify(valid, release.certificate(), nullValue()));
     }
 }

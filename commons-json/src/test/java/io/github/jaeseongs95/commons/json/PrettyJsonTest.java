@@ -20,10 +20,14 @@ import tools.jackson.databind.JsonNode;
 class PrettyJsonTest {
     private static final String EXPECTED = "{\n  \"a\": 1,\n  \"b\": [\n    true,\n    null\n  ],\n  \"c\": {},\n  \"d\": []\n}\n";
 
+    private static <T> T nullValue() {
+        return new java.util.concurrent.atomic.AtomicReference<T>().get();
+    }
+
     @Test
     void aDocumentHasTheCommittedForm() {
         assertEquals(EXPECTED, PrettyJson.text(Json.MAPPER.readTree("{\"a\":1,\"b\":[true,null],\"c\":{},\"d\":[]}")));
-        assertThrows(NullPointerException.class, () -> PrettyJson.text(null));
+        assertThrows(NullPointerException.class, () -> PrettyJson.text(nullValue()));
     }
 
     @Test

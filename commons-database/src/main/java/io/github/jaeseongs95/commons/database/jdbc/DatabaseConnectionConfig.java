@@ -73,12 +73,13 @@ public record DatabaseConnectionConfig(String jdbcUrl, String ownerUser, Path ow
                     throw new DatabaseException(DatabaseFailure.INVALID_DATABASE_CONFIG, "The JDBC URL must not percent-encode the database name.");
                 }
                 requireOneDatabase(uri, uri.getPath());
-                return new DatabaseUrl(uri.getHost(), uri.getUserInfo(), uri.getScheme(), queryOptions(uri.getRawQuery(), false));
+                return new DatabaseUrl(uri.getHost(), uri.getUserInfo(), uri.getScheme(), queryOptions(uri.getRawQuery()));
             }
         },
         /**
          * The thin driver's Easy Connect Plus form, {@code jdbc:oracle:thin:@[tcp:|tcps:]//host[:port]/service[?name=value&...]} (Oracle Net, "Easy Connect Plus"). A connect
-         * descriptor or a TNS name has no one host that could be judged. The names are not case-sensitive.
+         * descriptor or a TNS name has no one host that could be judged. Easy Connect Plus aliases are matched case-insensitively, whereas driver properties ({@code oracle.net.*},
+         * {@code oracle.jdbc.*}, {@code defaultRowPrefetch}, {@code defaultExecuteBatch}) are case-sensitive.
          */
         ORACLE_EASY_CONNECT {
             @Override
@@ -97,7 +98,7 @@ public record DatabaseConnectionConfig(String jdbcUrl, String ownerUser, Path ow
                     throw new DatabaseException(DatabaseFailure.INVALID_DATABASE_CONFIG, "The JDBC URL must not percent-encode the service name.");
                 }
                 requireOneDatabase(uri, uri.getPath());
-                Map<String, String> options = queryOptions(uri.getRawQuery(), true);
+                Map<String, String> options = queryOptions(uri.getRawQuery());
                 return new DatabaseUrl(uri.getHost(), uri.getUserInfo(), transport, options);
             }
         },
@@ -173,8 +174,8 @@ public record DatabaseConnectionConfig(String jdbcUrl, String ownerUser, Path ow
             }
         }
 
-        /** The query's {@code key=value} pairs, with values percent-decoded and option names kept literal (or folded when {@code foldsNames} is true) and unique case-insensitively. */
-        private static Map<String, String> queryOptions(@Nullable String query, boolean foldsNames) {
+        /** The query's {@code key=value} pairs, with values percent-decoded and option names kept literal and unique case-insensitively. */
+        private static Map<String, String> queryOptions(@Nullable String query) {
             Map<String, String> options = new LinkedHashMap<>();
             if (query == null || query.isEmpty()) {
                 return options;
@@ -194,9 +195,8 @@ public record DatabaseConnectionConfig(String jdbcUrl, String ownerUser, Path ow
                 if (!seenFolded.add(folded)) {
                     throw new DatabaseException(DatabaseFailure.INVALID_DATABASE_CONFIG, "The JDBC URL names an option twice: " + rawKey + ".");
                 }
-                String key = foldsNames ? folded : rawKey;
                 try {
-                    options.put(key, URLDecoder.decode(value, StandardCharsets.UTF_8));
+                    options.put(rawKey, URLDecoder.decode(value, StandardCharsets.UTF_8));
                 } catch (IllegalArgumentException invalid) {
                     throw new DatabaseException(DatabaseFailure.INVALID_DATABASE_CONFIG, "The JDBC URL carries a malformed percent-encoding.", invalid);
                 }
@@ -249,6 +249,15 @@ public record DatabaseConnectionConfig(String jdbcUrl, String ownerUser, Path ow
     private record DatabaseUrl(String host, @Nullable String userInfo, @Nullable String transport, Map<String, String> options) {
         String value(String name) {
             return options.getOrDefault(name, "");
+        }
+
+        String sslServerDnMatch() {
+            for (Map.Entry<String, String> entry : options.entrySet()) {
+                if ("ssl_server_dn_match".equalsIgnoreCase(entry.getKey())) {
+                    return entry.getValue();
+                }
+            }
+            return "";
         }
     }
 
@@ -303,20 +312,35 @@ public record DatabaseConnectionConfig(String jdbcUrl, String ownerUser, Path ow
             }
         },
         // https://download.oracle.com/ocomdocs/global/Oracle-Net-Easy-Connect-Plus.pdf (tcps, SSL_SERVER_DN_MATCH: ON or OFF, the host is matched against the certificate)
-        ORACLE(UrlForm.ORACLE_EASY_CONNECT, true, "Oracle: tcps://host:port/service and ssl_server_dn_match=on", List.of("ssl_server_dn_match"),
-                Set.of("wallet_location",
-                        "connect_timeout", "transport_connect_timeout", "retry_count", "retry_delay",
-                        "oracle.net.connect_timeout", "oracle.net.readtimeout", "oracle.jdbc.readtimeout",
-                        "oracle.jdbc.defaultrowprefetch", "oracle.jdbc.defaultbatchvalue",
-                        "oracle.jdbc.timezoneasregion", "oracle.net.keepalive", "oracle.net.tcp_nodelay")) {
+        ORACLE(UrlForm.ORACLE_EASY_CONNECT, false, "Oracle: tcps://host:port/service and ssl_server_dn_match=on", List.of("ssl_server_dn_match"),
+                Set.of("oracle.net.CONNECT_TIMEOUT", "oracle.jdbc.ReadTimeout",
+                        "oracle.jdbc.defaultRowPrefetch", "defaultRowPrefetch",
+                        "oracle.jdbc.defaultExecuteBatch", "defaultExecuteBatch",
+                        "oracle.jdbc.timezoneAsRegion", "oracle.net.keepAlive", "oracle.jdbc.TcpNoDelay")) {
+            private static final Set<String> EZCONNECT_ALIASES = Set.of(
+                    "ssl_server_dn_match", "wallet_location",
+                    "connect_timeout", "transport_connect_timeout", "retry_count", "retry_delay");
+
             @Override
             boolean holdsIn(DatabaseUrl url) {
-                return OptionValue.TCPS.inAnyCase(url.transport()) && OptionValue.ON.inAnyCase(url.value("ssl_server_dn_match"));
+                return OptionValue.TCPS.inAnyCase(url.transport()) && OptionValue.ON.inAnyCase(url.sslServerDnMatch());
             }
 
             @Override
             boolean requestedBy(DatabaseUrl url) {
                 return OptionValue.TCPS.inAnyCase(url.transport()) || super.requestedBy(url);
+            }
+
+            @Override
+            void requireAllowedOptions(Set<String> names, DatabaseProduct product) {
+                for (String name : names) {
+                    boolean ezConnectAlias = EZCONNECT_ALIASES.stream().anyMatch(alias -> alias.equalsIgnoreCase(name));
+                    boolean exactDriverProperty = allowedOptions().contains(name);
+                    if (!ezConnectAlias && !exactDriverProperty) {
+                        throw new DatabaseException(DatabaseFailure.INVALID_DATABASE_CONFIG,
+                                "The JDBC URL contains an option that is not allowed for " + product + ": " + name + ".");
+                    }
+                }
             }
         },
         // https://learn.microsoft.com/en-us/sql/connect/jdbc/setting-the-connection-properties (encrypt, trustServerCertificate; strict always verifies)
@@ -363,6 +387,10 @@ public record DatabaseConnectionConfig(String jdbcUrl, String ownerUser, Path ow
         /** The additional explicitly allowed options (safe TLS companions and documented non-security tuning options). */
         private final Set<String> allowedOptions;
 
+        Set<String> allowedOptions() {
+            return allowedOptions;
+        }
+
         static ServerVerification of(DatabaseProduct product) {
             return switch (product) {
                 case POSTGRESQL -> POSTGRESQL;
@@ -404,7 +432,8 @@ public record DatabaseConnectionConfig(String jdbcUrl, String ownerUser, Path ow
     private static final Pattern SAFE_CIPHER_NAME = Pattern.compile("^[A-Za-z0-9_-]+$");
     private static final Pattern CIPHER_TOKEN_SPLIT = Pattern.compile("[_-]");
     private static final Set<String> WEAK_CIPHER_TOKENS = Set.of(
-            "NULL", "ANON", "ADH", "AECDH", "EXPORT", "EXP", "DES", "3DES", "RC4", "RC2", "MD5", "IDEA", "SEED", "KRB5", "SRP", "PSK");
+            "NULL", "ENULL", "ANULL", "ANON", "ADH", "AECDH", "EXPORT", "EXP", "EXP40", "EXP56",
+            "DES", "DES40", "3DES", "RC4", "RC2", "MD5", "IDEA", "SEED", "KRB5", "SRP", "PSK", "SSL", "SHA");
 
     /**
      * Validates all connection settings, URL grammar, password rules, and TLS verification requirements.
@@ -569,7 +598,7 @@ public record DatabaseConnectionConfig(String jdbcUrl, String ownerUser, Path ow
                     }
                 }
                 case ORACLE -> {
-                    if ("wallet_location".equals(name)) {
+                    if ("wallet_location".equalsIgnoreCase(name)) {
                         requireLocalFilePath(name, value, false, true);
                     }
                 }
@@ -595,11 +624,11 @@ public record DatabaseConnectionConfig(String jdbcUrl, String ownerUser, Path ow
 
     private static void requireLocalFilePath(String name, String value, boolean allowSystemKeyword, boolean rejectDescriptorSyntax) {
         String trimmed = value.strip();
-        if (trimmed.isEmpty()) {
+        if (trimmed.isEmpty() || !value.equals(trimmed)) {
             throw new DatabaseException(DatabaseFailure.INVALID_DATABASE_CONFIG,
                     "The JDBC URL option " + name + " must be a local file path.");
         }
-        if (allowSystemKeyword && "system".equals(trimmed)) {
+        if (allowSystemKeyword && "system".equals(value)) {
             return;
         }
         if (trimmed.contains("-----")
@@ -613,30 +642,28 @@ public record DatabaseConnectionConfig(String jdbcUrl, String ownerUser, Path ow
             throw new DatabaseException(DatabaseFailure.INVALID_DATABASE_CONFIG,
                     "The JDBC URL option " + name + " must be a local directory path.");
         }
-        boolean windowsDrive = trimmed.length() >= 3
-                && isAsciiLetter(trimmed.charAt(0))
-                && trimmed.charAt(1) == ':'
-                && (trimmed.charAt(2) == '/' || trimmed.charAt(2) == '\\');
-        int colon = windowsDrive ? trimmed.indexOf(':', 2) : trimmed.indexOf(':');
-        if (colon >= 0) {
+        if (containsUriSchemeColon(trimmed)) {
             throw new DatabaseException(DatabaseFailure.INVALID_DATABASE_CONFIG,
                     "The JDBC URL option " + name + " must be a local file path, not a URI.");
         }
     }
 
+    private static boolean containsUriSchemeColon(String trimmed) {
+        boolean windowsDrive = trimmed.length() >= 3
+                && isAsciiLetter(trimmed.charAt(0))
+                && trimmed.charAt(1) == ':'
+                && (trimmed.charAt(2) == '/' || trimmed.charAt(2) == '\\');
+        int colon = windowsDrive ? trimmed.indexOf(':', 2) : trimmed.indexOf(':');
+        return colon >= 0;
+    }
+
     private static void requireFileUrl(String name, String value) {
         String trimmed = value.strip();
-        if (trimmed.isEmpty()) {
+        if (trimmed.isEmpty() || !value.equals(trimmed)) {
             throw new DatabaseException(DatabaseFailure.INVALID_DATABASE_CONFIG,
                     "The JDBC URL option " + name + " must be a local file: URL.");
         }
-        URI parsed;
-        try {
-            parsed = new URI(trimmed);
-        } catch (URISyntaxException invalid) {
-            throw new DatabaseException(DatabaseFailure.INVALID_DATABASE_CONFIG,
-                    "The JDBC URL option " + name + " must be a valid local file: URL.", invalid);
-        }
+        URI parsed = parseFileUri(name, trimmed);
         String path = parsed.getPath();
         if (parsed.isOpaque()
                 || !"file".equalsIgnoreCase(parsed.getScheme())
@@ -650,6 +677,15 @@ public record DatabaseConnectionConfig(String jdbcUrl, String ownerUser, Path ow
                 || path.startsWith("\\")) {
             throw new DatabaseException(DatabaseFailure.INVALID_DATABASE_CONFIG,
                     "The JDBC URL option " + name + " must be a local file: URL without a host, query, or fragment.");
+        }
+    }
+
+    private static URI parseFileUri(String name, String trimmed) {
+        try {
+            return new URI(trimmed);
+        } catch (URISyntaxException invalid) {
+            throw new DatabaseException(DatabaseFailure.INVALID_DATABASE_CONFIG,
+                    "The JDBC URL option " + name + " must be a valid local file: URL.", invalid);
         }
     }
 

@@ -25,15 +25,19 @@ import org.springframework.stereotype.Component;
 
 import io.github.jaeseongs95.commons.database.mariadb.MariaDbDialect;
 import io.github.jaeseongs95.commons.database.mysql.MySqlDialect;
-import io.github.jaeseongs95.commons.database.syntax.SqlDialect;
+import io.github.jaeseongs95.commons.database.query.CommonSql;
+import io.github.jaeseongs95.commons.database.query.CompiledQuery;
+import io.github.jaeseongs95.commons.database.syntax.ColumnTypes;
 import io.github.jaeseongs95.commons.database.syntax.DdlSyntax;
+import io.github.jaeseongs95.commons.database.syntax.SqlDialect;
+import io.github.jaeseongs95.commons.database.syntax.SqlTarget;
 
 /**
  * The dialect of the actual database, resolved on first use. The hand-written SQL takes its spellings here, and Spring Data JDBC is given the same {@link #dialect()} object
  * for the queries it renders.
  */
 @Component
-public class ConnectedDialect implements RowLocks {
+public class ConnectedDialect implements RowLocks, SqlTarget {
     private final DataSource dataSource;
     private record Resolved(DatabaseProduct product, SqlDialect dialect) {
     }
@@ -54,8 +58,29 @@ public class ConnectedDialect implements RowLocks {
      *
      * @return the resolved {@link SqlDialect}
      */
+    @Override
     public SqlDialect dialect() {
         return resolved().dialect();
+    }
+
+    /**
+     * The column type spellings of the connected database product.
+     *
+     * @return the connected product's {@link ColumnTypes}
+     */
+    @Override
+    public ColumnTypes columnTypes() {
+        return product().columnTypes();
+    }
+
+    /**
+     * The DDL and scalar function syntax of the connected database product.
+     *
+     * @return the connected product's {@link DdlSyntax}
+     */
+    @Override
+    public DdlSyntax ddl() {
+        return product().ddl();
     }
 
     private Resolved resolved() {
@@ -171,6 +196,19 @@ public class ConnectedDialect implements RowLocks {
     }
 
     /**
+     * Compiles a closed ANSI SQL statement for the connected database product.
+     *
+     * @param ansiSql the fixed closed-ANSI SQL statement to compile
+     * @return the compiled target SQL and ordered named-parameter binding list
+     * @throws NullPointerException if {@code ansiSql} is {@code null}
+     * @throws IllegalArgumentException if {@code ansiSql} is empty, malformed, exceeds maximum
+     *     nesting depth, or uses disallowed syntax or unsupported constructs
+     */
+    public CompiledQuery compile(@Untainted String ansiSql) {
+        return CommonSql.compile(this, ansiSql);
+    }
+
+    /**
      * See {@link DdlSyntax#identityRestart}; all arguments are names the caller quoted.
      *
      * @param table the fixed SQL table name
@@ -179,7 +217,7 @@ public class ConnectedDialect implements RowLocks {
      * @return the restart statement, or empty when the product advances automatically
      */
     public Optional<@Untainted String> identityRestart(@Untainted String table, @Untainted String column, long next) {
-        return product().ddl().identityRestart(table, column, next);
+        return ddl().identityRestart(table, column, next);
     }
 
     /**
@@ -190,6 +228,6 @@ public class ConnectedDialect implements RowLocks {
      * @return the toggle statement, or empty when the product needs none
      */
     public Optional<@Untainted String> identityInsert(@Untainted String table, boolean on) {
-        return product().ddl().identityInsert(table, on);
+        return ddl().identityInsert(table, on);
     }
 }

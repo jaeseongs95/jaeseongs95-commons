@@ -108,6 +108,11 @@ public final class AttemptLimiter {
         return highWater;
     }
 
+    /** Number of currently tracked keys (for white-box verification within the package). */
+    synchronized int trackedKeys() {
+        return windows.size();
+    }
+
     /** Evicts at most one expired head entry — enough to admit one new key in O(1) without a latency spike during mass expiry. */
     private void evictOneExpiredHead(Instant now) {
         Iterator<Map.Entry<String, Window>> iterator = windows.entrySet().iterator();

@@ -5,6 +5,7 @@ package io.github.jaeseongs95.commons.json;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
@@ -60,6 +61,7 @@ class ImmutableValuesTest {
         source.put("first", "changed");
         inner.add("y");
 
+        assertNotNull(frozenMap);
         assertEquals(List.of("second", "first"), List.copyOf(frozenMap.keySet()));
         assertNull(frozenMap.get("second"));
         List<?> frozenInner = assertInstanceOf(List.class, frozenMap.get("first"));

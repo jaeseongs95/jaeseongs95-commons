@@ -33,8 +33,8 @@ import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
-import io.github.jaeseongs95.commons.test.VeridgerCase;
-import io.github.jaeseongs95.commons.test.VeridgerKind;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
  * The rounds of {@link ProcessTree#kill(Duration)} with the listing of the processes beneath one process given by the test (the constructor takes it; the product's is
@@ -415,12 +415,16 @@ class ProcessTreeKillTest {
         assertFalse(noneAlive);
     }
 
+    private static <T> T nullValue() {
+        return new AtomicReference<T>().get();
+    }
+
     @Test
     void rejectsNullAndNegativeGraceOrNullCap() {
         ProcessTree tree = new ProcessTree(new Fake(1), _ -> Stream.empty());
-        assertThrows(NullPointerException.class, () -> tree.kill(null));
+        assertThrows(NullPointerException.class, () -> tree.kill(nullValue()));
         assertThrows(IllegalArgumentException.class, () -> tree.kill(Duration.ofMillis(-1)));
-        assertThrows(NullPointerException.class, () -> tree.kill(GRACE, null));
+        assertThrows(NullPointerException.class, () -> tree.kill(GRACE, nullValue()));
     }
 
     /**

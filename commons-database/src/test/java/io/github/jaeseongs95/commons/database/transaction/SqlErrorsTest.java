@@ -33,8 +33,8 @@ import org.springframework.transaction.TransactionTimedOutException;
 
 import io.github.jaeseongs95.commons.database.DatabaseFailure;
 import io.github.jaeseongs95.commons.database.DatabaseException;
-import io.github.jaeseongs95.commons.test.VeridgerCase;
-import io.github.jaeseongs95.commons.test.VeridgerKind;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
  * Spring's data access exception to the reason. The store no longer reads SQLSTATE itself: Spring's translator names the kind of failure and

@@ -47,6 +47,8 @@ public final class GitFixtures {
      */
     public void git(Path folder, String... arguments) throws IOException, InterruptedException {
         Path printed = Files.createTempFile("git-", ".out");
+        Throwable primaryFailure = null;
+        Process process = null;
         try {
             List<String> command = new ArrayList<>(List.of("git", "-c", "user.name=" + authorName, "-c", "user.email=test@example.invalid", "-c", "commit.gpgsign=false",
                     "-c", "tag.gpgsign=false", "-c", "init.defaultBranch=main", "-c", "core.autocrlf=false", "-C", folder.toString()));
@@ -55,7 +57,6 @@ public final class GitFixtures {
             builder.environment().put("GIT_CONFIG_GLOBAL", "/dev/null");
             builder.environment().put("GIT_CONFIG_NOSYSTEM", "1");
             builder.environment().put("LC_ALL", "C");
-            Process process;
             try {
                 process = builder.start();
             } catch (IOException noGit) {
@@ -64,16 +65,48 @@ public final class GitFixtures {
             }
             process.getOutputStream().close();
             if (!process.waitFor(GIT_SECONDS, TimeUnit.SECONDS)) {
-                process.descendants().forEach(ProcessHandle::destroyForcibly);
-                process.destroyForcibly();
-                process.waitFor(10, TimeUnit.SECONDS);
+                terminate(process);
                 throw new AssertionError("git did not end in " + GIT_SECONDS + " seconds: " + command);
             }
             if (process.exitValue() != 0) {
                 throw new AssertionError("git exited " + process.exitValue() + ": " + command + "\n" + new String(Files.readAllBytes(printed), StandardCharsets.UTF_8));
             }
+        } catch (Throwable failure) {
+            primaryFailure = failure;
+            if (process != null && process.isAlive()) {
+                terminate(process);
+            }
+            throw failure;
         } finally {
-            Files.deleteIfExists(printed);
+            try {
+                Files.deleteIfExists(printed);
+            } catch (IOException cleanupFailure) {
+                if (primaryFailure != null) {
+                    primaryFailure.addSuppressed(cleanupFailure);
+                } else {
+                    throw cleanupFailure;
+                }
+            }
+        }
+    }
+
+    private static void terminate(Process process) {
+        process.descendants().forEach(ProcessHandle::destroyForcibly);
+        process.destroyForcibly();
+        boolean interrupted = false;
+        try {
+            while (true) {
+                try {
+                    process.waitFor(10, TimeUnit.SECONDS);
+                    break;
+                } catch (InterruptedException _) {
+                    interrupted = true;
+                }
+            }
+        } finally {
+            if (interrupted) {
+                Thread.currentThread().interrupt();
+            }
         }
     }
 

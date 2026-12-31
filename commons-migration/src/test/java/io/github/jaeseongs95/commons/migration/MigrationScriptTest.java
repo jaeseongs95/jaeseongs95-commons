@@ -99,15 +99,19 @@ class MigrationScriptTest {
         assertTrue(text.contains("V7__example.sql"), text);
     }
 
+    private static <T> T nullValue() {
+        return new java.util.concurrent.atomic.AtomicReference<T>().get();
+    }
+
     @Test
     void validatesRecordInvariantsAndDefensivelyCopiesBytes() {
         byte[] raw = "SELECT 1;".getBytes(StandardCharsets.UTF_8);
         assertThrows(IllegalArgumentException.class, () -> new MigrationScript(0, "V0__zero.sql", raw, "d", "s"));
         assertThrows(IllegalArgumentException.class, () -> new MigrationScript(-1, "V1__neg.sql", raw, "d", "s"));
-        assertThrows(NullPointerException.class, () -> new MigrationScript(1, null, raw, "d", "s"));
-        assertThrows(NullPointerException.class, () -> new MigrationScript(1, "V1__a.sql", null, "d", "s"));
-        assertThrows(NullPointerException.class, () -> new MigrationScript(1, "V1__a.sql", raw, null, "s"));
-        assertThrows(NullPointerException.class, () -> new MigrationScript(1, "V1__a.sql", raw, "d", null));
+        assertThrows(NullPointerException.class, () -> new MigrationScript(1, nullValue(), raw, "d", "s"));
+        assertThrows(NullPointerException.class, () -> new MigrationScript(1, "V1__a.sql", nullValue(), "d", "s"));
+        assertThrows(NullPointerException.class, () -> new MigrationScript(1, "V1__a.sql", raw, nullValue(), "s"));
+        assertThrows(NullPointerException.class, () -> new MigrationScript(1, "V1__a.sql", raw, "d", nullValue()));
 
         byte[] input = "SELECT 1;".getBytes(StandardCharsets.UTF_8);
         MigrationScript script = new MigrationScript(1, "V1__a.sql", input, "d", "s");
@@ -125,8 +129,8 @@ class MigrationScriptTest {
             assertThrows(IllegalArgumentException.class, () -> MigrationScript.load(bad));
             assertThrows(IllegalArgumentException.class, () -> script.loadedFrom(bad));
         }
-        assertThrows(IllegalArgumentException.class, () -> MigrationScript.load(null));
-        assertThrows(IllegalArgumentException.class, () -> script.loadedFrom(null));
+        assertThrows(IllegalArgumentException.class, () -> MigrationScript.load(nullValue()));
+        assertThrows(IllegalArgumentException.class, () -> script.loadedFrom(nullValue()));
 
         write("db/zero/V0__zero.sql", SQL);
         assertEquals(MigrationCode.FAILED, assertThrows(MigrationException.class, () -> withRoot(() -> MigrationScript.load("db/zero"))).code());

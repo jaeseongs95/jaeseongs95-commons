@@ -26,29 +26,30 @@ import io.github.jaeseongs95.commons.database.postgres.PostgresDialect;
 import io.github.jaeseongs95.commons.database.sqlserver.SqlServerColumnTypes;
 import io.github.jaeseongs95.commons.database.sqlserver.SqlServerDdl;
 import io.github.jaeseongs95.commons.database.sqlserver.SqlServerDialect;
-import io.github.jaeseongs95.commons.database.syntax.SqlDialect;
 import io.github.jaeseongs95.commons.database.syntax.ColumnTypes;
 import io.github.jaeseongs95.commons.database.syntax.DdlSyntax;
+import io.github.jaeseongs95.commons.database.syntax.SqlDialect;
+import io.github.jaeseongs95.commons.database.syntax.SqlTarget;
 
 /**
  * The database products this library writes SQL for. The SQL is ANSI SQL; where a product does not take an ANSI form, the product's own spelling lives in the three parts
  * this enum hands out, each in the product's own package: the query dialect ({@link SqlDialect}), the column types ({@link ColumnTypes}) and the DDL ({@link DdlSyntax}). No other
  * class names a product's spelling. A product is added by its package and one constant here.
  */
-public enum DatabaseProduct {
-    /** H2 Database Engine. */
+public enum DatabaseProduct implements SqlTarget {
+    /** H2 Database Engine (2.2+). */
     H2,
-    /** PostgreSQL. */
+    /** PostgreSQL (15+). */
     POSTGRESQL,
-    /** Oracle Database. */
+    /** Oracle Database (12.2+). */
     ORACLE,
-    /** IBM Db2 for Linux, UNIX and Windows. */
+    /** IBM Db2 for Linux, UNIX and Windows (11.5+). */
     DB2,
-    /** Microsoft SQL Server. */
+    /** Microsoft SQL Server (2019+). */
     SQLSERVER,
-    /** MariaDB. */
+    /** MariaDB (10.11 LTS+). */
     MARIADB,
-    /** MySQL. */
+    /** MySQL (8.0+). */
     MYSQL;
 
     /**
@@ -57,6 +58,7 @@ public enum DatabaseProduct {
      *
      * @return the product's default {@link SqlDialect}
      */
+    @Override
     public SqlDialect dialect() {
         return switch (this) {
             case H2 -> H2Dialect.INSTANCE;
@@ -74,6 +76,7 @@ public enum DatabaseProduct {
      *
      * @return the product's {@link ColumnTypes}
      */
+    @Override
     public ColumnTypes columnTypes() {
         return switch (this) {
             case H2 -> H2ColumnTypes.INSTANCE;
@@ -91,6 +94,7 @@ public enum DatabaseProduct {
      *
      * @return the product's {@link DdlSyntax}
      */
+    @Override
     public DdlSyntax ddl() {
         return switch (this) {
             case H2 -> H2Ddl.INSTANCE;

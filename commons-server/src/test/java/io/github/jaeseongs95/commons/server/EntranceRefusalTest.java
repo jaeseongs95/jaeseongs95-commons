@@ -39,8 +39,8 @@ import com.nimbusds.jwt.JWTClaimsSet;
 import com.nimbusds.jwt.PlainJWT;
 
 import jakarta.servlet.ServletException;
-import io.github.jaeseongs95.commons.test.VeridgerCase;
-import io.github.jaeseongs95.commons.test.VeridgerKind;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /** What the entrance does with a request it must not take: a body over the limit, a body that stops arriving, a token that proves nothing. */
 @VeridgerKind("SEC")

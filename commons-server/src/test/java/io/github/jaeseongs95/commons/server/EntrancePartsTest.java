@@ -10,7 +10,6 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.Serial;
-import java.lang.reflect.Field;
 import java.lang.reflect.Proxy;
 import java.math.BigInteger;
 import java.security.MessageDigest;
@@ -26,7 +25,7 @@ import java.util.Arrays;
 import java.util.Base64;
 import java.util.HexFormat;
 import java.util.List;
-import java.util.Map;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -40,8 +39,8 @@ import org.springframework.security.oauth2.jose.jws.SignatureAlgorithm;
 import org.springframework.security.oauth2.jwt.Jwt;
 
 import io.github.jaeseongs95.commons.base.SecretValue;
-import io.github.jaeseongs95.commons.test.VeridgerCase;
-import io.github.jaeseongs95.commons.test.VeridgerKind;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import jakarta.validation.ConstraintValidatorContext;
 
 /** The refusals of the entrance's small parts: what a text, a key of an attempt or a token must be. */
@@ -88,17 +87,21 @@ class EntrancePartsTest {
         assertTrue(challenges.read(text, "token").isEmpty(), "the end itself is past the challenge");
     }
 
+    private static <T> T nullValue() {
+        return new AtomicReference<T>().get();
+    }
+
     @Test
     void challengesRejectsNullAndNegativeArguments() {
         Hands clock = new Hands();
-        assertThrows(NullPointerException.class, () -> new Challenges(null, Duration.ofSeconds(1)));
-        assertThrows(NullPointerException.class, () -> new Challenges(clock, null));
+        assertThrows(NullPointerException.class, () -> new Challenges(nullValue(), Duration.ofSeconds(1)));
+        assertThrows(NullPointerException.class, () -> new Challenges(clock, nullValue()));
         assertThrows(IllegalArgumentException.class, () -> new Challenges(clock, Duration.ofMillis(-1)));
 
         Challenges challenges = new Challenges(clock, Duration.ofMinutes(1));
-        assertThrows(NullPointerException.class, () -> challenges.issue(null));
-        assertThrows(NullPointerException.class, () -> challenges.read(null, "purpose"));
-        assertThrows(NullPointerException.class, () -> challenges.read("abc", null));
+        assertThrows(NullPointerException.class, () -> challenges.issue(nullValue()));
+        assertThrows(NullPointerException.class, () -> challenges.read(nullValue(), "purpose"));
+        assertThrows(NullPointerException.class, () -> challenges.read("abc", nullValue()));
     }
 
     @Test
@@ -153,15 +156,13 @@ class EntrancePartsTest {
         assertTrue(limiter.tryAcquire("one-too-many"), "ended windows make room");
     }
 
-    private static int trackedKeys(AttemptLimiter limiter) throws ReflectiveOperationException {
-        Field field = AttemptLimiter.class.getDeclaredField("windows");
-        field.setAccessible(true);
-        return ((Map<?, ?>) field.get(limiter)).size();
+    private static int trackedKeys(AttemptLimiter limiter) {
+        return limiter.trackedKeys();
     }
 
     @Test
     @VeridgerCase("CF-TC-SEC-0017")
-    void saturatedLimiterEvictsInInsertionOrderAndRejectsUnknownKeyFloodInConstantTime() throws ReflectiveOperationException {
+    void saturatedLimiterEvictsInInsertionOrderAndRejectsUnknownKeyFloodInConstantTime() {
         Hands clock = new Hands();
         AttemptLimiter ordered = new AttemptLimiter(clock, 2, Duration.ofSeconds(10), 2);
         assertTrue(ordered.tryAcquire("first"));
@@ -249,28 +250,28 @@ class EntrancePartsTest {
         assertThrows(DateTimeException.class, () -> overflowSafe.tryAcquire("other"));
         assertEquals(1, trackedKeys(overflowSafe), "overflow while admitting a new key must not evict the existing head");
 
-        assertThrows(NullPointerException.class, () -> LoopbackBinding.check(null, "in test"));
-        assertThrows(NullPointerException.class, () -> LoopbackBinding.check(new org.springframework.mock.env.MockEnvironment(), null));
+        assertThrows(NullPointerException.class, () -> LoopbackBinding.check(nullValue(), "in test"));
+        assertThrows(NullPointerException.class, () -> LoopbackBinding.check(new org.springframework.mock.env.MockEnvironment(), nullValue()));
     }
 
     @Test
     void attemptLimiterRejectsInvalidArguments() {
         Hands clock = new Hands();
-        assertThrows(NullPointerException.class, () -> new AttemptLimiter(null, 1, Duration.ofSeconds(1), 1));
-        assertThrows(NullPointerException.class, () -> new AttemptLimiter(clock, 1, null, 1));
+        assertThrows(NullPointerException.class, () -> new AttemptLimiter(nullValue(), 1, Duration.ofSeconds(1), 1));
+        assertThrows(NullPointerException.class, () -> new AttemptLimiter(clock, 1, nullValue(), 1));
         assertThrows(IllegalArgumentException.class, () -> new AttemptLimiter(clock, 0, Duration.ofSeconds(1), 1));
         assertThrows(IllegalArgumentException.class, () -> new AttemptLimiter(clock, 1, Duration.ZERO, 1));
         assertThrows(IllegalArgumentException.class, () -> new AttemptLimiter(clock, 1, Duration.ofSeconds(-1), 1));
         assertThrows(IllegalArgumentException.class, () -> new AttemptLimiter(clock, 1, Duration.ofSeconds(1), 0));
 
         AttemptLimiter limiter = new AttemptLimiter(clock, 1, Duration.ofSeconds(1), 1);
-        assertThrows(NullPointerException.class, () -> limiter.isExhausted(null));
-        assertThrows(NullPointerException.class, () -> limiter.tryAcquire(null));
+        assertThrows(NullPointerException.class, () -> limiter.isExhausted(nullValue()));
+        assertThrows(NullPointerException.class, () -> limiter.tryAcquire(nullValue()));
     }
 
     @Test
     void aCspNonceIsEighteenBytesOfTheGivenGeneratorInStandardBase64() {
-        assertThrows(NullPointerException.class, () -> new CspNonce(null));
+        assertThrows(NullPointerException.class, () -> new CspNonce(nullValue()));
         SecureRandom counting = new SecureRandom() {
             @Serial
             private static final long serialVersionUID = 1L;
@@ -314,9 +315,9 @@ class EntrancePartsTest {
 
         BigInteger zero = BigInteger.ZERO;
         BigInteger neg = BigInteger.valueOf(-1);
-        assertThrows(NullPointerException.class, () -> new StableVersion(null, zero, zero));
-        assertThrows(NullPointerException.class, () -> new StableVersion(zero, null, zero));
-        assertThrows(NullPointerException.class, () -> new StableVersion(zero, zero, null));
+        assertThrows(NullPointerException.class, () -> new StableVersion(nullValue(), zero, zero));
+        assertThrows(NullPointerException.class, () -> new StableVersion(zero, nullValue(), zero));
+        assertThrows(NullPointerException.class, () -> new StableVersion(zero, zero, nullValue()));
         assertThrows(IllegalArgumentException.class, () -> new StableVersion(neg, zero, zero));
         assertThrows(IllegalArgumentException.class, () -> new StableVersion(zero, neg, zero));
         assertThrows(IllegalArgumentException.class, () -> new StableVersion(zero, zero, neg));
@@ -355,19 +356,19 @@ class EntrancePartsTest {
         ImmutableJWKSet<com.nimbusds.jose.proc.SecurityContext> emptyKeys = new ImmutableJWKSet<>(new JWKSet());
         Clock clock = Clock.fixed(START, ZoneOffset.UTC);
 
-        assertThrows(NullPointerException.class, () -> AccessTokens.decoder(null, SignatureAlgorithm.ES256, "iss", "aud", clock));
-        assertThrows(NullPointerException.class, () -> AccessTokens.decoder(emptyKeys, null, "iss", "aud", clock));
-        assertThrows(NullPointerException.class, () -> AccessTokens.decoder(emptyKeys, SignatureAlgorithm.ES256, null, "aud", clock));
-        assertThrows(NullPointerException.class, () -> AccessTokens.decoder(emptyKeys, SignatureAlgorithm.ES256, "iss", null, clock));
-        assertThrows(NullPointerException.class, () -> AccessTokens.decoder(emptyKeys, SignatureAlgorithm.ES256, "iss", "aud", null));
+        assertThrows(NullPointerException.class, () -> AccessTokens.decoder(nullValue(), SignatureAlgorithm.ES256, "iss", "aud", clock));
+        assertThrows(NullPointerException.class, () -> AccessTokens.decoder(emptyKeys, nullValue(), "iss", "aud", clock));
+        assertThrows(NullPointerException.class, () -> AccessTokens.decoder(emptyKeys, SignatureAlgorithm.ES256, nullValue(), "aud", clock));
+        assertThrows(NullPointerException.class, () -> AccessTokens.decoder(emptyKeys, SignatureAlgorithm.ES256, "iss", nullValue(), clock));
+        assertThrows(NullPointerException.class, () -> AccessTokens.decoder(emptyKeys, SignatureAlgorithm.ES256, "iss", "aud", nullValue()));
         assertThrows(IllegalArgumentException.class, () -> AccessTokens.decoder(emptyKeys, SignatureAlgorithm.ES256, "   ", "aud", clock));
         assertThrows(IllegalArgumentException.class, () -> AccessTokens.decoder(emptyKeys, SignatureAlgorithm.ES256, "iss", "   ", clock));
 
-        assertThrows(NullPointerException.class, () -> AccessTokens.authentication(null));
-        assertThrows(NullPointerException.class, () -> AccessTokens.authentication(null, (_, _) -> true, (a, b) -> a + b));
+        assertThrows(NullPointerException.class, () -> AccessTokens.authentication(nullValue()));
+        assertThrows(NullPointerException.class, () -> AccessTokens.authentication(nullValue(), (_, _) -> true, (a, b) -> a + b));
         assertThrows(IllegalArgumentException.class, () -> AccessTokens.authentication(" ", (_, _) -> true, (a, b) -> a + b));
-        assertThrows(NullPointerException.class, () -> AccessTokens.authentication("ins", null, (a, b) -> a + b));
-        assertThrows(NullPointerException.class, () -> AccessTokens.authentication("ins", (_, _) -> true, null));
+        assertThrows(NullPointerException.class, () -> AccessTokens.authentication("ins", nullValue(), (a, b) -> a + b));
+        assertThrows(NullPointerException.class, () -> AccessTokens.authentication("ins", (_, _) -> true, nullValue()));
 
         var authentication = AccessTokens.authentication("ins", (_, _) -> true, (sub, ins) -> sub + ":" + ins);
         Jwt noSubject = Jwt.withTokenValue("t").header("alg", "ES256").claim("ins", "i1").build();
