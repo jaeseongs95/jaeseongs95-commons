@@ -66,7 +66,7 @@ class ConsumerBuildTest {
         List<String> output = lines(build("files-crypto", "run"));
 
         assertThat(output).contains("e2e.plaintext.in.file=false", "e2e.opened=correct horse");
-        assertThat(project.resolve("work/token.sealed")).content().startsWith("v1.");
+        assertThat(project.resolve("files-crypto/work/token.sealed")).content().startsWith("v1.");
     }
 
     @Test
@@ -100,6 +100,25 @@ class ConsumerBuildTest {
                 "e2e.commonSql.leaked=false",
                 "e2e.oracle.pos=SELECT INSTR(?, ?) FROM DUAL|[b, a]",
                 "e2e.sqlserver.paged=SELECT id FROM app.note ORDER BY id ASC OFFSET ? ROWS FETCH NEXT ? ROWS ONLY");
+    }
+
+    @Test
+    @VeridgerCase("CF-TC-E2E-0010")
+    void extendedTypesDateCastScriptTranslatorAndTxWiringWorkEndToEnd() throws IOException, URISyntaxException {
+        List<String> dbOutput = lines(build("database-migration", "run"));
+        assertThat(dbOutput).contains(
+                "e2e.sqlserver.dateCast=SELECT CAST(id AS INT), CAST(id AS DECIMAL(10, 2)), CAST('2026-12-31' AS DATE) FROM app.note WHERE id = 1",
+                "e2e.oracle.dateCast=SELECT TRUNC(CAST(TIMESTAMP '2026-12-31 12:34:56' AS DATE)) FROM DUAL",
+                "e2e.translator=CREATE TABLE t (d DATE, v VARCHAR(20));",
+                "e2e.override.varchar=VARCHAR(32)");
+
+        List<String> springOutput = lines(build("spring-server", "run"));
+        assertThat(springOutput).contains(
+                "e2e.txCheck.status=200",
+                "e2e.txCheck.body=1|VARCHAR2(20 BYTE)");
+
+        BuildResult pluginResult = build("gradle-plugin", "check");
+        assertThat(outcome(pluginResult, ":verifyDatabaseTestsPlugin")).isEqualTo(TaskOutcome.SUCCESS);
     }
 
     @Test
@@ -184,7 +203,7 @@ class ConsumerBuildTest {
         BuildResult result = build("test-support", "test");
 
         assertThat(outcome(result, ":test")).isEqualTo(TaskOutcome.SUCCESS);
-        assertThat(project.resolve("build/test-results/test/TEST-e2e.ConsumerTest.xml")).content()
+        assertThat(project.resolve("test-support/build/test-results/test/TEST-e2e.ConsumerTest.xml")).content()
                 .contains("tests=\"1\" skipped=\"0\" failures=\"0\" errors=\"0\"", "awaitsWhatAnotherThreadWrites");
     }
 
@@ -197,19 +216,25 @@ class ConsumerBuildTest {
         assertThat(outcome(result, ":verifyRequestedPoms")).isEqualTo(TaskOutcome.SUCCESS);
     }
 
-    /** Copies the consumer build of this name into the test folder and runs a task of it, which must succeed. */
+    /** Copies the consumer build of this name into a fresh folder and runs a task of it, which must succeed. */
     private BuildResult build(String consumer, String task) throws IOException, URISyntaxException {
+        Path consumerDir = project.resolve(consumer);
+        if (Files.exists(consumerDir)) {
+            consumerDir = Files.createTempDirectory(project, consumer + "-");
+        } else {
+            Files.createDirectories(consumerDir);
+        }
         URL resource = Objects.requireNonNull(ConsumerBuildTest.class.getResource("/consumer/settings.gradle.kts"), "the consumer builds are not on the class path");
         Path consumers = Path.of(resource.toURI()).getParent();
-        Files.copy(consumers.resolve("settings.gradle.kts"), project.resolve("settings.gradle.kts"));
-        copy(consumers.resolve(consumer), project);
+        Files.copy(consumers.resolve("settings.gradle.kts"), consumerDir.resolve("settings.gradle.kts"));
+        copy(consumers.resolve(consumer), consumerDir);
 
         List<String> arguments = List.of(task,
                 property("commonsRepository", "commons.e2e.repository"),
                 property("commonsVersion", "commons.e2e.version"),
                 property("springBootVersion", "commons.e2e.springBootVersion"),
                 "--console=plain", "--no-watch-fs", "--stacktrace");
-        GradleRunner runner = GradleRunner.create().withProjectDir(project.toFile()).withTestKitDir(USER_HOME.toFile()).withArguments(arguments);
+        GradleRunner runner = GradleRunner.create().withProjectDir(consumerDir.toFile()).withTestKitDir(USER_HOME.toFile()).withArguments(arguments);
         return assertTimeoutPreemptively(DEADLINE, runner::build, "the build " + consumer + " did not finish");
     }
 

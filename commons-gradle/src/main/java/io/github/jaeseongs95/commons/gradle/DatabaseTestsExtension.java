@@ -27,14 +27,14 @@ import org.gradle.api.tasks.testing.junitplatform.JUnitPlatformOptions;
 import org.jspecify.annotations.Nullable;
 
 /**
- * The extension {@code businessDb} of a module whose tests use a database: which lane each of its tasks runs on, and what a task that runs on the database needs. {@code <prefix>} below is
+ * The extension {@code databaseTests} of a module whose tests use a database: which lane each of its tasks runs on, and what a task that runs on the database needs. {@code <prefix>} below is
  * the Gradle property {@code commons.propertyPrefix} of the consuming build, by default {@code commons}.
  *
- * <p>The database is the one the build states as its default (typically in gradle.properties), unless the run names another one: {@code -P<prefix>.test.businessDb.url=<jdbc url>},
+ * <p>The database is the one the build states as its default (typically in gradle.properties), unless the run names another one: {@code -P<prefix>.test.database.url=<jdbc url>},
  * {@code .user=<account>} and {@code .passwordFile=<file whose first line is the password>}. A run that names any of these settings names its databases itself, and a task whose connection is
  * then not stated fails before it starts. A database that does not answer fails the tests, never skips them. The default is stated by:
  * <ul>
- * <li>{@code <prefix>.test.businessDb.default.url}: the JDBC URL, in which {@code {account}} stands for the account of the lane;</li>
+ * <li>{@code <prefix>.test.database.default.url}: the JDBC URL, in which {@code {account}} stands for the account of the lane;</li>
  * <li>{@code .default.user}: the account of lane 1;</li>
  * <li>{@code .default.laneUser}: the account of lane n from 2, in which {@code {user}} and {@code {lane}} stand for the account of lane 1 and the number; by default {@code {user}_l{lane}};</li>
  * <li>{@code .default.passwordFile}: the file with the password of every lane, relative to the root folder of the build;</li>
@@ -44,18 +44,18 @@ import org.jspecify.annotations.Nullable;
  *
  * <p>The database is one resource whose schemas the test classes drop and migrate anew, so the work that uses it is one at a time: a build service allows one user, and a task holds it for
  * its whole run, in one JVM, one test class after the other. The database tasks of a build run at the same time on several databases, the lanes. Lane 1 is the database of
- * {@code -P<prefix>.test.businessDb.*}; lane n (from 2) is the one of {@code -P<prefix>.test.businessDb.lane<n>.url}, {@code .user} and {@code .passwordFile}, a database of its own (and an
+ * {@code -P<prefix>.test.database.*}; lane n (from 2) is the one of {@code -P<prefix>.test.database.lane<n>.url}, {@code .user} and {@code .passwordFile}, a database of its own (and an
  * account of its own, so that each may size its connection pool for one account's limit). A lane that is not stated is lane 1, so a run that names one database runs every task on it, one at
  * a time.
  *
  * <p>{@code -P<prefix>.test.dbms=<product>} runs those same tasks on the test server of another product instead: its driver, address, account and password file, one database and so one lane.
  * The products are those of {@code <prefix>.test.dbms.products} (comma separated), each with {@code <prefix>.test.dbms.product.<name>.driver}, {@code .url}, {@code .user} and
  * {@code .passwordFile}. {@code -P<prefix>.test.dbms.url}, {@code .user}, {@code .passwordFile} and {@code .driverPath} name another server or driver. The
- * {@code <prefix>.test.businessDb.*} settings then name only the database {@code dbmsMigrationTest} compares with.
+ * {@code <prefix>.test.database.*} settings then name only the database {@code dbmsMigrationTest} compares with.
  */
-public abstract class BusinessDbTests {
+public abstract class DatabaseTestsExtension {
     /** The name of the extension. */
-    static final String NAME = "businessDb";
+    static final String NAME = "databaseTests";
     private static final List<String> SETTINGS = List.of("url", "user", "passwordFile");
     private static final String DBMS_TASK = "dbmsMigrationTest";
 
@@ -64,16 +64,16 @@ public abstract class BusinessDbTests {
     }
 
     /** The database of one lane; it holds nothing. */
-    public abstract static class SharedBusinessDb implements BuildService<BuildServiceParameters.None> {
+    public abstract static class SharedDatabase implements BuildService<BuildServiceParameters.None> {
         /** Creates the build service; instantiated by Gradle. */
-        public SharedBusinessDb() {
+        public SharedDatabase() {
         }
     }
 
     private final Project project;
     private final TaskProvider<Sync> drivers;
     private final ConsumerSettings settings;
-    /** The start of the names of the connection settings, {@code <prefix>.test.businessDb.} */
+    /** The start of the names of the connection settings, {@code <prefix>.test.database.} */
     private final String property;
     /** The property that names the other database product the database tasks and {@code dbmsMigrationTest} run on; without it there is no {@code dbmsMigrationTest}. */
     private final String dbmsProperty;
@@ -89,11 +89,11 @@ public abstract class BusinessDbTests {
      * @param drivers the task that copies the default JDBC driver into the driver folder
      */
     @Inject
-    public BusinessDbTests(Project project, TaskProvider<Sync> drivers) {
+    public DatabaseTestsExtension(Project project, TaskProvider<Sync> drivers) {
         this.project = project;
         this.drivers = drivers;
         this.settings = new ConsumerSettings(project.getProviders());
-        this.property = settings.name("test.businessDb.");
+        this.property = settings.name("test.database.");
         this.dbmsProperty = settings.name("test.dbms");
         this.namesADatabase = Pattern.compile(Pattern.quote(property) + "(lane\\d+\\.)?(url|user|passwordFile)");
         // Made here, while the plugin is applied: a configuration or a task cannot be registered while another task is being configured.
@@ -140,11 +140,11 @@ public abstract class BusinessDbTests {
 
     /** The folder the drivers are copied into, the driver path of the tests. */
     static Provider<Directory> driverFolder(Project project) {
-        return project.getLayout().getBuildDirectory().dir("business-db-drivers");
+        return project.getLayout().getBuildDirectory().dir("database-drivers");
     }
 
     /**
-     * The lane of each task that is not on lane 1, by its name. A PIT run takes the lane of {@code businessDbTest}.
+     * The lane of each task that is not on lane 1, by its name. A PIT run takes the lane of {@code databaseTest}.
      *
      * @return map property from task name to 1-based lane number
      */
@@ -168,7 +168,7 @@ public abstract class BusinessDbTests {
         test.setMaxParallelForks(1);
         // What the tests read is a database, not a file of this build: a run with nothing changed still has to ask it.
         test.getOutputs().upToDateWhen(_ -> false);
-        // The one business-database pool of the test JVM is made by a JUnit extension of the test fixtures, which the engine finds by its META-INF/services
+        // The one database pool of the test JVM is made by a JUnit extension of the test fixtures, which the engine finds by its META-INF/services
         // entry once extension autodetection is on (JUnit User Guide, "Extension Registration", "Automatic Extension Registration").
         test.systemProperty("junit.jupiter.extensions.autodetection.enabled", "true");
         lane.connection().forEach((setting, value) -> test.systemProperty(property + setting, value));
@@ -176,7 +176,7 @@ public abstract class BusinessDbTests {
 
     /**
      * Registers {@code dbmsMigrationTest} when the run names a product ({@code -P<prefix>.test.dbms=<product>}); otherwise the module has no such task. It
-     * runs the tests tagged {@link BusinessDbPlugin#DBMS_TAG}: the migrations on that product's test server, compared with the database of {@code businessDbTest}.
+     * runs the tests tagged {@link DatabaseTestsPlugin#DBMS_TAG}: the migrations on that product's test server, compared with the database of {@code databaseTest}.
      * {@code -P<prefix>.test.dbms.url}, {@code .user}, {@code .passwordFile} and {@code .driverPath} name another server or driver; only paths of password files are passed on.
      */
     public void migrationTestOnOtherProducts() {
@@ -186,10 +186,10 @@ public abstract class BusinessDbTests {
         ProviderFactory providers = project.getProviders();
         String name = other.name();
         project.getExtensions().getByType(TestSuites.class).register(DBMS_TASK, test -> {
-            test.setDescription("Runs the migrations on the test server of " + name + " and compares the schema with that of the database of businessDbTest.");
-            test.useJUnitPlatform(platform -> platform.includeTags(BusinessDbPlugin.DBMS_TAG));
+            test.setDescription("Runs the migrations on the test server of " + name + " and compares the schema with that of the database of databaseTest.");
+            test.useJUnitPlatform(platform -> platform.includeTags(DatabaseTestsPlugin.DBMS_TAG));
             test.getInputs().files(other.drivers()).withPropertyName("dbmsDrivers");
-            // The other side of the comparison is the database of lane 1, which this task then holds as businessDbTest does. The fixtures' shared pool is not used.
+            // The other side of the comparison is the database of lane 1, which this task then holds as databaseTest does. The fixtures' shared pool is not used.
             Lane lane = lane(1);
             hold(test, lane);
             lane.connection().forEach((setting, value) -> test.systemProperty(property + setting, value));
@@ -203,7 +203,7 @@ public abstract class BusinessDbTests {
     }
 
     /**
-     * Registers a task for the tests of one tag that the suites {@code test} and {@code businessDbTest} then leave out: it runs them on the database of {@code businessDbTest}, which it holds
+     * Registers a task for the tests of one tag that the suites {@code test} and {@code databaseTest} then leave out: it runs them on the database of {@code databaseTest}, which it holds
      * as that task does. A run that names another product ({@code -P<prefix>.test.dbms}) has no such task: the test is one of the default database.
      *
      * @param taskName the name of the task
@@ -211,7 +211,7 @@ public abstract class BusinessDbTests {
      */
     public void separateTest(String taskName, String tag) {
         TestSuites suites = project.getExtensions().getByType(TestSuites.class);
-        for (String suite : List.of(TestSuites.TEST, TestSuites.BUSINESS_DB_TEST)) {
+        for (String suite : List.of(TestSuites.TEST, TestSuites.DATABASE_TEST)) {
             // The options of the framework the task already has: useJUnitPlatform would begin with new ones.
             suites.tasks(suite).configureEach(test -> ((JUnitPlatformOptions) test.getOptions()).excludeTags(tag));
         }
@@ -219,14 +219,14 @@ public abstract class BusinessDbTests {
             return;
         }
         suites.register(taskName, test -> {
-            test.setDescription("Runs the tests tagged " + tag + " on the database of businessDbTest.");
+            test.setDescription("Runs the tests tagged " + tag + " on the database of databaseTest.");
             test.useJUnitPlatform(platform -> platform.includeTags(tag));
             runsOnTheDatabase(test);
             test.shouldRunAfter(project.getTasks().named(TestSuites.TEST));
         });
     }
 
-    /** The product's driver alone, at the version of the platforms, in one folder: on no class path, as the default database's driver is ({@link BusinessDbPlugin}). */
+    /** The product's driver alone, at the version of the platforms, in one folder: on no class path, as the default database's driver is ({@link DatabaseTestsPlugin}). */
     private TaskProvider<Sync> otherDrivers(Product product) {
         DependencyHandler dependencies = project.getDependencies();
         var declared = project.getConfigurations().register("dbmsDrivers", configuration -> {
@@ -251,21 +251,21 @@ public abstract class BusinessDbTests {
         });
     }
 
-    /** Lets a task that starts the tests itself hold the database of {@code businessDbTest}; the connection reaches its JVMs with the other system properties of that suite. */
+    /** Lets a task that starts the tests itself hold the database of {@code databaseTest}; the connection reaches its JVMs with the other system properties of that suite. */
     void holdForSuite(Task task) {
-        hold(task, laneOf(TestSuites.BUSINESS_DB_TEST));
+        hold(task, laneOf(TestSuites.DATABASE_TEST));
     }
 
     private void hold(Task task, Lane lane) {
-        task.usesService(project.getGradle().getSharedServices().registerIfAbsent(lane.number() == 1 ? "sharedBusinessDb" : "sharedBusinessDbLane" + lane.number(), SharedBusinessDb.class,
+        task.usesService(project.getGradle().getSharedServices().registerIfAbsent(lane.number() == 1 ? "sharedDatabase" : "sharedDatabaseLane" + lane.number(), SharedDatabase.class,
                 service -> service.getMaxParallelUsages().set(1)));
-        task.getInputs().files(drivers).withPropertyName("businessDbDrivers");
+        task.getInputs().files(drivers).withPropertyName("databaseDrivers");
         // dbmsMigrationTest states this input itself (its lane is the default database's).
         if (other != null && !task.getName().equals(DBMS_TASK)) {
             task.getInputs().files(other.drivers()).withPropertyName("otherProductDrivers");
         }
         // The first action: a request for these tests without the connection is a failure, never a run that skips them.
-        task.doFirst("requireBusinessDb", new RequireConnection(property, lane.missing()));
+        task.doFirst("requireDatabase", new RequireConnection(property, lane.missing()));
     }
 
     /** One lane: its number and the settings of its connection that are stated. */
@@ -278,7 +278,7 @@ public abstract class BusinessDbTests {
 
     /**
      * The task's lane: its own when that lane's database is stated (in full, or partially so missing settings fail closed), falling back to lane 1 only when no setting of the lane is
-     * given. A part task ({@code businessDbTestPart1}) inherits its suite's lane unless it states its own. A run that names another product has that one database, lane 1.
+     * given. A part task ({@code databaseTestPart1}) inherits its suite's lane unless it states its own. A run that names another product has that one database, lane 1.
      */
     private Lane laneOf(String taskName) {
         if (other != null) {
@@ -329,19 +329,19 @@ public abstract class BusinessDbTests {
     /** The connection of a lane to the build's default database; the settings the build does not state are not in it. */
     private Map<String, String> defaultDatabase(int lane) {
         Map<String, String> connection = new LinkedHashMap<>();
-        String user = settings.property("test.businessDb.default.user").getOrNull();
+        String user = settings.property("test.database.default.user").getOrNull();
         String account = null;
         if (user != null) {
-            account = lane == 1 ? user : settings.property("test.businessDb.default.laneUser").getOrElse("{user}_l{lane}").replace("{user}", user).replace("{lane}", Integer.toString(lane));
+            account = lane == 1 ? user : settings.property("test.database.default.laneUser").getOrElse("{user}_l{lane}").replace("{user}", user).replace("{lane}", Integer.toString(lane));
         }
-        String url = settings.property("test.businessDb.default.url").getOrNull();
+        String url = settings.property("test.database.default.url").getOrNull();
         if (url != null && account != null) {
             connection.put("url", url.replace("{account}", account));
         }
         if (account != null) {
             connection.put("user", account);
         }
-        String passwordFile = settings.property("test.businessDb.default.passwordFile").getOrNull();
+        String passwordFile = settings.property("test.database.default.passwordFile").getOrNull();
         if (passwordFile != null) {
             connection.put("passwordFile", inRoot(passwordFile));
         }

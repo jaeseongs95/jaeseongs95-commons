@@ -15,13 +15,15 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
- * Which database a task of a database module is given ({@link BusinessDbTests}), in a real build with the property prefix {@code product}, where {@code businessDbTest} is on lane 2. No test
+ * Which database a task of a database module is given ({@link DatabaseTestsExtension}), in a real build with the property prefix {@code product}, where {@code databaseTest} is on lane 2. No test
  * and no database is run: a task prints the connection each test task has.
  *
  * <pre>
- * Case                        Input                                   businessDbTest is given
+ * Case                        Input                                   databaseTest is given
  * the default                 none                                    the default URL and account of lane 2
  * another lane account        default.laneUser                        that account
  * lane 1 named alone          the settings of lane 1                  lane 1
@@ -31,7 +33,8 @@ import org.junit.jupiter.params.provider.CsvSource;
  * a product not described     a product without its URL               the build fails and names the property
  * </pre>
  */
-class BusinessDbSettingsBuildTest {
+@VeridgerKind("UNIT")
+class DatabaseTestsSettingsBuildTest {
     @TempDir
     static Path project;
 
@@ -52,9 +55,9 @@ class BusinessDbSettingsBuildTest {
         build.write("gradle.properties", """
                 group=example
                 commons.propertyPrefix=product
-                product.test.businessDb.default.url=jdbc:postgresql://127.0.0.1:1/{account}
-                product.test.businessDb.default.user=first
-                product.test.businessDb.default.passwordFile=dev/test.pw
+                product.test.database.default.url=jdbc:postgresql://127.0.0.1:1/{account}
+                product.test.database.default.user=first
+                product.test.database.default.passwordFile=dev/test.pw
                 product.test.dbms.products=mariadb,partial
                 product.test.dbms.product.mariadb.driver=org.mariadb.jdbc:mariadb-java-client
                 product.test.dbms.product.mariadb.url=jdbc:mariadb://127.0.0.1:1/product
@@ -67,15 +70,15 @@ class BusinessDbSettingsBuildTest {
                     java
                     id("io.github.jaeseongs95.commons.database-tests")
                 }
-                businessDb {
-                    lanes.put("businessDbTest", 2)
+                databaseTests {
+                    lanes.put("databaseTest", 2)
                     separateTest("exampleTest", "example")
                     migrationTestOnOtherProducts()
                 }
                 testSuites {
-                    part("businessDbTestPart1") { }
+                    part("databaseTestPart1") { }
                 }
-                val shown = listOf("businessDbTest", "businessDbTestPart1", "exampleTest", "dbmsMigrationTest").filter { it in tasks.names }.map { tasks.named<Test>(it).get() }
+                val shown = listOf("databaseTest", "databaseTestPart1", "exampleTest", "dbmsMigrationTest").filter { it in tasks.names }.map { tasks.named<Test>(it).get() }
                 tasks.register("show") {
                     val lines = shown.flatMap { task -> task.systemProperties.map { (name, value) -> "${task.name} $name=$value;" } }
                     doLast {
@@ -90,35 +93,36 @@ class BusinessDbSettingsBuildTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0033")
     void theDefaultDatabaseOfALaneHasTheAccountOfThatLane() {
         String output = shown(":store:show");
 
-        assertTrue(output.contains("businessDbTest product.test.businessDb.url=jdbc:postgresql://127.0.0.1:1/first_l2;"), output);
-        assertTrue(output.contains("businessDbTest product.test.businessDb.user=first_l2;"), output);
-        assertTrue(output.contains("exampleTest product.test.businessDb.user=first;"), output);
+        assertTrue(output.contains("databaseTest product.test.database.url=jdbc:postgresql://127.0.0.1:1/first_l2;"), output);
+        assertTrue(output.contains("databaseTest product.test.database.user=first_l2;"), output);
+        assertTrue(output.contains("exampleTest product.test.database.user=first;"), output);
         assertFalse(output.contains("dbmsMigrationTest "), output);
     }
 
     @Test
     void theAccountOfALaneFollowsTheStatedPattern() {
-        String output = shown(":store:show", "-Pproduct.test.businessDb.default.laneUser={user}-{lane}");
+        String output = shown(":store:show", "-Pproduct.test.database.default.laneUser={user}-{lane}");
 
-        assertTrue(output.contains("businessDbTest product.test.businessDb.user=first-2;"), output);
+        assertTrue(output.contains("databaseTest product.test.database.user=first-2;"), output);
     }
 
     @Test
     void aLaneThatIsNotNamedIsLaneOneAndANamedOneIsItsOwn() {
-        String[] one = {":store:show", "-Pproduct.test.businessDb.url=jdbc:one", "-Pproduct.test.businessDb.user=one", "-Pproduct.test.businessDb.passwordFile=one.pw"};
+        String[] one = {":store:show", "-Pproduct.test.database.url=jdbc:one", "-Pproduct.test.database.user=one", "-Pproduct.test.database.passwordFile=one.pw"};
 
         String alone = shown(one);
-        assertTrue(alone.contains("businessDbTest product.test.businessDb.url=jdbc:one;"), alone);
+        assertTrue(alone.contains("databaseTest product.test.database.url=jdbc:one;"), alone);
         assertFalse(alone.contains("first"), "a default is mixed into a run that names its database: " + alone);
 
-        String both = shown(one[0], one[1], one[2], one[3], "-Pproduct.test.businessDb.lane2.url=jdbc:two", "-Pproduct.test.businessDb.lane2.user=two",
-                "-Pproduct.test.businessDb.lane2.passwordFile=two.pw");
-        assertTrue(both.contains("businessDbTest product.test.businessDb.url=jdbc:two;"), both);
-        assertTrue(both.contains("businessDbTest product.test.businessDb.user=two;"), both);
-        assertTrue(both.contains("exampleTest product.test.businessDb.url=jdbc:one;"), both);
+        String both = shown(one[0], one[1], one[2], one[3], "-Pproduct.test.database.lane2.url=jdbc:two", "-Pproduct.test.database.lane2.user=two",
+                "-Pproduct.test.database.lane2.passwordFile=two.pw");
+        assertTrue(both.contains("databaseTest product.test.database.url=jdbc:two;"), both);
+        assertTrue(both.contains("databaseTest product.test.database.user=two;"), both);
+        assertTrue(both.contains("exampleTest product.test.database.url=jdbc:one;"), both);
     }
 
     @Test
@@ -128,8 +132,8 @@ class BusinessDbSettingsBuildTest {
         assertTrue(output.contains("dbmsMigrationTest product.test.dbms=mariadb;"), output);
         assertTrue(output.contains("dbmsMigrationTest product.test.dbms.url=jdbc:mariadb://elsewhere/db;"), output);
         assertTrue(output.contains("dbmsMigrationTest product.test.dbms.user=other;"), output);
-        assertTrue(output.contains("dbmsMigrationTest product.test.businessDb.user=first;"), output);
-        assertTrue(output.contains("businessDbTest product.test.businessDb.url=jdbc:mariadb://elsewhere/db;"), output);
+        assertTrue(output.contains("dbmsMigrationTest product.test.database.user=first;"), output);
+        assertTrue(output.contains("databaseTest product.test.database.url=jdbc:mariadb://elsewhere/db;"), output);
         assertFalse(output.contains("exampleTest "), "the test of the default database has a task on another product: " + output);
     }
 
@@ -148,18 +152,18 @@ class BusinessDbSettingsBuildTest {
     void aPartOfASuiteInheritsItsSuitesLane() {
         String output = shown(":store:show", "-Pproduct.test.parts=true");
 
-        assertTrue(output.contains("businessDbTestPart1 product.test.businessDb.user=first_l2;"), output);
+        assertTrue(output.contains("databaseTestPart1 product.test.database.user=first_l2;"), output);
     }
 
     @Test
     void aPartiallyConfiguredLaneFailsClosedInsteadOfFallingBackToLaneOne() {
         BuildResult result = build.fails(
-                ":store:businessDbTest",
-                "-Pproduct.test.businessDb.url=jdbc:one",
-                "-Pproduct.test.businessDb.user=one",
-                "-Pproduct.test.businessDb.passwordFile=one.pw",
-                "-Pproduct.test.businessDb.lane2.url=jdbc:two");
+                ":store:databaseTest",
+                "-Pproduct.test.database.url=jdbc:one",
+                "-Pproduct.test.database.user=one",
+                "-Pproduct.test.database.passwordFile=one.pw",
+                "-Pproduct.test.database.lane2.url=jdbc:two");
 
-        assertTrue(result.getOutput().contains("missing -Pproduct.test.businessDb.lane2.user, -Pproduct.test.businessDb.lane2.passwordFile"), result.getOutput());
+        assertTrue(result.getOutput().contains("missing -Pproduct.test.database.lane2.user, -Pproduct.test.database.lane2.passwordFile"), result.getOutput());
     }
 }

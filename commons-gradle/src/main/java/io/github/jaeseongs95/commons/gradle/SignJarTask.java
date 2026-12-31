@@ -336,9 +336,20 @@ public abstract class SignJarTask extends DefaultTask {
         return collators;
     }
 
-    /** The jarsigner of the JDK that runs the build (gradle/gradle-daemon-jvm.properties). */
+    /** The {@code jarsigner} executable of the JDK that runs the build (gradle/gradle-daemon-jvm.properties). */
     static String jarsigner() {
-        return Path.of(System.getProperty("java.home"), "bin", "jarsigner").toAbsolutePath().normalize().toString();
+        return jarsigner(Path.of(System.getProperty("java.home"), "bin"));
+    }
+
+    /** Detects {@code jarsigner} or {@code jarsigner.exe} in the given JDK {@code bin} directory without checking OS names. */
+    static String jarsigner(Path bin) {
+        for (String name : List.of("jarsigner", "jarsigner.exe")) {
+            Path candidate = bin.resolve(name).toAbsolutePath().normalize();
+            if (Files.isRegularFile(candidate)) {
+                return candidate.toString();
+            }
+        }
+        throw new IllegalStateException("no jarsigner program found in " + bin.toAbsolutePath().normalize());
     }
 
     private static void require(String value, String name, List<String> missing) {

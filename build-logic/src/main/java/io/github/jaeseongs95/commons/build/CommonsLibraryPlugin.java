@@ -81,7 +81,7 @@ public final class CommonsLibraryPlugin implements Plugin<Project> {
     static final String COVERAGE_SOURCES = "commons-coverage-sources";
 
     /** The JUnit tag of a test class that needs a real database. */
-    static final String DATABASE_TAG = "business-db";
+    static final String DATABASE_TAG = "database";
 
     /** The Gradle property that names the product of the database tests, and the start of the properties that name another server or driver. */
     private static final String DATABASE_PROPERTY = "commons.test.db.";
@@ -232,7 +232,7 @@ public final class CommonsLibraryPlugin implements Plugin<Project> {
     }
 
     private static void tests(Project project) {
-        // A test class that needs a real database is tagged business-db (commons-test DatabaseTest) and runs only in databaseTest, which a run asks for when the test databases are up.
+        // A test class that needs a real database is tagged database (commons-test DatabaseTest) and runs only in databaseTest, which a run asks for when the test databases are up.
         project.getTasks().named(JavaPlugin.TEST_TASK_NAME, Test.class).configure(test -> test.useJUnitPlatform(platform -> platform.excludeTags(DATABASE_TAG)));
         databaseTest(project);
     }

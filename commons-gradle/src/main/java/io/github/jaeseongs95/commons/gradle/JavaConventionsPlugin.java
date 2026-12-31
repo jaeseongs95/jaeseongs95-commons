@@ -36,13 +36,15 @@ import org.gradle.testing.jacoco.tasks.JacocoReport;
 import org.gradle.testing.jacoco.tasks.JacocoReportBase;
 
 /**
- * What every module of the build has in common: Java 25, the BOMs that give its libraries their versions, the compiler options, the isolation and the JVM options of its tests, the coverage
+ * What every module of the build has in common: a configurable Java toolchain (Java 25 by default), the BOMs that give its libraries their versions, the compiler options, the isolation and the JVM options of its tests, the coverage
  * data, the checks of its declared versions and compiler options, and of the POMs an IDE import also asks for ({@link RequestedPomsPlugin}). A module applies it in its {@code plugins} block, after {@code java} or {@code java-library} and with
  * {@code java-test-fixtures} when it has fixtures.
  *
- * <p>The version catalog {@code libs} of the build states the aliases, which the consumer names with these properties ({@code <prefix>} is {@code commons.propertyPrefix}), each a
- * comma-separated list:
+ * <p>The version catalog of the build (named {@code libs} by default) states the aliases, which the consumer names with these properties ({@code <prefix>} is {@code commons.propertyPrefix}), each a
+ * comma-separated list unless noted:
  * <ul>
+ * <li>{@code <prefix>.java.version}: the Java toolchain language version (integer), by default {@code 25}.</li>
+ * <li>{@code <prefix>.java.versionCatalog}: the Gradle version catalog name, by default {@code libs}.</li>
  * <li>{@code <prefix>.java.platforms}: the BOMs every module applies, by default {@code spring-boot-bom}; the first one also gives the annotation processors their versions.</li>
  * <li>{@code <prefix>.java.compileOnly}: libraries read only when compiling, by default {@code checker-qual}.</li>
  * <li>{@code <prefix>.java.constraints}: constraints as {@code configuration:alias} entries, none by default; {@code <prefix>.java.because.<alias>} states the reason of one.</li>
@@ -65,7 +67,7 @@ public abstract class JavaConventionsPlugin implements Plugin<Project> {
         project.getPluginManager().apply(JacocoPlugin.class);
         project.getPluginManager().apply(HeapLedgerPlugin.class);
         project.getPluginManager().apply(RequestedPomsPlugin.class);
-        project.getExtensions().getByType(JavaPluginExtension.class).getToolchain().getLanguageVersion().set(JavaLanguageVersion.of(25));
+        project.getExtensions().getByType(JavaPluginExtension.class).getToolchain().getLanguageVersion().set(JavaLanguageVersion.of(javaVersion(project)));
         TestSuites suites = project.getExtensions().create(TestSuites.NAME, TestSuites.class, project);
         suites.getPrivateTemporaryFolder().convention(false);
         dependencies(project);
@@ -138,13 +140,34 @@ public abstract class JavaConventionsPlugin implements Plugin<Project> {
         dependencies.add(annotationProcessor, "org.projectlombok:lombok");
     }
 
-    /** The version catalog of the build, gradle/libs.versions.toml. */
+    /** The configured Java toolchain language version ({@code <prefix>.java.version}), defaulting to 25. */
+    static int javaVersion(Project project) {
+        ConsumerSettings settings = new ConsumerSettings(project.getProviders());
+        String propertyName = settings.name("java.version");
+        String raw = settings.property("java.version").getOrNull();
+        if (raw == null || raw.isBlank()) {
+            return 25;
+        }
+        try {
+            int parsed = Integer.parseInt(raw.strip());
+            if (parsed < 1) {
+                throw new GradleException(propertyName + " must be a positive integer, not '" + raw + "'");
+            }
+            return parsed;
+        } catch (NumberFormatException notANumber) {
+            throw new GradleException(propertyName + " must be a positive integer, not '" + raw + "'", notANumber);
+        }
+    }
+
+    /** The version catalog of the build ({@code <prefix>.java.versionCatalog}, defaulting to {@code libs}). */
     static VersionCatalog catalog(Project project) {
-        return project.getExtensions().getByType(VersionCatalogsExtension.class).named("libs");
+        String name = new ConsumerSettings(project.getProviders()).property("java.versionCatalog").getOrElse("libs");
+        return project.getExtensions().getByType(VersionCatalogsExtension.class).named(name);
     }
 
     static Provider<MinimalExternalModuleDependency> library(VersionCatalog libs, String alias) {
-        return libs.findLibrary(alias).orElseThrow(() -> new IllegalStateException("gradle/libs.versions.toml has no library " + alias));
+        String source = "libs".equals(libs.getName()) ? "gradle/libs.versions.toml" : "version catalog '" + libs.getName() + "'";
+        return libs.findLibrary(alias).orElseThrow(() -> new IllegalStateException(source + " has no library " + alias));
     }
 
     private static void compilation(Project project) {
@@ -152,7 +175,7 @@ public abstract class JavaConventionsPlugin implements Plugin<Project> {
             compile.getOptions().setEncoding("UTF-8");
             // Without "processing" (CheckCompilerWarningsTask holds this one exception): with an annotation processor on the path, that category warns of every annotation the processor does
             // not claim (those of the frameworks), and Lombok claims only its own.
-            // -parameters: Spring Data JDBC names the parameters of a @Query from the bytecode, @McpTool its arguments, and Jakarta Validation the value a repository refused. The Boot plugin
+            // -parameters: preserves parameter names in bytecode for reflection-based frameworks (such as Spring Data JDBC @Query parameters and Jakarta Validation). The Boot plugin
             // sets this flag for the modules that have it; a plain library gets it here.
             compile.getOptions().getCompilerArgs().addAll(List.of("-Xlint:all,-processing", "-Werror", "-parameters"));
         });
@@ -209,7 +232,7 @@ public abstract class JavaConventionsPlugin implements Plugin<Project> {
     /**
      * A module's tests can run another module's production classes, so each module's report keeps its own classes and sources while reading execution data from the configured
      * {@code <prefix>.coverage.modules} list (or this project alone when unset). A report starts no test: it reads the data there is, that of the last run of a suite when this
-     * build does not run it, and comes after the tests this build does run. Use a fresh checkout and select the intended test, businessDbTest and jacocoTestReport tasks, because
+     * build does not run it, and comes after the tests this build does run. Use a fresh checkout and select the intended test, databaseTest and jacocoTestReport tasks, because
      * old data cannot be told from the current run's. Missing files are allowed; optional measurement tasks are deliberately not read.
      */
     private static void coverageData(Project project, TestSuites suites) {

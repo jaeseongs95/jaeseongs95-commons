@@ -4,6 +4,7 @@
 package io.github.jaeseongs95.commons.test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import java.io.IOException;
@@ -27,16 +28,20 @@ import javax.net.ssl.TrustManagerFactory;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.io.TempDir;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /** To its client the stand-in is another computer: trusted only through its own authority file, recording what it was asked and answering what the test says. */
 @Timeout(180)
+@VeridgerKind("UNIT")
 class TlsStandInTest {
     @TempDir
     Path work;
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0033")
     void aClientThatTrustsTheWrittenAuthorityIsAnsweredAndItsRequestIsRecorded() throws Exception {
-        try (TlsStandIn server = new TlsStandIn(work, "Max-Forwards", request -> new TlsStandIn.Reply(201, "{\"path\":\"" + request.path() + "\"}"))) {
+        try (TlsStandIn server = new TlsStandIn(work, request -> new TlsStandIn.Reply(201, "{\"path\":\"" + request.path() + "\"}"))) {
             Path authority = server.writeAuthority(work.resolve("authority.pem"));
             try (HttpClient client = HttpClient.newBuilder().sslContext(trusting(authority)).connectTimeout(Duration.ofSeconds(30)).build()) {
                 HttpResponse<String> answer = client.send(HttpRequest.newBuilder(URI.create(server.base() + "/enroll")).header("Authorization", "Bearer t")
@@ -46,30 +51,54 @@ class TlsStandInTest {
                 assertEquals("{\"path\":\"/enroll\"}", answer.body());
                 assertEquals("application/json", answer.headers().firstValue("Content-Type").orElseThrow());
             }
-            assertEquals(List.of(new TlsStandIn.Received("/enroll", "Bearer t", "7", "{\"n\":1}")), server.received);
+            assertEquals(1, server.received.size());
+            TlsStandIn.Received recorded = server.received.getFirst();
+            assertEquals("/enroll", recorded.path());
+            assertEquals("Bearer t", recorded.header("Authorization"));
+            assertEquals("7", recorded.header("max-forwards"));
+            assertEquals("{\"n\":1}", recorded.body());
         }
     }
 
     @Test
     void anEmptyReplyHasNoBodyAndAHeaderThatWasNotSentIsRecordedAsAbsent() throws Exception {
-        try (TlsStandIn server = new TlsStandIn(work, "Max-Forwards", _ -> new TlsStandIn.Reply(204, ""));
+        try (TlsStandIn server = new TlsStandIn(work, _ -> new TlsStandIn.Reply(204, ""));
                 HttpClient client = HttpClient.newBuilder().sslContext(trusting(server.writeAuthority(work.resolve("authority.pem")))).build()) {
             HttpResponse<String> answer = client.send(HttpRequest.newBuilder(URI.create(server.base() + "/a")).build(), HttpResponse.BodyHandlers.ofString());
 
             assertEquals(204, answer.statusCode());
             assertEquals("", answer.body());
-            assertEquals(List.of(new TlsStandIn.Received("/a", null, null, "")), server.received);
+            assertEquals(1, server.received.size());
+            TlsStandIn.Received recorded = server.received.getFirst();
+            assertEquals("/a", recorded.path());
+            assertNull(recorded.header("Authorization"));
+            assertNull(recorded.header("Max-Forwards"));
+            assertEquals("", recorded.body());
         }
     }
 
     @Test
     void aClientThatDoesNotTrustTheAuthorityRefusesTheServer() throws Exception {
-        try (TlsStandIn server = new TlsStandIn(work, "X-Protocol", _ -> new TlsStandIn.Reply(200, "{}"));
+        try (TlsStandIn server = new TlsStandIn(work, _ -> new TlsStandIn.Reply(200, "{}"));
                 HttpClient client = HttpClient.newHttpClient()) {
             assertThrows(SSLHandshakeException.class,
                     () -> client.send(HttpRequest.newBuilder(URI.create(server.base() + "/a")).build(), HttpResponse.BodyHandlers.ofString()));
             assertEquals(List.of(), server.received);
         }
+    }
+
+    @Test
+    void keytoolExecutableDetectsPlainOrExeAndRejectsMissing() throws IOException {
+        Path plainDir = Files.createDirectory(work.resolve("bin-plain"));
+        Path plain = Files.createFile(plainDir.resolve("keytool"));
+        assertEquals(plain, TlsStandIn.keytoolExecutable(plainDir));
+
+        Path exeDir = Files.createDirectory(work.resolve("bin-exe"));
+        Path exe = Files.createFile(exeDir.resolve("keytool.exe"));
+        assertEquals(exe, TlsStandIn.keytoolExecutable(exeDir));
+
+        Path emptyDir = Files.createDirectory(work.resolve("bin-empty"));
+        assertThrows(IllegalStateException.class, () -> TlsStandIn.keytoolExecutable(emptyDir));
     }
 
     private static SSLContext trusting(Path pem) throws IOException, GeneralSecurityException {

@@ -14,7 +14,11 @@ import java.nio.file.Path;
 import java.security.GeneralSecurityException;
 import java.security.KeyStore;
 import java.util.Base64;
+import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
+import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.ExecutorService;
@@ -31,7 +35,7 @@ import org.jspecify.annotations.Nullable;
 
 /**
  * A server on another computer as far as its clients can tell: HTTPS on the loopback address with a certificate of an authority of its own (made with the JDK's {@code keytool}), which
- * records each request and answers what the test says. Of the request's headers it records {@code Authorization} and the one the test names (the protocol version header of the product).
+ * records each request (path, headers, and UTF-8 body) and answers what the test says.
  */
 public final class TlsStandIn implements AutoCloseable {
     private static final String PASSWORD = "changeit";
@@ -40,11 +44,31 @@ public final class TlsStandIn implements AutoCloseable {
      * One HTTP request captured by {@link TlsStandIn}.
      *
      * @param path request URI path
-     * @param authorization value of the {@code Authorization} header, or {@code null} if absent
-     * @param protocolVersion value of the configured protocol version header, or {@code null} if absent
+     * @param headers unmodifiable map of lower-cased header names to their ordered values
      * @param body UTF-8 request body
      */
-    public record Received(String path, @Nullable String authorization, @Nullable String protocolVersion, String body) {
+    public record Received(String path, Map<String, List<String>> headers, String body) {
+        /** Defensively copies headers with lower-cased keys for case-insensitive lookup. */
+        public Received {
+            Objects.requireNonNull(path, "path");
+            Objects.requireNonNull(headers, "headers");
+            Objects.requireNonNull(body, "body");
+            Map<String, List<String>> normalized = new LinkedHashMap<>();
+            headers.forEach((name, values) -> normalized.put(name.toLowerCase(Locale.ROOT), List.copyOf(values)));
+            headers = Collections.unmodifiableMap(normalized);
+        }
+
+        /**
+         * Returns the first value of the named header (case-insensitive), or {@code null} when absent.
+         *
+         * @param name header name
+         * @return first header value, or {@code null}
+         */
+        public @Nullable String header(String name) {
+            Objects.requireNonNull(name, "name");
+            List<String> values = headers.get(name.toLowerCase(Locale.ROOT));
+            return values == null || values.isEmpty() ? null : values.getFirst();
+        }
     }
 
     /**
@@ -66,20 +90,18 @@ public final class TlsStandIn implements AutoCloseable {
      * Generates a self-signed loopback certificate in {@code folder} and starts an HTTPS server answering requests via {@code answers}.
      *
      * @param folder where the key store of the certificate is made
-     * @param protocolVersionHeader the name of the request header that {@link Received#protocolVersion()} records
      * @param answers handler producing a {@link Reply} for each {@link Received} request
      * @throws IOException if certificate generation, key store reading, or server startup fails
      * @throws GeneralSecurityException if TLS context initialization fails
      * @throws InterruptedException if interrupted while waiting for {@code keytool}
      */
-    public TlsStandIn(Path folder, String protocolVersionHeader, Function<Received, Reply> answers) throws IOException, GeneralSecurityException, InterruptedException {
+    public TlsStandIn(Path folder, Function<Received, Reply> answers) throws IOException, GeneralSecurityException, InterruptedException {
         Objects.requireNonNull(folder, "folder");
-        Objects.requireNonNull(protocolVersionHeader, "protocolVersionHeader");
         Objects.requireNonNull(answers, "answers");
         HttpsServer started = null;
         try {
             Path store = folder.resolve("stand-in.p12");
-            Process keytool = new ProcessBuilder(Path.of(System.getProperty("java.home"), "bin", "keytool").toString(), "-genkeypair", "-keyalg", "EC", "-groupname", "secp256r1",
+            Process keytool = new ProcessBuilder(keytoolExecutable().toString(), "-genkeypair", "-keyalg", "EC", "-groupname", "secp256r1",
                     "-alias", "server", "-dname", "CN=localhost", "-ext", "SAN=ip:127.0.0.1", "-validity", "2", "-storetype", "PKCS12", "-keystore", store.toString(),
                     "-storepass", PASSWORD, "-keypass", PASSWORD).redirectErrorStream(true).redirectOutput(folder.resolve("keytool.out").toFile()).start();
             try {
@@ -105,8 +127,8 @@ public final class TlsStandIn implements AutoCloseable {
             started.setExecutor(requests);
             started.createContext("/", exchange -> {
                 try (exchange) {
-                    Received request = new Received(exchange.getRequestURI().getPath(), exchange.getRequestHeaders().getFirst("Authorization"),
-                            exchange.getRequestHeaders().getFirst(protocolVersionHeader), new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));
+                    Received request = new Received(exchange.getRequestURI().getPath(), exchange.getRequestHeaders(),
+                            new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));
                     received.add(request);
                     Reply reply = answers.apply(request);
                     byte[] body = reply.body().getBytes(StandardCharsets.UTF_8);
@@ -161,5 +183,21 @@ public final class TlsStandIn implements AutoCloseable {
         } catch (InterruptedException interrupted) {
             Thread.currentThread().interrupt();
         }
+    }
+
+    static Path keytoolExecutable() {
+        return keytoolExecutable(Path.of(System.getProperty("java.home"), "bin"));
+    }
+
+    static Path keytoolExecutable(Path bin) {
+        Path plain = bin.resolve("keytool");
+        if (Files.isRegularFile(plain)) {
+            return plain;
+        }
+        Path exe = bin.resolve("keytool.exe");
+        if (Files.isRegularFile(exe)) {
+            return exe;
+        }
+        throw new IllegalStateException("keytool executable was not found in " + bin);
     }
 }

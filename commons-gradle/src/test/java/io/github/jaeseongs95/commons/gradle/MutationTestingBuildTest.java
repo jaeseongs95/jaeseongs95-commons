@@ -142,7 +142,7 @@ class MutationTestingBuildTest {
         BuildResult result = build.fails(":store:pitest");
 
         assertEquals(TaskOutcome.FAILED, GradleFixture.outcome(result, ":store:pitest"));
-        assertTrue(result.getOutput().contains("pitest needs a database and none is given: missing -Pproduct.test.businessDb.url"), result.getOutput());
+        assertTrue(result.getOutput().contains("pitest needs a database and none is given: missing -Pproduct.test.database.url"), result.getOutput());
     }
 
     @Test
