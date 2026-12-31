@@ -81,9 +81,9 @@ class ReleaseJarSignatureRefusalTest {
     }
 
     @Test
-    void anEntryChangedAfterSigningIsRefusedWithTheVerifiersReason() throws Exception {
+    void anEntryChangedAfterSigningIsRefusedWithTheVerifiersReason(@TempDir Path work) throws Exception {
         Path jar = release.signed("2.1.0");
-        Path changed = folder.resolve("changed.jar");
+        Path changed = work.resolve("changed.jar");
         try (JarFile source = new JarFile(jar.toFile()); JarOutputStream out = new JarOutputStream(Files.newOutputStream(changed))) {
             for (JarEntry entry : source.stream().toList()) {
                 if (entry.getName().equals("a.txt")) {
@@ -101,9 +101,9 @@ class ReleaseJarSignatureRefusalTest {
     }
 
     @Test
-    void aFolderEntryNeedsNoSignature() throws Exception {
+    void aFolderEntryNeedsNoSignature(@TempDir Path work) throws Exception {
         Path jar = release.signed("2.1.0");
-        Path withFolder = folder.resolve("folder.jar");
+        Path withFolder = work.resolve("folder.jar");
         try (JarFile source = new JarFile(jar.toFile()); JarOutputStream out = new JarOutputStream(Files.newOutputStream(withFolder))) {
             for (JarEntry entry : source.stream().toList()) {
                 copy(source, entry, out);
@@ -116,8 +116,8 @@ class ReleaseJarSignatureRefusalTest {
     }
 
     @Test
-    void aSignedJarThatNamesNoVersionIsNotTheReleaseAskedFor() throws Exception {
-        Path plain = folder.resolve("no-version.jar");
+    void aSignedJarThatNamesNoVersionIsNotTheReleaseAskedFor(@TempDir Path work) throws Exception {
+        Path plain = work.resolve("no-version.jar");
         Manifest manifest = new Manifest();
         manifest.getMainAttributes().putValue("Manifest-Version", "1.0");
         try (JarOutputStream out = new JarOutputStream(Files.newOutputStream(plain), manifest)) {
@@ -148,9 +148,9 @@ class ReleaseJarSignatureRefusalTest {
             "META-INF/RELEASE.DSA",
             "META-INF/manifest.mf"
     })
-    void unsignedMetaInfSigAndForgedSignatureMetadataEntriesAreRefused(String injectedEntry) throws Exception {
+    void unsignedMetaInfSigAndForgedSignatureMetadataEntriesAreRefused(String injectedEntry, @TempDir Path work) throws Exception {
         Path jar = release.signed("2.1.0");
-        Path modified = folder.resolve("injected-" + injectedEntry.replace('/', '_').replace('!', '_') + ".jar");
+        Path modified = work.resolve("injected-" + injectedEntry.replace('/', '_').replace('!', '_') + ".jar");
         try (JarFile source = new JarFile(jar.toFile()); JarOutputStream out = new JarOutputStream(Files.newOutputStream(modified))) {
             for (JarEntry entry : source.stream().toList()) {
                 copy(source, entry, out);
@@ -164,9 +164,9 @@ class ReleaseJarSignatureRefusalTest {
     }
 
     @Test
-    void forgedSignaturePairAlongsideRealSignatureIsRefused() throws Exception {
+    void forgedSignaturePairAlongsideRealSignatureIsRefused(@TempDir Path work) throws Exception {
         Path jar = release.signed("2.1.0");
-        Path modified = folder.resolve("injected-evil-pair.jar");
+        Path modified = work.resolve("injected-evil-pair.jar");
         try (JarFile source = new JarFile(jar.toFile()); JarOutputStream out = new JarOutputStream(Files.newOutputStream(modified))) {
             for (JarEntry entry : source.stream().toList()) {
                 copy(source, entry, out);
@@ -181,9 +181,9 @@ class ReleaseJarSignatureRefusalTest {
     }
 
     @Test
-    void aDirectoryEntryContainingDataIsRefused() throws Exception {
+    void aDirectoryEntryContainingDataIsRefused(@TempDir Path work) throws Exception {
         Path jar = release.signed("2.1.0");
-        Path withNonEmptyDir = folder.resolve("non-empty-dir.jar");
+        Path withNonEmptyDir = work.resolve("non-empty-dir.jar");
         try (JarFile source = new JarFile(jar.toFile()); JarOutputStream out = new JarOutputStream(Files.newOutputStream(withNonEmptyDir))) {
             for (JarEntry entry : source.stream().toList()) {
                 copy(source, entry, out);

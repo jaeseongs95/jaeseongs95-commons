@@ -116,7 +116,7 @@ public final class FrozenValues {
                 default -> current.getClass().isArray() ? freezeArray(current, transform, visiting) : current;
             };
         } finally {
-            if (addedCurrent && current != null) {
+            if (addedCurrent) {
                 visiting.remove(current);
             }
             visiting.remove(value);
