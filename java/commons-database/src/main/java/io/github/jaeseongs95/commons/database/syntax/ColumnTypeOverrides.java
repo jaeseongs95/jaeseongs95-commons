@@ -95,7 +95,7 @@ public final class ColumnTypeOverrides {
         if (merged.isEmpty()) {
             return base;
         }
-        return new ConfiguredColumnTypes(base, merged);
+        return new ConfiguredColumnTypes(base, merged, true);
     }
 
     /**
@@ -115,7 +115,7 @@ public final class ColumnTypeOverrides {
         if (merged.isEmpty()) {
             return target;
         }
-        return new ConfiguredSqlTarget(target, new ConfiguredColumnTypes(target.columnTypes(), merged));
+        return new ConfiguredSqlTarget(target, new ConfiguredColumnTypes(target.columnTypes(), merged, true));
     }
 
     private Map<String, @Untainted String> mergeFor(String normalizedProduct) {

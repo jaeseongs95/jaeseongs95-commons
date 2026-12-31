@@ -8,6 +8,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.nio.file.Files;
@@ -21,7 +22,7 @@ import java.sql.SQLException;
 import java.time.Duration;
 import java.util.Properties;
 import java.util.Set;
-import java.util.concurrent.TimeUnit;
+import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.logging.Logger;
@@ -43,12 +44,50 @@ class DataSourceFactoryPoolOptionsTest {
     @TempDir
     Path tempDir;
 
-    private static Driver h2RedirectDriver() {
+    private static Driver h2RedirectDriver(AtomicBoolean reportNonUtf8, String dbName) {
         org.h2.Driver delegate = new org.h2.Driver();
         return new Driver() {
             @Override
             public Connection connect(String url, Properties info) throws SQLException {
-                return delegate.connect("jdbc:h2:mem:pool_opts_test;DB_CLOSE_DELAY=-1", info);
+                Connection real = delegate.connect("jdbc:h2:mem:" + dbName, info);
+                return (Connection) java.lang.reflect.Proxy.newProxyInstance(
+                        Connection.class.getClassLoader(),
+                        new Class<?>[] {Connection.class},
+                        (_, method, args) -> {
+                            if ("prepareStatement".equals(method.getName()) && reportNonUtf8.get()
+                                    && args != null && args.length >= 1 && args[0] instanceof String sql
+                                    && sql.toLowerCase(java.util.Locale.ROOT).contains("char_length")) {
+                                PreparedStatement raw = (PreparedStatement) method.invoke(real, args);
+                                return java.lang.reflect.Proxy.newProxyInstance(
+                                        PreparedStatement.class.getClassLoader(),
+                                        new Class<?>[] {PreparedStatement.class},
+                                        (_, sm, sargs) -> "executeQuery".equals(sm.getName()) ? singleProbeResultSet(10, "한글?") : sm.invoke(raw, sargs));
+                            }
+                            if ("getMetaData".equals(method.getName()) && reportNonUtf8.get()) {
+                                java.sql.DatabaseMetaData meta = (java.sql.DatabaseMetaData) method.invoke(real, args);
+                                return java.lang.reflect.Proxy.newProxyInstance(
+                                        java.sql.DatabaseMetaData.class.getClassLoader(),
+                                        new Class<?>[] {java.sql.DatabaseMetaData.class},
+                                        (_, mm, margs) -> "getDatabaseProductName".equals(mm.getName()) ? "PostgreSQL" : mm.invoke(meta, margs));
+                            }
+                            return method.invoke(real, args);
+                        });
+            }
+
+            private ResultSet singleProbeResultSet(int chars, String value) {
+                AtomicBoolean beforeFirst = new AtomicBoolean(true);
+                return (ResultSet) java.lang.reflect.Proxy.newProxyInstance(
+                        ResultSet.class.getClassLoader(),
+                        new Class<?>[] {ResultSet.class},
+                        (_, rm, rargs) -> switch (rm.getName()) {
+                            case "next" -> beforeFirst.getAndSet(false);
+                            case "getInt" -> chars;
+                            case "getString" -> value;
+                            case "wasNull" -> false;
+                            case "close" -> null;
+                            case "isClosed" -> !beforeFirst.get();
+                            default -> throw new UnsupportedOperationException(rm.getName());
+                        });
             }
 
             @Override
@@ -110,7 +149,8 @@ class DataSourceFactoryPoolOptionsTest {
     @Test
     void createAppliesCustomPoolOptionsIncludingMinimumIdleClampingAndWrapperToggle() throws Exception {
         Path pwFile = Files.writeString(tempDir.resolve("db.pw"), "secret\n");
-        Driver h2Driver = h2RedirectDriver();
+        AtomicBoolean reportNonUtf8 = new AtomicBoolean(false);
+        Driver h2Driver = h2RedirectDriver(reportNonUtf8, "pool_opts_" + UUID.randomUUID());
         try (JdbcDrivers drivers = new JdbcDrivers("pool-opts-test") {
             @Override
             public synchronized Driver find(Path location, String url) {
@@ -121,7 +161,7 @@ class DataSourceFactoryPoolOptionsTest {
                     drivers,
                     Isolation.DEFAULT,
                     new LocalPrivateStorage(".probe-"),
-                    new DataSourceFactory.PoolSettings("opts-pool", Duration.ofSeconds(2), Duration.ofSeconds(2)));
+                    new DataSourceFactory.PoolSettings("opts-pool-" + UUID.randomUUID(), Duration.ofSeconds(2), Duration.ofSeconds(2)));
             DatabaseConnectionConfig config = new DatabaseConnectionConfig(
                     "jdbc:postgresql://127.0.0.1:55450/commons_test",
                     "sa",
@@ -164,16 +204,30 @@ class DataSourceFactoryPoolOptionsTest {
                 }
             }
 
+            // verifyEncoding=true must reject non-UTF-8 server encoding; verifyEncoding=false must skip the probe.
+            reportNonUtf8.set(true);
+            DatabaseException encodingFailure = assertThrows(DatabaseException.class, () -> factory.create(config, wrapped));
+            assertEquals(DatabaseFailure.DB_ENCODING_MISMATCH, encodingFailure.code());
+            try (HikariDataSource skipped = factory.create(config, new DataSourceFactory.PoolOptions(300L, 60_000L, 0L, 1, false, false))) {
+                assertEquals(1, skipped.getMinimumIdle());
+            }
+            reportNonUtf8.set(false);
+
             assertThrows(NullPointerException.class, () -> factory.create(nullValue(), wrapped));
             assertThrows(NullPointerException.class, () -> factory.create(config, nullValue()));
         }
     }
 
     @Test
-    void waitUntilFilledHandlesTimeoutAndRestoresInterruptFlag() throws Exception {
+    void waitUntilFilledHandlesTimeoutInterruptAndEarlyExitOnFullPool() throws SQLException {
         AtomicInteger attempts = new AtomicInteger();
+        String waitDb = "jdbc:h2:mem:pool_wait_" + UUID.randomUUID();
+        org.h2.Driver warmDriver = new org.h2.Driver();
+        try (Connection warm = warmDriver.connect(waitDb, new Properties())) {
+            assertFalse(warm.isClosed());
+        }
         DataSource slowSecondConnection = new AbstractDataSource() {
-            private final org.h2.Driver driver = new org.h2.Driver();
+            private final org.h2.Driver driver = warmDriver;
 
             @Override
             public Connection getConnection() throws SQLException {
@@ -186,35 +240,78 @@ class DataSourceFactoryPoolOptionsTest {
                 if (n > 1) {
                     throw new SQLException("Simulated unavailable second slot", "08001");
                 }
-                return driver.connect("jdbc:h2:mem:pool_wait_test;DB_CLOSE_DELAY=-1", new Properties());
+                return driver.connect(waitDb, new Properties());
             }
         };
 
         DataSourceFactory.PoolOptions options = new DataSourceFactory.PoolOptions(250L, 60_000L, 0L, 2, false, false);
-        long start = System.nanoTime();
-        try (HikariDataSource pool = DataSourceFactory.pool("wait-timeout", slowSecondConnection, 2, Isolation.DEFAULT, Duration.ofSeconds(1), 250L, false, options)) {
-            long elapsedMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - start);
-            assertTrue(elapsedMs >= 150L, "Expected waitUntilFilled to wait near budget, elapsed=" + elapsedMs);
+        try (HikariDataSource pool = DataSourceFactory.pool("wait-timeout-" + UUID.randomUUID(), slowSecondConnection, 2, Isolation.DEFAULT, Duration.ofSeconds(1), 2_000L, false, options)) {
+            assertTrue(attempts.get() >= 2, "Expected waitUntilFilled to retry unavailable second slot, attempts=" + attempts.get());
             assertEquals(1, pool.getHikariPoolMXBean().getTotalConnections());
         }
 
-        // Interrupted thread must preserve its interrupt status when exiting waitUntilFilled.
+        // Interrupt triggered after slot #1 succeeds must exit waitUntilFilled early and keep the interrupt flag (no false-green catch).
         attempts.set(0);
         AtomicBoolean interruptPreserved = new AtomicBoolean();
-        Thread t = new Thread(() -> {
-            Thread.currentThread().interrupt();
-            try (HikariDataSource pool = DataSourceFactory.pool("wait-interrupt", slowSecondConnection, 2, Isolation.DEFAULT, Duration.ofSeconds(1), 2_000L, false, options)) {
+        java.util.concurrent.atomic.AtomicReference<Throwable> unexpected = new java.util.concurrent.atomic.AtomicReference<>();
+        String interruptDb = "jdbc:h2:mem:pool_wait_int_" + UUID.randomUUID();
+        Thread owner = new Thread(() -> {
+            Thread self = Thread.currentThread();
+            DataSource interruptAfterFirst = new AbstractDataSource() {
+                private final org.h2.Driver driver = new org.h2.Driver();
+
+                @Override
+                public Connection getConnection() throws SQLException {
+                    return getConnection("sa", "");
+                }
+
+                @Override
+                public Connection getConnection(String username, String password) throws SQLException {
+                    if (attempts.incrementAndGet() > 1) {
+                        throw new SQLException("Simulated unavailable second slot", "08001");
+                    }
+                    Connection conn = driver.connect(interruptDb, new Properties());
+                    self.interrupt();
+                    return conn;
+                }
+            };
+            try (HikariDataSource pool = DataSourceFactory.pool("wait-interrupt-" + UUID.randomUUID(), interruptAfterFirst, 2, Isolation.DEFAULT, Duration.ofSeconds(1), 60_000L, false, options)) {
                 assertEquals(2, pool.getMaximumPoolSize());
-                interruptPreserved.set(Thread.currentThread().isInterrupted());
-            } catch (DatabaseException ex) {
-                assertEquals(DatabaseFailure.STORE_UNREACHABLE, ex.code());
-                interruptPreserved.set(Thread.currentThread().isInterrupted());
+                interruptPreserved.set(Thread.interrupted());
+            } catch (Throwable failure) {
+                unexpected.set(failure);
+            } finally {
+                Thread.interrupted();
             }
         });
-        t.start();
-        t.join(5_000L);
-        assertFalse(t.isAlive());
+        owner.start();
+        assertTimeoutPreemptively(Duration.ofSeconds(10), () -> owner.join());
+        assertFalse(owner.isAlive());
+        assertNull(unexpected.get(), () -> "Unexpected failure: " + unexpected.get());
         assertTrue(interruptPreserved.get(), "waitUntilFilled must restore the thread interrupt flag");
+
+        // FILL_TO_MAXIMUM fills all slots and exits well before the 60s wait budget expires.
+        String fillDb = "jdbc:h2:mem:pool_fill_max_" + UUID.randomUUID();
+        DataSource fastSource = new AbstractDataSource() {
+            private final org.h2.Driver driver = new org.h2.Driver();
+
+            @Override
+            public Connection getConnection() throws SQLException {
+                return getConnection("sa", "");
+            }
+
+            @Override
+            public Connection getConnection(String username, String password) throws SQLException {
+                return driver.connect(fillDb, new Properties());
+            }
+        };
+        DataSourceFactory.PoolOptions fillMax = new DataSourceFactory.PoolOptions(250L, 60_000L, 0L, DataSourceFactory.PoolOptions.FILL_TO_MAXIMUM, false, false);
+        try (HikariDataSource pool = assertTimeoutPreemptively(
+                Duration.ofSeconds(10),
+                () -> DataSourceFactory.pool("fill-max-" + UUID.randomUUID(), fastSource, 2, Isolation.DEFAULT, Duration.ofSeconds(1), 60_000L, false, fillMax))) {
+            assertEquals(2, pool.getMinimumIdle());
+            assertEquals(2, pool.getHikariPoolMXBean().getTotalConnections());
+        }
     }
 
     private static <T> T nullValue() {

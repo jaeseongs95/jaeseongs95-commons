@@ -20,6 +20,9 @@ class ColumnTypeTemplatesSecurityTest {
     @Test
     @VeridgerCase("CF-TC-SEC-0023")
     void acceptsOnlyWhitelistedGrammarTemplatesAndRejectsInjectionWithoutEchoingInput() {
+        assertEquals(
+                java.util.Set.of("boolean", "smallint", "integer", "bigint", "decimal", "char", "varchar", "nvarchar", "clob", "date", "timestamp", "varbinary", "blob"),
+                ColumnTypeTemplates.allowedKeys());
         assertEquals("BIGINT UNSIGNED", ColumnTypeTemplates.validate("bigint", "  bigint   unsigned  "));
         assertEquals("TIMESTAMP WITH TIME ZONE", ColumnTypeTemplates.validate("timestamp", "timestamp with time zone"));
         assertEquals("TIMESTAMP WITHOUT TIME ZONE", ColumnTypeTemplates.validate("timestamp", "TIMESTAMP WITHOUT TIME ZONE"));
@@ -77,7 +80,11 @@ class ColumnTypeTemplatesSecurityTest {
                 "CUSTOM_EVIL_TYPE",
                 "VARCHAR((10))",
                 "VARCHAR(10",
-                "VARCHAR(10) EXTRA_MODIFIER");
+                "VARCHAR(10) EXTRA_MODIFIER",
+                "VARCHAR(10) REFERENCES other(id)",
+                "VARCHAR(10) DEFAULT 'x'",
+                "VARCHAR(\uFF11\uFF10)",
+                "V\u0410RCHAR(10)");
         for (String bad : rejectedTemplates) {
             String key = bad.startsWith("DECIMAL") ? "decimal"
                     : bad.startsWith("BIGINT") ? "bigint"

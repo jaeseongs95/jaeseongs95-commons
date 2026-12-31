@@ -42,6 +42,9 @@ class JsonRecordsTest {
         assertEquals(
                 "{\"z\":1.500,\"state\":\"x\",\"a\":123456789012345678901234567890.1,\"revision\":1,\"active\":false}",
                 records.withText(DOCUMENT, "state", "x"));
+        assertEquals(
+                "{\"z\":1.500,\"state\":null,\"a\":123456789012345678901234567890.1,\"revision\":1,\"active\":false}",
+                records.withText(DOCUMENT, "state", null));
     }
 
     @Test
@@ -56,6 +59,7 @@ class JsonRecordsTest {
         assertThrows(NullPointerException.class, () -> records.withEnum(DOCUMENT, "state", nullValue()));
         assertThrows(NullPointerException.class, () -> records.withLong(DOCUMENT, nullValue(), 1L));
         assertThrows(NullPointerException.class, () -> records.withBoolean(DOCUMENT, nullValue(), true));
+        assertThrows(NullPointerException.class, () -> records.withText(DOCUMENT, nullValue(), "x"));
     }
 
     private static <T> T nullValue() {

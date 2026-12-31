@@ -179,4 +179,39 @@ class DatabaseTransactionSupportTest {
         // Suppress unused import note by verifying TransactionTemplate compatibility with DatabaseTransactionManager.
         assertNotNull(new TransactionTemplate(DatabaseTransactionSupport.transactionManager(new NoConnections())));
     }
+
+    @Configuration(proxyBeanMethods = false)
+    @Import(DatabaseTransactionConfiguration.class)
+    static class ZeroDataSourceConfig {
+    }
+
+    @Configuration(proxyBeanMethods = false)
+    @Import(DatabaseTransactionConfiguration.class)
+    static class TwoPrimaryDataSourceConfig {
+        @Bean
+        @org.springframework.context.annotation.Primary
+        DataSource firstPrimary() {
+            return new NoConnections();
+        }
+
+        @Bean
+        @org.springframework.context.annotation.Primary
+        DataSource secondPrimary() {
+            return new NoConnections();
+        }
+    }
+
+    @Test
+    void failsFastWithZeroOrTwoPrimaryDataSources() {
+        assertThrows(org.springframework.beans.BeansException.class, () -> {
+            try (var ctx = new AnnotationConfigApplicationContext(ZeroDataSourceConfig.class)) {
+                ctx.getBean("transactionManager");
+            }
+        });
+        assertThrows(org.springframework.beans.BeansException.class, () -> {
+            try (var ctx = new AnnotationConfigApplicationContext(TwoPrimaryDataSourceConfig.class)) {
+                ctx.getBean("transactionManager");
+            }
+        });
+    }
 }

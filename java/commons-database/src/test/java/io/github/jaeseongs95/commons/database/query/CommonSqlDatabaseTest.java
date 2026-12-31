@@ -222,6 +222,12 @@ class CommonSqlDatabaseTest {
         assertEquals(0, new java.math.BigDecimal("12.34").compareTo((java.math.BigDecimal) castRows.getFirst().get(3)));
         assertEquals(java.time.LocalDate.of(2026, 1, 15), castRows.getFirst().get(4));
 
+        // Equality against DATE literal must hold even when the source timestamp carries a non-midnight time component.
+        CompiledQuery dateEq = CommonSql.compile(
+                product,
+                "SELECT id FROM " + QUALIFIED + " WHERE id = 1 AND CAST(:ts AS DATE) = DATE '2026-01-15'");
+        assertEquals(List.of(1L), queryLongs(dateEq, params("ts", expectedMs)));
+
         CompiledQuery likeQuery = CommonSql.compile(
                 product,
                 "SELECT code FROM " + QUALIFIED + " WHERE code LIKE :pat ESCAPE '!' ORDER BY id ASC");

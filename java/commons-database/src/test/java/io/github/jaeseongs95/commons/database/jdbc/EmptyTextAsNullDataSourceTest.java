@@ -442,7 +442,6 @@ class EmptyTextAsNullDataSourceTest {
 
         StringWriter surrogateOut = new StringWriter();
         StringWriter leadingOut = new StringWriter();
-        List<String> chunkSizes = new java.util.ArrayList<>();
         when(surrogateClob.setCharacterStream(1L)).thenReturn(new Writer() {
             @Override
             public void write(char[] cbuf, int off, int len) {
@@ -450,7 +449,6 @@ class EmptyTextAsNullDataSourceTest {
                     throw new AssertionError("Dangling high surrogate at end of write chunk");
                 }
                 surrogateOut.write(cbuf, off, len);
-                chunkSizes.add(Integer.toString(len));
             }
 
             @Override
@@ -481,7 +479,7 @@ class EmptyTextAsNullDataSourceTest {
         // Surrogate pair straddling the 8192-char read buffer boundary (first char read ahead + 8191 chars = 8192).
         String payload = "a".repeat(8192) + "😀" + "b".repeat(100);
         String leadingEmoji = "😀tail";
-        Reader midFail = new Reader() {
+        try (var midFail = new Reader() {
             private boolean firstRead = true;
 
             @Override
@@ -498,9 +496,7 @@ class EmptyTextAsNullDataSourceTest {
             public void close() {
             }
         };
-
-        EmptyTextAsNullDataSource ds = new EmptyTextAsNullDataSource(rawSource, true);
-        try (Connection conn = ds.getConnection();
+                Connection conn = new EmptyTextAsNullDataSource(rawSource, true).getConnection();
                 PreparedStatement ps = conn.prepareStatement("INSERT INTO t VALUES (?,?,?,?)")) {
             ps.setClob(1, new StringReader(payload));
             ps.setClob(2, new StringReader(leadingEmoji), 6L);

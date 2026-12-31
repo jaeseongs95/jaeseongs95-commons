@@ -91,7 +91,7 @@ import io.github.jaeseongs95.commons.database.syntax.SqlDialect;
 final class ClosedSqlParser {
     private static final int MAX_NESTING_DEPTH = 64;
     private static final Set<String> DISALLOWED_IDENTIFIERS = Set.of(
-            "ROWNUM", "ROWID", "UROWID", "LEVEL", "ROW", "PERCENT",
+            "ROWNUM", "ROWID", "UROWID", "_ROWID_", "LEVEL", "ROW", "PERCENT",
             "SYSDATE", "SYSTIMESTAMP",
             "CURRENT_DATE", "CURRENT_TIME", "CURRENT_TIMESTAMP",
             "CURRENT_SCHEMA", "CURRENT_CATALOG", "CURRENT_ROLE", "CURRENT_PATH",
@@ -103,7 +103,25 @@ final class ClosedSqlParser {
             "SECOND", "VALUE", "KEY", "LIMIT", "MODE", "SIZE", "TABLE", "DEFAULT",
             "PRIMARY", "FOREIGN", "CHECK", "CONSTRAINT", "WITH", "INTERSECT", "EXCEPT",
             "RIGHT", "FULL", "CROSS", "NATURAL", "USING", "ANY", "SOME", "ARRAY",
-            "INTERVAL", "MINUS", "WINDOW", "QUALIFY");
+            "INTERVAL", "MINUS", "WINDOW", "QUALIFY",
+            // H2 2.4.240 and ANSI/6-DBMS reserved keywords rejected across all 7 targets:
+            "EXISTS", "TO", "TOP", "SYMMETRIC", "ASYMMETRIC", "AUTHORIZATION", "IF", "UESCAPE", "UNKNOWN",
+            "BOTH", "FILTER", "GROUPS", "ILIKE", "LEADING", "OVER", "PARTITION", "RANGE", "REGEXP", "TRAILING",
+            "ADD", "ALTER", "ANALYZE", "BINARY", "BLOB", "CASCADE", "CHAR", "CHARACTER", "CLOB",
+            "COLLATE", "COLUMN", "COMMIT", "CONNECT", "CONTAINS", "CONTINUE", "CUBE", "CURRENT", "CURSOR",
+            "DATABASE", "DECLARE", "DEFERRED", "DESCRIBE", "DO", "DOUBLE", "ELSEIF", "EXEC", "EXECUTE",
+            "EXPLAIN", "EXTERNAL", "FLOAT", "FOLLOWING", "FREE", "FUNCTION", "GENERATED", "GLOBAL", "GOTO",
+            "GRANT", "HOLD", "IDENTIFIED", "IDENTITY", "IMMEDIATE", "INCREMENT", "INDICATOR", "INITIAL",
+            "INSENSITIVE", "INT", "ISOLATION", "ITERATE", "LATERAL", "LEAVE", "LOCK", "LONG", "LOOP",
+            "MATCH", "MEMBER", "MERGE", "MOD", "MODIFY", "NATIONAL", "NCHAR", "NCLOB", "NO", "NOWAIT",
+            "NUMBER", "NUMERIC", "NVARCHAR", "OF", "OUT", "OUTER", "PLACING", "PRECEDING", "PRECISION",
+            "PRIOR", "PRIVILEGES", "PROCEDURE", "PUBLIC", "RAISE", "RAW", "REAL", "RECURSIVE", "REF",
+            "REFERENCES", "RELEASE", "RENAME", "REPEAT", "REPLACE", "RESIGNAL", "RESTRICT", "RETURN",
+            "RETURNING", "REVOKE", "ROLLBACK", "ROLLUP", "SAVEPOINT", "SCHEMA", "SEARCH", "SENSITIVE",
+            "SEQUENCE", "SHARE", "SIGNAL", "SIMILAR", "SPECIFIC", "SQL", "SQLCODE", "SQLERROR", "SQLSTATE",
+            "STATIC", "SYNONYM", "SYSTEM", "TIME", "TINYINT", "TREAT", "TRIGGER", "TRUNCATE",
+            "UNBOUNDED", "UNDO", "UNSIGNED", "VALIDATE", "VARBINARY", "VARCHAR2", "VARIADIC", "VARYING",
+            "VIEW", "WHENEVER", "WHILE", "WITHOUT", "XOR", "ZEROFILL");
 
     private final List<SqlToken> tokens;
     private int pos;

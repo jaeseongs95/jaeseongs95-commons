@@ -423,7 +423,7 @@ public final class SchemaMetadata {
         return false;
     }
 
-    private static String normalizeSafeDefaultExpression(String expression, boolean backslashEscapes) {
+    static String normalizeSafeDefaultExpression(String expression, boolean backslashEscapes) {
         if (expression.isEmpty() || containsIsoControl(expression)) {
             throw new IllegalArgumentException("Invalid column default expression.");
         }
@@ -635,6 +635,9 @@ public final class SchemaMetadata {
         }
         if (closing < 0) {
             throw new IllegalArgumentException("Unterminated string literal in column default expression: " + original);
+        }
+        if (prefix == 'B' && closing == quoteStart + 1) {
+            throw new IllegalArgumentException("Empty bit literal in column default expression.");
         }
         String rest = inner.substring(closing + 1).strip();
         if (rest.isEmpty()) {

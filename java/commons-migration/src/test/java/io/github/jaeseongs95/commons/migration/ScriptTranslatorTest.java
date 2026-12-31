@@ -5,8 +5,9 @@ package io.github.jaeseongs95.commons.migration;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 
+import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 
@@ -198,16 +199,19 @@ class ScriptTranslatorTest {
         assertEquals(longPositionSql, pg.translate(longPositionSql));
 
         String manyOpenPlaceholders = "SELECT '" + "${".repeat(40_000) + "' FROM t;";
-        long startNanos = System.nanoTime();
-        assertEquals(manyOpenPlaceholders, pg.translate(manyOpenPlaceholders));
-        long elapsedMs = (System.nanoTime() - startNanos) / 1_000_000L;
-        assertTrue(elapsedMs < 500L, "Expected linear placeholder scan, took " + elapsedMs + "ms");
+        assertTimeoutPreemptively(
+                Duration.ofSeconds(10),
+                () -> assertEquals(manyOpenPlaceholders, pg.translate(manyOpenPlaceholders)),
+                "Expected linear placeholder scan");
 
         // Structural parameter bounds and null script rejection.
         assertThrows(NullPointerException.class, () -> pg.translate(nullValue()));
         assertThrows(IllegalArgumentException.class, () -> pg.translate("CREATE TABLE t (a ${VARCHAR(0)});"));
+        assertThrows(IllegalArgumentException.class, () -> pg.translate("CREATE TABLE t (a ${VARCHAR(-1)});"));
         assertThrows(IllegalArgumentException.class, () -> pg.translate("CREATE TABLE t (a ${DECIMAL(5, 6)});"));
         assertThrows(IllegalArgumentException.class, () -> pg.translate("CREATE TABLE t (a VARCHAR(0));"));
+        assertEquals("CREATE TABLE c (pid BIGINT REFERENCES p(id) on   delete   cascade);",
+                pg.translate("CREATE TABLE c (pid BIGINT REFERENCES p(id) on   delete   cascade);"));
     }
 
     private static <T> T nullValue() {

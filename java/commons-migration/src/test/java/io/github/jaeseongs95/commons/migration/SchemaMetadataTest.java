@@ -989,4 +989,14 @@ class SchemaMetadataTest {
                     () -> schema.indexStatements("t", "app", DatabaseProduct.H2.ddl(), List.of()));
         }
     }
+
+    @Test
+    void rejectsEmptyBitLiteralAndNonAsciiHexLiteralInColumnDefaults() {
+        assertThrows(IllegalArgumentException.class, () -> SchemaMetadata.normalizeSafeDefaultExpression("B''", false));
+        assertThrows(IllegalArgumentException.class, () -> SchemaMetadata.normalizeSafeDefaultExpression("b''", false));
+        assertThrows(IllegalArgumentException.class, () -> SchemaMetadata.normalizeSafeDefaultExpression("X'\u0660\u0661'", false));
+        assertThrows(IllegalArgumentException.class, () -> SchemaMetadata.normalizeSafeDefaultExpression("x'\uFF10\uFF11'", false));
+        assertEquals("X'0A1F'", SchemaMetadata.normalizeSafeDefaultExpression("X'0A1F'", false));
+        assertEquals("B'01'", SchemaMetadata.normalizeSafeDefaultExpression("B'01'", false));
+    }
 }
