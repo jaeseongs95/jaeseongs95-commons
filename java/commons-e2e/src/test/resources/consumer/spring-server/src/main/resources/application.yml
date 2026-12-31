@@ -7,3 +7,7 @@ commons:
       products:
         oracle:
           varchar: "VARCHAR2({length} BYTE)"
+e2e:
+  guarded:
+    permits: 2
+    transaction-manager-bean-name: transactionManager

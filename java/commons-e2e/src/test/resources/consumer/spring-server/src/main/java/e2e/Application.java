@@ -13,6 +13,8 @@ import jakarta.servlet.http.HttpServletResponse;
 
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
+import org.springframework.boot.context.properties.ConfigurationProperties;
+import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.boot.web.servlet.FilterRegistrationBean;
 import org.springframework.context.MessageSource;
 import org.springframework.context.annotation.Bean;
@@ -32,25 +34,47 @@ import io.github.jaeseongs95.commons.database.transaction.DatabaseTransactionCon
 import io.github.jaeseongs95.commons.server.BodyGuardFilter;
 import io.github.jaeseongs95.commons.server.Ed25519Verifiers;
 import io.github.jaeseongs95.commons.server.SecurityHeaders;
+import io.github.jaeseongs95.commons.spring.GuardedWrite;
+import io.github.jaeseongs95.commons.spring.GuardedWriteAdmission;
+import io.github.jaeseongs95.commons.spring.GuardedWriteProperties;
 import io.github.jaeseongs95.commons.spring.RequestLocale;
 import io.github.jaeseongs95.commons.spring.message.CatalogMessageSource;
 import tools.jackson.databind.json.JsonMapper;
 
 @SpringBootApplication
-@Import(DatabaseTransactionConfiguration.class)
+@Import({DatabaseTransactionConfiguration.class, GuardedWriteAdmission.class})
+@EnableConfigurationProperties(Application.E2eGuardedProps.class)
 @RestController
 public class Application {
+    @ConfigurationProperties(prefix = "e2e.guarded")
+    record E2eGuardedProps(int permits, String transactionManagerBeanName) {
+    }
+
     private final MessageSource messages;
     private final JdbcClient databaseJdbcClient;
     private final ColumnTypeOverrides columnTypeOverrides;
+    private final GuardedWriteProperties guardedWriteProperties;
 
     public Application(
             MessageSource messages,
             @Qualifier("databaseJdbcClient") JdbcClient databaseJdbcClient,
-            ColumnTypeOverrides columnTypeOverrides) {
+            ColumnTypeOverrides columnTypeOverrides,
+            GuardedWriteProperties guardedWriteProperties) {
         this.messages = messages;
         this.databaseJdbcClient = databaseJdbcClient;
         this.columnTypeOverrides = columnTypeOverrides;
+        this.guardedWriteProperties = guardedWriteProperties;
+    }
+
+    @Bean
+    static GuardedWriteProperties guardedWriteProperties(E2eGuardedProps props) {
+        return new GuardedWriteProperties(props.permits(), props.transactionManagerBeanName());
+    }
+
+    @GetMapping("/guarded-check")
+    @GuardedWrite
+    public String guardedCheck() {
+        return guardedWriteProperties.permits() + "|" + guardedWriteProperties.transactionManagerBeanName();
     }
 
     @GetMapping("/tx-check")
