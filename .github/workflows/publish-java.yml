@@ -1,6 +1,7 @@
-name: Publish
+name: Publish Java
 
-# Publishes every module to GitHub Packages (the Maven registry of this repository) when a release is published.
+# Publishes every Java module under java/ to GitHub Packages (the Maven registry of this repository) when a Java release (vX.Y.Z) is published.
+# Future language roots use separate workflows (publish-<lang>.yml) and prefixed tags (<lang>-vX.Y.Z).
 # https://docs.github.com/en/actions/use-cases-and-examples/publishing-packages/publishing-java-packages-with-gradle
 
 on:
@@ -10,12 +11,13 @@ on:
 permissions: {}
 
 concurrency:
-  group: publish-${{ github.event.release.tag_name }}
+  group: publish-java-${{ github.event.release.tag_name }}
   cancel-in-progress: false
 
 jobs:
   build:
-    name: build, test and stage publications
+    name: build, test and stage Java publications
+    if: startsWith(github.event.release.tag_name, 'v')
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
@@ -51,9 +53,9 @@ jobs:
             echo "The tag $TAG does not point at a commit of main."
             exit 1
           fi
-          version="$(sed -n 's/^version=//p' gradle.properties)"
+          version="$(sed -n 's/^version=//p' java/gradle.properties)"
           if [[ "v$version" != "$TAG" ]]; then
-            echo "gradle.properties says $version, the tag says $TAG."
+            echo "java/gradle.properties says $version, the tag says $TAG."
             exit 1
           fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
@@ -71,12 +73,14 @@ jobs:
         uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
 
       - name: Build, test and stage publications
+        working-directory: java
         env:
           GITHUB_ACTOR: ${{ github.actor }}
           GITHUB_TOKEN: ${{ github.token }}
         run: ./gradlew --no-daemon build publishAllPublicationsToStagingRepository
 
       - name: Compute SHA-256 manifest of staged publications
+        working-directory: java
         run: |
           set -euo pipefail
           (
@@ -92,8 +96,8 @@ jobs:
         with:
           name: staged-maven-publications
           path: |
-            build/staging-repository
-            build/staging-repository.sha256
+            java/build/staging-repository
+            java/build/staging-repository.sha256
           if-no-files-found: error
           retention-days: 1
 
