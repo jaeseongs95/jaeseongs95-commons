@@ -2,7 +2,7 @@
 
 General-purpose framework modules that any project can use. Every module is a Java 25 library on Spring Boot 4.1 (future language ecosystems can follow the same contracts), works the same on Windows, Linux and macOS, and knows nothing about the projects that use it.
 
-[**한국어**](README.ko.md)
+**English** | [한국어](README.ko.md)
 
 ## Modules
 
@@ -79,7 +79,7 @@ Key `commons-database` contracts:
 | `smallintType()` | `SMALLINT` | `NUMBER(5)` | `SMALLINT` | `SMALLINT` | `SMALLINT` | `SMALLINT` | `SMALLINT` |
 | `integerType()` | `INTEGER` | `NUMBER(10)` | `INTEGER` | `INTEGER` | `INT` | `INTEGER` | `INTEGER` |
 | `bigintType()` | `BIGINT` | `NUMBER(19)` | `BIGINT` | `BIGINT` | `BIGINT` | `BIGINT` | `BIGINT` |
-| `decimalType(p, s)` | `DECIMAL(p, s)` (131,072 int digits) | `NUMBER(p, s)` (p: 1..38) | `DECIMAL(p, s)` (p: 1..65, s: 0..30) | `DECIMAL(p, s)` (p: 1..65, s: 0..30) | `DECIMAL(p, s)` (p: 1..38) | `DECIMAL(p, s)` (p: 1..31) | `DECIMAL(p, s)` (p: up to 100,000) |
+| `decimalType(p, s)` | `DECIMAL(p, s)` (p: 1..1,000; unparameterized `NUMERIC`: 131,072 int digits) | `NUMBER(p, s)` (p: 1..38) | `DECIMAL(p, s)` (p: 1..65, s: 0..30) | `DECIMAL(p, s)` (p: 1..65, s: 0..38) | `DECIMAL(p, s)` (p: 1..38) | `DECIMAL(p, s)` (p: 1..31) | `DECIMAL(p, s)` (p: up to 100,000) |
 | `charType(n)` | `CHAR(n)` (10,485,760 chars) | `CHAR(n CHAR)` (2,000 bytes) | `CHAR(n)` (255 chars) | `CHAR(n)` (255 chars) | `CHAR(n)` (8,000 bytes) | `CHAR(n)` (255 OCTETS) | `CHAR(n)` (UTF-16) |
 | `varcharType(n)` | `VARCHAR(n)` (10,485,760 chars) | `VARCHAR2(n CHAR)` (4,000 bytes; 32,767 EXTENDED) | `VARCHAR(n)` (65,535B row; ~16,383 `utf8mb4`) | `VARCHAR(n)` (65,535B row; ~16,383 `utf8mb4`) | `VARCHAR(n)` (8,000 bytes) | `VARCHAR(n CODEUNITS32)` (8,168) | `VARCHAR(n)` (UTF-16) |
 | `nvarcharType(n)` | `VARCHAR(n)` | `VARCHAR2(n CHAR)` | `VARCHAR(n)` (`utf8mb4`) | `VARCHAR(n)` (`utf8mb4`) | `NVARCHAR(n)` (4,000 UTF-16) | `VARCHAR(n CODEUNITS32)` (8,168) | `VARCHAR(n)` (UTF-16) |

@@ -2,7 +2,7 @@
 
 All notable changes to this repository are documented here. The format follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning 2.0.0](https://semver.org/).
 
-[한국어](CHANGELOG.ko.md)
+**English** | [한국어](CHANGELOG.ko.md)
 
 ## [Unreleased]
 
@@ -22,7 +22,7 @@ All notable changes to this repository are documented here. The format follows [
 - `commons-database`: `DatabaseTransactionConfiguration` now uses generic bean names (`transactionManager`, `databaseJdbcClient`, `databaseErrorTranslationAdvisor`, `databaseTransactionBinding`), removes `@Qualifier("store")`, accepts an optional `AdvisedPackages` bean (defaulting to `AdvisedPackages.EMPTY`), and no longer forces `proxyTargetClass = true`.
 - `commons-database`: `EmptyTextAsNullDataSource` streams large `Clob` writes in surrogate-safe chunks and frees temporary CLOBs; `DataSourceFactory` no longer mutates global `System.setProperty`.
 - `commons-migration`: `ScriptTranslator` rejects unrecognized `${...}` placeholders inside SQL code spans (fail closed), performs case-insensitive placeholder and DDL clause matching, performs single-pass uppercase ANSI type substitution, and preserves `ON DELETE CASCADE`; `SchemaMetadata` reads integer `1`/`0` from `DdlSyntax.sessionBackslashEscapesQuery()`.
-- `commons-spring`: `UtcTimestampConversions` declares explicit auto-configuration ordering (`before = DataJdbcRepositoriesAutoConfiguration`, `afterName = {DataSourceAutoConfiguration, JdbcTemplateAutoConfiguration, DataSourceTransactionManagerAutoConfiguration}`) and accepts optional `JdbcDialect` and `ContentColumnCodec` via `ObjectProvider`; `RandomConfiguration` uses `@ConditionalOnMissingBean`.
+- `commons-spring`: `UtcTimestampConversions` declares explicit auto-configuration ordering (`before = DataJdbcRepositoriesAutoConfiguration`, `afterName = {DataSourceAutoConfiguration, JdbcTemplateAutoConfiguration, DataSourceTransactionManagerAutoConfiguration}`) and accepts optional `JdbcDialect` and `ContentColumnCodec` via `ObjectProvider`; `RandomConfiguration` uses Spring `@Fallback` for import-order-independent back-off.
 - `commons-crypto`: `LocalFileSealer` wraps `SecretStorageException` in `SecretSealException(SECRET_KEY_UNAVAILABLE, cause)` and rejects root `keyFile` paths.
 - `commons-files`: `FileNames.isStrictName` rejects `< > " | ? *`; `OwnerOnly` uses same-`FileStore` ancestor probe fallback and restores directory modification time symmetrically after `deleteIfExists` using `toRealPath()`; `PortablePath` handles surrogate truncation internally and adds `Reason.SEPARATOR_IN_NAME`.
 - `commons-process` and `commons-gradle`: `ToolProcess` wraps `ProcessScratch` errors in `RunFailure(false, ...)`; `SignJarTask` locates `jarsigner`/`jarsigner.exe` by capability detection.
@@ -32,15 +32,16 @@ All notable changes to this repository are documented here. The format follows [
 During `0.y.z`, breaking cleanups are shipped directly in a minor version bump with 1:1 migration steps:
 
 - `commons-database`: Removed `ColumnTypes.textType(int)`, `personTextType(int)`, and `longTextType()` → use `varcharType(int)`, `nvarcharType(int)`, and `clobType()`.
+- `commons-database`: Removed the 2-arg `EncryptedRecords` constructor and `content()` → pass an explicit `ContentColumnCodec` to the 3-arg constructor and use `decode(...)`.
 - `commons-database`: Removed `JsonRecords.withState`/`withRevision` → use `withEnum`, `withLong`, or `withBoolean`.
 - `commons-database`: Removed `DatabaseFailure.MIGRATION_*` constants and `DdlSyntax.keepsCascade()` (`ON DELETE CASCADE` is always preserved).
 - `commons-database` / `commons-spring`: Removed `@Component` from `ConnectedDialect`, `EncryptedRecords`, `GuardedWriteAdmission`, and `UtcTimestampColumns` → declare them explicitly as `@Bean` definitions.
 - `commons-database`: Renamed transaction configuration beans (`storeJdbcClient`/`storeJdbc` → `databaseJdbcClient`, removed `@Qualifier("store")`, optional `AdvisedPackages`). Applications relying on non-public method interception on interface-implementing `@Service` beans must enable class-based proxying explicitly.
 - `commons-files` / `commons-crypto` → `commons-base`: Moved `BoundedText` (from `commons-files`) and `TextDigests` (from `commons-crypto`; `citationDigest` removed) to `io.github.jaeseongs95.commons.base`. Deleted `ResolvedWritePaths`.
-- `commons-migration`: Removed the `commons-crypto` transitive dependency; `SchemaMetadata` removes `$` from `IDENTIFIER`.
+- `commons-migration`: Removed the `commons-crypto` transitive dependency; `HistoryMigrator(Clock, String, Set<String>)` removed → use the `SqlTarget` or `ColumnTypes`/`DdlSyntax` overloads; `SchemaMetadata` tightened unquoted SQL identifier matching by disallowing `$`.
 - `commons-server`: Renamed `InstallationKeys` → `Ed25519Verifiers`.
-- `commons-gradle` / `commons-test`: Renamed `BusinessDbPlugin` / `BusinessDbTests` → `DatabaseTestsPlugin` / `DatabaseTestsExtension` (plugin ID remains `io.github.jaeseongs95.commons.database-tests`), `@Tag("business-db")` → `@Tag("database")`, and `TestDatabase` managed-schema methods (`managedSchemas()`, `dropManagedSchemas()`).
-- `commons-files`, `commons-crypto`, `commons-process`, `commons-spring`: Removed `ProcessWatch.EndReason` (use `hasEnded()`), `OwnerOnly` `PRIVATE_FILE_REFUSED`, and Lombok `@Getter`/`@With` on public classes and exceptions.
+- `commons-gradle` / `commons-test`: Renamed `BusinessDbPlugin` / `BusinessDbTests` → `DatabaseTestsPlugin` / `DatabaseTestsExtension` (plugin ID remains `io.github.jaeseongs95.commons.database-tests`), `@Tag("business-db")` → `@Tag("database")`, `TestDatabase.businessSchemas` / `SharedBusinessDb` → managed-schema methods (`managedSchemas()`, `dropManagedSchemas()`) and updated `TestDatabase` helper names; updated `TlsStandIn` constructor and `TlsStandIn.Received` record signature.
+- `commons-files`, `commons-crypto`, `commons-process`, `commons-spring`: Removed `ProcessWatch.EndReason` (use `hasEnded()`), `OwnerOnly` `PRIVATE_FILE_REFUSED`, and Lombok `@Getter`/`@With` on public classes and exceptions; updated `GuardedWriteProperties` (`transactionManagerBeanName`) and made applicable public classes `final`.
 
 ## [0.3.0] - 2026-12-31
 

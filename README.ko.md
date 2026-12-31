@@ -2,7 +2,7 @@
 
 어떤 프로젝트든 가져다 쓸 수 있는 범용 공통 프레임워크 모듈입니다. 현재 Java 모듈은 Spring Boot 4.1 위의 Java 25 라이브러리이며(다른 언어로도 같은 원칙으로 확장 예정), Windows·Linux·macOS에서 같게 동작하고 쓰는 프로젝트를 알지 못합니다.
 
-[**English**](README.md)
+[English](README.md) | **한국어**
 
 ## 모듈
 
@@ -79,7 +79,7 @@ dependencies {
 | `smallintType()` | `SMALLINT` | `NUMBER(5)` | `SMALLINT` | `SMALLINT` | `SMALLINT` | `SMALLINT` | `SMALLINT` |
 | `integerType()` | `INTEGER` | `NUMBER(10)` | `INTEGER` | `INTEGER` | `INT` | `INTEGER` | `INTEGER` |
 | `bigintType()` | `BIGINT` | `NUMBER(19)` | `BIGINT` | `BIGINT` | `BIGINT` | `BIGINT` | `BIGINT` |
-| `decimalType(p, s)` | `DECIMAL(p, s)` (정수 131,072자리) | `NUMBER(p, s)` (p: 1..38) | `DECIMAL(p, s)` (p: 1..65, s: 0..30) | `DECIMAL(p, s)` (p: 1..65, s: 0..30) | `DECIMAL(p, s)` (p: 1..38) | `DECIMAL(p, s)` (p: 1..31) | `DECIMAL(p, s)` (p: 최대 100,000) |
+| `decimalType(p, s)` | `DECIMAL(p, s)` (p: 1..1,000; 무인자 `NUMERIC`: 정수 131,072자리) | `NUMBER(p, s)` (p: 1..38) | `DECIMAL(p, s)` (p: 1..65, s: 0..30) | `DECIMAL(p, s)` (p: 1..65, s: 0..38) | `DECIMAL(p, s)` (p: 1..38) | `DECIMAL(p, s)` (p: 1..31) | `DECIMAL(p, s)` (p: 최대 100,000) |
 | `charType(n)` | `CHAR(n)` (10,485,760자) | `CHAR(n CHAR)` (2,000바이트) | `CHAR(n)` (255자) | `CHAR(n)` (255자) | `CHAR(n)` (8,000바이트) | `CHAR(n)` (255 OCTETS) | `CHAR(n)` (UTF-16) |
 | `varcharType(n)` | `VARCHAR(n)` (10,485,760자) | `VARCHAR2(n CHAR)` (4,000바이트, EXTENDED 32,767) | `VARCHAR(n)` (행 65,535B, `utf8mb4` 약 16,383자) | `VARCHAR(n)` (행 65,535B, `utf8mb4` 약 16,383자) | `VARCHAR(n)` (8,000바이트) | `VARCHAR(n CODEUNITS32)` (8,168) | `VARCHAR(n)` (UTF-16) |
 | `nvarcharType(n)` | `VARCHAR(n)` | `VARCHAR2(n CHAR)` | `VARCHAR(n)` (`utf8mb4`) | `VARCHAR(n)` (`utf8mb4`) | `NVARCHAR(n)` (4,000 UTF-16) | `VARCHAR(n CODEUNITS32)` (8,168) | `VARCHAR(n)` (UTF-16) |
