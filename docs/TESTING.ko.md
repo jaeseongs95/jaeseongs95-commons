@@ -10,7 +10,7 @@
 ./gradlew build
 ```
 
-`build`는 단위 시험을 돌린다. 데이터베이스가 필요한 단위 시험은 내장 H2를 쓴다. `business-db` 태그가 붙은 시험은 빠진다.
+`build`는 단위 시험을 돌린다. 데이터베이스가 필요한 단위 시험은 내장 H2를 쓴다. `database` 태그(`DatabaseTestsPlugin` / `databaseTests` 확장으로 구성)가 붙은 시험은 빠진다.
 
 ### 시험 의존성 자격증명
 
@@ -36,7 +36,7 @@
 
 ## 데이터베이스 시험
 
-`business-db` 태그가 붙은 시험은 `databaseTest` 작업에서 여섯 데이터베이스 제품 가운데 하나에 대해 돈다. 시험 서버는 [`dev/test-db/compose.yaml`](../dev/test-db/compose.yaml)에 있으며 Compose 2.30 이상의 Docker가 필요하다. 서버는 `127.0.0.1`에만 열리고, `dev/test-db/*.pw`의 비밀번호는 공개 시험용 값이다.
+`database` 태그가 붙은 시험은 `databaseTest` 작업에서 여섯 데이터베이스 제품 가운데 하나에 대해 돈다. 시험 서버는 [`dev/test-db/compose.yaml`](../dev/test-db/compose.yaml)에 있으며 Compose 2.30 이상의 Docker가 필요하다. 서버는 `127.0.0.1`에만 열리고, `dev/test-db/*.pw`의 비밀번호는 공개 시험용 값이다.
 
 ### 시험 서버 띄우기
 

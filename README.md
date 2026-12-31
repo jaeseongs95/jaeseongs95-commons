@@ -63,10 +63,49 @@ Pin an exact version; do not use `-SNAPSHOT` or version ranges. Build this repos
 
 Key `commons-database` contracts:
 
-- **`SqlTarget` extensibility**: `SqlTarget` (`dialect()`, `columnTypes()`, `ddl()`) lets future database targets integrate with the query compiler (`CommonSql`), index DDL (`DdlSyntax`), `SchemaMetadata(Connection, String, DdlSyntax)` / `forCurrentSchema(Connection, DdlSyntax)`, and conformance tests without modifying compiler or emitter core code. Built-in connection auto-detection and `HistoryMigrator` remain backed by `DatabaseProduct`.
-- **Closed ANSI SQL compiler**: `CommonSql.compile` / `ConnectedDialect.compile` (`CompiledQuery`) accepts a closed ANSI SQL subset and excludes vendor-specific functions, hints, and syntax. Non-ANSI transformations belong in the application layer (Java).
+- **`SqlTarget` extensibility**: `SqlTarget` (`dialect()`, `columnTypes()`, `ddl()`, `overrideKey()`) lets future database targets integrate with the query compiler (`CommonSql`), index DDL (`DdlSyntax`), `SchemaMetadata(Connection, String, DdlSyntax)` / `forCurrentSchema(Connection, DdlSyntax)`, `HistoryMigrator` (`SqlTarget` overloads and `ConfiguredColumnTypes`), and conformance tests without modifying compiler or emitter core code. Built-in connection auto-detection remains backed by `DatabaseProduct`.
+- **Closed ANSI SQL compiler**: `CommonSql.compile` / `ConnectedDialect.compile` (`CompiledQuery`) accepts a closed ANSI SQL subset (including ANSI `DATE 'YYYY-MM-DD'` literals and `CAST` to `SMALLINT`, `INTEGER`, `DECIMAL(p, s)`, `BIGINT`, `VARCHAR(n)`, `DATE`, `TIMESTAMP`) and excludes vendor-specific functions, hints, and syntax. Non-ANSI transformations belong in the application layer (Java).
 - **Cross-DBMS index DDL**: `DdlSyntax` provides `IndexDefinition`, `IndexColumn`, `SortDirection`, `IndexRef`, `createIndex`, and `dropIndex(IndexRef)`. `UNIQUE` indexes are contracted for `NOT NULL` columns only.
-- **Character-unit contract**: `OCTET_LENGTH` guarantees identical UTF-8 byte lengths across all 7 engines for non-LOB character expressions (`CLOB`/`longTextType` excluded — use `Utf8Size`), including non-UTF-8 SQL Server collations. `SUBSTRING`/`POSITION` match across all 7 engines for BMP characters. For supplementary characters (such as emoji), all 6 server engines count Unicode code points across `textType(...)`, `personTextType(...)`, literals, and bound `:named` parameters, while H2 counts UTF-16 code units, so slice or locate supplementary characters in Java using `String.codePoints()` when targeting H2 as well.
+- **Character-unit contract**: `OCTET_LENGTH` guarantees identical UTF-8 byte lengths across all 7 engines for non-LOB character expressions (`CLOB`/`clobType` excluded — use `Utf8Size`), including non-UTF-8 SQL Server collations. `SUBSTRING`/`POSITION` match across all 7 engines for BMP characters. For supplementary characters (such as emoji), all 6 server engines count Unicode code points across `varcharType(...)`, `nvarcharType(...)`, literals, and bound `:named` parameters, while H2 counts UTF-16 code units, so slice or locate supplementary characters in Java using `String.codePoints()` when targeting H2 as well.
+- **Transactions and multi-datasource wiring**: `DatabaseTransactionConfiguration` registers `transactionManager`, `databaseJdbcClient`, `databaseErrorTranslationAdvisor` (optional `AdvisedPackages`, defaulting to `AdvisedPackages.EMPTY`), and `databaseTransactionBinding` over the primary `DataSource` without forcing `proxyTargetClass`. Applications with multiple data sources can wire each one directly through `DatabaseTransactionSupport` static factories.
+
+### Standard column types and physical limits
+
+`ColumnTypes` defines thirteen portable SQL types (plus `booleanLiteral` and `identityClause`). `TIME` is intentionally excluded because Oracle 12.2+ has no native SQL `TIME` data type. The framework validates only structural bounds (`length >= 1`, `precision >= 1`, `0 <= scale <= precision`); physical engine limits are enforced by the target DBMS or caller overrides.
+
+| Method | PostgreSQL 15+ | Oracle 12.2+ | MySQL 8.0+ | MariaDB 10.11+ | SQL Server 2019+ | IBM Db2 11.5+ | H2 2.2+ |
+|---|---|---|---|---|---|---|---|
+| `booleanType()` | `BOOLEAN` | `NUMBER(1)` | `BOOLEAN` | `BOOLEAN` | `BIT` | `BOOLEAN` | `BOOLEAN` |
+| `smallintType()` | `SMALLINT` | `NUMBER(5)` | `SMALLINT` | `SMALLINT` | `SMALLINT` | `SMALLINT` | `SMALLINT` |
+| `integerType()` | `INTEGER` | `NUMBER(10)` | `INTEGER` | `INTEGER` | `INT` | `INTEGER` | `INTEGER` |
+| `bigintType()` | `BIGINT` | `NUMBER(19)` | `BIGINT` | `BIGINT` | `BIGINT` | `BIGINT` | `BIGINT` |
+| `decimalType(p, s)` | `DECIMAL(p, s)` (131,072 int digits) | `NUMBER(p, s)` (p: 1..38) | `DECIMAL(p, s)` (p: 1..65, s: 0..30) | `DECIMAL(p, s)` (p: 1..65, s: 0..30) | `DECIMAL(p, s)` (p: 1..38) | `DECIMAL(p, s)` (p: 1..31) | `DECIMAL(p, s)` (p: up to 100,000) |
+| `charType(n)` | `CHAR(n)` (10,485,760 chars) | `CHAR(n CHAR)` (2,000 bytes) | `CHAR(n)` (255 chars) | `CHAR(n)` (255 chars) | `CHAR(n)` (8,000 bytes) | `CHAR(n)` (255 OCTETS) | `CHAR(n)` (UTF-16) |
+| `varcharType(n)` | `VARCHAR(n)` (10,485,760 chars) | `VARCHAR2(n CHAR)` (4,000 bytes; 32,767 EXTENDED) | `VARCHAR(n)` (65,535B row; ~16,383 `utf8mb4`) | `VARCHAR(n)` (65,535B row; ~16,383 `utf8mb4`) | `VARCHAR(n)` (8,000 bytes) | `VARCHAR(n CODEUNITS32)` (8,168) | `VARCHAR(n)` (UTF-16) |
+| `nvarcharType(n)` | `VARCHAR(n)` | `VARCHAR2(n CHAR)` | `VARCHAR(n)` (`utf8mb4`) | `VARCHAR(n)` (`utf8mb4`) | `NVARCHAR(n)` (4,000 UTF-16) | `VARCHAR(n CODEUNITS32)` (8,168) | `VARCHAR(n)` (UTF-16) |
+| `clobType()` | `TEXT` (~1 GB) | `CLOB` | `LONGTEXT` (~4 GB) | `LONGTEXT` (~4 GB) | `NVARCHAR(MAX)` (~2 GB) | `CLOB(2147483647)` | `CHARACTER LARGE OBJECT(2147483647)` |
+| `dateType()` | `DATE` | `DATE` (includes time) | `DATE` (1000..9999) | `DATE` (1000..9999) | `DATE` (0001..9999) | `DATE` | `DATE` |
+| `timestampType()` | `TIMESTAMP` | `TIMESTAMP` | `DATETIME(3)` (1000..9999) | `DATETIME(3)` (1000..9999) | `DATETIME2(3)` | `TIMESTAMP` | `TIMESTAMP` |
+| `varbinaryType(n)` | `BYTEA` (~1 GB) | `RAW(n)` (2,000 bytes; 32,767 EXTENDED) | `VARBINARY(n)` (65,535B row) | `VARBINARY(n)` (65,535B row) | `VARBINARY(n)` (8,000 bytes) | `VARBINARY(n)` (32,672 bytes) | `VARBINARY(n)` |
+| `blobType()` | `BYTEA` (~1 GB) | `BLOB` | `LONGBLOB` (~4 GB) | `LONGBLOB` (~4 GB) | `VARBINARY(MAX)` (~2 GB) | `BLOB(2147483647)` | `BINARY LARGE OBJECT(2147483647)` |
+
+### YAML column type overrides (`commons-spring`)
+
+With `commons-spring` on the classpath, `CommonsDatabaseTypesAutoConfiguration` binds `commons.database.types.*` into a validated `ColumnTypeOverrides` bean (product entries override `defaults`, which override built-in mappings):
+
+```yaml
+commons:
+  database:
+    types:
+      defaults:
+        decimal: "NUMERIC({precision}, {scale})"
+      products:
+        postgresql:
+          varchar: "CHARACTER VARYING({length})"
+          clob: "TEXT"
+```
+
+Templates are validated fail-fast against a strict SQL type grammar allowlist (`ColumnTypeTemplates`), rejecting invalid keywords, punctuation, comments, and unsupported placeholders without echoing rejected input.
 
 ## Documentation
 

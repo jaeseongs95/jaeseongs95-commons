@@ -6,6 +6,42 @@ All notable changes to this repository are documented here. The format follows [
 
 ## [Unreleased]
 
+### Added
+
+- `commons-database`: Expanded `ColumnTypes` to thirteen standard portable SQL types (`smallintType`, `integerType`, `bigintType`, `decimalType(precision, scale)`, `booleanType`, `charType(length)`, `varcharType(length)`, `nvarcharType(length)`, `clobType`, `dateType`, `timestampType`, `varbinaryType(length)`, `blobType`, plus `booleanLiteral` and `identityClause`) with physical-limit Javadoc across all seven engines (`TIME` is excluded because Oracle 12.2+ has no native SQL `TIME` type).
+- `commons-database`: Added `ColumnTypeTemplates` (positive grammar allowlist with no-echo validation), `ColumnTypeOverrides`, `ConfiguredColumnTypes`, `ConfiguredSqlTarget`, and `SqlTarget.overrideKey()`.
+- `commons-database`: Added ANSI `DATE 'YYYY-MM-DD'` literal support (`SqlDialect.validateIsoDate`, `dateLiteral`) and `CAST` support for `SMALLINT`, `INTEGER`, `DECIMAL(p, s)`, and `DATE` (`castSmallintType`, `castIntegerType`, `castDecimalType`, `emitCastToDate`) in `CommonSql`.
+- `commons-database`: Added `DatabaseTransactionSupport` static factories for wiring single or multiple `DataSource` instances, and `DataSourceFactory.PoolOptions`.
+- `commons-database`: Added `JsonRecords.withEnum`, `withLong`, and `withBoolean`, plus `SqlStatement(SqlTarget)` and `ConnectedDialect(DataSource, ColumnTypeOverrides)`.
+- `commons-migration`: Added `MigrationScript.of(long, String, String)`, `SqlTarget` overloads on `HistoryMigrator`, and promoted `ScriptTranslator` to a public API accepting `SqlTarget` or `(ColumnTypes, DdlSyntax)`.
+- `commons-spring`: Added `CommonsDatabaseTypeProperties` and `CommonsDatabaseTypesAutoConfiguration` (`commons.database.types.*` YAML column type overrides).
+- `commons-base`, `commons-json`, `commons-files`, `commons-crypto`, `commons-process`, `commons-server`, `commons-gradle`: Added `BoundedText` and `TextDigests` in `commons-base`, `SecretValue.isEmpty()`, `PrettyJson` custom `JsonMapper` overload, `CanonicalJson.digestHex`/`hmacSha256`, `OwnerOnly` explicit `UserPrincipal` overloads, `LocalPrivateStorage.strict`, `ProcessWatch` `startTolerance` overload, `Challenges(SecureRandom)`, `AccessTokens` clock-skew/authorities overloads, `BodyGuardFilter` `MediaType` overloads, `CatalogMessageSource` BCP 47 / `defaultLocale` support, and configurable Java version / version-catalog name on `JavaConventionsPlugin`.
+
+### Changed
+
+- `commons-database`: `DatabaseTransactionConfiguration` now uses generic bean names (`transactionManager`, `databaseJdbcClient`, `databaseErrorTranslationAdvisor`, `databaseTransactionBinding`), removes `@Qualifier("store")`, accepts an optional `AdvisedPackages` bean (defaulting to `AdvisedPackages.EMPTY`), and no longer forces `proxyTargetClass = true`.
+- `commons-database`: `EmptyTextAsNullDataSource` streams large `Clob` writes in surrogate-safe chunks and frees temporary CLOBs; `DataSourceFactory` no longer mutates global `System.setProperty`.
+- `commons-migration`: `ScriptTranslator` rejects unrecognized `${...}` placeholders inside SQL code spans (fail closed), performs case-insensitive placeholder and DDL clause matching, performs single-pass uppercase ANSI type substitution, and preserves `ON DELETE CASCADE`; `SchemaMetadata` reads integer `1`/`0` from `DdlSyntax.sessionBackslashEscapesQuery()`.
+- `commons-spring`: `UtcTimestampConversions` declares explicit auto-configuration ordering (`before = DataJdbcRepositoriesAutoConfiguration`, `afterName = {DataSourceAutoConfiguration, JdbcTemplateAutoConfiguration, DataSourceTransactionManagerAutoConfiguration}`) and accepts optional `JdbcDialect` and `ContentColumnCodec` via `ObjectProvider`; `RandomConfiguration` uses `@ConditionalOnMissingBean`.
+- `commons-crypto`: `LocalFileSealer` wraps `SecretStorageException` in `SecretSealException(SECRET_KEY_UNAVAILABLE, cause)` and rejects root `keyFile` paths.
+- `commons-files`: `FileNames.isStrictName` rejects `< > " | ? *`; `OwnerOnly` uses same-`FileStore` ancestor probe fallback and restores directory modification time symmetrically after `deleteIfExists` using `toRealPath()`; `PortablePath` handles surrogate truncation internally and adds `Reason.SEPARATOR_IN_NAME`.
+- `commons-process` and `commons-gradle`: `ToolProcess` wraps `ProcessScratch` errors in `RunFailure(false, ...)`; `SignJarTask` locates `jarsigner`/`jarsigner.exe` by capability detection.
+
+### Breaking Changes and Migration Guide
+
+During `0.y.z`, breaking cleanups are shipped directly in a minor version bump with 1:1 migration steps:
+
+- `commons-database`: Removed `ColumnTypes.textType(int)`, `personTextType(int)`, and `longTextType()` → use `varcharType(int)`, `nvarcharType(int)`, and `clobType()`.
+- `commons-database`: Removed `JsonRecords.withState`/`withRevision` → use `withEnum`, `withLong`, or `withBoolean`.
+- `commons-database`: Removed `DatabaseFailure.MIGRATION_*` constants and `DdlSyntax.keepsCascade()` (`ON DELETE CASCADE` is always preserved).
+- `commons-database` / `commons-spring`: Removed `@Component` from `ConnectedDialect`, `EncryptedRecords`, `GuardedWriteAdmission`, and `UtcTimestampColumns` → declare them explicitly as `@Bean` definitions.
+- `commons-database`: Renamed transaction configuration beans (`storeJdbcClient`/`storeJdbc` → `databaseJdbcClient`, removed `@Qualifier("store")`, optional `AdvisedPackages`). Applications relying on non-public method interception on interface-implementing `@Service` beans must enable class-based proxying explicitly.
+- `commons-files` / `commons-crypto` → `commons-base`: Moved `BoundedText` (from `commons-files`) and `TextDigests` (from `commons-crypto`; `citationDigest` removed) to `io.github.jaeseongs95.commons.base`. Deleted `ResolvedWritePaths`.
+- `commons-migration`: Removed the `commons-crypto` transitive dependency; `SchemaMetadata` removes `$` from `IDENTIFIER`.
+- `commons-server`: Renamed `InstallationKeys` → `Ed25519Verifiers`.
+- `commons-gradle` / `commons-test`: Renamed `BusinessDbPlugin` / `BusinessDbTests` → `DatabaseTestsPlugin` / `DatabaseTestsExtension` (plugin ID remains `io.github.jaeseongs95.commons.database-tests`), `@Tag("business-db")` → `@Tag("database")`, and `TestDatabase` managed-schema methods (`managedSchemas()`, `dropManagedSchemas()`).
+- `commons-files`, `commons-crypto`, `commons-process`, `commons-spring`: Removed `ProcessWatch.EndReason` (use `hasEnded()`), `OwnerOnly` `PRIVATE_FILE_REFUSED`, and Lombok `@Getter`/`@With` on public classes and exceptions.
+
 ## [0.3.0] - 2026-12-31
 
 ### Security

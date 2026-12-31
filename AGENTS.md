@@ -52,10 +52,10 @@ docs/                       # 발행 절차 등 사람용 문서(영·한)
 | H2 | 2.2+ | H2 2.x (Spring Boot BOM) |
 
 - `SqlTarget` 확장성 및 닫힌 ANSI SQL 범위:
-  - `SqlTarget`(`dialect()`, `columnTypes()`, `ddl()`)으로 향후 데이터베이스 대상을 컴파일러·이미터 핵심 코드 수정 없이 쿼리 컴파일러(`CommonSql`), 인덱스 DDL(`DdlSyntax`), `SchemaMetadata(Connection, String, DdlSyntax)`/`forCurrentSchema(Connection, DdlSyntax)`, 적합성 시험에 연결할 수 있다(내장 연결 자동 판별과 `HistoryMigrator`는 기존 `DatabaseProduct`를 계속 사용한다).
+  - `SqlTarget`(`dialect()`, `columnTypes()`, `ddl()`, `overrideKey()`)으로 향후 데이터베이스 대상을 컴파일러·이미터 핵심 코드 수정 없이 쿼리 컴파일러(`CommonSql`), 인덱스 DDL(`DdlSyntax`), `SchemaMetadata(Connection, String, DdlSyntax)`/`forCurrentSchema(Connection, DdlSyntax)`, `HistoryMigrator`(`SqlTarget` 오버로드 및 `ConfiguredColumnTypes`), 적합성 시험에 연결할 수 있다(내장 연결 자동 판별은 기존 `DatabaseProduct`를 계속 사용한다).
   - 닫힌 ANSI SQL 컴파일러(`CommonSql.compile`/`ConnectedDialect.compile` → `CompiledQuery`)는 벤더 전용 함수·힌트·문법을 제외한다. 비-ANSI 변환은 애플리케이션 계층(Java)에서 수행한다.
   - `DdlSyntax`의 교차 DBMS 인덱스 DDL(`IndexDefinition`, `IndexColumn`, `SortDirection`, `IndexRef`, `createIndex`, `dropIndex(IndexRef)`)에서 `UNIQUE` 인덱스는 `NOT NULL` 열에만 약속한다.
-  - 문자 단위 계약: `OCTET_LENGTH`는 비-LOB 문자 식(`CLOB`/`longTextType` 제외 — `Utf8Size` 사용)에서 7개 엔진 모두 동일한 UTF-8 바이트 길이를 보장한다(SQL Server 비-UTF-8 콜레이션 포함). `SUBSTRING`/`POSITION`은 BMP 문자에서 7개 엔진 모두, 보충 문자(supplementary character)에서 서버 엔진 6종이 모두(`textType`, `personTextType`, 리터럴, `:named` 파라미터) 유니코드 코드 포인트 단위로 일치한다(H2만 UTF-16 `char` 단위이므로 H2도 대상으로 하는 보충 문자 자르기·위치 탐색은 Java에서 처리한다).
+  - 문자 단위 계약: `OCTET_LENGTH`는 비-LOB 문자 식(`CLOB`/`clobType` 제외 — `Utf8Size` 사용)에서 7개 엔진 모두 동일한 UTF-8 바이트 길이를 보장한다(SQL Server 비-UTF-8 콜레이션 포함). `SUBSTRING`/`POSITION`은 BMP 문자에서 7개 엔진 모두, 보충 문자(supplementary character)에서 서버 엔진 6종이 모두(`varcharType`, `nvarcharType`, 리터럴, `:named` 파라미터) 유니코드 코드 포인트 단위로 일치한다(H2만 UTF-16 `char` 단위이므로 H2도 대상으로 하는 보충 문자 자르기·위치 탐색은 Java에서 처리한다).
 
 ## API 호환과 버전(SemVer)
 
@@ -63,7 +63,7 @@ docs/                       # 발행 절차 등 사람용 문서(영·한)
 - 1.0.0 전(0.y.z)에도 공개 API를 깨는 변경은 y를 올리고, 변경 기록에 옮기는 방법을 적는다.
 - 공개 API는 이 저장소를 쓰는 모든 프로젝트가 같은 것을 쓴다. 특정 프로젝트를 위한 갈래 API, 프로젝트 이름이 붙은 분기나 설정을 만들지 않는다.
 - 공개 API를 바꾸거나 지우기 전에 주인이 아는 사용처(주인의 프로젝트들)를 확인하고, 변경 설명(PR 본문)과 `CHANGELOG.md`에 깨지는 점과 옮기는 방법을 적는다. 모르는 사용자는 버전 숫자만 보고 올릴지 판단하므로, 깨지는 변경에는 반드시 MAJOR(0.y.z 동안은 y)를 올린다.
-- 지울 API는 먼저 `@Deprecated(since = "<버전>", forRemoval = true)`와 대체 방법을 단 버전을 한 번 낸 뒤 다음 MAJOR 버전에서 지운다.
+- 1.0.0 이후 지울 API는 먼저 `@Deprecated(since = "<버전>", forRemoval = true)`와 대체 방법을 단 버전을 한 번 낸 뒤 다음 MAJOR 버전에서 지운다. 0.y.z 동안의 깨지는 정리(제거·이름 변경)는 유예 없이 `y`를 올리고 `CHANGELOG.md`/`CHANGELOG.ko.md`에 1:1 이행 안내를 남긴다.
 
 ## 변경 절차
 
