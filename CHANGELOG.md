@@ -6,6 +6,12 @@ All notable changes to this repository are documented here. The format follows [
 
 ## [Unreleased]
 
+## [0.5.2] - 2026-12-31
+
+### Fixed
+
+- `build-logic`: Isolated `VeridgerTestRepositoryPluginTest` TestKit runs from host `GITHUB_ACTOR`, `GITHUB_TOKEN`, `GRADLE_USER_HOME`, and `ORG_GRADLE_PROJECT_*` environment variables and added an explicit credential-environment check for `PREFER_PROJECT` mode. (`v0.5.1` stopped before publishing to GitHub Packages because that test inherited CI environment variables; `v0.5.2` supersedes it.)
+
 ## [0.5.1] - 2026-12-31
 
 ### Fixed
@@ -218,7 +224,8 @@ During `0.y.z`, breaking cleanups are shipped directly in a minor version bump w
 - `dev/test-db`: a Docker Compose file with pinned images of the six test database servers, bound to the loopback address.
 - Repository rules: GitFlow branching, signed commits, Apache-2.0 license and the release procedure in `docs/RELEASING.md`.
 
-[Unreleased]: https://github.com/jaeseongs95/jaeseongs95-commons/compare/v0.5.1...HEAD
+[Unreleased]: https://github.com/jaeseongs95/jaeseongs95-commons/compare/v0.5.2...HEAD
+[0.5.2]: https://github.com/jaeseongs95/jaeseongs95-commons/releases/tag/v0.5.2
 [0.5.1]: https://github.com/jaeseongs95/jaeseongs95-commons/releases/tag/v0.5.1
 [0.5.0]: https://github.com/jaeseongs95/jaeseongs95-commons/releases/tag/v0.5.0
 [0.4.0]: https://github.com/jaeseongs95/jaeseongs95-commons/releases/tag/v0.4.0

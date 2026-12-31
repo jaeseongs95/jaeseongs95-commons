@@ -6,6 +6,12 @@
 
 ## [Unreleased]
 
+## [0.5.2] - 2026-12-31
+
+### 고침
+
+- `build-logic`: `VeridgerTestRepositoryPluginTest` TestKit 실행을 호스트의 `GITHUB_ACTOR`·`GITHUB_TOKEN`·`GRADLE_USER_HOME`·`ORG_GRADLE_PROJECT_*` 환경 변수로부터 격리하고, `PREFER_PROJECT` 모드에서 명시적 환경 변수 자격증명 동작을 검증하는 단언을 추가했습니다. (`v0.5.1`은 해당 테스트가 CI 환경 변수를 상속받아 GitHub Packages 업로드 전 단계에서 중단되었으므로 `v0.5.2`가 이를 대체합니다.)
+
 ## [0.5.1] - 2026-12-31
 
 ### 고침
@@ -218,7 +224,8 @@
 - `dev/test-db`: 시험 DB 서버 여섯 종의 이미지를 고정하고 loopback 주소에만 여는 Docker Compose 파일.
 - 저장소 규칙: GitFlow 가지 전략, 서명 커밋, Apache-2.0 라이선스, `docs/RELEASING.ko.md`의 발행 절차.
 
-[Unreleased]: https://github.com/jaeseongs95/jaeseongs95-commons/compare/v0.5.1...HEAD
+[Unreleased]: https://github.com/jaeseongs95/jaeseongs95-commons/compare/v0.5.2...HEAD
+[0.5.2]: https://github.com/jaeseongs95/jaeseongs95-commons/releases/tag/v0.5.2
 [0.5.1]: https://github.com/jaeseongs95/jaeseongs95-commons/releases/tag/v0.5.1
 [0.5.0]: https://github.com/jaeseongs95/jaeseongs95-commons/releases/tag/v0.5.0
 [0.4.0]: https://github.com/jaeseongs95/jaeseongs95-commons/releases/tag/v0.4.0
