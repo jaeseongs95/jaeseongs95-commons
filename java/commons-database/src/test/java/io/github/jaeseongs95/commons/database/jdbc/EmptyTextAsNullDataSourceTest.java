@@ -512,6 +512,57 @@ class EmptyTextAsNullDataSourceTest {
         verify(leadingSurrogateClob).free();
     }
 
+    @Test
+    void bindAsClobAndBindAsNClobFreeTemporaryObjectsAndPreserveSuppressedFailures() throws SQLException {
+        DataSource rawSource = mock(DataSource.class);
+        Connection rawConnection = mock(Connection.class);
+        PreparedStatement rawStmt = mock(PreparedStatement.class);
+        Clob clobSetFail = mock(Clob.class);
+        Clob clobBindFail = mock(Clob.class);
+        java.sql.NClob nclobSetFail = mock(java.sql.NClob.class);
+        java.sql.NClob nclobBindFail = mock(java.sql.NClob.class);
+
+        when(rawSource.getConnection()).thenReturn(rawConnection);
+        when(rawConnection.prepareStatement(anyString())).thenReturn(rawStmt);
+        when(rawConnection.createClob()).thenReturn(clobSetFail, clobBindFail);
+        when(rawConnection.createNClob()).thenReturn(nclobSetFail, nclobBindFail);
+
+        String longText1 = "a".repeat(EmptyTextAsNullDataSource.ORACLE_DIRECT_BIND_CHARACTERS + 1);
+        String longText2 = "b".repeat(EmptyTextAsNullDataSource.ORACLE_DIRECT_BIND_CHARACTERS + 1);
+        String longText3 = "c".repeat(EmptyTextAsNullDataSource.ORACLE_DIRECT_BIND_CHARACTERS + 1);
+        String longText4 = "d".repeat(EmptyTextAsNullDataSource.ORACLE_DIRECT_BIND_CHARACTERS + 1);
+
+        doThrow(new SQLException("clob-set-fail")).when(clobSetFail).setString(1L, longText1);
+        doThrow(new SQLException("clob-free-fail")).when(clobSetFail).free();
+        doThrow(new SQLException("clob-bind-fail")).when(rawStmt).setClob(2, clobBindFail);
+        doThrow(new SQLException("nclob-set-fail")).when(nclobSetFail).setString(1L, longText3);
+        doThrow(new SQLException("nclob-free-fail")).when(nclobSetFail).free();
+        doThrow(new SQLException("nclob-bind-fail")).when(rawStmt).setNClob(4, nclobBindFail);
+
+        try (Connection conn = new EmptyTextAsNullDataSource(rawSource, true).getConnection();
+                PreparedStatement ps = conn.prepareStatement("INSERT INTO t VALUES (?,?,?,?)")) {
+            SQLException e1 = assertThrows(SQLException.class, () -> ps.setString(1, longText1));
+            assertEquals("clob-set-fail", e1.getMessage());
+            assertEquals(1, e1.getSuppressed().length);
+            assertEquals("clob-free-fail", e1.getSuppressed()[0].getMessage());
+
+            SQLException e2 = assertThrows(SQLException.class, () -> ps.setString(2, longText2));
+            assertEquals("clob-bind-fail", e2.getMessage());
+
+            SQLException e3 = assertThrows(SQLException.class, () -> ps.setNString(3, longText3));
+            assertEquals("nclob-set-fail", e3.getMessage());
+            assertEquals(1, e3.getSuppressed().length);
+            assertEquals("nclob-free-fail", e3.getSuppressed()[0].getMessage());
+
+            SQLException e4 = assertThrows(SQLException.class, () -> ps.setNString(4, longText4));
+            assertEquals("nclob-bind-fail", e4.getMessage());
+        }
+        verify(clobSetFail).free();
+        verify(clobBindFail).free();
+        verify(nclobSetFail).free();
+        verify(nclobBindFail).free();
+    }
+
     private static String readToString(Reader reader) throws IOException {
         StringBuilder out = new StringBuilder();
         char[] buf = new char[32];

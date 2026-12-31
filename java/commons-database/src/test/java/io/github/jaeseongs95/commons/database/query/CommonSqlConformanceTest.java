@@ -359,6 +359,12 @@ class CommonSqlConformanceTest {
                 "SELECT t.* FROM app.items t",
                 CommonSql.compile(DatabaseProduct.H2, "SELECT t.* FROM app.items t").sql());
         assertEquals(
+                "SELECT first.id FROM app.items first",
+                CommonSql.compile(DatabaseProduct.H2, "SELECT first.id FROM app.items first").sql());
+        assertEquals(
+                "SELECT last.id FROM app.items last",
+                CommonSql.compile(DatabaseProduct.H2, "SELECT last.id FROM app.items last").sql());
+        assertEquals(
                 "SELECT a FROM t1 INNER JOIN t2 ON t1.id = t2.id",
                 CommonSql.compile(DatabaseProduct.H2, "SELECT a FROM t1 JOIN t2 ON t1.id = t2.id").sql());
         assertEquals(
@@ -573,7 +579,10 @@ class CommonSqlConformanceTest {
 
         @Override
         public @Untainted String castVarcharType(int length) {
-            return "STR_CUSTOM(" + length + ")";
+            if (length < 1) {
+                throw new IllegalArgumentException("length must be positive");
+            }
+            return positiveIntType(length);
         }
 
         @Override
@@ -658,7 +667,10 @@ class CommonSqlConformanceTest {
 
         @Override
         public @Untainted String varcharType(int length) {
-            return "STR_CUSTOM(" + length + ")";
+            if (length < 1) {
+                throw new IllegalArgumentException("length must be positive");
+            }
+            return positiveIntType(length);
         }
 
         @Override
@@ -670,6 +682,17 @@ class CommonSqlConformanceTest {
         public @Untainted String identityClause() {
             return "AUTO_CUSTOM";
         }
+    }
+
+    private static final String DIGITS = "0123456789";
+
+    private static @Untainted String positiveIntType(int length) {
+        StringBuilder out = new StringBuilder("STR_CUSTOM(");
+        String raw = Integer.toUnsignedString(length);
+        for (int i = 0; i < raw.length(); i++) {
+            out.append(DIGITS.charAt(raw.charAt(i) - '0'));
+        }
+        return out.append(')').toString();
     }
 
     @NullMarked

@@ -20,14 +20,14 @@ public final class ConfiguredColumnTypes implements ColumnTypes {
     private final @Nullable @Untainted String smallintOverride;
     private final @Nullable @Untainted String integerOverride;
     private final @Nullable @Untainted String bigintOverride;
-    private final @Nullable @Untainted String decimalTemplate;
-    private final @Nullable @Untainted String charTemplate;
-    private final @Nullable @Untainted String varcharTemplate;
-    private final @Nullable @Untainted String nvarcharTemplate;
+    private final ColumnTypeTemplates.@Nullable ParsedTemplate decimalTemplate;
+    private final ColumnTypeTemplates.@Nullable ParsedTemplate charTemplate;
+    private final ColumnTypeTemplates.@Nullable ParsedTemplate varcharTemplate;
+    private final ColumnTypeTemplates.@Nullable ParsedTemplate nvarcharTemplate;
     private final @Nullable @Untainted String clobOverride;
     private final @Nullable @Untainted String dateOverride;
     private final @Nullable @Untainted String timestampOverride;
-    private final @Nullable @Untainted String varbinaryTemplate;
+    private final ColumnTypeTemplates.@Nullable ParsedTemplate varbinaryTemplate;
     private final @Nullable @Untainted String blobOverride;
 
     /**
@@ -40,29 +40,37 @@ public final class ConfiguredColumnTypes implements ColumnTypes {
      *     or duplicated keys or invalid templates
      */
     public ConfiguredColumnTypes(ColumnTypes delegate, Map<String, String> overrides) {
-        this(delegate, ColumnTypeOverrides.validateTypeMap(overrides), true);
+        this(Objects.requireNonNull(delegate, "delegate"), ColumnTypeOverrides.validateTypeMap(overrides), true);
     }
 
     ConfiguredColumnTypes(ColumnTypes delegate, Map<String, @Untainted String> validatedOverrides, boolean alreadyValidated) {
         this.delegate = Objects.requireNonNull(delegate, "delegate");
         Map<String, @Untainted String> resolved = alreadyValidated ? validatedOverrides : ColumnTypeOverrides.validateTypeMap(validatedOverrides);
-        this.booleanOverride = renderIfPresent("boolean", resolved.get("boolean"));
-        this.smallintOverride = renderIfPresent("smallint", resolved.get("smallint"));
-        this.integerOverride = renderIfPresent("integer", resolved.get("integer"));
-        this.bigintOverride = renderIfPresent("bigint", resolved.get("bigint"));
-        this.decimalTemplate = resolved.get("decimal");
-        this.charTemplate = resolved.get("char");
-        this.varcharTemplate = resolved.get("varchar");
-        this.nvarcharTemplate = resolved.get("nvarchar");
-        this.clobOverride = renderIfPresent("clob", resolved.get("clob"));
-        this.dateOverride = renderIfPresent("date", resolved.get("date"));
-        this.timestampOverride = renderIfPresent("timestamp", resolved.get("timestamp"));
-        this.varbinaryTemplate = resolved.get("varbinary");
-        this.blobOverride = renderIfPresent("blob", resolved.get("blob"));
+        this.booleanOverride = renderIfPresent("boolean", readEntry(resolved, "boolean"));
+        this.smallintOverride = renderIfPresent("smallint", readEntry(resolved, "smallint"));
+        this.integerOverride = renderIfPresent("integer", readEntry(resolved, "integer"));
+        this.bigintOverride = renderIfPresent("bigint", readEntry(resolved, "bigint"));
+        this.decimalTemplate = parseIfPresent("decimal", readEntry(resolved, "decimal"));
+        this.charTemplate = parseIfPresent("char", readEntry(resolved, "char"));
+        this.varcharTemplate = parseIfPresent("varchar", readEntry(resolved, "varchar"));
+        this.nvarcharTemplate = parseIfPresent("nvarchar", readEntry(resolved, "nvarchar"));
+        this.clobOverride = renderIfPresent("clob", readEntry(resolved, "clob"));
+        this.dateOverride = renderIfPresent("date", readEntry(resolved, "date"));
+        this.timestampOverride = renderIfPresent("timestamp", readEntry(resolved, "timestamp"));
+        this.varbinaryTemplate = parseIfPresent("varbinary", readEntry(resolved, "varbinary"));
+        this.blobOverride = renderIfPresent("blob", readEntry(resolved, "blob"));
     }
 
-    private static @Nullable @Untainted String renderIfPresent(String key, @Nullable @Untainted String template) {
+    private static @Nullable String readEntry(Map<String, @Untainted String> resolved, String key) {
+        return resolved.get(key);
+    }
+
+    private static @Nullable @Untainted String renderIfPresent(String key, @Nullable String template) {
         return template != null ? ColumnTypeTemplates.renderFixed(key, template) : null;
+    }
+
+    private static ColumnTypeTemplates.@Nullable ParsedTemplate parseIfPresent(String key, @Nullable String template) {
+        return template != null ? ColumnTypeTemplates.parseTemplate(key, template) : null;
     }
 
     @Override
@@ -94,7 +102,7 @@ public final class ConfiguredColumnTypes implements ColumnTypes {
     public @Untainted String decimalType(int precision, int scale) {
         ColumnTypes.requireDecimalPrecisionAndScale(precision, scale);
         return decimalTemplate != null
-                ? ColumnTypeTemplates.renderDecimal(decimalTemplate, precision, scale)
+                ? decimalTemplate.render(null, precision, scale)
                 : delegate.decimalType(precision, scale);
     }
 
@@ -102,7 +110,7 @@ public final class ConfiguredColumnTypes implements ColumnTypes {
     public @Untainted String charType(int length) {
         ColumnTypes.requirePositiveLength(length);
         return charTemplate != null
-                ? ColumnTypeTemplates.renderLength("char", charTemplate, length)
+                ? charTemplate.render(length, null, null)
                 : delegate.charType(length);
     }
 
@@ -110,7 +118,7 @@ public final class ConfiguredColumnTypes implements ColumnTypes {
     public @Untainted String varcharType(int length) {
         ColumnTypes.requirePositiveLength(length);
         return varcharTemplate != null
-                ? ColumnTypeTemplates.renderLength("varchar", varcharTemplate, length)
+                ? varcharTemplate.render(length, null, null)
                 : delegate.varcharType(length);
     }
 
@@ -118,7 +126,7 @@ public final class ConfiguredColumnTypes implements ColumnTypes {
     public @Untainted String nvarcharType(int length) {
         ColumnTypes.requirePositiveLength(length);
         return nvarcharTemplate != null
-                ? ColumnTypeTemplates.renderLength("nvarchar", nvarcharTemplate, length)
+                ? nvarcharTemplate.render(length, null, null)
                 : delegate.nvarcharType(length);
     }
 
@@ -141,7 +149,7 @@ public final class ConfiguredColumnTypes implements ColumnTypes {
     public @Untainted String varbinaryType(int length) {
         ColumnTypes.requirePositiveLength(length);
         return varbinaryTemplate != null
-                ? ColumnTypeTemplates.renderLength("varbinary", varbinaryTemplate, length)
+                ? varbinaryTemplate.render(length, null, null)
                 : delegate.varbinaryType(length);
     }
 

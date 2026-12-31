@@ -338,10 +338,62 @@ class CommonSqlSecurityTest {
                 "SELECT partition FROM t",
                 "SELECT range FROM t",
                 "SELECT regexp FROM t",
-                "SELECT trailing FROM t");
+                "SELECT trailing FROM t",
+                // Round 7 keywords + _ROWID_ + multi-DBMS 9 + additional 6-DBMS strict reserved keywords:
+                "SELECT _ROWID_ FROM t",
+                "SELECT SECOND FROM t",
+                "SELECT VALUE FROM t",
+                "SELECT KEY FROM t",
+                "SELECT LIMIT FROM t",
+                "SELECT MODE FROM t",
+                "SELECT SIZE FROM t",
+                "SELECT TABLE FROM t",
+                "SELECT DEFAULT FROM t",
+                "SELECT PRIMARY FROM t",
+                "SELECT FOREIGN FROM t",
+                "SELECT CHECK FROM t",
+                "SELECT CONSTRAINT FROM t",
+                "SELECT WITH FROM t",
+                "SELECT INTERSECT FROM t",
+                "SELECT EXCEPT FROM t",
+                "SELECT RIGHT FROM t",
+                "SELECT OPTION FROM t",
+                "SELECT TABLESAMPLE FROM t",
+                "SELECT CONVERT FROM t",
+                "SELECT EXIT FROM t",
+                "SELECT FILE FROM t",
+                "SELECT KILL FROM t",
+                "SELECT LOAD FROM t",
+                "SELECT READ FROM t",
+                "SELECT USE FROM t",
+                "SELECT CONCURRENTLY FROM t",
+                "SELECT DEFERRABLE FROM t",
+                "SELECT INITIALLY FROM t",
+                "SELECT OVERLAPS FROM t",
+                "SELECT PCTFREE FROM t",
+                "SELECT CLUSTER FROM t",
+                "SELECT BACKUP FROM t",
+                "SELECT HOLDLOCK FROM t",
+                "SELECT WAITFOR FROM t",
+                "SELECT DISTINCTROW FROM t",
+                "SELECT STRAIGHT_JOIN FROM t",
+                "SELECT FULLTEXT FROM t",
+                "SELECT RANK FROM t",
+                "SELECT LEAD FROM t",
+                "SELECT LAG FROM t",
+                "SELECT SHOW FROM t",
+                "SELECT CALL FROM t",
+                "SELECT PURGE FROM t",
+                "SELECT READS FROM t");
         for (String sql : disallowed) {
             assertThrows(IllegalArgumentException.class,
                     () -> CommonSql.compile(DatabaseProduct.H2, sql), sql);
+        }
+        // Practical non-reserved identifiers remain allowed across all 7 engines.
+        for (String col : List.of("id", "name", "status", "type", "code", "note", "title", "label",
+                "first", "last", "version", "amount", "content", "state", "kind", "priority", "files", "options")) {
+            assertEquals("SELECT " + col + " FROM t",
+                    CommonSql.compile(DatabaseProduct.H2, "SELECT " + col + " FROM t").sql(), col);
         }
         // EXTRACT still accepts temporal field keywords.
         assertEquals("SELECT EXTRACT(YEAR FROM created_at) FROM t",

@@ -875,8 +875,8 @@ public final class HistoryMigrator {
         List<DdlSyntax.Column> current = List.of();
         boolean alreadyNotNull = false;
         if (needColumns) {
-            String storedSchema = table.storedName(schema);
-            String storedTable = table.storedName(name);
+            String storedSchema = table.stored(schema);
+            String storedTable = table.stored(name);
             Optional<Map<String, String>> defaults = ddl.columnDefaultsQuery().map(query -> {
                 Map<String, String> found = new HashMap<>();
                 jdbc.sql(query).params(storedSchema, storedTable).query((RowCallbackHandler) row -> found.put(row.getString(1), row.getString(2)));

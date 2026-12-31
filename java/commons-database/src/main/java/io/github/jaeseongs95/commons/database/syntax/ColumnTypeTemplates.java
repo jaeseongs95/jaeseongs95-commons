@@ -235,6 +235,10 @@ public final class ColumnTypeTemplates {
     }
 
     private static ParsedTemplate parse(String key, @Nullable String raw) {
+        return parseTemplate(key, raw);
+    }
+
+    static ParsedTemplate parseTemplate(String key, @Nullable String raw) {
         String normalized = normalizeCharacters(key, raw);
         int open = normalized.indexOf('(');
         int close = normalized.indexOf(')');
@@ -632,7 +636,7 @@ public final class ColumnTypeTemplates {
         }
     }
 
-    private record ParsedTemplate(@Untainted String baseType, @Nullable Args args, @Nullable @Untainted String tail) {
+    record ParsedTemplate(@Untainted String baseType, @Nullable Args args, @Nullable @Untainted String tail) {
         @Untainted String canonical() {
             StringBuilder out = new StringBuilder(baseType);
             if (args != null) {
