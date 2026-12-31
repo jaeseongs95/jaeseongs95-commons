@@ -29,6 +29,9 @@ import io.github.jaeseongs95.commons.database.query.SqlAst.ColumnRef;
 import io.github.jaeseongs95.commons.database.query.SqlAst.CompOp;
 import io.github.jaeseongs95.commons.database.query.SqlAst.Comparison;
 import io.github.jaeseongs95.commons.database.query.SqlAst.CreateIndex;
+import io.github.jaeseongs95.commons.database.query.SqlAst.DateLiteral;
+import io.github.jaeseongs95.commons.database.query.SqlAst.DateType;
+import io.github.jaeseongs95.commons.database.query.SqlAst.DecimalType;
 import io.github.jaeseongs95.commons.database.query.SqlAst.Delete;
 import io.github.jaeseongs95.commons.database.query.SqlAst.DropIndex;
 import io.github.jaeseongs95.commons.database.query.SqlAst.ExprItem;
@@ -36,6 +39,7 @@ import io.github.jaeseongs95.commons.database.query.SqlAst.Extract;
 import io.github.jaeseongs95.commons.database.query.SqlAst.In;
 import io.github.jaeseongs95.commons.database.query.SqlAst.Insert;
 import io.github.jaeseongs95.commons.database.query.SqlAst.IntLiteral;
+import io.github.jaeseongs95.commons.database.query.SqlAst.IntegerType;
 import io.github.jaeseongs95.commons.database.query.SqlAst.IsNull;
 import io.github.jaeseongs95.commons.database.query.SqlAst.Join;
 import io.github.jaeseongs95.commons.database.query.SqlAst.JoinType;
@@ -58,6 +62,7 @@ import io.github.jaeseongs95.commons.database.query.SqlAst.ScalarExpr;
 import io.github.jaeseongs95.commons.database.query.SqlAst.Select;
 import io.github.jaeseongs95.commons.database.query.SqlAst.SelectItem;
 import io.github.jaeseongs95.commons.database.query.SqlAst.SelectUnion;
+import io.github.jaeseongs95.commons.database.query.SqlAst.SmallintType;
 import io.github.jaeseongs95.commons.database.query.SqlAst.StarItem;
 import io.github.jaeseongs95.commons.database.query.SqlAst.Statement;
 import io.github.jaeseongs95.commons.database.query.SqlAst.StringLiteral;
@@ -388,6 +393,7 @@ final class SqlEmitter implements SqlFragmentSink {
             case NumberLiteral(String raw) -> sql.append(raw);
             case BooleanLiteral(boolean value) -> sql.append(target.columnTypes().booleanLiteral(value));
             case NullLiteral _ -> sql.append("NULL");
+            case DateLiteral literal -> sql.append(target.dialect().dateLiteral(literal.iso()));
             case TimestampLiteral literal -> sql.append(target.dialect().timestampLiteral(literal.iso()));
             case UnaryMinus(ScalarExpr operand) -> {
                 if (operand instanceof NumberLiteral(String raw)) {
@@ -464,15 +470,23 @@ final class SqlEmitter implements SqlFragmentSink {
                 sql.append(target.dialect().timeField(extract.field(), rendered));
             }
             case Cast(ScalarExpr e, CastType targetType) -> {
-                sql.append("CAST(");
-                emitScalar(e);
-                sql.append(" AS ");
-                sql.append(switch (targetType) {
-                    case BigintType _ -> target.dialect().castBigintType();
-                    case VarcharType(int length) -> target.dialect().castVarcharType(length);
-                    case TimestampType _ -> target.dialect().castTimestampType();
-                });
-                sql.append(')');
+                if (targetType instanceof DateType) {
+                    target.dialect().emitCastToDate(this, () -> emitScalar(e));
+                } else {
+                    sql.append("CAST(");
+                    emitScalar(e);
+                    sql.append(" AS ");
+                    sql.append(switch (targetType) {
+                        case SmallintType _ -> target.dialect().castSmallintType();
+                        case IntegerType _ -> target.dialect().castIntegerType();
+                        case BigintType _ -> target.dialect().castBigintType();
+                        case DecimalType(int precision, int scale) -> target.dialect().castDecimalType(precision, scale);
+                        case VarcharType(int length) -> target.dialect().castVarcharType(length);
+                        case TimestampType _ -> target.dialect().castTimestampType();
+                        case DateType _ -> throw new AssertionError("unreachable");
+                    });
+                    sql.append(')');
+                }
             }
             case CaseWhen(List<WhenClause> whens, ScalarExpr elseExpr) -> {
                 sql.append("CASE");

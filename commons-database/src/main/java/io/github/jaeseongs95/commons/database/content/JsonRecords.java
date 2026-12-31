@@ -13,9 +13,10 @@ import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.databind.node.ObjectNode;
 
 /**
- * Rewriting one field of a stored JSON document. The shape of such a document is not the store's, so no record can describe it, and Jackson's tree is the API for JSON whose
- * structure is not known at compile time. The document is parsed into an order-preserving tree with exact decimals (the application's mapper, rebuilt with those two
- * settings). One field is replaced in place and the tree is written back, so the other fields keep their order and their number text.
+ * Rewrites a single field of a stored JSON object document while preserving sibling field order and
+ * exact decimal text. Builds an order-preserving {@link JsonMapper} configured with
+ * {@link DeserializationFeature#USE_BIG_DECIMAL_FOR_FLOATS} and disabled
+ * {@link JsonNodeFeature#STRIP_TRAILING_BIGDECIMAL_ZEROES}.
  */
 public final class JsonRecords {
     private final JsonMapper mapper;
@@ -23,54 +24,81 @@ public final class JsonRecords {
     /**
      * Creates a JSON record editor based on {@code context}.
      *
-     * @param context the application's {@code JsonMapper} bean; this class only adds the two settings that keep number text
+     * @param context the application's {@code JsonMapper}; this class adds decimal-text-preserving settings
      */
     public JsonRecords(JsonMapper context) {
-        this.mapper = context.rebuild().enable(DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS).disable(JsonNodeFeature.STRIP_TRAILING_BIGDECIMAL_ZEROES).build();
+        this.mapper = context.rebuild()
+                .enable(DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS)
+                .disable(JsonNodeFeature.STRIP_TRAILING_BIGDECIMAL_ZEROES)
+                .build();
     }
 
     /**
-     * The document with {@code field} set to the text {@code value}.
+     * Returns the document with {@code field} set to the string {@code value}.
      *
      * @param json the JSON object document
      * @param field the field name to set
      * @param value the text value
      * @return the updated JSON object document
+     * @throws NullPointerException if {@code field} is {@code null}
      * @throws IllegalArgumentException if {@code json} is {@code null} or does not parse to a JSON object
      */
     public String withText(String json, String field, String value) {
+        Objects.requireNonNull(field, "field");
         ObjectNode root = readObject(json);
         root.put(field, value);
         return mapper.writeValueAsString(root);
     }
 
     /**
-     * Replaces the {@code state} field with the enum constant's {@link Enum#name()}.
+     * Returns the document with {@code field} set to {@code value.name()}.
      *
      * @param json the JSON object document
-     * @param state the enum state
+     * @param field the field name to set
+     * @param value the enum constant whose name is stored
      * @return the updated JSON object document
-     * @throws NullPointerException if {@code state} is {@code null}
+     * @throws NullPointerException if {@code field} or {@code value} is {@code null}
      * @throws IllegalArgumentException if {@code json} is {@code null} or does not parse to a JSON object
      */
-    public String withState(String json, Enum<?> state) {
-        Objects.requireNonNull(state, "state");
+    public String withEnum(String json, String field, Enum<?> value) {
+        Objects.requireNonNull(field, "field");
+        Objects.requireNonNull(value, "value");
         ObjectNode root = readObject(json);
-        root.put("state", state.name());
+        root.put(field, value.name());
         return mapper.writeValueAsString(root);
     }
 
     /**
-     * The document with its {@code revision} field set to {@code revision}.
+     * Returns the document with {@code field} set to the 64-bit integer {@code value}.
      *
      * @param json the JSON object document
-     * @param revision the revision number
+     * @param field the field name to set
+     * @param value the integer value
      * @return the updated JSON object document
+     * @throws NullPointerException if {@code field} is {@code null}
      * @throws IllegalArgumentException if {@code json} is {@code null} or does not parse to a JSON object
      */
-    public String withRevision(String json, long revision) {
+    public String withLong(String json, String field, long value) {
+        Objects.requireNonNull(field, "field");
         ObjectNode root = readObject(json);
-        root.put("revision", revision);
+        root.put(field, value);
+        return mapper.writeValueAsString(root);
+    }
+
+    /**
+     * Returns the document with {@code field} set to the boolean {@code value}.
+     *
+     * @param json the JSON object document
+     * @param field the field name to set
+     * @param value the boolean value
+     * @return the updated JSON object document
+     * @throws NullPointerException if {@code field} is {@code null}
+     * @throws IllegalArgumentException if {@code json} is {@code null} or does not parse to a JSON object
+     */
+    public String withBoolean(String json, String field, boolean value) {
+        Objects.requireNonNull(field, "field");
+        ObjectNode root = readObject(json);
+        root.put(field, value);
         return mapper.writeValueAsString(root);
     }
 

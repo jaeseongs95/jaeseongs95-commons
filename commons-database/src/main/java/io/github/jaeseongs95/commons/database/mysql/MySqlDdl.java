@@ -95,8 +95,8 @@ public final class MySqlDdl implements DdlSyntax {
     }
 
     @Override
-    public boolean keepsCascade() {
-        return false;
+    public Optional<@Untainted String> sessionBackslashEscapesQuery() {
+        return Optional.of("SELECT CASE WHEN LOCATE('NO_BACKSLASH_ESCAPES', @@SESSION.sql_mode) > 0 THEN 0 ELSE 1 END");
     }
 
     @Override

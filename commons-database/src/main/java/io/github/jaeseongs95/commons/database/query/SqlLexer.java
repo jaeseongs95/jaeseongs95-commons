@@ -93,8 +93,12 @@ final class SqlLexer {
         map.put("DAY", Kind.DAY);
         map.put("HOUR", Kind.HOUR);
         map.put("MINUTE", Kind.MINUTE);
+        map.put("SMALLINT", Kind.SMALLINT);
+        map.put("INTEGER", Kind.INTEGER);
         map.put("BIGINT", Kind.BIGINT);
+        map.put("DECIMAL", Kind.DECIMAL);
         map.put("VARCHAR", Kind.VARCHAR);
+        map.put("DATE", Kind.DATE);
         map.put("TIMESTAMP", Kind.TIMESTAMP);
         return Map.copyOf(map);
     }
@@ -124,7 +128,7 @@ final class SqlLexer {
                 throw new IllegalArgumentException("Disallowed control character at offset " + pos + ".");
             }
             if (isIdentStart(c)) {
-                tokens.add(scanWordOrTimestamp());
+                tokens.add(scanWordOrTemporal());
                 continue;
             }
             if (isAsciiDigit(c)) {
@@ -209,7 +213,7 @@ final class SqlLexer {
         return new SqlToken(Kind.GT, ">", start);
     }
 
-    private SqlToken scanWordOrTimestamp() {
+    private SqlToken scanWordOrTemporal() {
         int start = pos;
         do {
             pos++;
@@ -219,7 +223,7 @@ final class SqlLexer {
         if (kind == null) {
             return new SqlToken(Kind.IDENT, word, start);
         }
-        if (kind == Kind.TIMESTAMP) {
+        if (kind == Kind.TIMESTAMP || kind == Kind.DATE) {
             int look = pos;
             while (look < length && isAllowedWhitespace(sql.charAt(look))) {
                 look++;
@@ -227,6 +231,10 @@ final class SqlLexer {
             if (look < length && sql.charAt(look) == '\'') {
                 pos = look;
                 @Untainted String literal = scanStringLiteral();
+                if (kind == Kind.DATE) {
+                    @Untainted String validated = SqlDialect.validateIsoDate(literal);
+                    return new SqlToken(Kind.DATE_LITERAL, validated, start);
+                }
                 @Untainted String validated = SqlDialect.validateIsoTimestamp(literal);
                 return new SqlToken(Kind.TIMESTAMP_LITERAL, validated, start);
             }

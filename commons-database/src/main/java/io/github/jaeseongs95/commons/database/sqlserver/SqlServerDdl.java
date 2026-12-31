@@ -177,11 +177,6 @@ public final class SqlServerDdl implements DdlSyntax {
     }
 
     @Override
-    public boolean keepsCascade() {
-        return false;
-    }
-
-    @Override
     public boolean ddlCommitsImmediately() {
         return false;
     }

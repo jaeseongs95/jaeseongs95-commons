@@ -73,11 +73,11 @@ class EncryptedRecordsTest {
     private static EncryptedRecords withSealer() {
         StaticListableBeanFactory beans = new StaticListableBeanFactory();
         beans.addBean("sealer", new TestSealer());
-        return new EncryptedRecords(beans.getBeanProvider(SecretSealer.class), ContentColumnCodec.asWritten());
+        return new EncryptedRecords(beans.getBeanProvider(SecretSealer.class));
     }
 
     private static EncryptedRecords withoutSealer() {
-        return new EncryptedRecords(new StaticListableBeanFactory().getBeanProvider(SecretSealer.class), ContentColumnCodec.asWritten());
+        return new EncryptedRecords(new StaticListableBeanFactory().getBeanProvider(SecretSealer.class));
     }
 
     @Test

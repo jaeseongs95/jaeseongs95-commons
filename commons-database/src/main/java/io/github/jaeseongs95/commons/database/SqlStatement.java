@@ -6,19 +6,40 @@ package io.github.jaeseongs95.commons.database;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.Objects;
 
 import org.checkerframework.checker.tainting.qual.Untainted;
 import org.jspecify.annotations.Nullable;
 
-/** A statement put together from pieces of fixed SQL; {@link ConnectedDialect#query} starts one. */
+import io.github.jaeseongs95.commons.database.syntax.SqlTarget;
+
+/** A statement put together from pieces of fixed SQL; {@link ConnectedDialect#query} or {@link #SqlStatement(SqlTarget, String)} starts one. */
 public final class SqlStatement {
-    private final ConnectedDialect database;
+    private final SqlTarget target;
     /** The pieces of fixed SQL in the order they were given. */
     private final List<@Untainted String> parts = new ArrayList<>();
 
+    /**
+     * Creates a statement builder targeting {@code target}.
+     *
+     * @param target the target database syntax bundle
+     * @param base the initial fixed SQL fragment
+     * @throws NullPointerException if {@code target} is {@code null}
+     * @throws IllegalArgumentException if {@code base} is {@code null}
+     */
+    public SqlStatement(SqlTarget target, @Untainted String base) {
+        this.target = Objects.requireNonNull(target, "target");
+        parts.add(requireNonNullSql(base, "base"));
+    }
+
+    /**
+     * Creates a statement builder backed by a {@link ConnectedDialect}.
+     *
+     * @param database the connected database dialect
+     * @param base the initial fixed SQL fragment
+     */
     SqlStatement(ConnectedDialect database, @Untainted String base) {
-        this.database = database;
-        parts.add(base);
+        this((SqlTarget) database, base);
     }
 
     /**
@@ -74,12 +95,12 @@ public final class SqlStatement {
     }
 
     /**
-     * The statement's text. A statement is only built for a database that can be reached and has a supported product.
+     * The statement's text. A statement is only built for a database whose dialect can be resolved.
      *
      * @return the built SQL text
      */
     public @Untainted String build() {
-        database.dialect();
+        target.dialect();
         StringBuilder sql = new StringBuilder();
         for (@Untainted String part : parts) {
             sql.append(part);
@@ -88,14 +109,14 @@ public final class SqlStatement {
     }
 
     /**
-     * Builds the statement and appends the connected dialect's row-limit clause.
+     * Builds the statement and appends the target dialect's row-limit clause.
      *
      * @param parameter fixed SQL placeholder or integer literal for the row limit
      * @return the built SQL text with its row limit
      * @throws IllegalArgumentException if {@code parameter} is {@code null}
      */
     public @Untainted String limit(@Untainted String parameter) {
-        return database.applyLimit(build(), requireNonNullSql(parameter, "parameter"));
+        return build() + " " + target.dialect().rowLimit(requireNonNullSql(parameter, "parameter"));
     }
 
     private static @Untainted String requireNonNullSql(@Nullable @Untainted String value, String name) {

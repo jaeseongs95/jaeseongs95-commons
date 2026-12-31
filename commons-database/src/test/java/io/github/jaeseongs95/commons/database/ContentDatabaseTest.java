@@ -79,11 +79,11 @@ public class ContentDatabaseTest {
 
     @Test
     void aSealedComponentIsStoredSealedAndOpensFromTheRowThatWasRead() {
-        jdbc.sql("CREATE TABLE " + QUALIFIED + " (id " + types.textType(36) + " NOT NULL PRIMARY KEY, fingerprint " + types.textType(64) + " NOT NULL, token "
-                + types.longTextType() + ", created_at " + types.timestampType() + " NOT NULL)").update();
+        jdbc.sql("CREATE TABLE " + QUALIFIED + " (id " + types.varcharType(36) + " NOT NULL PRIMARY KEY, fingerprint " + types.varcharType(64) + " NOT NULL, token "
+                + types.clobType() + ", created_at " + types.timestampType() + " NOT NULL)").update();
         StaticListableBeanFactory beans = new StaticListableBeanFactory();
         beans.addBean("sealer", new TestSealer());
-        EncryptedRecords records = new EncryptedRecords(beans.getBeanProvider(SecretSealer.class), ContentColumnCodec.asWritten());
+        EncryptedRecords records = new EncryptedRecords(beans.getBeanProvider(SecretSealer.class));
         List<Credential> written = List.of(new Credential("a", "fp1", "비밀 😀 ".repeat(3_000), AT), new Credential("b", "fp2", null, AT), new Credential("c", "fp3", "", AT));
         for (Credential credential : written) {
             Map<String, Object> columns = records.columns(credential);
@@ -100,7 +100,7 @@ public class ContentDatabaseTest {
 
     @Test
     void encodedContentAndARewrittenJsonDocumentKeepTheirText() {
-        jdbc.sql("CREATE TABLE " + QUALIFIED + " (id INTEGER NOT NULL PRIMARY KEY, content " + types.longTextType() + ", document " + types.longTextType() + ")").update();
+        jdbc.sql("CREATE TABLE " + QUALIFIED + " (id INTEGER NOT NULL PRIMARY KEY, content " + types.clobType() + ", document " + types.clobType() + ")").update();
         ContentColumnCodec codec = new ReversedContent();
         String content = "내용 😀 " + "x".repeat(40_000);
         String document = "{\"title\":\"제목 😀\",\"price\":1.50,\"state\":\"OPEN\"}";
@@ -110,7 +110,7 @@ public class ContentDatabaseTest {
         jdbc.sql("INSERT INTO " + QUALIFIED + " (id, content, document) VALUES (1, ?, ?)").params(encoded, document).update();
 
         String read = jdbc.sql("SELECT document FROM " + QUALIFIED + " WHERE id = 1").query(String.class).single();
-        jdbc.sql("UPDATE " + QUALIFIED + " SET document = ? WHERE id = 1").param(documents.withState(read, State.CLOSED)).update();
+        jdbc.sql("UPDATE " + QUALIFIED + " SET document = ? WHERE id = 1").param(documents.withEnum(read, "state", State.CLOSED)).update();
 
         assertEquals(content, codec.decode(jdbc.sql("SELECT content FROM " + QUALIFIED + " WHERE id = 1").query(String.class).single()));
         assertEquals("{\"title\":\"제목 😀\",\"price\":1.50,\"state\":\"CLOSED\"}", jdbc.sql("SELECT document FROM " + QUALIFIED + " WHERE id = 1").query(String.class).single());
@@ -118,8 +118,8 @@ public class ContentDatabaseTest {
 
     @Test
     void theParametersStoredValuesBindsAreTakenByTheDatabase() {
-        jdbc.sql("CREATE TABLE " + QUALIFIED + " (state " + types.textType(16) + ", reference CHAR(36), happened_at " + types.timestampType() + ", missing "
-                + types.textType(16) + ")").update();
+        jdbc.sql("CREATE TABLE " + QUALIFIED + " (state " + types.varcharType(16) + ", reference CHAR(36), happened_at " + types.timestampType() + ", missing "
+                + types.varcharType(16) + ")").update();
         UUID reference = UUID.fromString("123e4567-e89b-12d3-a456-426614174000");
         Instant happened = Instant.parse("2026-03-04T05:06:07.089Z");
 

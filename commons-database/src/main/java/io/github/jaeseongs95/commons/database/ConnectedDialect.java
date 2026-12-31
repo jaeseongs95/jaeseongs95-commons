@@ -21,12 +21,12 @@ import org.springframework.data.relational.core.sql.IdentifierProcessing;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.support.JdbcUtils;
 import org.springframework.jdbc.support.MetaDataAccessException;
-import org.springframework.stereotype.Component;
 
 import io.github.jaeseongs95.commons.database.mariadb.MariaDbDialect;
 import io.github.jaeseongs95.commons.database.mysql.MySqlDialect;
 import io.github.jaeseongs95.commons.database.query.CommonSql;
 import io.github.jaeseongs95.commons.database.query.CompiledQuery;
+import io.github.jaeseongs95.commons.database.syntax.ColumnTypeOverrides;
 import io.github.jaeseongs95.commons.database.syntax.ColumnTypes;
 import io.github.jaeseongs95.commons.database.syntax.DdlSyntax;
 import io.github.jaeseongs95.commons.database.syntax.SqlDialect;
@@ -36,21 +36,36 @@ import io.github.jaeseongs95.commons.database.syntax.SqlTarget;
  * The dialect of the actual database, resolved on first use. The hand-written SQL takes its spellings here, and Spring Data JDBC is given the same {@link #dialect()} object
  * for the queries it renders.
  */
-@Component
 public class ConnectedDialect implements RowLocks, SqlTarget {
     private final DataSource dataSource;
+    private final ColumnTypeOverrides columnTypeOverrides;
     private record Resolved(DatabaseProduct product, SqlDialect dialect) {
     }
 
     private final AtomicReference<@Nullable Resolved> resolved = new AtomicReference<>();
 
     /**
-     * Creates a lazily resolved dialect backed by {@code dataSource}.
+     * Creates a lazily resolved dialect backed by {@code dataSource} with default built-in
+     * {@link ColumnTypes}.
      *
      * @param dataSource the data source whose product and dialect will be inspected on first use
      */
     public ConnectedDialect(DataSource dataSource) {
-        this.dataSource = dataSource;
+        this(dataSource, ColumnTypeOverrides.EMPTY);
+    }
+
+    /**
+     * Creates a lazily resolved dialect backed by {@code dataSource} applying
+     * {@code columnTypeOverrides} to {@link #columnTypes()}.
+     *
+     * @param dataSource the data source whose product and dialect will be inspected on first use
+     * @param columnTypeOverrides validated column type overrides (use
+     *     {@link ColumnTypeOverrides#EMPTY} for defaults)
+     * @throws NullPointerException if either argument is {@code null}
+     */
+    public ConnectedDialect(DataSource dataSource, ColumnTypeOverrides columnTypeOverrides) {
+        this.dataSource = Objects.requireNonNull(dataSource, "dataSource");
+        this.columnTypeOverrides = Objects.requireNonNull(columnTypeOverrides, "columnTypeOverrides");
     }
 
     /**
@@ -64,13 +79,20 @@ public class ConnectedDialect implements RowLocks, SqlTarget {
     }
 
     /**
-     * The column type spellings of the connected database product.
+     * The column type spellings of the connected database product with any configured
+     * {@link ColumnTypeOverrides} applied.
      *
-     * @return the connected product's {@link ColumnTypes}
+     * @return the connected product's effective {@link ColumnTypes}
      */
     @Override
     public ColumnTypes columnTypes() {
-        return product().columnTypes();
+        DatabaseProduct product = product();
+        return columnTypeOverrides.applyTo(product.name(), product.columnTypes());
+    }
+
+    @Override
+    public Optional<String> overrideKey() {
+        return product().overrideKey();
     }
 
     /**

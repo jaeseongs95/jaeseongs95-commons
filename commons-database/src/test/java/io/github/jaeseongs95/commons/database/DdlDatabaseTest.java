@@ -78,7 +78,7 @@ class DdlDatabaseTest {
         jdbc.sql("CREATE TABLE " + QUALIFIED + " (id " + types.bigintType() + " NOT NULL PRIMARY KEY)").update();
         jdbc.sql("INSERT INTO " + QUALIFIED + " (id) VALUES (1)").update();
 
-        run(ddl.addColumns(QUALIFIED, List.of(column("note", types.textType(32)),
+        run(ddl.addColumns(QUALIFIED, List.of(column("note", types.varcharType(32)),
                 column("flag", types.booleanType() + " DEFAULT " + types.booleanLiteral(true) + " NOT NULL"))));
 
         assertEquals(List.of("id", "note", "flag"), List.copyOf(TestTables.columns(connection, TABLE).keySet()));
@@ -90,7 +90,7 @@ class DdlDatabaseTest {
     /** On Db2 the table is made anew: the rows, the primary key, the index and the next number of the identity column have to come along. */
     @Test
     void aDroppedColumnLeavesTheRowsTheKeysAndTheIdentityNumbersThatWereGivenOut() throws SQLException {
-        jdbc.sql("CREATE TABLE " + QUALIFIED + " (id " + types.bigintType() + " " + types.identityClause() + " NOT NULL PRIMARY KEY, name " + types.textType(32)
+        jdbc.sql("CREATE TABLE " + QUALIFIED + " (id " + types.bigintType() + " " + types.identityClause() + " NOT NULL PRIMARY KEY, name " + types.varcharType(32)
                 + " NOT NULL, gone " + types.booleanType() + " DEFAULT " + types.booleanLiteral(false) + " NOT NULL)").update();
         jdbc.sql("CREATE INDEX " + INDEX + " ON " + QUALIFIED + " (name)").update();
         for (String name : List.of("a", "b", "c")) {
@@ -105,7 +105,7 @@ class DdlDatabaseTest {
 
         run(ddl.dropColumns(QUALIFIED, List.of("gone"), List.of(
                         column("id", types.bigintType() + " " + types.identityClause() + " (START WITH " + next + ") NOT NULL"),
-                        column("name", types.textType(32) + " NOT NULL"),
+                        column("name", types.varcharType(32) + " NOT NULL"),
                         column("gone", types.booleanType() + " DEFAULT " + types.booleanLiteral(false) + " NOT NULL")),
                 List.of("ALTER TABLE " + QUALIFIED + " ADD PRIMARY KEY (id)", "CREATE INDEX " + INDEX + " ON " + QUALIFIED + " (name)")));
         jdbc.sql("INSERT INTO " + QUALIFIED + " (name) VALUES ('d')").update();
@@ -133,13 +133,13 @@ class DdlDatabaseTest {
 
     @Test
     void aColumnSetNotNullRefusesNullAndKeepsTheRowsAndTheIndex() throws SQLException {
-        jdbc.sql("CREATE TABLE " + QUALIFIED + " (id " + types.bigintType() + " NOT NULL PRIMARY KEY, name " + types.textType(32) + " NOT NULL, note "
-                + types.textType(32) + ")").update();
+        jdbc.sql("CREATE TABLE " + QUALIFIED + " (id " + types.bigintType() + " NOT NULL PRIMARY KEY, name " + types.varcharType(32) + " NOT NULL, note "
+                + types.varcharType(32) + ")").update();
         jdbc.sql("CREATE INDEX " + INDEX + " ON " + QUALIFIED + " (name)").update();
         jdbc.sql("INSERT INTO " + QUALIFIED + " (id, name, note) VALUES (1, 'a', 'kept')").update();
 
-        run(ddl.setNotNull(QUALIFIED, "note", List.of(current("id", types.bigintType(), " NOT NULL"), current("name", types.textType(32), " NOT NULL"),
-                        current("note", types.textType(32), "")),
+        run(ddl.setNotNull(QUALIFIED, "note", List.of(current("id", types.bigintType(), " NOT NULL"), current("name", types.varcharType(32), " NOT NULL"),
+                        current("note", types.varcharType(32), "")),
                 List.of("ALTER TABLE " + QUALIFIED + " ADD PRIMARY KEY (id)", "CREATE INDEX " + INDEX + " ON " + QUALIFIED + " (name)")));
 
         assertFalse(TestTables.columns(connection, TABLE).get("note"));
@@ -151,7 +151,7 @@ class DdlDatabaseTest {
 
     @Test
     void aDroppedIndexIsGone() throws SQLException {
-        jdbc.sql("CREATE TABLE " + QUALIFIED + " (id " + types.bigintType() + " NOT NULL PRIMARY KEY, name " + types.textType(32) + ")").update();
+        jdbc.sql("CREATE TABLE " + QUALIFIED + " (id " + types.bigintType() + " NOT NULL PRIMARY KEY, name " + types.varcharType(32) + ")").update();
         jdbc.sql("CREATE INDEX " + INDEX + " ON " + QUALIFIED + " (name)").update();
         assertEquals(List.of(INDEX), TestTables.plainIndexes(connection, TABLE));
 

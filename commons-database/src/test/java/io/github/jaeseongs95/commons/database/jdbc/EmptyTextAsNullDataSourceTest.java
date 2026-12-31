@@ -21,6 +21,8 @@ import java.io.IOException;
 import java.io.InputStreamReader;
 import java.io.Reader;
 import java.io.StringReader;
+import java.io.StringWriter;
+import java.io.Writer;
 import java.nio.charset.StandardCharsets;
 import java.sql.CallableStatement;
 import java.sql.Clob;
@@ -94,6 +96,8 @@ class EmptyTextAsNullDataSourceTest {
         when(rawConnection.prepareStatement(anyString())).thenReturn(rawStmt);
         when(rawConnection.createClob()).thenReturn(clob);
         when(rawConnection.createNClob()).thenReturn(nclob);
+        when(clob.setCharacterStream(1L)).thenAnswer(_ -> new StringWriter());
+        when(nclob.setCharacterStream(1L)).thenAnswer(_ -> new StringWriter());
 
         String atLimit = "a".repeat(EmptyTextAsNullDataSource.ORACLE_DIRECT_BIND_CHARACTERS);
         String overLimit = "b".repeat(EmptyTextAsNullDataSource.ORACLE_DIRECT_BIND_CHARACTERS + 1);
@@ -140,21 +144,29 @@ class EmptyTextAsNullDataSourceTest {
         DataSource rawSource = mock(DataSource.class);
         Connection rawConnection = mock(Connection.class);
         PreparedStatement rawStmt = mock(PreparedStatement.class);
+        Clob clob = mock(Clob.class);
         when(rawSource.getConnection()).thenReturn(rawConnection);
         when(rawConnection.prepareStatement(anyString())).thenReturn(rawStmt);
+        when(rawConnection.createClob()).thenReturn(clob);
+        when(clob.setCharacterStream(1L)).thenReturn(new StringWriter());
 
         EmptyTextAsNullDataSource ds = new EmptyTextAsNullDataSource(rawSource, true);
         try (Connection conn = ds.getConnection();
-                PreparedStatement ps = conn.prepareStatement("INSERT INTO t VALUES (?,?,?)");
-                Reader failing = mock(Reader.class)) {
+                PreparedStatement ps = conn.prepareStatement("INSERT INTO t VALUES (?,?,?,?)");
+                Reader failingChunk = mock(Reader.class);
+                Reader failingFirst = mock(Reader.class)) {
             ps.setObject(1, "", Types.CLOB);
             ps.setObject(2, "", JDBCType.NVARCHAR, 0);
-            when(failing.read(any(char[].class), anyInt(), anyInt())).thenThrow(new IOException("stream broken"));
-            assertThrows(SQLException.class, () -> ps.setClob(3, failing));
+            when(failingChunk.read()).thenReturn((int) 'a');
+            when(failingChunk.read(any(char[].class), anyInt(), anyInt())).thenThrow(new IOException("stream broken"));
+            assertThrows(SQLException.class, () -> ps.setClob(3, failingChunk));
+            when(failingFirst.read()).thenThrow(new IOException("first read broken"));
+            assertThrows(SQLException.class, () -> ps.setClob(4, failingFirst));
         }
 
         verify(rawStmt).setNull(1, Types.CLOB);
         verify(rawStmt).setNull(2, Types.NVARCHAR);
+        verify(clob).free();
     }
 
     @Test
@@ -165,6 +177,8 @@ class EmptyTextAsNullDataSourceTest {
         CallableStatement rawCall = mock(CallableStatement.class);
         Clob partialClob = mock(Clob.class);
         Clob callClob = mock(Clob.class);
+        StringWriter partialWritten = new StringWriter();
+        when(partialClob.setCharacterStream(1L)).thenReturn(partialWritten);
         when(rawSource.getConnection()).thenReturn(rawConnection);
         when(rawConnection.prepareStatement(anyString())).thenReturn(rawStmt);
         when(rawConnection.prepareCall(anyString())).thenReturn(rawCall);
@@ -181,7 +195,7 @@ class EmptyTextAsNullDataSourceTest {
             cs.setString(1, "");
             cs.setString(2, overLimit);
         }
-        verify(partialClob).setString(1, "abc");
+        assertEquals("abc", partialWritten.toString());
         verify(rawStmt).setClob(1, partialClob);
         verify(rawStmt).setCharacterStream(2, negativeReader, -1L);
         verify(rawCall).setNull(1, Types.VARCHAR);
@@ -296,6 +310,17 @@ class EmptyTextAsNullDataSourceTest {
         when(rawConnection.prepareCall("{call oracle_named()}")).thenReturn(oracleCall);
         when(rawConnection.createClob()).thenReturn(c1, c2, c3, c4, c5, c6, c7);
         when(rawConnection.createNClob()).thenReturn(nc1, nc2, nc3, nc4, nc5, nc6, nc7);
+        StringWriter c4Out = new StringWriter();
+        StringWriter nc5Out = new StringWriter();
+        StringWriter nc7Out = new StringWriter();
+        when(c4.setCharacterStream(1L)).thenReturn(c4Out);
+        when(c5.setCharacterStream(1L)).thenAnswer(_ -> new StringWriter());
+        when(c6.setCharacterStream(1L)).thenAnswer(_ -> new StringWriter());
+        when(c7.setCharacterStream(1L)).thenAnswer(_ -> new StringWriter());
+        when(nc4.setCharacterStream(1L)).thenAnswer(_ -> new StringWriter());
+        when(nc5.setCharacterStream(1L)).thenReturn(nc5Out);
+        when(nc6.setCharacterStream(1L)).thenAnswer(_ -> new StringWriter());
+        when(nc7.setCharacterStream(1L)).thenReturn(nc7Out);
 
         String overLimit = "w".repeat(EmptyTextAsNullDataSource.ORACLE_DIRECT_BIND_CHARACTERS + 1);
         Reader negNamed = new StringReader("ignored");
@@ -338,18 +363,18 @@ class EmptyTextAsNullDataSourceTest {
         verify(oracleCall).setNull("p_empty_obj_jtype", Types.NVARCHAR);
         verify(oracleCall).setNClob("p_long_obj_nclob", nc3);
         verify(oracleCall).setNull("p_cs_empty", Types.LONGVARCHAR);
-        verify(c4).setString(1, "abc");
+        assertEquals("abc", c4Out.toString());
         verify(oracleCall).setClob("p_cs_partial", c4);
         verify(oracleCall).setNull("p_cs_zero", Types.LONGVARCHAR);
         verify(oracleCall).setCharacterStream("p_cs_neg", negNamed, -1L);
         verify(oracleCall).setClob("p_cs_full", c5);
         verify(oracleCall).setNClob("p_ncs_full", nc4);
-        verify(nc5).setString(1, "nlen");
+        assertEquals("nlen", nc5Out.toString());
         verify(oracleCall).setNClob("p_ncs_len", nc5);
         verify(oracleCall).setClob("p_clob_full", c6);
         verify(oracleCall).setClob("p_clob_len", c7);
         verify(oracleCall).setNClob("p_nclob_full", nc6);
-        verify(nc7).setString(1, "nclob");
+        assertEquals("nclob", nc7Out.toString());
         verify(oracleCall).setNClob("p_nclob_len", nc7);
         for (Clob clob : List.of(c1, c2, c3, c4, c5, c6, c7, nc1, nc2, nc3, nc4, nc5, nc6, nc7)) {
             verify(clob).free();
@@ -403,6 +428,93 @@ class EmptyTextAsNullDataSourceTest {
         assertEquals("hello", readToString(multiCharReader.getValue()));
         verify(standardPs).setNull(4, Types.CLOB);
         verify(standardPs).setCharacterStream(5, negInputStreamReader, -1L);
+    }
+
+    @Test
+    @VeridgerCase("CF-TC-UNIT-0033")
+    void streamsReadersAcrossSurrogateBoundariesAndFreesClobOnFailure() throws SQLException {
+        DataSource rawSource = mock(DataSource.class);
+        Connection rawConnection = mock(Connection.class);
+        PreparedStatement rawStmt = mock(PreparedStatement.class);
+        Clob surrogateClob = mock(Clob.class);
+        Clob leadingSurrogateClob = mock(Clob.class);
+        Clob ioFailClob = mock(Clob.class);
+        Clob bindFailClob = mock(Clob.class);
+
+        StringWriter surrogateOut = new StringWriter();
+        StringWriter leadingOut = new StringWriter();
+        List<String> chunkSizes = new java.util.ArrayList<>();
+        when(surrogateClob.setCharacterStream(1L)).thenReturn(new Writer() {
+            @Override
+            public void write(char[] cbuf, int off, int len) {
+                if (len > 0 && Character.isHighSurrogate(cbuf[off + len - 1])) {
+                    throw new AssertionError("Dangling high surrogate at end of write chunk");
+                }
+                surrogateOut.write(cbuf, off, len);
+                chunkSizes.add(Integer.toString(len));
+            }
+
+            @Override
+            public void write(int c) {
+                if (Character.isHighSurrogate((char) c)) {
+                    throw new AssertionError("Dangling high surrogate written alone");
+                }
+                surrogateOut.write(c);
+            }
+
+            @Override
+            public void flush() {
+            }
+
+            @Override
+            public void close() {
+            }
+        });
+        when(leadingSurrogateClob.setCharacterStream(1L)).thenReturn(leadingOut);
+        when(ioFailClob.setCharacterStream(1L)).thenReturn(new StringWriter());
+        when(bindFailClob.setCharacterStream(1L)).thenReturn(new StringWriter());
+
+        when(rawSource.getConnection()).thenReturn(rawConnection);
+        when(rawConnection.prepareStatement(anyString())).thenReturn(rawStmt);
+        when(rawConnection.createClob()).thenReturn(surrogateClob, leadingSurrogateClob, ioFailClob, bindFailClob);
+        doThrow(new SQLException("bind boom")).when(rawStmt).setClob(4, bindFailClob);
+
+        // Surrogate pair straddling the 8192-char read buffer boundary (first char read ahead + 8191 chars = 8192).
+        String payload = "a".repeat(8192) + "😀" + "b".repeat(100);
+        String leadingEmoji = "😀tail";
+        Reader midFail = new Reader() {
+            private boolean firstRead = true;
+
+            @Override
+            public int read(char[] cbuf, int off, int len) throws IOException {
+                if (firstRead) {
+                    firstRead = false;
+                    cbuf[off] = 'x';
+                    return 1;
+                }
+                throw new IOException("mid-stream failure");
+            }
+
+            @Override
+            public void close() {
+            }
+        };
+
+        EmptyTextAsNullDataSource ds = new EmptyTextAsNullDataSource(rawSource, true);
+        try (Connection conn = ds.getConnection();
+                PreparedStatement ps = conn.prepareStatement("INSERT INTO t VALUES (?,?,?,?)")) {
+            ps.setClob(1, new StringReader(payload));
+            ps.setClob(2, new StringReader(leadingEmoji), 6L);
+            assertThrows(SQLException.class, () -> ps.setClob(3, midFail));
+            assertThrows(SQLException.class, () -> ps.setClob(4, new StringReader("ok")));
+        }
+
+        assertEquals(payload, surrogateOut.toString());
+        assertEquals(leadingEmoji, leadingOut.toString());
+        verify(ioFailClob).free();
+        verify(bindFailClob).free();
+        verify(surrogateClob).free();
+        verify(leadingSurrogateClob).free();
     }
 
     private static String readToString(Reader reader) throws IOException {

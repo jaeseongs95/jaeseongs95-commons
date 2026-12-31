@@ -7,15 +7,18 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.StringReader;
+import java.math.BigDecimal;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.SQLException;
 import java.sql.Statement;
 import java.sql.Types;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.List;
 
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.jdbc.core.SqlParameterValue;
@@ -52,8 +55,8 @@ class ColumnTypesDatabaseTest {
         TestTables.ensureSchema(connection);
         TestTables.drop(connection, TABLE);
         jdbc = TestTables.jdbc(connection);
-        jdbc.sql("CREATE TABLE " + QUALIFIED + " (id " + types.bigintType() + " NOT NULL PRIMARY KEY, code " + types.textType(LENGTH) + ", title "
-                + types.personTextType(LENGTH) + ", body " + types.longTextType() + ", flag " + types.booleanType() + ", made_at " + types.timestampType() + ", amount "
+        jdbc.sql("CREATE TABLE " + QUALIFIED + " (id " + types.bigintType() + " NOT NULL PRIMARY KEY, code " + types.varcharType(LENGTH) + ", title "
+                + types.nvarcharType(LENGTH) + ", body " + types.clobType() + ", flag " + types.booleanType() + ", made_at " + types.timestampType() + ", amount "
                 + types.bigintType() + ")").update();
     }
 
@@ -148,7 +151,7 @@ class ColumnTypesDatabaseTest {
     @Test
     void anIdentityColumnCountsOnPastARowThatBroughtItsOwnNumber() throws SQLException {
         TestTables.drop(connection, TABLE);
-        jdbc.sql("CREATE TABLE " + QUALIFIED + " (id " + types.bigintType() + " " + types.identityClause() + " NOT NULL PRIMARY KEY, code " + types.textType(LENGTH) + ")").update();
+        jdbc.sql("CREATE TABLE " + QUALIFIED + " (id " + types.bigintType() + " " + types.identityClause() + " NOT NULL PRIMARY KEY, code " + types.varcharType(LENGTH) + ")").update();
         jdbc.sql("INSERT INTO " + QUALIFIED + " (code) VALUES ('a')").update();
         jdbc.sql("INSERT INTO " + QUALIFIED + " (code) VALUES ('b')").update();
         ConnectedDialect database = new ConnectedDialect(TestDatabase.pool());
@@ -171,5 +174,53 @@ class ColumnTypesDatabaseTest {
         jdbc.sql("INSERT INTO " + QUALIFIED + " (code) VALUES ('c')").update();
 
         assertEquals(List.of(1L, 2L, 100L, 101L), jdbc.sql("SELECT id FROM " + QUALIFIED + " ORDER BY id").query(Long.class).list());
+    }
+
+    @Test
+    @VeridgerCase("CF-TC-INT-0006")
+    void allThirteenColumnTypesRoundTripOnActiveDatabase() throws SQLException {
+        TestTables.drop(connection, TABLE);
+        jdbc.sql("CREATE TABLE " + QUALIFIED + " ("
+                + "id " + types.bigintType() + " NOT NULL PRIMARY KEY, "
+                + "flag " + types.booleanType() + ", "
+                + "sm " + types.smallintType() + ", "
+                + "iv " + types.integerType() + ", "
+                + "decv " + types.decimalType(10, 2) + ", "
+                + "ch " + types.charType(4) + ", "
+                + "vc " + types.varcharType(16) + ", "
+                + "nvc " + types.nvarcharType(16) + ", "
+                + "cl " + types.clobType() + ", "
+                + "dt " + types.dateType() + ", "
+                + "ts " + types.timestampType() + ", "
+                + "vb " + types.varbinaryType(16) + ", "
+                + "bl " + types.blobType()
+                + ")").update();
+
+        byte[] raw = {1, 2, 3, 4, (byte) 0xFF};
+        LocalDate date = LocalDate.of(2026, 5, 19);
+        LocalDateTime ts = LocalDateTime.of(2026, 5, 19, 12, 34, 56, 789_000_000);
+        BigDecimal dec = new BigDecimal("12345678.90");
+
+        jdbc.sql("INSERT INTO " + QUALIFIED + " (id, flag, sm, iv, decv, ch, vc, nvc, cl, dt, ts, vb, bl) "
+                + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
+                .params(1L, true, (short) 32000, 1_234_567, dec, "AB", "hello", "한글😀", "long-clob", date, ts, raw, raw)
+                .update();
+
+        jdbc.sql("SELECT flag, sm, iv, decv, ch, vc, nvc, cl, dt, ts, vb, bl FROM " + QUALIFIED + " WHERE id = 1")
+                .query((row, _) -> {
+                    assertTrue(row.getBoolean(1));
+                    assertEquals((short) 32000, row.getShort(2));
+                    assertEquals(1_234_567, row.getInt(3));
+                    assertEquals(0, dec.compareTo(row.getBigDecimal(4)));
+                    assertEquals("AB", row.getString(5).stripTrailing());
+                    assertEquals("hello", row.getString(6));
+                    assertEquals("한글😀", row.getString(7));
+                    assertEquals("long-clob", row.getString(8));
+                    assertEquals(date, row.getDate(9).toLocalDate());
+                    assertEquals(ts, row.getTimestamp(10).toLocalDateTime());
+                    Assertions.assertArrayEquals(raw, row.getBytes(11));
+                    Assertions.assertArrayEquals(raw, row.getBytes(12));
+                    return Boolean.TRUE;
+                }).single();
     }
 }

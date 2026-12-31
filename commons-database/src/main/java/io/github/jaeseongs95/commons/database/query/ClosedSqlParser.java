@@ -32,6 +32,9 @@ import io.github.jaeseongs95.commons.database.query.SqlAst.ColumnRef;
 import io.github.jaeseongs95.commons.database.query.SqlAst.CompOp;
 import io.github.jaeseongs95.commons.database.query.SqlAst.Comparison;
 import io.github.jaeseongs95.commons.database.query.SqlAst.CreateIndex;
+import io.github.jaeseongs95.commons.database.query.SqlAst.DateLiteral;
+import io.github.jaeseongs95.commons.database.query.SqlAst.DateType;
+import io.github.jaeseongs95.commons.database.query.SqlAst.DecimalType;
 import io.github.jaeseongs95.commons.database.query.SqlAst.Delete;
 import io.github.jaeseongs95.commons.database.query.SqlAst.DropIndex;
 import io.github.jaeseongs95.commons.database.query.SqlAst.ExprItem;
@@ -39,6 +42,7 @@ import io.github.jaeseongs95.commons.database.query.SqlAst.Extract;
 import io.github.jaeseongs95.commons.database.query.SqlAst.In;
 import io.github.jaeseongs95.commons.database.query.SqlAst.Insert;
 import io.github.jaeseongs95.commons.database.query.SqlAst.IntLiteral;
+import io.github.jaeseongs95.commons.database.query.SqlAst.IntegerType;
 import io.github.jaeseongs95.commons.database.query.SqlAst.IsNull;
 import io.github.jaeseongs95.commons.database.query.SqlAst.Join;
 import io.github.jaeseongs95.commons.database.query.SqlAst.JoinType;
@@ -61,6 +65,7 @@ import io.github.jaeseongs95.commons.database.query.SqlAst.ScalarExpr;
 import io.github.jaeseongs95.commons.database.query.SqlAst.Select;
 import io.github.jaeseongs95.commons.database.query.SqlAst.SelectItem;
 import io.github.jaeseongs95.commons.database.query.SqlAst.SelectUnion;
+import io.github.jaeseongs95.commons.database.query.SqlAst.SmallintType;
 import io.github.jaeseongs95.commons.database.query.SqlAst.StarItem;
 import io.github.jaeseongs95.commons.database.query.SqlAst.Statement;
 import io.github.jaeseongs95.commons.database.query.SqlAst.StringLiteral;
@@ -461,7 +466,7 @@ final class ClosedSqlParser {
     private static boolean containsColumn(ScalarExpr expr) {
         return switch (expr) {
             case Column _ -> true;
-            case Param _, StringLiteral _, NumberLiteral _, BooleanLiteral _, NullLiteral _, TimestampLiteral _ -> false;
+            case Param _, StringLiteral _, NumberLiteral _, BooleanLiteral _, NullLiteral _, DateLiteral _, TimestampLiteral _ -> false;
             case UnaryMinus(ScalarExpr operand) -> containsColumn(operand);
             case ArithChain(ScalarExpr first, List<ArithTerm> rest) ->
                     containsColumn(first) || rest.stream().anyMatch(term -> containsColumn(term.operand()));
@@ -501,7 +506,7 @@ final class ClosedSqlParser {
     private static boolean containsAggregate(ScalarExpr expr) {
         return switch (expr) {
             case Aggregate _ -> true;
-            case Column _, Param _, StringLiteral _, NumberLiteral _, BooleanLiteral _, NullLiteral _, TimestampLiteral _ -> false;
+            case Column _, Param _, StringLiteral _, NumberLiteral _, BooleanLiteral _, NullLiteral _, DateLiteral _, TimestampLiteral _ -> false;
             case UnaryMinus(ScalarExpr operand) -> containsAggregate(operand);
             case ArithChain(ScalarExpr first, List<ArithTerm> rest) ->
                     containsAggregate(first) || rest.stream().anyMatch(term -> containsAggregate(term.operand()));
@@ -883,6 +888,10 @@ final class ClosedSqlParser {
                 advance();
                 yield new NumberLiteral(token.text());
             }
+            case DATE_LITERAL -> {
+                advance();
+                yield new DateLiteral(token.text());
+            }
             case TIMESTAMP_LITERAL -> {
                 advance();
                 yield new TimestampLiteral(token.text());
@@ -1071,14 +1080,43 @@ final class ClosedSqlParser {
         if (targetType instanceof TimestampType && isStaticStringResult(expr)) {
             throw new IllegalArgumentException("CAST of string expression to TIMESTAMP is not allowed.");
         }
+        if (targetType instanceof DateType && isStaticStringResult(expr)) {
+            throw new IllegalArgumentException("CAST of string expression to DATE is not allowed.");
+        }
         return new Cast(expr, targetType);
     }
 
     private CastType parseCastType() {
         return switch (peek().kind()) {
+            case SMALLINT -> {
+                advance();
+                yield new SmallintType();
+            }
+            case INTEGER -> {
+                advance();
+                yield new IntegerType();
+            }
             case BIGINT -> {
                 advance();
                 yield new BigintType();
+            }
+            case DECIMAL -> {
+                advance();
+                expect(Kind.LPAREN, "Expected '(' after DECIMAL");
+                SqlToken precToken = expect(Kind.NUMBER, "Expected positive integer precision for DECIMAL");
+                long precision = parseNonNegativeLong(precToken.text(), "DECIMAL precision must be a positive integer.");
+                expect(Kind.COMMA, "Expected ',' after DECIMAL precision");
+                SqlToken scaleToken = expect(Kind.NUMBER, "Expected non-negative integer scale for DECIMAL");
+                long scale = parseNonNegativeLong(scaleToken.text(), "DECIMAL scale must be a non-negative integer.");
+                if (precision < 1 || precision > Integer.MAX_VALUE || scale < 0 || scale > precision) {
+                    throw new IllegalArgumentException("Invalid DECIMAL precision/scale.");
+                }
+                expect(Kind.RPAREN, "Expected ')' after DECIMAL scale");
+                yield new DecimalType((int) precision, (int) scale);
+            }
+            case DATE -> {
+                advance();
+                yield new DateType();
             }
             case TIMESTAMP -> {
                 advance();
@@ -1123,7 +1161,7 @@ final class ClosedSqlParser {
 
     private static boolean isNonNumericLiteral(ScalarExpr expr) {
         return switch (unwrapParens(expr)) {
-            case StringLiteral _, BooleanLiteral _, TimestampLiteral _, NullLiteral _ -> true;
+            case StringLiteral _, BooleanLiteral _, DateLiteral _, TimestampLiteral _, NullLiteral _ -> true;
             default -> false;
         };
     }

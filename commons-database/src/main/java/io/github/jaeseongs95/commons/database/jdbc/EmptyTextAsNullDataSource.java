@@ -6,6 +6,7 @@ package io.github.jaeseongs95.commons.database.jdbc;
 import java.io.IOException;
 import java.io.PushbackReader;
 import java.io.Reader;
+import java.io.Writer;
 import java.lang.reflect.InvocationHandler;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
@@ -327,42 +328,98 @@ public final class EmptyTextAsNullDataSource extends DelegatingDataSource {
             if (limit < 0L) {
                 return false;
             }
+            if (limit == 0L) {
+                parameter.setNull(readerNullType(methodName));
+                return true;
+            }
         } else if (arguments.length != 2) {
             return false;
         }
-        String text = readAll(reader, limit, parameter);
-        if (text.isEmpty()) {
+        int first;
+        try {
+            first = reader.read();
+        } catch (IOException failure) {
+            throw new SQLException("Failed to read character stream for parameter " + parameter.describe(), failure);
+        }
+        if (first < 0) {
             parameter.setNull(readerNullType(methodName));
             return true;
         }
-        if (national) {
-            bindAsNClob(parameter, text, connection, made);
-        } else {
-            bindAsClob(parameter, text, connection, made);
+        Clob clob = national ? connection.createNClob() : connection.createClob();
+        try {
+            streamToClob(clob, reader, (char) first, limit, parameter);
+            if (national) {
+                parameter.setNClob((NClob) clob);
+            } else {
+                parameter.setClob(clob);
+            }
+            made.add(clob);
+            return true;
+        } catch (Throwable failure) {
+            try {
+                clob.free();
+            } catch (Throwable freeFailed) {
+                failure.addSuppressed(freeFailed);
+            }
+            throw failure;
         }
-        return true;
     }
 
-    private static String readAll(Reader reader, long limit, ParameterTarget parameter) throws SQLException {
-        StringBuilder out = new StringBuilder();
+    /**
+     * Streams characters into {@code clob} in 8192-char chunks without buffering the entire stream
+     * in memory, holding back a trailing high surrogate across chunk boundaries so surrogate pairs
+     * are always written together.
+     */
+    private static void streamToClob(Clob clob, Reader reader, char first, long limit, ParameterTarget parameter) throws SQLException {
         char[] buffer = new char[8192];
-        long remaining = limit;
-        try {
+        long remaining = limit < 0L ? -1L : limit - 1L;
+        boolean hasPendingHigh = false;
+        char pendingHigh = 0;
+        try (Writer out = clob.setCharacterStream(1L)) {
+            if (Character.isHighSurrogate(first) && (limit < 0L || remaining > 0L)) {
+                pendingHigh = first;
+                hasPendingHigh = true;
+            } else {
+                out.write(first);
+            }
             while (limit < 0L || remaining > 0L) {
                 int toRead = limit < 0L ? buffer.length : (int) Math.min(buffer.length, remaining);
                 int read = reader.read(buffer, 0, toRead);
                 if (read < 0) {
                     break;
                 }
-                out.append(buffer, 0, read);
+                if (read == 0) {
+                    continue;
+                }
                 if (limit >= 0L) {
                     remaining -= read;
                 }
+                int start = 0;
+                if (hasPendingHigh) {
+                    hasPendingHigh = false;
+                    if (Character.isLowSurrogate(buffer[0])) {
+                        out.write(new char[] {pendingHigh, buffer[0]}, 0, 2);
+                        start = 1;
+                    } else {
+                        out.write(pendingHigh);
+                    }
+                }
+                int end = read;
+                if (end > start && Character.isHighSurrogate(buffer[end - 1]) && (limit < 0L || remaining > 0L)) {
+                    pendingHigh = buffer[end - 1];
+                    hasPendingHigh = true;
+                    end--;
+                }
+                if (end > start) {
+                    out.write(buffer, start, end - start);
+                }
+            }
+            if (hasPendingHigh) {
+                out.write(pendingHigh);
             }
         } catch (IOException failure) {
             throw new SQLException("Failed to read character stream for parameter " + parameter.describe(), failure);
         }
-        return out.toString();
     }
 
     private static @Nullable Integer sqlTypeOf(@Nullable Object typeArg) {

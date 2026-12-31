@@ -12,7 +12,6 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.support.StaticListableBeanFactory;
 
 import io.github.jaeseongs95.commons.crypto.SecretSealer;
-import io.github.jaeseongs95.commons.database.content.ContentColumnCodec;
 import io.github.jaeseongs95.commons.database.content.Encrypted;
 import io.github.jaeseongs95.commons.database.content.EncryptedRecords;
 import io.github.jaeseongs95.commons.test.database.TestSealer;
@@ -33,7 +32,7 @@ class EncryptedRecordsAccessTest {
     void aRecordThatIsNotPublicIsSealedAndOpened() {
         StaticListableBeanFactory beans = new StaticListableBeanFactory();
         beans.addBean("sealer", new TestSealer());
-        EncryptedRecords records = new EncryptedRecords(beans.getBeanProvider(SecretSealer.class), ContentColumnCodec.asWritten());
+        EncryptedRecords records = new EncryptedRecords(beans.getBeanProvider(SecretSealer.class));
         Row row = new Row("a", "plain");
         Row other = new Row("b", "other");
 
@@ -43,7 +42,7 @@ class EncryptedRecordsAccessTest {
 
     @Test
     void anUnencryptedRecordThatIsNotPublicIsAccessibleForColumnsSealAndOpen() {
-        EncryptedRecords records = new EncryptedRecords(new StaticListableBeanFactory().getBeanProvider(SecretSealer.class), ContentColumnCodec.asWritten());
+        EncryptedRecords records = new EncryptedRecords(new StaticListableBeanFactory().getBeanProvider(SecretSealer.class));
         UnencryptedRow row = new UnencryptedRow("a", "Alice");
         UnencryptedRow other = new UnencryptedRow("b", "Bob");
 

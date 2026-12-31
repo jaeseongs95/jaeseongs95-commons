@@ -21,7 +21,6 @@ import java.util.Set;
 import org.jspecify.annotations.Nullable;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.jdbc.support.JdbcUtils;
-import org.springframework.stereotype.Component;
 
 import io.github.jaeseongs95.commons.base.SecretValue;
 import io.github.jaeseongs95.commons.crypto.SealedValue;
@@ -39,13 +38,9 @@ import io.github.jaeseongs95.commons.crypto.SecretSealer;
  * name is the value of the {@link Encrypted#name()} component. That is the data a call written by hand with the same scope, name and bound values would give, so a value stored before the
  * annotation existed opens through it.
  *
- * <p>It also holds the application's {@link ContentColumnCodec} ({@link #content()}), which every store applies to its content columns: a store already has this class, so no store needs a
- * second collaborator for it.
- *
  * <p>The plain value is a {@code String} (UTF-8 bytes when sealed). The sealer is looked up when a value is sealed or opened: an application without one fails there, with the clear
  * value never written in its place. An encrypted column cannot be searched by equality or ordered by its value ({@link Encrypted}).
  */
-@Component
 public final class EncryptedRecords {
     /** The entry of the sealer's data that the annotation's {@code scope} takes; a bound component cannot have this name. */
     private static final String SCOPE_ENTRY = "scope";
@@ -58,26 +53,13 @@ public final class EncryptedRecords {
 
     private final ObjectProvider<SecretSealer> sealers;
 
-    private final ContentColumnCodec content;
-
     /**
-     * Creates a row-record sealing and content-codec helper.
+     * Creates a row-record sealing helper.
      *
      * @param sealers the application's {@link SecretSealer}; looked up at the first value, so a context that never stores an encrypted value needs none
-     * @param content the application's form of the content columns
      */
-    public EncryptedRecords(ObjectProvider<SecretSealer> sealers, ContentColumnCodec content) {
+    public EncryptedRecords(ObjectProvider<SecretSealer> sealers) {
         this.sealers = sealers;
-        this.content = content;
-    }
-
-    /**
-     * The form of the content columns: a store encodes right before it writes one and decodes right after it reads one.
-     *
-     * @return the application's {@link ContentColumnCodec}
-     */
-    public ContentColumnCodec content() {
-        return content;
     }
 
     /**
