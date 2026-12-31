@@ -108,7 +108,7 @@ public abstract class MutationTestingPlugin implements Plugin<Project> {
     }
 
     private static String version(VersionCatalog libs, String alias) {
-        return libs.findVersion(alias).orElseThrow(() -> new IllegalStateException("gradle/libs.versions.toml has no version " + alias)).getRequiredVersion();
+        return libs.findVersion(alias).orElseThrow(() -> new IllegalStateException("Version catalog '" + libs.getName() + "' has no version " + alias)).getRequiredVersion();
     }
 
     private static Provider<List<String>> list(ProviderFactory providers, String property) {

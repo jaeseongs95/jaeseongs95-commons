@@ -149,6 +149,6 @@ class MutationTestingBuildTest {
     void aCatalogWithoutTheVersionOfPitIsRefused() throws IOException {
         BuildResult result = build(false).fails("help");
 
-        assertTrue(result.getOutput().contains("gradle/libs.versions.toml has no version pit"), result.getOutput());
+        assertTrue(result.getOutput().contains("Version catalog 'libs' has no version pit"), result.getOutput());
     }
 }

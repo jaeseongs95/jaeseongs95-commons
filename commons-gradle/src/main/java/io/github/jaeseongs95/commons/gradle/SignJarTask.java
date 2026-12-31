@@ -167,8 +167,8 @@ public abstract class SignJarTask extends DefaultTask {
             URI tsaUri;
             try {
                 tsaUri = URI.create(timestampAuthority);
-            } catch (IllegalArgumentException invalid) {
-                throw new GradleException(settings.name("sign.tsa") + " must be a valid https or http URL without user info.", invalid);
+            } catch (IllegalArgumentException _) {
+                throw new GradleException(settings.name("sign.tsa") + " must be a valid https or http URL without user info.");
             }
             String scheme = tsaUri.getScheme();
             String host = tsaUri.getHost();

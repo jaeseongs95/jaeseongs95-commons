@@ -4,6 +4,7 @@
 package io.github.jaeseongs95.commons.test.database;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -38,6 +39,6 @@ class TestDatabaseSettingsTest {
         for (String named : new String[] {"a.property", "A_VARIABLE", "databaseTest"}) {
             assertTrue(failure.getMessage().contains(named), failure.getMessage());
         }
-        assertTrue(!failure.getMessage().contains("businessDbTest"), failure.getMessage());
+        assertFalse(failure.getMessage().contains("businessDbTest"), failure.getMessage());
     }
 }

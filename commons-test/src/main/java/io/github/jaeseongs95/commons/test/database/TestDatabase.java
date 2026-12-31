@@ -119,12 +119,12 @@ public final class TestDatabase {
         return profile().keptTables().stream().sorted().map(name -> "'" + name + "'").collect(Collectors.joining(", "));
     }
 
-    /** One digest of the definitions in the business schemas, read from PostgreSQL's catalogs. */
+    /** One digest of the definitions in the managed schemas, read from PostgreSQL's catalogs. */
     private static final String SCHEMA_SHAPE = """
-            WITH business AS (SELECT oid, nspname FROM pg_namespace WHERE nspname ~ '^%s(_[a-z0-9_]+)?$'),
-            relation AS (SELECT c.oid, b.nspname, c.relname, c.relkind FROM pg_class c JOIN business b ON b.oid = c.relnamespace)
+            WITH managed AS (SELECT oid, nspname FROM pg_namespace WHERE nspname ~ '^%s(_[a-z0-9_]+)?$'),
+            relation AS (SELECT c.oid, b.nspname, c.relname, c.relkind FROM pg_class c JOIN managed b ON b.oid = c.relnamespace)
             SELECT md5(coalesce(string_agg(part, chr(10) ORDER BY part), '')) FROM (
-                SELECT concat_ws(' ', 'schema', nspname) AS part FROM business
+                SELECT concat_ws(' ', 'schema', nspname) AS part FROM managed
                 UNION ALL SELECT concat_ws(' ', 'relation', nspname, relname, relkind, CASE WHEN relkind IN ('v', 'm') THEN pg_get_viewdef(oid) END) FROM relation
                 UNION ALL SELECT concat_ws(' ', 'column', r.nspname, r.relname, a.attname, format_type(a.atttypid, a.atttypmod), a.attnotnull, a.attcollation,
                         a.attidentity, pg_get_expr(d.adbin, d.adrelid))
@@ -133,7 +133,7 @@ public final class TestDatabase {
                 UNION ALL SELECT concat_ws(' ', 'index', r.nspname, pg_get_indexdef(i.indexrelid)) FROM pg_index i JOIN relation r ON r.oid = i.indrelid
                 UNION ALL SELECT concat_ws(' ', 'constraint', r.nspname, r.relname, c.conname, pg_get_constraintdef(c.oid)) FROM pg_constraint c JOIN relation r ON r.oid = c.conrelid
                 UNION ALL SELECT concat_ws(' ', 'trigger', r.nspname, t.tgenabled, pg_get_triggerdef(t.oid)) FROM pg_trigger t JOIN relation r ON r.oid = t.tgrelid WHERE NOT t.tgisinternal
-                UNION ALL SELECT concat_ws(' ', 'function', b.nspname, p.proname, pg_get_function_identity_arguments(p.oid), p.prosrc) FROM pg_proc p JOIN business b ON b.oid = p.pronamespace
+                UNION ALL SELECT concat_ws(' ', 'function', b.nspname, p.proname, pg_get_function_identity_arguments(p.oid), p.prosrc) FROM pg_proc p JOIN managed b ON b.oid = p.pronamespace
             ) AS parts
             """;
 
@@ -567,7 +567,7 @@ public final class TestDatabase {
     }
 
     /**
-     * The start of every test: the rows of every business table removed, so that a test sees only what it wrote itself (the tables of the schema are shared across tests of a class
+     * The start of every test: the rows of every managed table removed, so that a test sees only what it wrote itself (the tables of the schema are shared across tests of a class
      * on one database). The tables the profile keeps ({@link TestDatabaseProfile#keptTables()}) are left as they are. It truncates only tables of the schema.
      *
      * @throws SQLException if truncating or deleting rows fails
@@ -682,7 +682,7 @@ public final class TestDatabase {
     }
 
     /**
-     * The start of every test class: the business schemas as a migration leaves them, and empty business tables. A database that is still as the last reset left it
+     * The start of every test class: the managed schemas as a migration leaves them, and empty managed tables. A database that is still as the last reset left it
      * ({@link #schemaDigest()}) is only emptied, its identity columns starting over; one that a test changed, or that was never reset in this run, is made anew.
      *
      * @throws SQLException if checking, truncating, or resetting the database fails
@@ -714,7 +714,7 @@ public final class TestDatabase {
     }
 
     /**
-     * A digest of what {@link #clearData()} does not put back: the definitions of the business schemas (relations, columns, indexes, constraints, triggers, views, functions) and
+     * A digest of what {@link #clearData()} does not put back: the definitions of the managed schemas (relations, columns, indexes, constraints, triggers, views, functions) and
      * the rows of the kept tables ({@link TestDatabaseProfile#keptTables()}). Two equal digests mean a test left nothing behind that emptying the tables would not remove.
      * Null on a product other than PostgreSQL, whose catalogs it does not read: there every class starts anew.
      */
