@@ -18,6 +18,7 @@ import java.nio.file.attribute.AclEntryType;
 import java.nio.file.attribute.AclFileAttributeView;
 import java.nio.file.attribute.BasicFileAttributes;
 import java.nio.file.attribute.FileAttribute;
+import java.nio.file.attribute.FileTime;
 import java.nio.file.attribute.PosixFileAttributeView;
 import java.nio.file.attribute.PosixFilePermission;
 import java.nio.file.attribute.PosixFilePermissions;
@@ -28,7 +29,6 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 
-import lombok.Getter;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -90,8 +90,7 @@ public final class OwnerOnly {
         UNSUPPORTED
     }
 
-    /** A path that must not be used. The message says which, why and what to do about it. */
-    @Getter
+    /** A path that must not be used. The message identifies the problem and the refused path. */
     public static final class RefusedException extends IOException {
         @Serial
         private static final long serialVersionUID = 1L;
@@ -100,8 +99,17 @@ public final class OwnerOnly {
         private final Problem problem;
 
         private RefusedException(Problem problem, Path path, @Nullable Throwable cause) {
-            super("PRIVATE_FILE_REFUSED " + problem + " " + path + " : remove every access of other accounts and keep your user as the owner, or delete the folder and create it again", cause);
+            super("Path refused (" + problem + "): " + path, cause);
             this.problem = problem;
+        }
+
+        /**
+         * Returns the structured reason why the path was refused.
+         *
+         * @return the {@link Problem} describing the refusal
+         */
+        public Problem problem() {
+            return problem;
         }
     }
 
@@ -156,13 +164,16 @@ public final class OwnerOnly {
      * above it include the current folder and those above that, so the probe may be made, and deleted again, in the current folder.
      *
      * @param path the target path whose nearest existing parent folder is probed
-     * @param probeFilePrefix the start of the probe file's name
+     * @param probeFilePrefix the start of the probe file's name (at least 3 characters; no {@code /}, {@code \}, {@code ..}, or NUL)
      * @return the owner principal assigned to newly created files
+     * @throws NullPointerException when {@code path} or {@code probeFilePrefix} is {@code null}
+     * @throws IllegalArgumentException when {@code probeFilePrefix} is shorter than 3 characters or contains {@code /}, {@code \}, {@code ..}, or NUL
      * @throws OwnerUnknownException when no folder of the path exists
      * @throws IOException when creating, reading or deleting the probe file fails
      */
     public static UserPrincipal ownerOfNewFiles(Path path, String probeFilePrefix) throws IOException {
-        Objects.requireNonNull(probeFilePrefix, "probeFilePrefix");
+        Objects.requireNonNull(path, "path");
+        validateProbePrefix(probeFilePrefix);
         Path folder = path.toAbsolutePath().getParent();
         while (folder != null && !Files.isDirectory(folder)) {
             folder = folder.getParent();
@@ -176,6 +187,28 @@ public final class OwnerOnly {
         } finally {
             Files.deleteIfExists(probe);
         }
+    }
+
+    /**
+     * Validates a temporary probe file prefix: non-null, at least 3 characters long, and free of path separators ({@code /}, {@code \}), {@code ..}, and NUL.
+     *
+     * @param probeFilePrefix the candidate probe file prefix
+     * @return {@code probeFilePrefix} if valid
+     * @throws NullPointerException when {@code probeFilePrefix} is {@code null}
+     * @throws IllegalArgumentException when {@code probeFilePrefix} violates the prefix constraints
+     */
+    static String validateProbePrefix(String probeFilePrefix) {
+        Objects.requireNonNull(probeFilePrefix, "probeFilePrefix");
+        if (probeFilePrefix.length() < 3) {
+            throw new IllegalArgumentException("probeFilePrefix must be at least 3 characters");
+        }
+        if (probeFilePrefix.indexOf('/') >= 0
+                || probeFilePrefix.indexOf('\\') >= 0
+                || probeFilePrefix.contains("..")
+                || probeFilePrefix.indexOf('\0') >= 0) {
+            throw new IllegalArgumentException("probeFilePrefix must not contain '/', '\\', '..', or NUL");
+        }
+        return probeFilePrefix;
     }
 
     /**
@@ -219,47 +252,91 @@ public final class OwnerOnly {
      * Refuses the folder unless it is private, after setting it back to private where this user can.
      *
      * @param folder the folder to verify
-     * @param probeFilePrefix the start of the name of the probe file that is made in the folder to learn the user
+     * @param probeFilePrefix the start of the name of the probe file that is made in the folder (or a writable ancestor on the same file store) to learn the user
+     * @throws NullPointerException when {@code folder} or {@code probeFilePrefix} is {@code null}
+     * @throws IllegalArgumentException when {@code probeFilePrefix} is shorter than 3 characters or contains {@code /}, {@code \}, {@code ..}, or NUL
      * @throws RefusedException when the folder must not be used
      * @throws java.nio.file.NoSuchFileException when the path is not there
      * @throws IOException when reading or updating attributes fails
      */
     public static void requireFolder(Path folder, String probeFilePrefix) throws IOException {
-        require(folder, true, probeFilePrefix);
+        Objects.requireNonNull(folder, "folder");
+        validateProbePrefix(probeFilePrefix);
+        require(folder, true, null, probeFilePrefix);
     }
 
     /**
-     * {@link #requireFolder} for a file; the probe file is made beside it.
+     * Refuses the folder unless it is private to {@code expectedOwner}, without creating any probe file.
+     *
+     * @param folder the folder to verify
+     * @param expectedOwner the owner principal expected for the folder
+     * @throws NullPointerException when {@code folder} or {@code expectedOwner} is {@code null}
+     * @throws RefusedException when the folder must not be used
+     * @throws java.nio.file.NoSuchFileException when the path is not there
+     * @throws IOException when reading or updating attributes fails
+     */
+    public static void requireFolder(Path folder, UserPrincipal expectedOwner) throws IOException {
+        Objects.requireNonNull(folder, "folder");
+        Objects.requireNonNull(expectedOwner, "expectedOwner");
+        require(folder, true, expectedOwner, null);
+    }
+
+    /**
+     * {@link #requireFolder(Path, String)} for a file; the probe file is made beside it (or in a writable ancestor on the same file store).
      *
      * @param file the file to verify
      * @param probeFilePrefix the start of the name of the probe file that is made beside the file to learn the user
+     * @throws NullPointerException when {@code file} or {@code probeFilePrefix} is {@code null}
+     * @throws IllegalArgumentException when {@code probeFilePrefix} is shorter than 3 characters or contains {@code /}, {@code \}, {@code ..}, or NUL
      * @throws RefusedException when the file must not be used
      * @throws java.nio.file.NoSuchFileException when the path is not there
      * @throws IOException when reading or updating attributes fails
      */
     public static void requireFile(Path file, String probeFilePrefix) throws IOException {
-        require(file, false, probeFilePrefix);
+        Objects.requireNonNull(file, "file");
+        validateProbePrefix(probeFilePrefix);
+        require(file, false, null, probeFilePrefix);
     }
 
-    private static void require(Path path, boolean folder, String probeFilePrefix) throws IOException {
-        Objects.requireNonNull(probeFilePrefix, "probeFilePrefix");
-        Optional<Problem> found = violation(path, folder, probeFilePrefix);
+    /**
+     * {@link #requireFolder(Path, UserPrincipal)} for a file, without creating any probe file.
+     *
+     * @param file the file to verify
+     * @param expectedOwner the owner principal expected for the file
+     * @throws NullPointerException when {@code file} or {@code expectedOwner} is {@code null}
+     * @throws RefusedException when the file must not be used
+     * @throws java.nio.file.NoSuchFileException when the path is not there
+     * @throws IOException when reading or updating attributes fails
+     */
+    public static void requireFile(Path file, UserPrincipal expectedOwner) throws IOException {
+        Objects.requireNonNull(file, "file");
+        Objects.requireNonNull(expectedOwner, "expectedOwner");
+        require(file, false, expectedOwner, null);
+    }
+
+    private static void require(Path path, boolean folder, @Nullable UserPrincipal expectedOwner, @Nullable String probeFilePrefix) throws IOException {
+        Optional<Problem> found = violation(path, folder, expectedOwner, probeFilePrefix);
         IOException notSet = null;
         if (found.equals(Optional.of(Problem.OTHER_ACCESS))) {
             try {
-                restrict(path, folder, probeFilePrefix);
+                restrict(path, folder, expectedOwner, probeFilePrefix);
             } catch (IOException failed) {
                 notSet = failed;
             }
-            found = violation(path, folder, probeFilePrefix);
+            found = violation(path, folder, expectedOwner, probeFilePrefix);
         }
         if (found.isPresent()) {
             throw new RefusedException(found.get(), path, notSet);
         }
     }
 
-    /** What is wrong with the path now, or nothing; it changes nothing on the path (it makes and removes one probe file in the folder, to learn the user). */
+    /** What is wrong with the path now, or nothing; it changes nothing on the path (it makes and removes one probe file when learning the user). */
     static Optional<Problem> violation(Path path, boolean folder, String probeFilePrefix) throws IOException {
+        validateProbePrefix(probeFilePrefix);
+        return violation(path, folder, null, probeFilePrefix);
+    }
+
+    private static Optional<Problem> violation(Path path, boolean folder, @Nullable UserPrincipal expectedOwner, @Nullable String probeFilePrefix) throws IOException {
         BasicFileAttributes attributes = Files.readAttributes(path, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS);
         if (attributes.isSymbolicLink() || attributes.isOther()) {
             return Optional.of(Problem.LINK);
@@ -269,7 +346,7 @@ public final class OwnerOnly {
         }
         UserPrincipal owner = Files.getOwner(path, LinkOption.NOFOLLOW_LINKS);
         if (Files.getFileStore(path).supportsFileAttributeView(POSIX_VIEW)) {
-            if (isAnotherOwner(owner, path, folder, probeFilePrefix)) {
+            if (isAnotherOwner(owner, path, folder, expectedOwner, probeFilePrefix)) {
                 return Optional.of(Problem.NOT_OWNER);
             }
             Set<PosixFilePermission> bits = posix(path).readAttributes().permissions();
@@ -278,7 +355,7 @@ public final class OwnerOnly {
         if (!Files.getFileStore(path).supportsFileAttributeView(ACL_VIEW)) {
             return Optional.of(Problem.UNSUPPORTED);
         }
-        if (isAnotherOwner(owner, path, folder, probeFilePrefix)) {
+        if (isAnotherOwner(owner, path, folder, expectedOwner, probeFilePrefix)) {
             return Optional.of(Problem.NOT_OWNER);
         }
         List<AclEntry> allowed = acl(path).getAcl().stream().filter(entry -> entry.type() == AclEntryType.ALLOW).toList();
@@ -287,9 +364,9 @@ public final class OwnerOnly {
     }
 
     /** Only for a path this user owns: another account's path is not changed, and reading it again refuses it. */
-    private static void restrict(Path path, boolean folder, String probeFilePrefix) throws IOException {
+    private static void restrict(Path path, boolean folder, @Nullable UserPrincipal expectedOwner, @Nullable String probeFilePrefix) throws IOException {
         UserPrincipal owner = Files.getOwner(path, LinkOption.NOFOLLOW_LINKS);
-        if (isAnotherOwner(owner, path, folder, probeFilePrefix)) {
+        if (isAnotherOwner(owner, path, folder, expectedOwner, probeFilePrefix)) {
             return;
         }
         if (Files.getFileStore(path).supportsFileAttributeView(POSIX_VIEW)) {
@@ -306,21 +383,47 @@ public final class OwnerOnly {
         return EnumSet.of(PosixFilePermission.OWNER_READ, PosixFilePermission.OWNER_WRITE, PosixFilePermission.OWNER_EXECUTE);
     }
 
-    /** Whether {@code owner} is not the owner the file system gives to a file this process creates in the folder of the path (the folder itself for a folder). */
-    private static boolean isAnotherOwner(UserPrincipal owner, Path path, boolean folder, String probeFilePrefix) throws IOException {
-        Path in = folder ? path : path.toAbsolutePath().getParent();
-        Path probe;
-        try {
-            probe = Files.createTempFile(in, probeFilePrefix, ".tmp");
-        } catch (AccessDeniedException noRight) {
-            // A folder this user may not create a file in is not this user's.
-            LOG.log(System.Logger.Level.DEBUG, "No file can be made to learn the user ({0})", noRight.getClass().getSimpleName());
+    /** Whether {@code owner} is not {@code expectedOwner}, or (when {@code expectedOwner} is {@code null}) not the owner assigned to a probe file on the same file store. */
+    private static boolean isAnotherOwner(UserPrincipal owner, Path path, boolean folder, @Nullable UserPrincipal expectedOwner, @Nullable String probeFilePrefix) throws IOException {
+        if (expectedOwner != null) {
+            return !owner.equals(expectedOwner);
+        }
+        String prefix = validateProbePrefix(Objects.requireNonNull(probeFilePrefix, "probeFilePrefix"));
+        Path candidateDir = folder ? path : path.toAbsolutePath().getParent();
+        if (candidateDir == null) {
             return true;
         }
+        FileStore targetStore = Files.getFileStore(candidateDir);
+        for (Path dir = candidateDir; dir != null; dir = dir.getParent()) {
+            try {
+                Path probeDir = dir.toRealPath();
+                if (!Files.getFileStore(probeDir).equals(targetStore)) {
+                    return true;
+                }
+                FileTime before = Files.getLastModifiedTime(probeDir);
+                Path probe = Files.createTempFile(probeDir, prefix, ".tmp");
+                try {
+                    return !owner.equals(Files.getOwner(probe, LinkOption.NOFOLLOW_LINKS));
+                } finally {
+                    try {
+                        Files.deleteIfExists(probe);
+                    } finally {
+                        restoreModifiedTime(probeDir, before);
+                    }
+                }
+            } catch (AccessDeniedException noRight) {
+                LOG.log(System.Logger.Level.DEBUG, "No file can be made in directory to learn the user; trying parent ({0})", noRight.getClass().getSimpleName());
+            }
+        }
+        // No writable ancestor on the same file store: fail closed as not owned by this user.
+        return true;
+    }
+
+    private static void restoreModifiedTime(Path probeDir, FileTime before) {
         try {
-            return !owner.equals(Files.getOwner(probe, LinkOption.NOFOLLOW_LINKS));
-        } finally {
-            Files.deleteIfExists(probe);
+            Files.setLastModifiedTime(probeDir, before);
+        } catch (IOException | SecurityException notRestored) {
+            LOG.log(System.Logger.Level.DEBUG, "Could not restore directory modification time after owner probe ({0})", notRestored.getClass().getSimpleName());
         }
     }
 

@@ -27,8 +27,11 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /** A frozen map does not change with the containers it was made from, and refuses a change by its reader. */
+@VeridgerKind("UNIT")
 class FrozenValuesTest {
     /** A container of the caller, what the caller does to it once it was frozen, and what the frozen copy still says. */
     static Stream<Arguments> containersOfTheCaller() {
@@ -112,6 +115,23 @@ class FrozenValuesTest {
         List<Object> cyclicList = new ArrayList<>();
         cyclicList.add(new ArrayList<>(List.of(cyclicList)));
         assertThrows(IllegalArgumentException.class, () -> FrozenValues.freeze(cyclicList, UnaryOperator.identity()));
+    }
+
+    @Test
+    @VeridgerCase("CF-TC-UNIT-0033")
+    void freezeOverloadSnapshotsAndRejectsNullTransform() {
+        List<Object> mutable = new ArrayList<>(Arrays.asList("a", null));
+        List<?> frozen = assertInstanceOf(List.class, FrozenValues.freeze(mutable));
+        mutable.add("b");
+        assertEquals(Arrays.asList("a", null), frozen);
+        assertNull(FrozenValues.freeze(null));
+        assertThrows(NullPointerException.class, () -> FrozenValues.freeze("x", nullTransform()));
+        assertThrows(NullPointerException.class, () -> FrozenValues.freezeMap(Map.of("k", "v"), nullTransform()));
+        assertThrows(NullPointerException.class, () -> FrozenValues.freezeMap(null, nullTransform()));
+    }
+
+    private static UnaryOperator<Object> nullTransform() {
+        return new java.util.concurrent.atomic.AtomicReference<UnaryOperator<Object>>().get();
     }
 
     private static void assertRefusesAnEntry(Map<String, Object> map) {

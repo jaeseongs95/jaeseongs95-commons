@@ -142,4 +142,14 @@ class PortableGlobTest {
         assertAll(globs.stream().flatMap(glob -> paths.stream().map(path -> () -> assertEquals(
                 FileSystems.getDefault().getPathMatcher("glob:" + glob).matches(Path.of(path)), matches(glob, path), glob + " vs " + path))));
     }
+
+    @Test
+    void belowRejectsNullAndMatchesNestedPaths() {
+        assertThrows(NullPointerException.class, () -> PortableGlob.below(null));
+        PortableGlob below = PortableGlob.below("src");
+        assertTrue(below.matches("src/App.java"));
+        assertTrue(below.matches("src/a/b/App.java"));
+        assertFalse(below.matches("other/App.java"));
+        assertFalse(below.equals(null));
+    }
 }

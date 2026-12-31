@@ -7,6 +7,8 @@ import java.util.Objects;
 import java.util.regex.Pattern;
 import java.util.regex.PatternSyntaxException;
 
+import org.jspecify.annotations.Nullable;
+
 /**
  * A glob over portable paths ({@code PortablePath.text()}: names joined by {@code /}), matched as text, so the answer is the same on every operating system. The default
  * file system's {@link java.nio.file.PathMatcher} is not used for this: it reads a path in the syntax of the machine it runs on (a {@code \} is a separator on one, an escape on
@@ -65,9 +67,11 @@ public final class PortableGlob {
      *
      * @param folder the folder glob prefix
      * @return the compiled {@code PortableGlob} for {@code folder + "/**"}
+     * @throws NullPointerException when {@code folder} is {@code null}
      * @throws PatternSyntaxException when the resulting glob is malformed
      */
     public static PortableGlob below(String folder) {
+        Objects.requireNonNull(folder, "folder");
         return compile(folder + "/**");
     }
 
@@ -91,7 +95,7 @@ public final class PortableGlob {
     }
 
     @Override
-    public boolean equals(Object other) {
+    public boolean equals(@Nullable Object other) {
         return this == other || other instanceof PortableGlob that && glob.equals(that.glob) && ignoreCase == that.ignoreCase;
     }
 

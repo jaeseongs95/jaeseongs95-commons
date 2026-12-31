@@ -12,6 +12,7 @@ import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.function.UnaryOperator;
 
@@ -26,15 +27,28 @@ public final class FrozenValues {
     }
 
     /**
+     * Deeply freezes {@code value} into unmodifiable JDK containers without transforming element types.
+     *
+     * @param value the value to snapshot, or {@code null}
+     * @return the deeply unmodifiable snapshot, or {@code null} when {@code value} is {@code null}
+     * @throws IllegalArgumentException when {@code value} contains a cyclic container
+     */
+    public static @Nullable Object freeze(@Nullable Object value) {
+        return freeze(value, UnaryOperator.identity());
+    }
+
+    /**
      * Deeply freezes {@code value}, applying {@code transform} before container inspection so boundary layers can convert
      * library-specific mutable trees (such as JSON nodes) into standard collections or scalars.
      *
      * @param value the value to snapshot, or {@code null}
      * @param transform an operator applied repeatedly until stable before freezing containers
      * @return the deeply unmodifiable snapshot, or {@code null} when {@code value} is {@code null} or transforms to {@code null}
+     * @throws NullPointerException when {@code transform} is {@code null}
      * @throws IllegalArgumentException when {@code value} contains a cyclic container or {@code transform} cycles
      */
     public static @Nullable Object freeze(@Nullable Object value, UnaryOperator<@Nullable Object> transform) {
+        Objects.requireNonNull(transform, "transform");
         return freeze(value, transform, new IdentityHashMap<>());
     }
 
@@ -55,9 +69,11 @@ public final class FrozenValues {
      * @param values the map to snapshot, or {@code null}
      * @param transform an operator applied before inspecting each nested value
      * @return an unmodifiable deep snapshot of {@code values}, or {@code null} when {@code values} is {@code null}
+     * @throws NullPointerException when {@code transform} is {@code null}
      * @throws IllegalArgumentException when a nested container or {@code transform} cycles
      */
     public static @Nullable Map<String, @Nullable Object> freezeMap(@Nullable Map<String, ?> values, UnaryOperator<@Nullable Object> transform) {
+        Objects.requireNonNull(transform, "transform");
         if (values == null) {
             return null;
         }

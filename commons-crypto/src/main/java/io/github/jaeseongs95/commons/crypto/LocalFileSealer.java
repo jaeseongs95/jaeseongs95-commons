@@ -81,10 +81,13 @@ public final class LocalFileSealer implements SecretSealer {
      * @param storages creates the key file owner-only and reads it: the port of the storage of secrets, which refuses a key file that is not a regular file or is empty
      * @param aadPrefix the first part of the additional data of every value; there is no default. Changing it makes every value sealed before unreadable
      * @throws NullPointerException when any argument is {@code null}
-     * @throws IllegalArgumentException when {@code aadPrefix} contains a NUL character
+     * @throws IllegalArgumentException when {@code keyFile} has no parent directory or {@code aadPrefix} contains a NUL character
      */
     public LocalFileSealer(Path keyFile, SecureRandom random, PrivateStorage storages, String aadPrefix) {
         this.keyFile = Objects.requireNonNull(keyFile, "keyFile");
+        if (keyFile.toAbsolutePath().getParent() == null) {
+            throw new IllegalArgumentException("keyFile must have a parent directory: " + keyFile);
+        }
         this.random = Objects.requireNonNull(random, "random");
         this.storages = Objects.requireNonNull(storages, "storages");
         this.aadPrefix = Objects.requireNonNull(aadPrefix, "aadPrefix");
@@ -203,16 +206,20 @@ public final class LocalFileSealer implements SecretSealer {
             storages.createFolder(folder);
             storages.requireSafeFolder(folder);
             Path temporary = storages.createDraft(keyFile);
+            boolean handedToAtomic = false;
             try {
                 writeFreshKey(temporary);
+                handedToAtomic = true;
                 if (!AtomicFiles.createNew(temporary, keyFile)) {
                     // Another process created it between our read and now; the key below is read from the winner's file.
                     LOG.debug("The key file was created by another process first; its key is used.");
                 }
             } finally {
-                discard(temporary);
+                if (!handedToAtomic) {
+                    discard(temporary);
+                }
             }
-        } catch (IOException cause) {
+        } catch (IOException | SecretStorageException cause) {
             throw new SecretSealException(SecretSealFailure.SECRET_KEY_UNAVAILABLE, cause);
         }
         byte[] created = readKey();
@@ -243,7 +250,6 @@ public final class LocalFileSealer implements SecretSealer {
 
     private byte @Nullable [] readKey() {
         try {
-            // The key file is read only through the port of the storage of secrets (a file that is not a regular file is a SecretStorageException, not caught here).
             SecretValue key = storages.readSecret(keyFile);
             try {
                 if (key.length() != KEY_BYTES) {
@@ -258,13 +264,8 @@ public final class LocalFileSealer implements SecretSealer {
                 throw new SecretSealException(SecretSealFailure.SECRET_KEY_UNAVAILABLE, missing);
             }
             return null;
-        } catch (IOException cause) {
+        } catch (IOException | SecretStorageException cause) {
             throw new SecretSealException(SecretSealFailure.SECRET_KEY_UNAVAILABLE, cause);
-        } catch (SecretStorageException refusal) {
-            if (refusal.failure() != SecretStorageFailure.PRIVATE_STORAGE_EMPTY) {
-                throw refusal; // a path that is not a regular file is the port's refusal, named by its own code
-            }
-            throw new SecretSealException(SecretSealFailure.SECRET_KEY_UNAVAILABLE, refusal);
         }
     }
 }

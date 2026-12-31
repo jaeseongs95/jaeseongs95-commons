@@ -21,8 +21,6 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.stream.Collectors;
 
-import lombok.Getter;
-import lombok.With;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -63,7 +61,7 @@ public final class ToolProcess {
      * @param maxOutputBytes non-negative upper bound on captured output bytes
      * @param inheritEnvironment whether the child inherits this process's environment before overrides are applied
      */
-    public record Request(List<String> command, @Nullable Path directory, @With Map<String, @Nullable String> environment, @With byte @Nullable [] input, Stderr stderr, Duration timeout, long maxOutputBytes,
+    public record Request(List<String> command, @Nullable Path directory, Map<String, @Nullable String> environment, byte @Nullable [] input, Stderr stderr, Duration timeout, long maxOutputBytes,
             boolean inheritEnvironment) {
         /** No output limit. */
         public static final long UNLIMITED = Long.MAX_VALUE;
@@ -136,11 +134,32 @@ public final class ToolProcess {
         /**
          * Returns a copy of this request running in {@code newDirectory}.
          *
-         * @param newDirectory the working directory
+         * @param newDirectory the working directory, or {@code null} to clear it
          * @return a new request with the updated directory
          */
-        public Request inDirectory(Path newDirectory) {
+        public Request inDirectory(@Nullable Path newDirectory) {
             return new Request(command, newDirectory, environment, input, stderr, timeout, maxOutputBytes, inheritEnvironment);
+        }
+
+        /**
+         * Returns a copy of this request with {@code newEnvironment} overrides.
+         *
+         * @param newEnvironment environment overrides; keys must not be {@code null}, a {@code null} value removes an inherited variable
+         * @return a new request with the updated environment overrides
+         * @throws NullPointerException when {@code newEnvironment} or any key is {@code null}
+         */
+        public Request withEnvironment(Map<String, @Nullable String> newEnvironment) {
+            return new Request(command, directory, newEnvironment, input, stderr, timeout, maxOutputBytes, inheritEnvironment);
+        }
+
+        /**
+         * Returns a copy of this request with standard input set to a copy of {@code newInput}.
+         *
+         * @param newInput the standard input bytes, or {@code null} for no input
+         * @return a new request with the updated standard input
+         */
+        public Request withInput(byte @Nullable [] newInput) {
+            return new Request(command, directory, environment, newInput, stderr, timeout, maxOutputBytes, inheritEnvironment);
         }
 
         /**
@@ -163,7 +182,7 @@ public final class ToolProcess {
         }
 
         @Override
-        public boolean equals(Object other) {
+        public boolean equals(@Nullable Object other) {
             if (this == other) return true;
             if (!(other instanceof Request(var otherCommand, var otherDirectory, var otherEnvironment, var otherInput, var otherStderr,
                     var otherTimeout, var otherMaxOutputBytes, var otherInheritEnvironment))) return false;
@@ -222,7 +241,7 @@ public final class ToolProcess {
         }
 
         @Override
-        public boolean equals(Object other) {
+        public boolean equals(@Nullable Object other) {
             return this == other || other instanceof Finished(int otherExitCode, byte[] otherOutput) && exitCode == otherExitCode && Arrays.equals(output, otherOutput);
         }
 
@@ -250,12 +269,20 @@ public final class ToolProcess {
         @Serial
         private static final long serialVersionUID = 1L;
         /** Whether the failure occurred after the child process had launched. */
-        @Getter
         private final boolean started;
 
         private RunFailure(boolean started, IOException cause) {
             super(started ? "Tool I/O failed after launch" : "Tool could not start", cause);
             this.started = started;
+        }
+
+        /**
+         * Returns whether the failure occurred after the child process had launched.
+         *
+         * @return {@code true} if the child process had already started
+         */
+        public boolean started() {
+            return started;
         }
     }
 
@@ -366,7 +393,8 @@ public final class ToolProcess {
      *     the owner of new files); there is no default
      * @param killGrace maximum time to wait when terminating the process tree on timeout, overflow, interruption, or error; must not be negative
      * @return the outcome of the run ({@link Finished}, {@link TimedOut}, or {@link Overflowed})
-     * @throws IOException when the tool cannot be started (not on the path, not executable, no such directory) or its output cannot be read
+     * @throws RunFailure when preparing scratch files, launching the tool, or reading its output fails (with {@link RunFailure#started()} distinguishing pre-launch and post-launch failures)
+     * @throws IOException when an I/O error occurs
      * @throws InterruptedException when the calling thread is interrupted; the tool and what it started are killed first
      * @throws NullPointerException when any argument is null
      * @throws IllegalArgumentException when {@code scratchPrefix} is invalid or {@code killGrace} is negative
@@ -374,7 +402,14 @@ public final class ToolProcess {
     public static Outcome run(Request request, Path home, String scratchPrefix, Duration killGrace) throws IOException, InterruptedException {
         Objects.requireNonNull(request, "request");
         requireKillGrace(killGrace);
-        ProcessScratch scratch = ProcessScratch.open(Objects.requireNonNull(home, "home"), Objects.requireNonNull(scratchPrefix, "scratchPrefix"));
+        Objects.requireNonNull(home, "home");
+        Objects.requireNonNull(scratchPrefix, "scratchPrefix");
+        ProcessScratch scratch;
+        try {
+            scratch = ProcessScratch.open(home, scratchPrefix);
+        } catch (IOException failure) {
+            throw new RunFailure(false, failure);
+        }
         return runInternal(request, scratch, new ProcessBuilder(request.command()), killGrace);
     }
 
@@ -391,7 +426,7 @@ public final class ToolProcess {
             output = scratch.file(".out");
         } catch (IOException failure) {
             deleteQuietly(scratch.directory());
-            throw failure;
+            throw new RunFailure(false, failure);
         }
         Path input = null;
         Process process = null;

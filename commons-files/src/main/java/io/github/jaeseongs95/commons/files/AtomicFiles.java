@@ -90,13 +90,17 @@ public final class AtomicFiles {
      *
      * @param file the properties file to create or replace
      * @param properties the properties to write
-     * @param comment the comment line at the head of the file
-     * @throws IOException when {@code file} is a folder root, or the file cannot be written or moved
+     * @param comment the comment line at the head of the file, or {@code null} for no comment
+     * @throws NullPointerException when {@code file} or {@code properties} is {@code null}
+     * @throws IllegalArgumentException when {@code file} is a folder root with no file name
+     * @throws IOException when the file cannot be written or moved
      */
-    public static void replaceWithProperties(Path file, Properties properties, String comment) throws IOException {
+    public static void replaceWithProperties(Path file, Properties properties, @Nullable String comment) throws IOException {
+        Objects.requireNonNull(file, "file");
+        Objects.requireNonNull(properties, "properties");
         Path name = file.getFileName();
         if (name == null) {
-            throw new IOException("A folder root is not a file to write: " + file);
+            throw new IllegalArgumentException("A folder root is not a file to write: " + file);
         }
         Path draft = createDraft(file);
         IOException failure = null;

@@ -11,15 +11,23 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.FileTime;
+import java.nio.file.attribute.PosixFilePermissions;
+import java.nio.file.attribute.UserPrincipal;
+import java.time.Instant;
 import java.util.Optional;
+import java.util.stream.Stream;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 import io.github.jaeseongs95.commons.test.ForeignAccess;
 import io.github.jaeseongs95.commons.test.LinkFixtures;
 
 /** The check of a folder or a file that holds a secret: private files are read back each time ({@link OwnerOnly#requireFile}, {@link OwnerOnly#requireFolder}). */
+@VeridgerKind("UNIT")
 class OwnerOnlyCheckTest {
     private static final String PREFIX = ".owner-probe-test-";
 
@@ -62,6 +70,64 @@ class OwnerOnlyCheckTest {
         OwnerOnly.RefusedException refused = assertThrows(OwnerOnly.RefusedException.class, () -> OwnerOnly.requireFolder(link, PREFIX));
 
         assertEquals(OwnerOnly.Problem.LINK, refused.problem());
+        assertFalse(refused.getMessage().contains("PRIVATE_FILE_REFUSED"));
+        assertTrue(refused.getMessage().contains("LINK"));
+    }
+
+    @Test
+    @VeridgerCase("CF-TC-UNIT-0033")
+    void prefixValidationRejectsShortAndUnsafePrefixes() {
+        Path file = temporary.resolve("file");
+        for (String bad : new String[] {"", "a", "ab", "a/b", "a\\b", "a..b", "a\0b"}) {
+            assertThrows(IllegalArgumentException.class, () -> OwnerOnly.requireFolder(temporary, bad), bad);
+            assertThrows(IllegalArgumentException.class, () -> OwnerOnly.requireFile(file, bad), bad);
+            assertThrows(IllegalArgumentException.class, () -> OwnerOnly.ownerOfNewFiles(file, bad), bad);
+        }
+        assertThrows(NullPointerException.class, () -> OwnerOnly.requireFolder(temporary, (String) nullValue()));
+        assertThrows(NullPointerException.class, () -> OwnerOnly.requireFile(file, (String) nullValue()));
+        assertThrows(NullPointerException.class, () -> OwnerOnly.ownerOfNewFiles(file, nullValue()));
+        assertThrows(NullPointerException.class, () -> OwnerOnly.ownerOfNewFiles(nullValue(), PREFIX));
+    }
+
+    @Test
+    @VeridgerCase("CF-TC-UNIT-0033")
+    void userPrincipalOverloadsCheckWithoutCreatingProbeFiles() throws IOException {
+        UserPrincipal owner = OwnerOnly.ownerOfNewFiles(temporary.resolve("any"), PREFIX);
+        Path folder = Files.createDirectory(temporary.resolve("owned"));
+        Path file = Files.writeString(folder.resolve("secret"), "value");
+        OwnerOnly.requireFolder(folder, owner);
+        OwnerOnly.requireFile(file, owner);
+        try (Stream<Path> left = Files.list(folder)) {
+            assertEquals(1, left.count(), "no probe file should be created");
+        }
+        UserPrincipal stranger = () -> "definitely-another-owner";
+        assertEquals(OwnerOnly.Problem.NOT_OWNER, assertThrows(OwnerOnly.RefusedException.class, () -> OwnerOnly.requireFolder(folder, stranger)).problem());
+        assertEquals(OwnerOnly.Problem.NOT_OWNER, assertThrows(OwnerOnly.RefusedException.class, () -> OwnerOnly.requireFile(file, stranger)).problem());
+    }
+
+    @Test
+    @VeridgerCase("CF-TC-UNIT-0033")
+    void readOnlyOwnedFolderAndModifiedTimeAreHandledSymmetrically() throws IOException {
+        boolean posix = Files.getFileStore(temporary).supportsFileAttributeView("posix");
+        Path folder = Files.createDirectory(temporary.resolve("mtime-dir"));
+        OwnerOnly.requireFolder(folder, PREFIX);
+        FileTime earlier = FileTime.from(Instant.now().minusSeconds(60));
+        Files.setLastModifiedTime(folder, earlier);
+        OwnerOnly.requireFolder(folder, PREFIX);
+        assertEquals(earlier.toInstant().getEpochSecond(), Files.getLastModifiedTime(folder).toInstant().getEpochSecond());
+
+        if (posix) {
+            Files.setPosixFilePermissions(folder, PosixFilePermissions.fromString("r-x------"));
+            try {
+                OwnerOnly.requireFolder(folder, PREFIX);
+            } finally {
+                Files.setPosixFilePermissions(folder, PosixFilePermissions.fromString("rwx------"));
+            }
+        }
+    }
+
+    private static <T> T nullValue() {
+        return new java.util.concurrent.atomic.AtomicReference<T>().get();
     }
 
     @Test

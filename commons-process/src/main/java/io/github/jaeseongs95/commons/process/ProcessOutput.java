@@ -88,7 +88,7 @@ public final class ProcessOutput {
             return tail.clone();
         }
 
-        @Override public boolean equals(Object other) {
+        @Override public boolean equals(@Nullable Object other) {
             return other instanceof Kept(var thatHead, var thatTail, var thatTotal, var thatLogTruncated) && Arrays.equals(head, thatHead) && Arrays.equals(tail, thatTail)
                     && total == thatTotal && logTruncated == thatLogTruncated;
         }

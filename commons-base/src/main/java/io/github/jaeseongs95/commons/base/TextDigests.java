@@ -1,17 +1,15 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright (C) 2026 Jaeseong Song
 
-package io.github.jaeseongs95.commons.crypto;
+package io.github.jaeseongs95.commons.base;
 
 import java.util.Arrays;
-
-import io.github.jaeseongs95.commons.base.Digests;
+import java.util.Objects;
 
 /**
- * The digest of a text file that is kept in a repository: the SHA-256 of its bytes with every CRLF line end read as LF, so the digest is the one of the text and not of the
- * line ends that a checkout, an archive or an editor happened to write. A digest recorded from one checkout (a migration script's, a cited span's) is then found again
- * from any other. Only the CR of a CR LF pair is dropped: a lone CR is a character of the text and stays, so a stray one still changes the digest. It is for text (UTF-8), where the
- * bytes 0x0D 0x0A never occur inside another character; a binary file is digested with {@link Digests} as it is.
+ * The digest of UTF-8 text whose CRLF line ends should not change its checksum: the SHA-256 of its bytes with every CRLF line end read as LF, so the digest
+ * reflects the text rather than the line endings written by a checkout, archive or editor. Only the CR of a CR LF pair is dropped; a lone CR is kept as part
+ * of the text. For binary inputs, use {@link Digests} directly.
  */
 public final class TextDigests {
     private static final byte CR = '\r';
@@ -25,8 +23,10 @@ public final class TextDigests {
      *
      * @param bytes the UTF-8 text bytes to normalize
      * @return a new byte array with CRLF line endings normalized to LF
+     * @throws NullPointerException when {@code bytes} is {@code null}
      */
     public static byte[] withLfLineEnds(byte[] bytes) {
+        Objects.requireNonNull(bytes, "bytes");
         byte[] out = new byte[bytes.length];
         int length = 0;
         for (int index = 0; index < bytes.length; index++) {
@@ -43,18 +43,10 @@ public final class TextDigests {
      *
      * @param textBytes the UTF-8 text bytes
      * @return the lower-case hexadecimal SHA-256 digest
+     * @throws NullPointerException when {@code textBytes} is {@code null}
      */
     public static String sha256Hex(byte[] textBytes) {
+        Objects.requireNonNull(textBytes, "textBytes");
         return Digests.sha256Hex(withLfLineEnds(textBytes));
-    }
-
-    /**
-     * Computes the citation digest ({@code sha256:} followed by {@link #sha256Hex}) for a quoted text file.
-     *
-     * @param textBytes the UTF-8 text bytes
-     * @return the {@code sha256:}-prefixed LF-normalized digest
-     */
-    public static String citationDigest(byte[] textBytes) {
-        return "sha256:" + sha256Hex(textBytes);
     }
 }

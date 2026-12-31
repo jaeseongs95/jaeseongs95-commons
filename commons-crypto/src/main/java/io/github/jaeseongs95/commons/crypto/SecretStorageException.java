@@ -7,7 +7,6 @@ import java.io.Serial;
 import java.nio.file.Path;
 import java.util.Objects;
 
-import lombok.Getter;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -18,11 +17,9 @@ public final class SecretStorageException extends RuntimeException {
     @Serial
     private static final long serialVersionUID = 1L;
 
-    /** Why it was refused. */
-    @Getter
+    /** Why the storage path was refused. */
     private final SecretStorageFailure failure;
-    /** The folder or file that was refused, as text. */
-    @Getter
+    /** The refused folder or file path as text. */
     private final String path;
 
     /**
@@ -30,6 +27,7 @@ public final class SecretStorageException extends RuntimeException {
      *
      * @param failure the structured reason for refusal
      * @param path the refused folder or file path
+     * @throws NullPointerException when {@code failure} or {@code path} is {@code null}
      */
     public SecretStorageException(SecretStorageFailure failure, Path path) {
         this(failure, path, null);
@@ -41,10 +39,29 @@ public final class SecretStorageException extends RuntimeException {
      * @param failure the structured reason for refusal
      * @param path the refused folder or file path
      * @param cause the underlying cause, or {@code null}
+     * @throws NullPointerException when {@code failure} or {@code path} is {@code null}
      */
     public SecretStorageException(SecretStorageFailure failure, Path path, @Nullable Throwable cause) {
         super(Objects.requireNonNull(failure, "failure").name(), cause);
         this.failure = failure;
-        this.path = path.toString();
+        this.path = Objects.requireNonNull(path, "path").toString();
+    }
+
+    /**
+     * Returns why the storage path was refused.
+     *
+     * @return the structured {@link SecretStorageFailure}
+     */
+    public SecretStorageFailure failure() {
+        return failure;
+    }
+
+    /**
+     * Returns the refused folder or file path as text.
+     *
+     * @return the refused path text
+     */
+    public String path() {
+        return path;
     }
 }

@@ -12,7 +12,6 @@ import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.atomic.AtomicBoolean;
 
-import lombok.Getter;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -33,14 +32,8 @@ import org.jspecify.annotations.Nullable;
  */
 public final class ProcessWatch implements AutoCloseable {
     private static final System.Logger LOG = System.getLogger(ProcessWatch.class.getName());
-    /** The platform reports a start time to a precision of up to a second, so a process that started at the same moment as the report is not refused for it. */
+    /** The default start-time comparison tolerance: platforms report start times to a precision of up to a second. */
     private static final Duration START_TOLERANCE = Duration.ofSeconds(2);
-
-    /** Why a watched process is no longer considered live. */
-    public enum EndReason {
-        /** The watched process has terminated. */
-        PROCESS_ENDED
-    }
 
     /** Binding failed with a fixed reason. */
     public static final class BindFailed extends Exception {
@@ -58,7 +51,6 @@ public final class ProcessWatch implements AutoCloseable {
         }
 
         /** Why binding the process failed. */
-        @Getter
         private final Reason reason;
 
         BindFailed(Reason reason) {
@@ -71,21 +63,30 @@ public final class ProcessWatch implements AutoCloseable {
             super(Reason.WATCH_DENIED.name(), refusal);
             this.reason = Reason.WATCH_DENIED;
         }
+
+        /**
+         * Returns why binding the process failed.
+         *
+         * @return the structured {@link Reason}
+         */
+        public Reason reason() {
+            return reason;
+        }
     }
 
-    /** The token a caller stores as this birth's start: the process's start time, ISO-8601 in UTC. A stored token is compared with {@link #sameBirth}, not with {@code equals}. */
-    @Getter
     private final String startToken;
     private final Instant startedAt;
+    private final Duration startTolerance;
     private final ProcessHandle handle;
     private final CompletableFuture<ProcessHandle> exit;
     private final CompletableFuture<Void> callback;
     private final AtomicBoolean closed;
 
-    private ProcessWatch(Instant startedAt, ProcessHandle handle, CompletableFuture<ProcessHandle> exit,
+    private ProcessWatch(Instant startedAt, Duration startTolerance, ProcessHandle handle, CompletableFuture<ProcessHandle> exit,
             CompletableFuture<Void> callback, AtomicBoolean closed) {
         this.startedAt = startedAt;
         this.startToken = startedAt.toString();
+        this.startTolerance = startTolerance;
         this.handle = handle;
         this.exit = exit;
         this.callback = callback;
@@ -93,18 +94,52 @@ public final class ProcessWatch implements AutoCloseable {
     }
 
     /**
-     * Binds the process with this PID, which must have been born by {@code aliveAtMs}: a later birth took the PID after
-     * the original process ended. {@code onExit} only wakes the caller; the caller reads {@link #endReason()}.
+     * Returns the token storing this birth's start time (ISO-8601 in UTC). Compare stored tokens with {@link #sameBirth(String)}, not {@code equals}.
      *
-     * @param pid the operating system process id to watch
+     * @return the ISO-8601 UTC start timestamp token
+     */
+    public String startToken() {
+        return startToken;
+    }
+
+    /**
+     * Binds the process with this PID using the default start-time tolerance (2 seconds), which must have been born by {@code aliveAtMs}: a later birth took the PID after
+     * the original process ended. {@code onExit} wakes the caller when the process ends unless this watch is closed first; {@link #hasEnded()} reports the current state.
+     *
+     * @param pid the operating system process id to watch (must not be the current process)
      * @param aliveAtMs an epoch millisecond timestamp at which the expected process was known to be alive
      * @param onExit callback invoked when the process exits unless this watch is closed first
      * @return a watch bound to the process handle
      * @throws BindFailed when the process is gone, cannot be inspected, or started after {@code aliveAtMs} beyond tolerance
-     * @throws NullPointerException when {@code onExit} is null
+     * @throws IllegalArgumentException when {@code pid} is the current process's id
+     * @throws NullPointerException when {@code onExit} is {@code null}
      */
     public static ProcessWatch bind(long pid, long aliveAtMs, Runnable onExit) throws BindFailed {
+        return bind(pid, aliveAtMs, START_TOLERANCE, onExit);
+    }
+
+    /**
+     * Binds the process with this PID using an explicit start-time tolerance, which must have been born by {@code aliveAtMs}: a later birth took the PID after
+     * the original process ended. {@code onExit} wakes the caller when the process ends unless this watch is closed first; {@link #hasEnded()} reports the current state.
+     *
+     * @param pid the operating system process id to watch (must not be the current process)
+     * @param aliveAtMs an epoch millisecond timestamp at which the expected process was known to be alive
+     * @param startTolerance non-negative tolerance applied when comparing start times in {@code bind} and {@link #sameBirth(String)}
+     * @param onExit callback invoked when the process exits unless this watch is closed first
+     * @return a watch bound to the process handle
+     * @throws BindFailed when the process is gone, cannot be inspected, or started after {@code aliveAtMs} beyond {@code startTolerance}
+     * @throws IllegalArgumentException when {@code pid} is the current process's id or {@code startTolerance} is negative
+     * @throws NullPointerException when {@code startTolerance} or {@code onExit} is {@code null}
+     */
+    public static ProcessWatch bind(long pid, long aliveAtMs, Duration startTolerance, Runnable onExit) throws BindFailed {
+        Objects.requireNonNull(startTolerance, "startTolerance");
+        if (startTolerance.isNegative()) {
+            throw new IllegalArgumentException("startTolerance must not be negative: " + startTolerance);
+        }
         Objects.requireNonNull(onExit, "onExit");
+        if (pid == ProcessHandle.current().pid()) {
+            throw new IllegalArgumentException("Cannot watch the current process: " + pid);
+        }
         Optional<ProcessHandle> found;
         try {
             found = ProcessHandle.of(pid);
@@ -117,7 +152,7 @@ public final class ProcessWatch implements AutoCloseable {
             // The JDK gives no start time of a process it may not inspect; a process that left between the lookup and here gives none either.
             throw new BindFailed(handle.isAlive() ? BindFailed.Reason.WATCH_DENIED : BindFailed.Reason.PROCESS_GONE);
         }
-        if (Duration.between(Instant.ofEpochMilli(aliveAtMs), born.get()).compareTo(START_TOLERANCE) > 0) {
+        if (Duration.between(Instant.ofEpochMilli(aliveAtMs), born.get()).compareTo(startTolerance) > 0) {
             throw new BindFailed(BindFailed.Reason.BORN_AFTER_BOUND);
         }
         AtomicBoolean closed = new AtomicBoolean();
@@ -127,13 +162,13 @@ public final class ProcessWatch implements AutoCloseable {
                 onExit.run();
             }
         });
-        return new ProcessWatch(born.get(), handle, exit, callback, closed);
+        return new ProcessWatch(born.get(), startTolerance, handle, exit, callback, closed);
     }
 
     /**
      * Whether a start token stored earlier is the birth this watch bound. The platform reports a start time to a precision of up to a second (on Linux it is a boot time in
      * whole seconds, which the system clock can move, plus the ticks since boot), so the same process read by another JVM, such as this program after a restart, can be a second
-     * apart from what the first read stored; the comparison has the tolerance {@link #bind} has, not the equality of two texts. A process id that a later process took has a start
+     * apart from what the first read stored; the comparison uses the same tolerance passed to {@code bind}, not text equality. A process id that a later process took has a start
      * time later by more than that. A text that is no start time is no birth of this process.
      *
      * @param storedToken an ISO-8601 instant token stored previously, or {@code null}
@@ -150,19 +185,19 @@ public final class ProcessWatch implements AutoCloseable {
             LOG.log(System.Logger.Level.TRACE, "A stored start token that is no time", notAToken);
             return false;
         }
-        return Duration.between(stored, startedAt).abs().compareTo(START_TOLERANCE) <= 0;
+        return Duration.between(stored, startedAt).abs().compareTo(startTolerance) <= 0;
     }
 
     /**
-     * The reason the watched process is gone, or empty while it lives and after the watch was closed.
+     * Returns whether the watched process has terminated; returns {@code false} while it lives and after {@link #close()}.
      *
-     * @return {@link EndReason#PROCESS_ENDED} once the watched process has ended, or empty while live or after {@link #close()}
+     * @return {@code true} once the watched process has ended and this watch has not been closed
      */
-    public Optional<EndReason> endReason() {
+    public boolean hasEnded() {
         if (closed.get()) {
-            return Optional.empty();
+            return false;
         }
-        return exit.isDone() || !handle.isAlive() ? Optional.of(EndReason.PROCESS_ENDED) : Optional.empty();
+        return exit.isDone() || !handle.isAlive();
     }
 
     /** Stops watching the process and suppresses any pending exit callback. */

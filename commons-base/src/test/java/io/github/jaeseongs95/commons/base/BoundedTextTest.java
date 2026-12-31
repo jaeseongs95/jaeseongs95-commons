@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright (C) 2026 Jaeseong Song
 
-package io.github.jaeseongs95.commons.files;
+package io.github.jaeseongs95.commons.base;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -9,8 +9,11 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /** A text that is too long loses its end, and no half of a character is left there. */
+@VeridgerKind("UNIT")
 class BoundedTextTest {
     @ParameterizedTest
     @CsvSource({"abc, 3, abc", "abcd, 3, abc", "ab\uD83D\uDE00, 4, ab\uD83D\uDE00", "ab\uD83D\uDE00c, 4, ab\uD83D\uDE00", "ab\uD83D\uDE00, 3, ab"})
@@ -25,6 +28,7 @@ class BoundedTextTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0033")
     void zeroNegativeOneAndNullBoundariesAreHandledSafely() {
         assertEquals("", BoundedText.fitting("abc", 0));
         assertEquals("", BoundedText.fitting("", 0));

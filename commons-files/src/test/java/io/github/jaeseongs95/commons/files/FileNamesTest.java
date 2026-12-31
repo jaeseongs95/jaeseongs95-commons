@@ -5,6 +5,7 @@ package io.github.jaeseongs95.commons.files;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.net.URI;
@@ -20,14 +21,17 @@ import java.util.Optional;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
+@VeridgerKind("UNIT")
 class FileNamesTest {
     @Test
     void theStrictRuleRefusesWhatSomeFileSystemOfTheThreeRefusesAndNothingElse() {
         for (String name : List.of("a", "A.txt", "file name", "a.b", "a-b_c", ".hidden", "..x", "x..y", "é", "가나", "a#b", "a$", "CONIN", "COM10", "LPT", "console", "aux1")) {
             assertEquals(Optional.of(List.of(name)), FileNames.strictPortableNames(name), name);
         }
-        for (String name : List.of("", ".", "..", "a/b", "a\\b", "a:b", "C:", "a\u0000b", "a\nb", "a\tb", "a\u007fb", "a.", "a ", "a..", "nul", "NUL", "Nul.txt", "aux.", "COM1", "com¹", "LPT9.log", "con ", "CONIN$", "conout$")) {
+        for (String name : List.of("", ".", "..", "a/b", "a\\b", "a:b", "C:", "a<b", "a>b", "a\"b", "a|b", "a?b", "a*b", "a\u0000b", "a\nb", "a\tb", "a\u007fb", "a.", "a ", "a..", "nul", "NUL", "Nul.txt", "aux.", "COM1", "com¹", "LPT9.log", "con ", "CONIN$", "conout$")) {
             // "a/b" is two names, so it is not the one name "a/b"; every other case is no strict path at all
             if ("a/b".equals(name)) {
                 assertEquals(Optional.of(List.of("a", "b")), FileNames.strictPortableNames(name));
@@ -68,6 +72,12 @@ class FileNamesTest {
             assertFalse(FileNames.acceptedByFileSystem(name), name);
         }
         assertFalse(FileNames.acceptedByFileSystem(null));
+    }
+
+    @Test
+    @VeridgerCase("CF-TC-UNIT-0033")
+    void acceptedByFileSystemRejectsNullFileSystem() {
+        assertThrows(NullPointerException.class, () -> FileNames.acceptedByFileSystem(new java.util.concurrent.atomic.AtomicReference<FileSystem>().get(), "plain"));
     }
 
     @Test

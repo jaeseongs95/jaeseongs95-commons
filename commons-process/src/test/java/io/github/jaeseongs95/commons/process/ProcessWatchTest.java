@@ -50,11 +50,11 @@ class ProcessWatchTest {
         CountDownLatch woken = new CountDownLatch(1);
         try (ProcessWatch watch = ProcessWatch.bind(process.pid(), now() + 60_000, woken::countDown)) {
             assertFalse(watch.startToken().isBlank());
-            assertEquals(Optional.empty(), watch.endReason());
+            assertFalse(watch.hasEnded());
             process.destroyForcibly();
             assertTrue(woken.await(WAIT.toSeconds(), TimeUnit.SECONDS));
-            assertEquals(Optional.of(ProcessWatch.EndReason.PROCESS_ENDED), watch.endReason());
-            assertEquals(Optional.of(ProcessWatch.EndReason.PROCESS_ENDED), watch.endReason(), "the end stays the answer");
+            assertTrue(watch.hasEnded());
+            assertTrue(watch.hasEnded(), "the end stays the answer");
         }
     }
 
@@ -136,12 +136,12 @@ class ProcessWatchTest {
         process.destroyForcibly();
         process.waitFor();
         assertFalse(called.get(), "onExit must not run after close()");
-        assertEquals(Optional.empty(), watch.endReason());
+        assertFalse(watch.hasEnded());
     }
 
-    /** Closing a watch after the process has already exited also returns empty per Javadoc contract. */
+    /** Closing a watch after the process has already exited also returns false per Javadoc contract. */
     @Test
-    void closingAWatchAfterProcessExitReturnsEmptyEndReason() throws Exception {
+    void closingAWatchAfterProcessExitReportsNotEnded() throws Exception {
         process = HostProcessFixture.start();
         CountDownLatch woken = new CountDownLatch(1);
         ProcessWatch watch;
@@ -149,8 +149,38 @@ class ProcessWatchTest {
             watch = active;
             process.destroyForcibly();
             assertTrue(woken.await(WAIT.toSeconds(), TimeUnit.SECONDS));
-            assertEquals(Optional.of(ProcessWatch.EndReason.PROCESS_ENDED), active.endReason());
+            assertTrue(active.hasEnded());
         }
-        assertEquals(Optional.empty(), watch.endReason(), "endReason() must be empty after close() even if the process already exited");
+        assertFalse(watch.hasEnded(), "hasEnded() must be false after close() even if the process already exited");
+    }
+
+    @Test
+    @VeridgerCase("CF-TC-UNIT-0033")
+    void rejectsSelfPidAndSupportsCustomStartTolerance() throws Exception {
+        long selfPid = ProcessHandle.current().pid();
+        assertThrows(IllegalArgumentException.class, () -> {
+            try (ProcessWatch watch = ProcessWatch.bind(selfPid, now() + 60_000, () -> { })) {
+                fail("bind must reject current process pid, got " + watch.startToken());
+            }
+        });
+
+        process = HostProcessFixture.start();
+        assertThrows(NullPointerException.class, () -> {
+            try (ProcessWatch watch = ProcessWatch.bind(process.pid(), now() + 60_000, nullValue(), () -> { })) {
+                fail("bind must reject null tolerance, got " + watch.startToken());
+            }
+        });
+        assertThrows(IllegalArgumentException.class, () -> {
+            try (ProcessWatch watch = ProcessWatch.bind(process.pid(), now() + 60_000, Duration.ofMillis(-1), () -> { })) {
+                fail("bind must reject negative tolerance, got " + watch.startToken());
+            }
+        });
+
+        try (ProcessWatch watch = ProcessWatch.bind(process.pid(), now() + 60_000, Duration.ofSeconds(5), () -> { })) {
+            String plus4s = Instant.parse(watch.startToken()).plusSeconds(4).toString();
+            String plus6s = Instant.parse(watch.startToken()).plusSeconds(6).toString();
+            assertTrue(watch.sameBirth(plus4s));
+            assertFalse(watch.sameBirth(plus6s));
+        }
     }
 }

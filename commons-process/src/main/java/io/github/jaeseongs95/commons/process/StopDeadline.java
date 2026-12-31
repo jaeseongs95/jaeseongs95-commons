@@ -18,7 +18,7 @@ import org.jspecify.annotations.Nullable;
  *
  * <p>It is a plain object that the components of the stop are given: what starts the programs need not know of it. The time is the monotonic one of the machine ({@link System#nanoTime()}), not a date.
  */
-public class StopDeadline {
+public final class StopDeadline {
     private final Duration total;
     /** The moment ({@link System#nanoTime()}) the stop must be over; null while no stop has begun. */
     private final AtomicReference<@Nullable Long> moment = new AtomicReference<>();

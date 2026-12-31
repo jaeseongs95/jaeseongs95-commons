@@ -114,13 +114,19 @@ public final class SegmentFiles {
         requireRegularFile(file);
         FileStore store = Files.getFileStore(file);
         if (store.supportsFileAttributeView(PosixFileAttributeView.class)) {
-            Files.getFileAttributeView(file, PosixFileAttributeView.class, LinkOption.NOFOLLOW_LINKS)
-                    .setPermissions(PosixFilePermissions.fromString("r--------"));
+            PosixFileAttributeView view = Files.getFileAttributeView(file, PosixFileAttributeView.class, LinkOption.NOFOLLOW_LINKS);
+            if (view == null) {
+                throw new IOException("POSIX file attribute view is unavailable: " + file);
+            }
+            view.setPermissions(PosixFilePermissions.fromString("r--------"));
             return;
         }
         if (store.supportsFileAttributeView(DosFileAttributeView.class)) {
-            Files.getFileAttributeView(file, DosFileAttributeView.class, LinkOption.NOFOLLOW_LINKS)
-                    .setReadOnly(true);
+            DosFileAttributeView view = Files.getFileAttributeView(file, DosFileAttributeView.class, LinkOption.NOFOLLOW_LINKS);
+            if (view == null) {
+                throw new IOException("DOS file attribute view is unavailable: " + file);
+            }
+            view.setReadOnly(true);
             return;
         }
         throw new IOException("File store supports neither POSIX nor DOS read-only attributes: " + file);
@@ -137,13 +143,19 @@ public final class SegmentFiles {
         requireRegularFile(file);
         FileStore store = Files.getFileStore(file);
         if (store.supportsFileAttributeView(PosixFileAttributeView.class)) {
-            Files.getFileAttributeView(file, PosixFileAttributeView.class, LinkOption.NOFOLLOW_LINKS)
-                    .setPermissions(PosixFilePermissions.fromString("rw-------"));
+            PosixFileAttributeView view = Files.getFileAttributeView(file, PosixFileAttributeView.class, LinkOption.NOFOLLOW_LINKS);
+            if (view == null) {
+                throw new IOException("POSIX file attribute view is unavailable: " + file);
+            }
+            view.setPermissions(PosixFilePermissions.fromString("rw-------"));
             return;
         }
         if (store.supportsFileAttributeView(DosFileAttributeView.class)) {
-            Files.getFileAttributeView(file, DosFileAttributeView.class, LinkOption.NOFOLLOW_LINKS)
-                    .setReadOnly(false);
+            DosFileAttributeView view = Files.getFileAttributeView(file, DosFileAttributeView.class, LinkOption.NOFOLLOW_LINKS);
+            if (view == null) {
+                throw new IOException("DOS file attribute view is unavailable: " + file);
+            }
+            view.setReadOnly(false);
             return;
         }
         throw new IOException("File store supports neither POSIX nor DOS read-only attributes: " + file);

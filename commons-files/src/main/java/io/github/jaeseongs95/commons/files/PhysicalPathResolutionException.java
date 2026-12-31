@@ -7,7 +7,7 @@ import java.io.Serial;
 
 /**
  * Thrown when a path's physical location cannot be reliably resolved to compare two paths.
- * A caller that judges whether two writes may overlap treats this as fail-closed and refuses.
+ * Callers comparing paths for potential overlap should treat this as fail-closed.
  */
 public final class PhysicalPathResolutionException extends RuntimeException {
     @Serial
