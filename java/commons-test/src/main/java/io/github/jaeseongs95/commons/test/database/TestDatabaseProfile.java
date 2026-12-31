@@ -38,7 +38,7 @@ public interface TestDatabaseProfile {
     /**
      * The schema of the product's tables, in lower case (letters, digits, underscores). A test may make more schemas named by this, {@code _} and a name.
      *
-     * @return lower-case business schema name
+     * @return lower-case managed schema name
      */
     String schema();
 

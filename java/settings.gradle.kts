@@ -13,6 +13,7 @@ pluginManagement {
 plugins {
     // A machine without JDK 25 gets one downloaded for the toolchain; a machine that has one never downloads.
     id("org.gradle.toolchains.foojay-resolver-convention") version "1.0.0"
+    id("io.github.jaeseongs95.commons.veridger-settings")
 }
 
 rootProject.name = "jaeseongs95-commons"

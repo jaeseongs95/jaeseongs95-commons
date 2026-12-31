@@ -14,7 +14,7 @@ import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
- * The connection of the tests of the business schema has no default: a setting that is not given is an error that names it, so that a run without a database neither guesses one nor
+ * The connection of the tests of the managed schema has no default: a setting that is not given is an error that names it, so that a run without a database neither guesses one nor
  * skips a test. This class needs no database.
  */
 @VeridgerKind("UNIT")

@@ -30,6 +30,7 @@ import io.github.jaeseongs95.commons.database.DatabaseProduct;
 import io.github.jaeseongs95.commons.database.syntax.ColumnTypeOverrides;
 import io.github.jaeseongs95.commons.database.transaction.DatabaseTransactionConfiguration;
 import io.github.jaeseongs95.commons.server.BodyGuardFilter;
+import io.github.jaeseongs95.commons.server.Ed25519Verifiers;
 import io.github.jaeseongs95.commons.server.SecurityHeaders;
 import io.github.jaeseongs95.commons.spring.RequestLocale;
 import io.github.jaeseongs95.commons.spring.message.CatalogMessageSource;
@@ -55,8 +56,13 @@ public class Application {
     @GetMapping("/tx-check")
     public String txCheck() {
         Integer one = databaseJdbcClient.sql("SELECT 1").query(Integer.class).single();
-        String varchar = columnTypeOverrides.applyTo(DatabaseProduct.ORACLE).columnTypes().varcharType(20);
-        return one + "|" + varchar;
+        var oracleTypes = columnTypeOverrides.applyTo(DatabaseProduct.ORACLE).columnTypes();
+        String varchar = oracleTypes.varcharType(20);
+        String decimal = oracleTypes.decimalType(10, 2);
+        String date = oracleTypes.dateType();
+        String varbinary = oracleTypes.varbinaryType(16);
+        boolean invalidRejected = !Ed25519Verifiers.verifies("not-a-key", new byte[] {1}, "not-a-sig");
+        return one + "|" + varchar + "|" + decimal + "|" + date + "|" + varbinary + "|" + invalidRejected;
     }
 
     @GetMapping("/greeting")

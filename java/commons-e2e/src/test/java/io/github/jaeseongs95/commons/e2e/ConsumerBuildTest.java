@@ -115,7 +115,7 @@ class ConsumerBuildTest {
         List<String> springOutput = lines(build("spring-server", "run"));
         assertThat(springOutput).contains(
                 "e2e.txCheck.status=200",
-                "e2e.txCheck.body=1|VARCHAR2(20 BYTE)");
+                "e2e.txCheck.body=1|VARCHAR2(20 BYTE)|NUMERIC(10, 2)|DATE|RAW(16)|true");
 
         BuildResult pluginResult = build("gradle-plugin", "check");
         assertThat(outcome(pluginResult, ":verifyDatabaseTestsPlugin")).isEqualTo(TaskOutcome.SUCCESS);

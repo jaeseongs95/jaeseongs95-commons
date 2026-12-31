@@ -18,6 +18,14 @@ gradlePlugin {
             id = "io.github.jaeseongs95.commons.library"
             implementationClass = "io.github.jaeseongs95.commons.build.CommonsLibraryPlugin"
         }
+        register("veridgerTestRepository") {
+            id = "io.github.jaeseongs95.commons.veridger-test-repository"
+            implementationClass = "io.github.jaeseongs95.commons.build.VeridgerTestRepositoryPlugin"
+        }
+        register("veridgerSettings") {
+            id = "io.github.jaeseongs95.commons.veridger-settings"
+            implementationClass = "io.github.jaeseongs95.commons.build.VeridgerSettingsPlugin"
+        }
     }
 }
 

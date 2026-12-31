@@ -38,7 +38,7 @@ import org.gradle.api.tasks.testing.Test;
  * <li>{@code <prefix>.pitest.classes} (comma separated globs, {@code <prefix>} is {@code commons.propertyPrefix}) names what a run mutates and tests when the command line does not, and
  * {@code <prefix>.pitest.excludedTags} the tags that no mutant run takes (measurements, tests of a built distribution, paid calls). Without the former the PIT plugin takes the
  * project's group.</li>
- * <li>The version catalog {@code libs} of the build states the versions {@code pit} and {@code pitJunit5}.</li>
+ * <li>The configured version catalog (by default {@code libs}) of the build states the versions {@code pit} and {@code pitJunit5}.</li>
  * </ul>
  * The reports are build/reports/pitest (mutations.xml and HTML, no time stamp folder).
  */

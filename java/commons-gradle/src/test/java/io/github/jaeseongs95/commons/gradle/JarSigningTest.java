@@ -463,6 +463,23 @@ class JarSigningTest {
         GradleException tsaFailure = assertThrows(GradleException.class, badTsaTask::sign);
         assertFalse(tsaFailure.getMessage().contains("s3cr3t-tsa"), tsaFailure.getMessage());
 
+        // Malformed TSA URLs that pass requireSafeOptionValue but fail URI.create must not leak raw URL in message or cause chain.
+        for (String malformedTsa : new String[] {
+                "https://tsa.example.com/s3cr3t-token-%ZZ",
+                "https://tsa.example.com/[s3cr3t-bad]"}) {
+            SignJarTask malformedTask = signTask("signMalformedTsa_" + Math.abs(malformedTsa.hashCode()), folder.resolve("test.p12").toString());
+            malformedTask.getTimestampAuthority().set(malformedTsa);
+            GradleException malformedFailure = assertThrows(GradleException.class, malformedTask::sign);
+            org.junit.jupiter.api.Assertions.assertNull(malformedFailure.getCause(), "URI.create cause must be dropped to avoid echoing raw URL");
+            for (Throwable t = malformedFailure; t != null; t = t.getCause()) {
+                String msg = t.getMessage();
+                if (msg != null) {
+                    assertFalse(msg.contains("s3cr3t-token"), msg);
+                    assertFalse(msg.contains("s3cr3t-bad"), msg);
+                }
+            }
+        }
+
         List<String> verifyCommand = new ArrayList<>();
         Map<String, Object> verifyEnv = new LinkedHashMap<>();
         verifyEnv.put("JAVA_TOOL_OPTIONS", "-Duser.language=lt");
