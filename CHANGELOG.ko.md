@@ -6,6 +6,21 @@
 
 ## [Unreleased]
 
+## [0.5.1] - 2026-12-31
+
+### 고침
+
+- `commons-files`: `PortableGlob.below(String)`의 그룹 카르테시안 곱 전개를 선형 시간·공간 전방향 DAG NFA 검증과 단일 패스 빈 대안 스캐너로 교체해, 지수 메모리 증가 없이 점 전용 문자 클래스 세그먼트와 빈 그룹 대안을 일관되게 거부합니다.
+- `commons-files`: `PortableGlob`의 부분 대소문자 별칭 목록을 전체 유니코드 단순 대소문자 폴딩 관계를 담는 지연 Union-Find 동치류 테이블로 교체해, 모든 동치류에서 문자 클래스 범위 단조성을 보장합니다.
+- `commons-files`: `AtomicFiles.replaceWithProperties`에서 `RuntimeException` 또는 `Error` 발생 시에도 임시 초안 삭제 실패를 suppressed 예외로 보존하고, `OwnerOnlyCheckTest`가 교차 드라이브 실행 시 생성한 임시 `build` 디렉터리를 정리하도록 수정했습니다.
+- `commons-process`: `EnvironmentNames.ignoresCase`에서 `null` 키를 일관되게 제외합니다.
+- `commons-base`: `FrozenValues`의 중복 null 검사를 정리했습니다.
+- `commons-database`: `ClosedSqlParser`의 비인용 금지 식별자를 PostgreSQL 18·Oracle 23ai·MySQL 8.4·MariaDB 11.8·SQL Server 2022·H2 2.4.240 공식 엄격 예약어 합집합으로 확장하면서 실무 비예약어 컬럼·테이블명은 유지했고, `first`/`last` 암묵적 테이블 별칭을 `AS`와 대칭화했으며, `ConfiguredColumnTypes`에서 `delegate` null 검사를 오버라이드 검증보다 먼저 수행하고 매개변수 템플릿 파싱 결과를 캐시합니다.
+- `commons-migration`: `SchemaMetadata` 식별자 정규화 메서드를 단일화하고 식별자 검증을 유지하면서 정적 분석 taint 흐름을 정비했습니다.
+- `commons-server`: Jakarta Servlet 6.1 규칙에 따라 `BodyGuardFilter.BufferedBodyRequest.setCharacterEncoding`이 `getReader()` 호출 후 no-op이 되도록 보완하고, 모든 JAR 서명 테스트 메서드에 메서드별 `@TempDir` 격리를 적용했습니다.
+- `commons-spring`: `GuardedWriteAdmissionTest`에 기본 `"transactionManager"` 폴백 및 `@Primary` 선택 행동 검증 테스트를 보강하고, 테스트 보조 클래스의 중복 스테레오타입 어노테이션 제거 및 음수 YAML 길이 바인딩의 루트 `IllegalArgumentException` 단언을 추가했습니다.
+- `build-logic` / CI / E2E: `VeridgerSettingsPlugin`·`VeridgerTestRepositoryPlugin`을 교차 프로젝트 extra 속성에서 Gradle 9 Isolated Projects 호환 `BuildService`로 전환하고 `FAIL_ON_PROJECT_REPOS`·`PREFER_SETTINGS`·`PREFER_PROJECT` 모드를 모두 준수하도록 수정했습니다. 이름 검사 전 `null` 저장소 URL을 먼저 검사하고, 루트 `check`에 연결된 `build-logic` 단위·TestKit 테스트를 신설했으며, `commons-e2e`에 `GuardedWriteProperties`/`GuardedWriteAdmission` 검증 시나리오를 추가했습니다. 또한 `.github/workflows/publish-java.yml` 태그 조건을 `v0`–`v9` 접두사로 정밀화하고 `.gitignore` 중복 줄을 제거했습니다.
+
 ## [0.5.0] - 2026-12-31
 
 ### 추가
@@ -32,7 +47,7 @@
 - `commons-database`: `JsonRecords.withEnum`·`withLong`·`withBoolean`, `SqlStatement(SqlTarget)`, `ConnectedDialect(DataSource, ColumnTypeOverrides)`를 추가했습니다.
 - `commons-migration`: `MigrationScript.of(long, String, String)`과 `HistoryMigrator`의 `SqlTarget` 오버로드를 추가하고, `ScriptTranslator`를 `SqlTarget` 또는 `(ColumnTypes, DdlSyntax)`를 받는 공개 API로 승격했습니다.
 - `commons-spring`: `CommonsDatabaseTypeProperties` 및 `CommonsDatabaseTypesAutoConfiguration`(`commons.database.types.*` YAML 컬럼 타입 오버라이드)을 추가했습니다.
-- `commons-base`, `commons-json`, `commons-files`, `commons-crypto`, `commons-process`, `commons-server`, `commons-gradle`: `commons-base`의 `BoundedText`·`TextDigests`, `SecretValue.isEmpty()`, `PrettyJson` 커스텀 `JsonMapper` 오버로드, `CanonicalJson.digestHex`/`hmacSha256`, `OwnerOnly` 명시 `UserPrincipal` 오버로드, `LocalPrivateStorage.strict`, `ProcessWatch` `startTolerance` 오버로드, `Challenges(SecureRandom)`, `AccessTokens` clock-skew/authorities 오버로드, `BodyGuardFilter` `MediaType` 오버로드, `CatalogMessageSource` BCP 47·`defaultLocale` 지원, `JavaConventionsPlugin`의 Java 버전·버전 카탈로그 이름 설정 옵션을 추가했습니다.
+- `commons-base`, `commons-json`, `commons-files`, `commons-crypto`, `commons-process`, `commons-server`, `commons-gradle`: `commons-base`의 `BoundedText`·`TextDigests`, `SecretValue.isEmpty()`, `PrettyJson` 커스텀 `JsonMapper` 오버로드, `CanonicalJson.digestHex`/`hmacSha256`, `OwnerOnly` 명시 `UserPrincipal` 오버로드, `LocalPrivateStorage.strict`, `ProcessWatch` `startTolerance` 오버로드, `Challenges(Clock, Duration, SecureRandom)`, `AccessTokens` clock-skew/authorities 오버로드, `BodyGuardFilter` `MediaType` 오버로드, `CatalogMessageSource` BCP 47·`defaultLocale` 지원, `JavaConventionsPlugin`의 Java 버전·버전 카탈로그 이름 설정 옵션을 추가했습니다.
 
 ### 바뀜
 
@@ -203,7 +218,8 @@
 - `dev/test-db`: 시험 DB 서버 여섯 종의 이미지를 고정하고 loopback 주소에만 여는 Docker Compose 파일.
 - 저장소 규칙: GitFlow 가지 전략, 서명 커밋, Apache-2.0 라이선스, `docs/RELEASING.ko.md`의 발행 절차.
 
-[Unreleased]: https://github.com/jaeseongs95/jaeseongs95-commons/compare/v0.5.0...HEAD
+[Unreleased]: https://github.com/jaeseongs95/jaeseongs95-commons/compare/v0.5.1...HEAD
+[0.5.1]: https://github.com/jaeseongs95/jaeseongs95-commons/releases/tag/v0.5.1
 [0.5.0]: https://github.com/jaeseongs95/jaeseongs95-commons/releases/tag/v0.5.0
 [0.4.0]: https://github.com/jaeseongs95/jaeseongs95-commons/releases/tag/v0.4.0
 [0.3.0]: https://github.com/jaeseongs95/jaeseongs95-commons/releases/tag/v0.3.0

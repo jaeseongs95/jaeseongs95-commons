@@ -17,7 +17,17 @@ concurrency:
 jobs:
   build:
     name: build, test and stage Java publications
-    if: startsWith(github.event.release.tag_name, 'v') && !contains(github.event.release.tag_name, '-v')
+    if: >-
+      startsWith(github.event.release.tag_name, 'v0') ||
+      startsWith(github.event.release.tag_name, 'v1') ||
+      startsWith(github.event.release.tag_name, 'v2') ||
+      startsWith(github.event.release.tag_name, 'v3') ||
+      startsWith(github.event.release.tag_name, 'v4') ||
+      startsWith(github.event.release.tag_name, 'v5') ||
+      startsWith(github.event.release.tag_name, 'v6') ||
+      startsWith(github.event.release.tag_name, 'v7') ||
+      startsWith(github.event.release.tag_name, 'v8') ||
+      startsWith(github.event.release.tag_name, 'v9')
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
