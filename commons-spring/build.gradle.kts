@@ -26,4 +26,5 @@ dependencies {
     testImplementation("org.springframework.boot:spring-boot-test")
     testImplementation("org.springframework.boot:spring-boot-data-jdbc")
     testImplementation("com.h2database:h2")
+    testRuntimeOnly("org.yaml:snakeyaml")
 }

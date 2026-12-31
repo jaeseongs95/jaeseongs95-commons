@@ -11,11 +11,10 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Set;
 
-import lombok.Getter;
 import lombok.RequiredArgsConstructor;
 
 /**
- * One catalog pattern: {@link java.text.MessageFormat} syntax whose arguments are named, {@code {rootId}} or {@code {limit,number}}, as a sentence in a catalog is
+ * One catalog pattern: {@link java.text.MessageFormat} syntax whose arguments are named, {@code {name}} or {@code {limit,number}}, as a sentence in a catalog is
  * read by a person, not by an index. {@code java.text.MessageFormat} numbers its arguments, so the names are replaced by their order of first appearance here and
  * the pattern then goes to {@code MessageFormat} unchanged: quoting (a doubled apostrophe, <code>'{'</code>) and the {@code number} format are the JDK's.
  *
@@ -33,7 +32,6 @@ public final class CatalogPattern {
     }
 
     /** The argument names in the order the compiled pattern numbers them. */
-    @Getter
     private final List<String> names;
     private final Set<String> numeric;
     private final String indexed;
@@ -106,6 +104,15 @@ public final class CatalogPattern {
 
     private static IllegalArgumentException unreadArgument(String argument, String pattern) {
         return new IllegalArgumentException("Only {name} and {name,number} are read, not {" + argument + "}: " + pattern);
+    }
+
+    /**
+     * The argument names in the order the compiled pattern numbers them.
+     *
+     * @return unmodifiable list of placeholder names in order of first appearance
+     */
+    public List<String> names() {
+        return names;
     }
 
     /**

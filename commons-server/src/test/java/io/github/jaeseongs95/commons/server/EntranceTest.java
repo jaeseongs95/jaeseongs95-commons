@@ -8,13 +8,16 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.io.Serial;
 import java.security.KeyPair;
 import java.security.KeyPairGenerator;
+import java.security.SecureRandom;
 import java.security.Signature;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
+import java.util.Arrays;
 import java.util.Base64;
 import java.util.List;
 import java.util.Optional;
@@ -27,7 +30,10 @@ import com.nimbusds.jose.jwk.JWKSet;
 import com.nimbusds.jose.jwk.gen.ECKeyGenerator;
 import com.nimbusds.jose.jwk.source.ImmutableJWKSet;
 import org.junit.jupiter.api.Test;
+import org.springframework.security.core.Authentication;
 import org.springframework.security.core.AuthenticationException;
+import org.springframework.security.core.GrantedAuthority;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.oauth2.jose.jws.SignatureAlgorithm;
 import org.springframework.security.oauth2.jwt.BadJwtException;
 import org.springframework.security.oauth2.jwt.JwsHeader;
@@ -36,8 +42,11 @@ import org.springframework.security.oauth2.jwt.JwtClaimsSet;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
 import org.springframework.security.oauth2.jwt.JwtEncoderParameters;
 import org.springframework.security.oauth2.jwt.NimbusJwtEncoder;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
-/** What the entrance of a server accepts and refuses. */
+/** What the server security building blocks accept and refuse. */
+@VeridgerKind("UNIT")
 class EntranceTest {
     private static final Instant START = Instant.parse("2026-01-01T00:00:00Z");
 
@@ -121,6 +130,56 @@ class EntranceTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0033")
+    void accessTokensSupportClockSkewAndAuthoritiesResolver() throws Exception {
+        ECKey key = signingKey();
+        String issuer = "https://issuer.example.test";
+        String audience = "https://api.example.test";
+        ImmutableJWKSet<com.nimbusds.jose.proc.SecurityContext> publicKeys = new ImmutableJWKSet<>(new JWKSet(key.toPublicJWK()));
+        Clock clock = Clock.fixed(START, ZoneOffset.UTC);
+
+        assertThrows(NullPointerException.class, () -> AccessTokens.decoder(publicKeys, SignatureAlgorithm.ES256, issuer, audience, clock, nullValue()));
+        assertThrows(IllegalArgumentException.class, () -> AccessTokens.decoder(publicKeys, SignatureAlgorithm.ES256, issuer, audience, clock, Duration.ofMillis(-1)));
+        assertThrows(IllegalArgumentException.class, () -> AccessTokens.decoder(publicKeys, SignatureAlgorithm.ES256, SERVER, clock, Duration.ofMillis(-1)));
+
+        Jwt justExpired = token(claims -> claims.issuer(issuer).audience(List.of(audience)).issuedAt(START.minusSeconds(120)).expiresAt(START.minusSeconds(5)), key);
+        Jwt tooOld = token(claims -> claims.issuer(issuer).audience(List.of(audience)).issuedAt(START.minusSeconds(120)).expiresAt(START.minusSeconds(15)), key);
+
+        JwtDecoder strict = AccessTokens.decoder(publicKeys, SignatureAlgorithm.ES256, issuer, audience, clock);
+        assertThrows(BadJwtException.class, () -> strict.decode(justExpired.getTokenValue()));
+
+        JwtDecoder skewed = AccessTokens.decoder(publicKeys, SignatureAlgorithm.ES256, issuer, audience, clock, Duration.ofSeconds(10));
+        assertEquals("p1", skewed.decode(justExpired.getTokenValue()).getSubject());
+        assertThrows(BadJwtException.class, () -> skewed.decode(tooOld.getTokenValue()));
+
+        Jwt serverJustExpired = token(claims -> claims.issuedAt(START.minusSeconds(120)).expiresAt(START.minusSeconds(5)), key);
+        JwtDecoder serverSkewed = AccessTokens.decoder(publicKeys, SignatureAlgorithm.ES256, SERVER, clock, Duration.ofSeconds(10));
+        assertEquals("p1", serverSkewed.decode(serverJustExpired.getTokenValue()).getSubject());
+
+        assertThrows(NullPointerException.class, () -> AccessTokens.authentication(jwt -> Optional.of(jwt.getSubject()), nullValue()));
+        assertThrows(NullPointerException.class, () -> AccessTokens.authentication(INSTALLATION_CLAIM, (_, _) -> true, TestPrincipal::new, nullValue()));
+
+        Authentication auth = AccessTokens.authentication(
+                INSTALLATION_CLAIM,
+                (person, installation) -> person.equals("p1") && installation.equals("i1"),
+                TestPrincipal::new,
+                jwt -> List.of(new SimpleGrantedAuthority("ROLE_" + jwt.getClaimAsString(INSTALLATION_CLAIM)))).convert(
+                token(_ -> {
+                }, key));
+        assertEquals(new TestPrincipal("p1", "i1"), auth.getPrincipal());
+        assertEquals(List.of("ROLE_i1"), auth.getAuthorities().stream().map(GrantedAuthority::getAuthority).toList());
+
+        Authentication resolved = AccessTokens.authentication(
+                jwt -> Optional.of(jwt.getSubject()),
+                _ -> List.of(new SimpleGrantedAuthority("SCOPE_read"))).convert(token(_ -> {
+        }, key));
+        assertEquals("p1", resolved.getPrincipal());
+        assertEquals(List.of("SCOPE_read"), resolved.getAuthorities().stream().map(GrantedAuthority::getAuthority).toList());
+        assertThrows(NullPointerException.class, () -> AccessTokens.authentication(jwt -> Optional.of(jwt.getSubject()), _ -> nullValue()).convert(token(_ -> {
+        }, key)));
+    }
+
+    @Test
     void aChallengeEndsAndBelongsToItsPurpose() {
         Challenges now = new Challenges(Clock.fixed(START, ZoneOffset.UTC), Duration.ofMinutes(2));
         String challenge = now.issue("token");
@@ -132,11 +191,37 @@ class EntranceTest {
         assertFalse(ended.read(ended.issue("token"), "token").isPresent());
     }
 
+    @Test
+    @VeridgerCase("CF-TC-UNIT-0033")
+    void challengesUsesInjectedSecureRandom() {
+        Clock clock = Clock.fixed(START, ZoneOffset.UTC);
+        assertThrows(NullPointerException.class, () -> new Challenges(clock, Duration.ofMinutes(1), nullValue()));
+
+        class DeterministicRandom extends SecureRandom {
+            @Serial
+            private static final long serialVersionUID = 1L;
+            private byte next = 1;
+
+            @Override
+            public void nextBytes(byte[] bytes) {
+                Arrays.fill(bytes, next++);
+            }
+        }
+        Challenges first = new Challenges(clock, Duration.ofMinutes(2), new DeterministicRandom());
+        Challenges second = new Challenges(clock, Duration.ofMinutes(2), new DeterministicRandom());
+        String c1 = first.issue("purpose");
+        String c2 = second.issue("purpose");
+        assertEquals(c1, c2);
+        assertTrue(second.read(c1, "purpose").isPresent());
+        assertFalse(first.read(c1, "other").isPresent());
+    }
+
     private static <T> T nullValue() {
         return new AtomicReference<T>().get();
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0033")
     void aSignatureProvesOnlyItsOwnMessage() throws Exception {
         KeyPair keys = KeyPairGenerator.getInstance("Ed25519").generateKeyPair();
         Signature signer = Signature.getInstance("Ed25519");
@@ -145,14 +230,14 @@ class EntranceTest {
         String signature = Base64.getEncoder().encodeToString(signer.sign());
         String publicKey = Base64.getEncoder().encodeToString(keys.getPublic().getEncoded());
 
-        assertTrue(InstallationKeys.verifies(publicKey, new byte[] {1}, signature));
-        assertFalse(InstallationKeys.verifies(publicKey, new byte[] {2}, signature));
-        assertFalse(InstallationKeys.verifies("not a key", new byte[] {1}, signature));
-        assertFalse(InstallationKeys.verifies(Base64.getEncoder().encodeToString(new byte[] {1, 2, 3}), new byte[] {1}, signature));
-        assertFalse(InstallationKeys.verifies(publicKey, new byte[] {1}, "not-base64!"));
-        assertThrows(NullPointerException.class, () -> InstallationKeys.verifies(nullValue(), new byte[] {1}, signature));
-        assertThrows(NullPointerException.class, () -> InstallationKeys.verifies(publicKey, nullValue(), signature));
-        assertThrows(NullPointerException.class, () -> InstallationKeys.verifies(publicKey, new byte[] {1}, nullValue()));
+        assertTrue(Ed25519Verifiers.verifies(publicKey, new byte[] {1}, signature));
+        assertFalse(Ed25519Verifiers.verifies(publicKey, new byte[] {2}, signature));
+        assertFalse(Ed25519Verifiers.verifies("not a key", new byte[] {1}, signature));
+        assertFalse(Ed25519Verifiers.verifies(Base64.getEncoder().encodeToString(new byte[] {1, 2, 3}), new byte[] {1}, signature));
+        assertFalse(Ed25519Verifiers.verifies(publicKey, new byte[] {1}, "not-base64!"));
+        assertThrows(NullPointerException.class, () -> Ed25519Verifiers.verifies(nullValue(), new byte[] {1}, signature));
+        assertThrows(NullPointerException.class, () -> Ed25519Verifiers.verifies(publicKey, nullValue(), signature));
+        assertThrows(NullPointerException.class, () -> Ed25519Verifiers.verifies(publicKey, new byte[] {1}, nullValue()));
     }
 
     @Test

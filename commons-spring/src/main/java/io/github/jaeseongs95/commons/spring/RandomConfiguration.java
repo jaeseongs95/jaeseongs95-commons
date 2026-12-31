@@ -5,6 +5,7 @@ package io.github.jaeseongs95.commons.spring;
 
 import java.security.SecureRandom;
 
+import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.util.IdGenerator;
@@ -22,6 +23,7 @@ public class RandomConfiguration {
 
     // @Bean: a JDK class.
     @Bean
+    @ConditionalOnMissingBean
     SecureRandom secureRandom() {
         return new SecureRandom();
     }
@@ -29,6 +31,7 @@ public class RandomConfiguration {
     /** New identifiers: Spring's own abstraction over {@code UUID.randomUUID()}, so a test can fix them. */
     // @Bean: Spring's own interface and class.
     @Bean
+    @ConditionalOnMissingBean
     IdGenerator idGenerator() {
         return new JdkIdGenerator();
     }

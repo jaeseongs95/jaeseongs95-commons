@@ -16,6 +16,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
+import java.util.function.Predicate;
 
 import jakarta.servlet.ServletException;
 import jakarta.servlet.ServletInputStream;
@@ -26,11 +27,15 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.NullSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.http.HttpStatusCode;
+import org.springframework.http.MediaType;
 import org.springframework.mock.web.MockFilterChain;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /** Which bodies pass the filter, which are refused and with what, and what a later reader of an accepted chunked body gets. */
+@VeridgerKind("UNIT")
 class BodyGuardFilterTest {
     private static final int LIMIT = 8;
 
@@ -148,5 +153,59 @@ class BodyGuardFilterTest {
 
         assertEquals(LIMIT, forwarded.getContentLengthLong());
         assertTrue(reasons.isEmpty());
+    }
+
+    @Test
+    @VeridgerCase("CF-TC-UNIT-0033")
+    void configuredMediaTypeSetAndPredicateControlAcceptedContentTypes() throws ServletException, IOException {
+        assertThrows(IllegalArgumentException.class, () -> new BodyGuardFilter(LIMIT, Set.of(), Set.of(), (_, _, _, _) -> {
+        }));
+        assertThrows(NullPointerException.class, () -> new BodyGuardFilter(LIMIT, Set.of(), (Set<MediaType>) null, (_, _, _, _) -> {
+        }));
+        assertThrows(NullPointerException.class, () -> new BodyGuardFilter(LIMIT, Set.of(), (Predicate<MediaType>) null, (_, _, _, _) -> {
+        }));
+
+        List<BodyGuardFilter.Reason> setReasons = new ArrayList<>();
+        MediaType latin1Text = new MediaType("text", "plain", StandardCharsets.ISO_8859_1);
+        BodyGuardFilter setFilter = new BodyGuardFilter(LIMIT, Set.of(), Set.of(MediaType.APPLICATION_JSON, latin1Text), (_, _, _, reason) -> setReasons.add(reason));
+
+        MockFilterChain jsonChain = new MockFilterChain();
+        setFilter.doFilter(post("/api", "application/json; charset=UTF-8", new byte[] {'{'}), new MockHttpServletResponse(), jsonChain);
+        assertTrue(jsonChain.getRequest() != null);
+
+        MockFilterChain jsonLatin1Chain = new MockFilterChain();
+        setFilter.doFilter(post("/api", "application/json; charset=ISO-8859-1", new byte[] {'{'}), new MockHttpServletResponse(), jsonLatin1Chain);
+        assertNull(jsonLatin1Chain.getRequest());
+
+        MockFilterChain textLatin1Chain = new MockFilterChain();
+        setFilter.doFilter(post("/api", "text/plain; charset=ISO-8859-1", new byte[] {'a'}), new MockHttpServletResponse(), textLatin1Chain);
+        assertTrue(textLatin1Chain.getRequest() != null);
+
+        MockFilterChain textNoCharsetChain = new MockFilterChain();
+        setFilter.doFilter(post("/api", "text/plain", new byte[] {'a'}), new MockHttpServletResponse(), textNoCharsetChain);
+        assertNull(textNoCharsetChain.getRequest());
+
+        MockFilterChain xmlChain = new MockFilterChain();
+        setFilter.doFilter(post("/api", "application/xml", new byte[] {'<'}), new MockHttpServletResponse(), xmlChain);
+        assertNull(xmlChain.getRequest());
+        assertEquals(3, setReasons.size());
+
+        List<BodyGuardFilter.Reason> predicateReasons = new ArrayList<>();
+        BodyGuardFilter predicateFilter = new BodyGuardFilter(LIMIT, Set.of(), media -> media.getType().equals("application") && media.getSubtype().endsWith("+json"),
+                (_, _, _, reason) -> predicateReasons.add(reason));
+
+        MockFilterChain problemJsonChain = new MockFilterChain();
+        predicateFilter.doFilter(post("/api", "application/problem+json", new byte[] {'{'}), new MockHttpServletResponse(), problemJsonChain);
+        assertTrue(problemJsonChain.getRequest() != null);
+
+        MockFilterChain plainJsonChain = new MockFilterChain();
+        predicateFilter.doFilter(post("/api", "application/json", new byte[] {'{'}), new MockHttpServletResponse(), plainJsonChain);
+        assertNull(plainJsonChain.getRequest());
+        assertEquals(List.of(BodyGuardFilter.Reason.CONTENT_TYPE_NOT_JSON), predicateReasons);
+
+        // An unreadable charset inside the default predicate is still treated as a refusal, not an exception.
+        MockFilterChain badCharsetChain = new MockFilterChain();
+        setFilter.doFilter(post("/api", "application/json; charset=no-such-charset", new byte[] {'{'}), new MockHttpServletResponse(), badCharsetChain);
+        assertNull(badCharsetChain.getRequest());
     }
 }

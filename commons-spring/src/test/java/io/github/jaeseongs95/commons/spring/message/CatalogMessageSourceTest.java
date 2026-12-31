@@ -18,6 +18,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 
 import org.jspecify.annotations.NullMarked;
 import org.jspecify.annotations.Nullable;
+import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.context.NoSuchMessageException;
@@ -164,5 +165,67 @@ class CatalogMessageSourceTest {
         }
         assertEquals("Hello", source.getMessage("greeting", null, Locale.FRENCH));
         assertEquals(1, resolverCalls.get(), "unknown valid locales must never invoke getResources() again");
+    }
+
+    @Nested
+    @VeridgerKind("UNIT")
+    class Bcp47AndDefaultLocale {
+        @Test
+        @VeridgerCase("CF-TC-UNIT-0033")
+        void supportsBcp47RegionAndScriptTagsWithFallbackChain(@TempDir Path root) throws IOException {
+            writeCatalog(root, "en", "{\"a\":\"EN-A\",\"b\":\"EN-B\",\"c\":\"EN-C\"}");
+            writeCatalog(root, "pt", "{\"a\":\"PT-A\",\"b\":\"PT-B\"}");
+            writeCatalog(root, "pt-BR", "{\"a\":\"PT-BR-A\"}");
+            writeCatalog(root, "zh", "{\"a\":\"ZH-A\",\"b\":\"ZH-B\"}");
+            writeCatalog(root, "zh-Hans", "{\"a\":\"ZH-HANS-A\"}");
+
+            CatalogMessageSource source = new CatalogMessageSource(
+                    new PathMatchingResourcePatternResolver(), JsonMapper.builder().build(),
+                    root.toUri().toString(), _ -> false);
+
+            Locale ptBr = Locale.forLanguageTag("pt-BR");
+            assertEquals("PT-BR-A", source.getMessage("a", null, ptBr));
+            assertEquals("PT-B", source.getMessage("b", null, ptBr));
+            assertEquals("EN-C", source.getMessage("c", null, ptBr));
+            assertEquals(Map.of("a", "PT-BR-A", "b", "PT-B", "c", "EN-C"), source.patterns(ptBr, ""));
+
+            Locale zhHansCn = Locale.forLanguageTag("zh-Hans-CN");
+            assertEquals("ZH-HANS-A", source.getMessage("a", null, zhHansCn));
+            assertEquals("ZH-B", source.getMessage("b", null, zhHansCn));
+            assertEquals("EN-C", source.getMessage("c", null, zhHansCn));
+            assertEquals(Map.of("a", "ZH-HANS-A", "b", "ZH-B", "c", "EN-C"), source.patterns(zhHansCn, ""));
+        }
+
+        @Test
+        @VeridgerCase("CF-TC-UNIT-0033")
+        void supportsCustomDefaultLocaleAndRejectsInvalidDefaultLocale(@TempDir Path root) throws IOException {
+            writeCatalog(root, "ko", "{\"greeting\":\"안녕하세요\",\"onlyKo\":\"한국어\"}");
+            writeCatalog(root, "pt-BR", "{\"greeting\":\"Olá\"}");
+
+            PathMatchingResourcePatternResolver resolver = new PathMatchingResourcePatternResolver();
+            JsonMapper mapper = JsonMapper.builder().build();
+            CatalogMessageSource source = new CatalogMessageSource(
+                    resolver, mapper, root.toUri().toString(), _ -> false, Locale.KOREAN);
+
+            assertEquals("안녕하세요", source.getMessage("greeting", null, null));
+            assertEquals("안녕하세요", source.getMessage("greeting", null, Locale.FRENCH));
+            assertEquals("Olá", source.getMessage("greeting", null, Locale.forLanguageTag("pt-BR")));
+            assertEquals("한국어", source.getMessage("onlyKo", null, Locale.forLanguageTag("pt-BR")));
+            assertEquals(Map.of("greeting", "Olá", "onlyKo", "한국어"),
+                    source.patterns(Locale.forLanguageTag("pt-BR"), ""));
+
+            assertThrows(NullPointerException.class,
+                    () -> new CatalogMessageSource(resolver, mapper, root.toUri().toString(), _ -> false, nullValue()));
+            assertThrows(IllegalArgumentException.class,
+                    () -> new CatalogMessageSource(resolver, mapper, root.toUri().toString(), _ -> false, Locale.ROOT));
+            assertThrows(IllegalArgumentException.class,
+                    () -> new CatalogMessageSource(resolver, mapper, root.toUri().toString(), _ -> false, Locale.of("..")));
+        }
+
+        private static void writeCatalog(Path root, String tag, String json) throws IOException {
+            Path dir = root.resolve(tag);
+            Files.createDirectories(dir);
+            Files.writeString(dir.resolve("messages.json"), json, StandardCharsets.UTF_8);
+        }
     }
 }

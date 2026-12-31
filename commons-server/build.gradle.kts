@@ -5,7 +5,7 @@ plugins {
     id("io.github.jaeseongs95.commons.library")
 }
 
-description = "Building blocks of a server entrance: attempt limits, stateless challenges, Ed25519 keys, JWT decoding, security headers, body limits, signed jar checks and loopback binding."
+description = "Server security and transport building blocks: attempt limits, stateless challenges, Ed25519 signature verification, JWT decoding, security headers, body limits, signed jar checks and loopback binding."
 
 dependencies {
     api(project(":commons-base"))
