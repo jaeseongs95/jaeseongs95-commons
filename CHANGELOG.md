@@ -6,6 +6,21 @@ All notable changes to this repository are documented here. The format follows [
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-31
+
+### Added
+
+- Added `java/README.md` and `java/README.ko.md` as the Java language-root quick start guides.
+- Added `docs/ADDING_A_LANGUAGE.md` and `docs/ADDING_A_LANGUAGE.ko.md` describing how to add independent language roots (`node/`, `python/`, etc.) alongside `java/` using shared `dev/test-db/` and per-language `<lang>-vX.Y.Z` release workflows.
+
+### Changed
+
+- Reorganized the repository into independent language roots: moved the Gradle wrapper, build configuration, `build-logic/`, `commons-e2e/`, and all eleven Java modules under `java/`. Shared documentation, license, repository rules, and `dev/test-db/` remain at the repository root. **Maven coordinates (`io.github.jaeseongs95.commons:commons-<area>:<version>`) and Java package names are unchanged.**
+- Split the release workflow into `.github/workflows/publish-java.yml`, running builds inside `java/` and gating execution on Java release tags (`vX.Y.Z`, excluding language-prefixed `*-vX.Y.Z` tags) so future language releases do not trigger Java publishing.
+- Updated `CommonsLibraryPlugin` to locate the shared test database password files at `../dev/test-db` relative to `java/`, consolidated test repository resolution into `build-logic` (`VeridgerSettingsPlugin` and `VeridgerTestRepositoryPlugin`) supporting settings-level `dependencyResolutionManagement` repositories with null-safe URL checks, updated `.gitignore` and `.gitattributes` (`*.pw`, `*.sh` LF), and refreshed `AGENTS.md`, `README*`, `CONTRIBUTING*`, `SECURITY*`, and `docs/*` (including IDE `java/` root guidance).
+- Hardened `PortableGlob` with a code-point Thompson NFA (fixing supplementary-character matching, empty character class rejection, symmetric Unicode simple case folding, NUL class endpoints, and strict `below(...)` segment validation), `PathText` end-of-string anchors and `overlaps` checks, `OwnerOnly` probe cleanup exception preservation and normalized parent lookup, `AtomicFiles`/`LocalFileSealer` single-source target path validation, `FrozenValues` single-step transform semantics, `EnvironmentNames` null-key safety, `ClosedSqlParser` reserved-keyword union coverage, `ConfiguredColumnTypes` pre-rendered fixed type caching, `SchemaMetadata` empty bit-literal rejection, `BodyGuardFilter` Servlet 6.1 stream/reader mutual exclusion and checked encoding errors, `GuardedWriteAdmission` ancestor transaction manager counting and bean type checks, and `GuardedWriteProperties` explicit `@ConstructorBinding` for Spring Boot 4 property binding.
+- Enforced strict test idempotency and concurrency isolation across Java test suites (unique per-test H2 databases and pools, isolated TestKit and Spring test contexts, `@ResourceLock(Resources.TIME_ZONE)`, guaranteed `Thread.interrupted()` cleanup in `finally`, per-method `@TempDir` isolation, scoped child-process assertions, and generous `assertTimeoutPreemptively` bounds).
+
 ## [0.4.0] - 2026-12-31
 
 ### Added
@@ -34,15 +49,15 @@ All notable changes to this repository are documented here. The format follows [
 During `0.y.z`, breaking cleanups are shipped directly in a minor version bump with 1:1 migration steps:
 
 - `commons-database`: Removed `ColumnTypes.textType(int)`, `personTextType(int)`, and `longTextType()` → use `varcharType(int)`, `nvarcharType(int)`, and `clobType()`.
-- `commons-database`: Removed the 2-arg `EncryptedRecords` constructor and `content()` → pass an explicit `ContentColumnCodec` to the 3-arg constructor and use `decode(...)`.
+- `commons-database`: Removed the 2-arg `EncryptedRecords(ObjectProvider<SecretSealer>, ContentColumnCodec)` constructor and `content()` → use the 1-arg `EncryptedRecords(ObjectProvider<SecretSealer>)` constructor and manage `ContentColumnCodec` directly.
 - `commons-database`: Removed `JsonRecords.withState`/`withRevision` → use `withEnum`, `withLong`, or `withBoolean`.
 - `commons-database`: Removed `DatabaseFailure.MIGRATION_*` constants and `DdlSyntax.keepsCascade()` (`ON DELETE CASCADE` is always preserved).
 - `commons-database` / `commons-spring`: Removed `@Component` from `ConnectedDialect`, `EncryptedRecords`, `GuardedWriteAdmission`, and `UtcTimestampColumns` → declare them explicitly as `@Bean` definitions.
 - `commons-database`: Renamed transaction configuration beans (`storeJdbcClient`/`storeJdbc` → `databaseJdbcClient`, removed `@Qualifier("store")`, optional `AdvisedPackages`). Applications relying on non-public method interception on interface-implementing `@Service` beans must enable class-based proxying explicitly.
 - `commons-files` / `commons-crypto` → `commons-base`: Moved `BoundedText` (from `commons-files`) and `TextDigests` (from `commons-crypto`; `citationDigest` removed) to `io.github.jaeseongs95.commons.base`. Deleted `ResolvedWritePaths`.
-- `commons-migration`: Removed the `commons-crypto` transitive dependency; `HistoryMigrator(Clock, String, Set<String>)` removed → use the `SqlTarget` or `ColumnTypes`/`DdlSyntax` overloads; `SchemaMetadata` tightened unquoted SQL identifier matching by disallowing `$`.
+- `commons-migration`: Removed the direct `commons-crypto` dependency; removed `HistoryMigrator(Clock, String, Set<String>)` → use `HistoryMigrator(Clock, String)` or `HistoryMigrator(Clock, String, ColumnTypeOverrides)` (passing `SqlTarget` to `run(...)`); `SchemaMetadata` tightened unquoted SQL identifier matching by disallowing `$`.
 - `commons-server`: Renamed `InstallationKeys` → `Ed25519Verifiers`.
-- `commons-gradle` / `commons-test`: Renamed `BusinessDbPlugin` / `BusinessDbTests` → `DatabaseTestsPlugin` / `DatabaseTestsExtension` (plugin ID remains `io.github.jaeseongs95.commons.database-tests`), `@Tag("business-db")` → `@Tag("database")`, `TestDatabase.businessSchemas` / `SharedBusinessDb` → managed-schema methods (`managedSchemas()`, `dropManagedSchemas()`) and updated `TestDatabase` helper names; updated `TlsStandIn` constructor and `TlsStandIn.Received` record signature.
+- `commons-gradle` / `commons-test`: Renamed `BusinessDbPlugin` / `BusinessDbTests` → `DatabaseTestsPlugin` / `DatabaseTestsExtension` (plugin ID remains `io.github.jaeseongs95.commons.database-tests`), `BusinessDbTests.SharedBusinessDb` → `DatabaseTestsExtension.SharedDatabase`, `@Tag("business-db")` → `@Tag("database")`, and `TestDatabase.businessSchemas()` / `dropBusinessSchemas()` → `TestDatabase.managedSchemas()` / `dropManagedSchemas()`. Changed `TlsStandIn(Path, String, Function<Received, Reply>)` → `TlsStandIn(Path, Function<Received, Reply>)` and `TlsStandIn.Received(String, String, String, String)` → `TlsStandIn.Received(String, Map<String, List<String>>, String)` (use `received.header("Authorization")` or `received.header(<name>)`).
 - `commons-files`, `commons-crypto`, `commons-process`, `commons-spring`: Removed `ProcessWatch.EndReason` (use `hasEnded()`), `OwnerOnly` `PRIVATE_FILE_REFUSED`, and Lombok `@Getter`/`@With` on public classes and exceptions; updated `GuardedWriteProperties` (`transactionManagerBeanName`) and made applicable public classes `final`.
 
 ## [0.3.0] - 2026-12-31
@@ -188,7 +203,8 @@ During `0.y.z`, breaking cleanups are shipped directly in a minor version bump w
 - `dev/test-db`: a Docker Compose file with pinned images of the six test database servers, bound to the loopback address.
 - Repository rules: GitFlow branching, signed commits, Apache-2.0 license and the release procedure in `docs/RELEASING.md`.
 
-[Unreleased]: https://github.com/jaeseongs95/jaeseongs95-commons/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/jaeseongs95/jaeseongs95-commons/compare/v0.5.0...HEAD
+[0.5.0]: https://github.com/jaeseongs95/jaeseongs95-commons/releases/tag/v0.5.0
 [0.4.0]: https://github.com/jaeseongs95/jaeseongs95-commons/releases/tag/v0.4.0
 [0.3.0]: https://github.com/jaeseongs95/jaeseongs95-commons/releases/tag/v0.3.0
 [0.2.1]: https://github.com/jaeseongs95/jaeseongs95-commons/releases/tag/v0.2.1

@@ -3,6 +3,8 @@
 *.json text eol=lf
 *.yaml text eol=lf
 *.yml text eol=lf
+*.pw text eol=lf
+*.sh text eol=lf
 *.bat text eol=crlf
 *.jar binary
-gradlew text eol=lf
+*/gradlew text eol=lf

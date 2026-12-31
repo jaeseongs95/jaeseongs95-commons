@@ -2,11 +2,12 @@
 
 [English](TESTING.md) | **한국어** · [문서 목록](README.ko.md)
 
-모든 명령은 저장소 최상위에서 실행한다. Windows에서는 `./gradlew` 대신 `.\gradlew.bat`을 쓴다.
+Docker Compose 명령은 저장소 최상위에서, Gradle 명령은 `java/` 폴더 안에서 실행한다. Windows에서는 `./gradlew` 대신 `.\gradlew.bat`을 쓴다. IDE(예: IntelliJ IDEA)에서 열 때는 `java/`를 Gradle 프로젝트 루트로 열거나 연결한다.
 
 ## 데이터베이스 서버가 필요 없는 시험
 
 ```sh
+cd java
 ./gradlew build
 ```
 
@@ -14,7 +15,7 @@
 
 ### 시험 의존성 자격증명
 
-`./gradlew build` 또는 시험 작업을 실행하면 시험 전용 의존성 `org.veridger:ledger-test-adapter`를 GitHub Packages에서 내려받는다(발행 산출물에는 포함되지 않는다). GitHub Packages는 공개 패키지에도 인증을 요구하므로 빌드 전에 다음 중 하나를 설정한다.
+`cd java && ./gradlew build` 또는 시험 작업을 실행하면 시험 전용 의존성 `org.veridger:ledger-test-adapter`를 GitHub Packages에서 내려받는다(발행 산출물에는 포함되지 않는다). GitHub Packages는 공개 패키지에도 인증을 요구하므로 빌드 전에 다음 중 하나를 설정한다.
 
 - **GitHub Packages (`read:packages` 권한 classic 토큰)**: 사용자 홈의 `~/.gradle/gradle.properties`에 `githubUser`/`githubToken`(또는 `GitHubPackagesUsername`/`GitHubPackagesPassword`)을 두거나, 환경변수 `GITHUB_ACTOR`/`GITHUB_TOKEN`을 설정한다. 토큰은 저장소에 넣지 않는다.
 - **로컬 Maven 디렉터리**: `org.veridger:ledger-test-adapter`가 들어 있는 디렉터리를 `-PveridgerLocalRepository=<dir>`로 지정한다.
@@ -57,7 +58,7 @@ docker compose -f dev/test-db/compose.yaml --profile dbms up -d --wait
 
 ### 시험 돌리기
 
-속성 `commons.test.db.product`로 서버를 고른다. 주지 않으면 PostgreSQL에서 돈다. 빌드가 그 제품의 JDBC 드라이버를 내려받는다.
+속성 `commons.test.db.product`로 서버를 고른다. 주지 않으면 PostgreSQL에서 돈다. 빌드가 그 제품의 JDBC 드라이버를 내려받는다. 아래 명령은 `java/` 폴더 안에서 실행한다.
 
 | 제품 | 명령 | 포트 |
 |---|---|---|

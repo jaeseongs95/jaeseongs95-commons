@@ -1,0 +1,9 @@
+commons:
+  database:
+    types:
+      defaults:
+        date: DATE
+        decimal: "NUMERIC({precision}, {scale})"
+      products:
+        oracle:
+          varchar: "VARCHAR2({length} BYTE)"
