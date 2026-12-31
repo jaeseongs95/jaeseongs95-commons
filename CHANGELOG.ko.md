@@ -6,13 +6,15 @@
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-31
+
 ### 보안 강화
 
 - `commons-database`: JDBC URL 비밀 탐지, 드라이버별 옵션 검증, 약한 암호군 점검 및 로컬 인증서 경로 검사를 강화했습니다.
 - `commons-database`: 닫힌 ANSI SQL 컴파일러의 입력 검증, 자원 상한, 교차 엔진 이식성 가드 및 타임스탬프 범위 검사를 강화했습니다.
 - `commons-migration`: `SchemaMetadata`의 SQL 자료형, 열 기본값 리터럴, 세션 이스케이프 모드 및 인덱스 메타데이터 검증을 강화했습니다.
 - `commons-gradle`: `SignJarTask`의 타임스탬프 기관(TSA) URL 검증과 격리 시험 디렉터리의 예약 장치명 검증을 강화했습니다.
-- `0.2.1` 이하 버전 사용자는 다음 릴리즈로 업그레이드할 것을 권장합니다.
+- `0.2.1` 이하 버전 사용자는 `0.3.0` 이상 버전으로 업그레이드할 것을 권장합니다.
 
 ### 제거
 
@@ -147,7 +149,8 @@
 - `dev/test-db`: 시험 DB 서버 여섯 종의 이미지를 고정하고 loopback 주소에만 여는 Docker Compose 파일.
 - 저장소 규칙: GitFlow 가지 전략, 서명 커밋, Apache-2.0 라이선스, `docs/RELEASING.ko.md`의 발행 절차.
 
-[Unreleased]: https://github.com/jaeseongs95/jaeseongs95-commons/compare/v0.2.1...HEAD
+[Unreleased]: https://github.com/jaeseongs95/jaeseongs95-commons/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/jaeseongs95/jaeseongs95-commons/releases/tag/v0.3.0
 [0.2.1]: https://github.com/jaeseongs95/jaeseongs95-commons/releases/tag/v0.2.1
 [0.2.0]: https://github.com/jaeseongs95/jaeseongs95-commons/releases/tag/v0.2.0
 [0.1.2]: https://github.com/jaeseongs95/jaeseongs95-commons/releases/tag/v0.1.2
