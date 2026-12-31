@@ -1,10 +1,22 @@
 # jaeseongs95-commons
 
-General-purpose framework modules that any project can use. Every module is a Java 25 library on Spring Boot 4.1 (future language ecosystems can follow the same contracts), works the same on Windows, Linux and macOS, and knows nothing about the projects that use it.
+General-purpose framework modules organized as independent language roots. Every module works the same on Windows, Linux and macOS, and knows nothing about the projects that use it.
 
 **English** | [한국어](README.ko.md)
 
-## Modules
+## Languages
+
+| Directory | Ecosystem | Status | Guide |
+|---|---|---|---|
+| [`java/`](java/) | Java 25 / Spring Boot 4.1 (Gradle 9.9.4) | Active | [java/README.md](java/README.md) |
+| `node/` | TypeScript / Node.js | Planned | [docs/ADDING_A_LANGUAGE.md](docs/ADDING_A_LANGUAGE.md) |
+| `python/` | Python | Planned | [docs/ADDING_A_LANGUAGE.md](docs/ADDING_A_LANGUAGE.md) |
+
+Each language root owns its build, test, and publish configuration. The repository root holds shared rules, license, documentation, and the shared test database setup ([`dev/test-db/`](dev/test-db/)).
+
+## Java modules (`java/`)
+
+Maven coordinates (`io.github.jaeseongs95.commons:commons-<area>:<version>`) and Java package names remain unchanged under `java/`.
 
 | Artifact | What it provides |
 |---|---|
@@ -47,7 +59,14 @@ dependencies {
 }
 ```
 
-Pin an exact version; do not use `-SNAPSHOT` or version ranges. Build this repository from source with `./gradlew build` (JDK 25 is downloaded by Gradle if missing). Running tests resolves the test-only `org.veridger:ledger-test-adapter` dependency from GitHub Packages, so configure a `read:packages` token (`githubUser`/`githubToken` or `GitHubPackagesUsername`/`GitHubPackagesPassword` in your user `gradle.properties`, or `GITHUB_ACTOR`/`GITHUB_TOKEN` environment variables), pass `-PveridgerLocalRepository=<dir>`, or provide a custom repository via `--init-script`; see [docs/TESTING.md](docs/TESTING.md).
+Pin an exact version; do not use `-SNAPSHOT` or version ranges. Build the Java modules from source inside `java/` (JDK 25 is downloaded by Gradle if missing):
+
+```sh
+cd java
+./gradlew build
+```
+
+Running tests resolves the test-only `org.veridger:ledger-test-adapter` dependency from GitHub Packages, so configure a `read:packages` token (`githubUser`/`githubToken` or `GitHubPackagesUsername`/`GitHubPackagesPassword` in your user `gradle.properties`, or `GITHUB_ACTOR`/`GITHUB_TOKEN` environment variables), pass `-PveridgerLocalRepository=<dir>`, or provide a custom repository via `--init-script`; see [docs/TESTING.md](docs/TESTING.md).
 
 ## Supported databases
 
@@ -109,11 +128,11 @@ Templates are validated fail-fast against a strict SQL type grammar allowlist (`
 
 ## Documentation
 
-See [docs/README.md](docs/README.md) for testing ([docs/TESTING.md](docs/TESTING.md)) and release procedures ([docs/RELEASING.md](docs/RELEASING.md)).
+See [docs/README.md](docs/README.md) for the Java guide ([java/README.md](java/README.md)), testing ([docs/TESTING.md](docs/TESTING.md)), release procedures ([docs/RELEASING.md](docs/RELEASING.md)), and adding a new language ([docs/ADDING_A_LANGUAGE.md](docs/ADDING_A_LANGUAGE.md)).
 
 ## Versioning
 
-All modules share one version and follow [Semantic Versioning](https://semver.org/). See [docs/RELEASING.md](docs/RELEASING.md).
+Each language root carries one shared version for its modules and follows [Semantic Versioning](https://semver.org/). See [docs/RELEASING.md](docs/RELEASING.md).
 
 ## Security
 

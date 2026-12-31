@@ -1,6 +1,6 @@
 # 기여 정책
 
-[English](CONTRIBUTING.md) · [문서 목록](docs/README.ko.md)
+[English](CONTRIBUTING.md) | **한국어** · [문서 목록](docs/README.ko.md)
 
 **이 저장소는 외부 기여를 받지 않는다.** 코드는 저장소 주인만 쓴다.
 
@@ -11,7 +11,7 @@
 
 ## 쓰기
 
-이 저장소의 모듈은 [Apache License 2.0](LICENSE)으로 누구나 쓸 수 있다. 버전(SemVer)과 발행 방식은 [`docs/RELEASING.ko.md`](docs/RELEASING.ko.md)에 있다.
+이 저장소의 모듈은 [Apache License 2.0](LICENSE)으로 누구나 쓸 수 있다. 버전(SemVer), 다언어 구조, 발행 방식은 [`docs/RELEASING.ko.md`](docs/RELEASING.ko.md)와 [`docs/ADDING_A_LANGUAGE.ko.md`](docs/ADDING_A_LANGUAGE.ko.md)에 있다.
 
 ## 관리 규칙
 

@@ -6,6 +6,18 @@
 
 ## [Unreleased]
 
+### 추가
+
+- Java 언어 루트 빠른 시작 안내 `java/README.md`와 `java/README.ko.md`를 추가했습니다.
+- 공용 `dev/test-db/`와 언어별 `<lang>-vX.Y.Z` 릴리즈 워크플로를 사용해 `java/` 옆에 독립 언어 루트(`node/`, `python/` 등)를 추가하는 가이드 `docs/ADDING_A_LANGUAGE.md`·`docs/ADDING_A_LANGUAGE.ko.md`를 추가했습니다.
+
+### 바뀜
+
+- 저장소를 언어별 독립 루트 구조로 재구성했습니다. Gradle 래퍼, 빌드 설정, `build-logic/`, `commons-e2e/`, 11개 Java 모듈 전체를 `java/` 아래로 이동했으며 공통 문서, 라이선스, 저장소 지침, `dev/test-db/`는 루트에 유지했습니다. **Maven 좌표(`io.github.jaeseongs95.commons:commons-<영역>:<버전>`)와 Java 패키지 이름은 바뀌지 않습니다.**
+- 릴리즈 워크플로를 `.github/workflows/publish-java.yml`로 분리해 `java/` 안에서 빌드하고 `vX.Y.Z` 태그에만 실행되도록 제한하여(언어 접두사 `*-vX.Y.Z` 태그 제외) 향후 타 언어 릴리즈가 Java 발행을 유발하지 않도록 했습니다.
+- `CommonsLibraryPlugin`이 `java/` 기준 `../dev/test-db`에서 공용 시험 DB 비밀번호 파일을 찾도록 수정하고, 시험 저장소 해석 로직을 `build-logic`(`VeridgerSettingsPlugin`·`VeridgerTestRepositoryPlugin`)으로 단일화해 설정 수준 `dependencyResolutionManagement` 저장소와 null 안전 URL 검사를 지원하며, `.gitignore`·`.gitattributes`(`*.pw`·`*.sh` LF) 및 `AGENTS.md`, `README*`, `CONTRIBUTING*`, `SECURITY*`, `docs/*`(IDE `java/` 루트 안내 포함)를 갱신했습니다.
+- `PortableGlob`(코드 포인트 Thompson NFA, 보충 문자 매칭, 빈 문자 클래스 거부, 대칭 유니코드 단순 대소문자 폴딩, NUL 클래스 경계, `below(...)` 엄격 검증), `PathText`(문자열 끝 `\z` 앵커 및 `overlaps` 검증), `OwnerOnly`(프로브 정리 예외 보존 및 정규화 상위 경로 조회), `AtomicFiles`/`LocalFileSealer`(단일 대상 경로 검증기), `FrozenValues`(값당 1회 변환 계약), `EnvironmentNames`(null 키 안전성), `ClosedSqlParser`(예약어 합집합 확장), `ConfiguredColumnTypes`(고정 타입 사전 렌더링 캐싱), `SchemaMetadata`(빈 비트 리터럴 거부), `BodyGuardFilter`(Servlet 6.1 스트림/리더 상호 배타 및 checked 인코딩 예외), `GuardedWriteAdmission`(부모 계층 트랜잭션 매니저 집계 및 빈 타입 확인), `GuardedWriteProperties`(Spring Boot 4용 `@ConstructorBinding` 명시)를 보강했습니다.
+
 ## [0.4.0] - 2026-12-31
 
 ### 추가
@@ -34,15 +46,15 @@
 `0.y.z` 기간에는 깨지는 정리를 부 버전(`y`) 증가와 함께 1:1 이행 안내로 제공합니다.
 
 - `commons-database`: `ColumnTypes.textType(int)`, `personTextType(int)`, `longTextType()` 제거 → `varcharType(int)`, `nvarcharType(int)`, `clobType()` 사용.
-- `commons-database`: `EncryptedRecords` 2인자 생성자 및 `content()` 제거 → `ContentColumnCodec`을 명시적으로 전달하는 3인자 생성자와 `decode(...)` 사용.
+- `commons-database`: `EncryptedRecords` 2인자 생성자 `(ObjectProvider<SecretSealer>, ContentColumnCodec)` 및 `content()` 제거 → 1인자 `EncryptedRecords(ObjectProvider<SecretSealer>)` 생성자를 사용하고 `ContentColumnCodec`을 직접 관리하세요.
 - `commons-database`: `JsonRecords.withState`/`withRevision` 제거 → `withEnum`, `withLong`, `withBoolean` 사용.
 - `commons-database`: `DatabaseFailure.MIGRATION_*` 상수 및 `DdlSyntax.keepsCascade()` 제거(`ON DELETE CASCADE`는 항상 보존).
 - `commons-database` / `commons-spring`: `ConnectedDialect`, `EncryptedRecords`, `GuardedWriteAdmission`, `UtcTimestampColumns`에서 `@Component` 제거 → 소비자 애플리케이션에서 `@Bean`으로 명시 등록.
 - `commons-database`: 트랜잭션 구성 빈 이름 변경(`storeJdbcClient`/`storeJdbc` → `databaseJdbcClient`, `@Qualifier("store")` 제거, 선택적 `AdvisedPackages`). 인터페이스 구현 `@Service`의 비공개 메서드에 프록시 조언이 필요하면 클래스 기반 프록시를 명시적으로 활성화해야 합니다.
 - `commons-files` / `commons-crypto` → `commons-base`: `BoundedText`(`commons-files`에서 이동) 및 `TextDigests`(`commons-crypto`에서 이동, `citationDigest` 제거)를 `io.github.jaeseongs95.commons.base`로 이동했습니다. `ResolvedWritePaths`는 삭제되었습니다.
-- `commons-migration`: `commons-crypto` 전이 의존성을 제거하고, `HistoryMigrator(Clock, String, Set<String>)` 생성자를 제거했습니다(`SqlTarget` 또는 `ColumnTypes`/`DdlSyntax` 오버로드 사용). `SchemaMetadata`의 비인용 SQL 식별자 매칭에서 `$`를 제외했습니다.
+- `commons-migration`: `commons-crypto` 직접 의존성을 제거하고, `HistoryMigrator(Clock, String, Set<String>)` 생성자를 제거했습니다 → `HistoryMigrator(Clock, String)` 또는 `HistoryMigrator(Clock, String, ColumnTypeOverrides)`를 사용하고 `run(...)`에 `SqlTarget`을 전달하세요. `SchemaMetadata`의 비인용 SQL 식별자 매칭에서 `$`를 제외했습니다.
 - `commons-server`: `InstallationKeys` → `Ed25519Verifiers`로 이름을 변경했습니다.
-- `commons-gradle` / `commons-test`: `BusinessDbPlugin` / `BusinessDbTests` → `DatabaseTestsPlugin` / `DatabaseTestsExtension`(플러그인 ID `io.github.jaeseongs95.commons.database-tests` 유지), `@Tag("business-db")` → `@Tag("database")`, `TestDatabase.businessSchemas` / `SharedBusinessDb` → 관리 스키마 메서드(`managedSchemas()`, `dropManagedSchemas()`) 및 갱신된 `TestDatabase` 헬퍼 이름으로 변경했습니다. `TlsStandIn` 생성자와 `TlsStandIn.Received` 레코드 시그니처도 변경되었습니다.
+- `commons-gradle` / `commons-test`: `BusinessDbPlugin` / `BusinessDbTests` → `DatabaseTestsPlugin` / `DatabaseTestsExtension`(플러그인 ID `io.github.jaeseongs95.commons.database-tests` 유지), `BusinessDbTests.SharedBusinessDb` → `DatabaseTestsExtension.SharedDatabase`, `@Tag("business-db")` → `@Tag("database")`, `TestDatabase.businessSchemas()` / `dropBusinessSchemas()` → `TestDatabase.managedSchemas()` / `dropManagedSchemas()`로 변경했습니다. `TlsStandIn(Path, String, Function<Received, Reply>)` → `TlsStandIn(Path, Function<Received, Reply>)` 및 `TlsStandIn.Received(String, String, String, String)` → `TlsStandIn.Received(String, Map<String, List<String>>, String)`(`received.header("Authorization")` 등 사용)으로 변경되었습니다.
 - `commons-files`, `commons-crypto`, `commons-process`, `commons-spring`: `ProcessWatch.EndReason`(`hasEnded()` 사용), `OwnerOnly`의 `PRIVATE_FILE_REFUSED`, 공개 클래스·예외의 Lombok `@Getter`/`@With`를 제거하고, `GuardedWriteProperties`(`transactionManagerBeanName`) 확장 및 대상 공개 클래스의 `final` 선언을 적용했습니다.
 
 ## [0.3.0] - 2026-12-31

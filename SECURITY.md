@@ -1,6 +1,6 @@
 # Security Policy
 
-[한국어](SECURITY.ko.md)
+**English** | [한국어](SECURITY.ko.md)
 
 > **Important:** Do **not** report security vulnerabilities through public GitHub Issues, Pull Requests, or Discussions.
 
@@ -24,8 +24,8 @@ Security fixes are provided for the latest release line.
 
 | Version | Supported | Notes |
 |---|---|---|
-| `0.2.x` (`>= 0.2.1`) | Yes | Active release line receiving security fixes |
-| `< 0.2.1` | No | Upgrade to `0.2.1` or later recommended |
+| `0.4.x` (`>= 0.4.0`) | Yes | Active release line receiving security fixes |
+| `< 0.4.0` | No | Upgrade to `0.4.0` or later recommended |
 
 ## Coordinated Vulnerability Disclosure
 
