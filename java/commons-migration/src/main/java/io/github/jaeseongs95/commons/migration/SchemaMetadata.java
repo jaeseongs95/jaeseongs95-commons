@@ -168,6 +168,7 @@ public final class SchemaMetadata {
     }
 
     private static final class UncheckedSqlException extends RuntimeException {
+        private static final long serialVersionUID = 1L;
         final SQLException sqlException;
 
         UncheckedSqlException(SQLException sqlException) {
