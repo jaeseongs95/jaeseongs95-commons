@@ -17,6 +17,9 @@ import org.junit.jupiter.api.Test;
 import org.springframework.boot.autoconfigure.AutoConfigurationPackage;
 import org.springframework.boot.autoconfigure.AutoConfigurations;
 import org.springframework.boot.data.jdbc.autoconfigure.DataJdbcRepositoriesAutoConfiguration;
+import org.springframework.boot.jdbc.autoconfigure.DataSourceAutoConfiguration;
+import org.springframework.boot.jdbc.autoconfigure.DataSourceTransactionManagerAutoConfiguration;
+import org.springframework.boot.jdbc.autoconfigure.JdbcTemplateAutoConfiguration;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -74,6 +77,67 @@ class UtcTimestampConversionsTest {
                     assertTrue(conversions.hasCustomWriteTarget(ContentText.class, String.class));
                     assertTrue(conversions.hasCustomReadTarget(String.class, ContentText.class));
                 });
+    }
+
+    @Test
+    @VeridgerCase("CF-TC-UNIT-0030")
+    void autoConfiguresWithBootDataSourceAndWithoutContentColumnCodec() {
+        new ApplicationContextRunner()
+                .withUserConfiguration(AutoConfigPackageOnly.class)
+                .withPropertyValues("spring.datasource.generate-unique-name=true")
+                .withConfiguration(AutoConfigurations.of(
+                        DataSourceAutoConfiguration.class,
+                        JdbcTemplateAutoConfiguration.class,
+                        DataSourceTransactionManagerAutoConfiguration.class,
+                        DataJdbcRepositoriesAutoConfiguration.class,
+                        UtcTimestampConversions.class))
+                .run(context -> {
+                    assertTrue(context.containsBean("utcTimestampConversions"));
+                    JdbcCustomConversions conversions = context.getBean(JdbcCustomConversions.class);
+                    assertTrue(conversions.hasCustomWriteTarget(Instant.class, LocalDateTime.class));
+                    assertTrue(conversions.hasCustomReadTarget(Timestamp.class, Instant.class));
+                    assertFalse(conversions.hasCustomWriteTarget(ContentText.class, String.class));
+                    assertFalse(conversions.hasCustomReadTarget(String.class, ContentText.class));
+                });
+    }
+
+    @Test
+    void registersOnlyTimestampConvertersWhenContentColumnCodecBeanIsAbsent() {
+        new ApplicationContextRunner()
+                .withUserConfiguration(JdbcContextWithoutCodec.class)
+                .withConfiguration(AutoConfigurations.of(DataJdbcRepositoriesAutoConfiguration.class, UtcTimestampConversions.class))
+                .run(context -> {
+                    assertTrue(context.containsBean("utcTimestampConversions"));
+                    JdbcCustomConversions conversions = context.getBean(JdbcCustomConversions.class);
+                    assertTrue(conversions.hasCustomWriteTarget(Instant.class, LocalDateTime.class));
+                    assertTrue(conversions.hasCustomReadTarget(Timestamp.class, Instant.class));
+                    assertFalse(conversions.hasCustomWriteTarget(ContentText.class, String.class));
+                    assertFalse(conversions.hasCustomReadTarget(String.class, ContentText.class));
+                });
+    }
+
+    @AutoConfigurationPackage
+    @Configuration(proxyBeanMethods = false)
+    static class AutoConfigPackageOnly {
+    }
+
+    @AutoConfigurationPackage
+    @Configuration(proxyBeanMethods = false)
+    static class JdbcContextWithoutCodec {
+        @Bean
+        EmbeddedDatabase dataSource() {
+            return new EmbeddedDatabaseBuilder().generateUniqueName(true).setType(EmbeddedDatabaseType.H2).build();
+        }
+
+        @Bean
+        NamedParameterJdbcOperations namedParameterJdbcOperations(DataSource dataSource) {
+            return new NamedParameterJdbcTemplate(dataSource);
+        }
+
+        @Bean
+        PlatformTransactionManager transactionManager(DataSource dataSource) {
+            return new DataSourceTransactionManager(dataSource);
+        }
     }
 
     @Test

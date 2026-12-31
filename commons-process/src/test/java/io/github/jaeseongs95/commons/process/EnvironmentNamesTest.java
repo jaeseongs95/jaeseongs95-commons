@@ -65,6 +65,9 @@ class EnvironmentNamesTest {
         assertEquals(Optional.of(Map.entry("Path", "b")), EnvironmentNames.find(others, "PATH", true), "the first by its characters: uppercase sorts before lowercase");
         assertEquals(Optional.empty(), EnvironmentNames.find(others, "PATH", false));
         assertEquals(Optional.empty(), EnvironmentNames.find(Map.of(), "PATH", true));
+        Map<String, String> withNull = new HashMap<>();
+        withNull.put("Path", null);
+        assertEquals(Optional.empty(), EnvironmentNames.find(withNull, "PATH", true));
     }
 
     @Test

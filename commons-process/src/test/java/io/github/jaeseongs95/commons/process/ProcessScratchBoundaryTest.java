@@ -286,5 +286,10 @@ class ProcessScratchBoundaryTest {
         assertThrows(IllegalArgumentException.class, () -> ProcessScratch.open(temporary, ""));
         assertThrows(IllegalArgumentException.class, () -> ProcessScratch.open(temporary, "a/b"));
         assertThrows(IllegalArgumentException.class, () -> ProcessScratch.open(temporary, "a\\b"));
+        assertThrows(IllegalArgumentException.class, () -> ProcessScratch.open(temporary, "."));
+        assertThrows(IllegalArgumentException.class, () -> ProcessScratch.open(temporary, ".."));
+        assertThrows(IllegalArgumentException.class, () -> ProcessScratch.open(temporary, "a..b"));
+        assertThrows(IllegalArgumentException.class, () -> ProcessScratch.open(temporary, "a:b"));
+        assertThrows(IllegalArgumentException.class, () -> ProcessScratch.open(temporary, "a\0b"));
     }
 }

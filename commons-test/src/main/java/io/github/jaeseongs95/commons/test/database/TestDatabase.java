@@ -55,7 +55,7 @@ import io.github.jaeseongs95.commons.migration.SchemaMetadata;
  * {@code DROP SCHEMA ... CASCADE}) is used on PostgreSQL alone; on another product every class starts with the tables dropped and migrated anew, and tables are emptied with {@code DELETE}.
  *
  * <p>A test that cannot have this database fails: a setting that is not given, a missing password file or an unreachable server is an error, never a skipped test.
- * The tests that need it carry the JUnit tag {@code business-db} ({@link DatabaseTest}), so that a build runs them only where it has a database. Every test class starts
+ * The tests that need it carry the JUnit tag {@code database} ({@link DatabaseTest}), so that a build runs them only where it has a database. Every test class starts
  * on the schemas as a migration leaves them with empty tables ({@link #prepare()}), so the classes do not depend on each other or on what an earlier run left
  * behind. The database is made anew ({@link #reset()}) for the first class of a run and after a class that changed the schema or the kept rows; else it is shared. Nothing else of
  * the database is touched. The build must run one class at a time on one database.
@@ -110,7 +110,7 @@ public final class TestDatabase {
     }
 
     /** Whether {@code name} is neither the schema of the profile nor one a test makes beside it (the schema's name, {@code _} and a name), which the reset drops with it. */
-    private static boolean isNotBusinessSchema(String name) {
+    private static boolean isNotManagedSchema(String name) {
         return !Pattern.matches(schema() + "(_[a-z0-9_]+)?", name);
     }
 
@@ -119,12 +119,12 @@ public final class TestDatabase {
         return profile().keptTables().stream().sorted().map(name -> "'" + name + "'").collect(Collectors.joining(", "));
     }
 
-    /** One digest of the definitions in the business schemas, read from PostgreSQL's catalogs. */
+    /** One digest of the definitions in the managed schemas, read from PostgreSQL's catalogs. */
     private static final String SCHEMA_SHAPE = """
-            WITH business AS (SELECT oid, nspname FROM pg_namespace WHERE nspname ~ '^%s(_[a-z0-9_]+)?$'),
-            relation AS (SELECT c.oid, b.nspname, c.relname, c.relkind FROM pg_class c JOIN business b ON b.oid = c.relnamespace)
+            WITH managed AS (SELECT oid, nspname FROM pg_namespace WHERE nspname ~ '^%s(_[a-z0-9_]+)?$'),
+            relation AS (SELECT c.oid, b.nspname, c.relname, c.relkind FROM pg_class c JOIN managed b ON b.oid = c.relnamespace)
             SELECT md5(coalesce(string_agg(part, chr(10) ORDER BY part), '')) FROM (
-                SELECT concat_ws(' ', 'schema', nspname) AS part FROM business
+                SELECT concat_ws(' ', 'schema', nspname) AS part FROM managed
                 UNION ALL SELECT concat_ws(' ', 'relation', nspname, relname, relkind, CASE WHEN relkind IN ('v', 'm') THEN pg_get_viewdef(oid) END) FROM relation
                 UNION ALL SELECT concat_ws(' ', 'column', r.nspname, r.relname, a.attname, format_type(a.atttypid, a.atttypmod), a.attnotnull, a.attcollation,
                         a.attidentity, pg_get_expr(d.adbin, d.adrelid))
@@ -133,7 +133,7 @@ public final class TestDatabase {
                 UNION ALL SELECT concat_ws(' ', 'index', r.nspname, pg_get_indexdef(i.indexrelid)) FROM pg_index i JOIN relation r ON r.oid = i.indrelid
                 UNION ALL SELECT concat_ws(' ', 'constraint', r.nspname, r.relname, c.conname, pg_get_constraintdef(c.oid)) FROM pg_constraint c JOIN relation r ON r.oid = c.conrelid
                 UNION ALL SELECT concat_ws(' ', 'trigger', r.nspname, t.tgenabled, pg_get_triggerdef(t.oid)) FROM pg_trigger t JOIN relation r ON r.oid = t.tgrelid WHERE NOT t.tgisinternal
-                UNION ALL SELECT concat_ws(' ', 'function', b.nspname, p.proname, pg_get_function_identity_arguments(p.oid), p.prosrc) FROM pg_proc p JOIN business b ON b.oid = p.pronamespace
+                UNION ALL SELECT concat_ws(' ', 'function', b.nspname, p.proname, pg_get_function_identity_arguments(p.oid), p.prosrc) FROM pg_proc p JOIN managed b ON b.oid = p.pronamespace
             ) AS parts
             """;
 
@@ -297,7 +297,7 @@ public final class TestDatabase {
     }
 
     /**
-     * The {@link DataSourceFactory} of an edition whose isolation setting is {@code isolation}.
+     * The {@link DataSourceFactory} configured with {@code isolation}.
      *
      * @param isolation transaction isolation level for pools created by the returned factory
      * @return {@link DataSourceFactory} configured with {@code isolation}
@@ -326,8 +326,8 @@ public final class TestDatabase {
             value = environment.apply(variable);
         }
         if (value == null || value.isBlank()) {
-            throw new IllegalStateException("The business database of the tests is not named: " + property + " (or the environment variable " + variable + ") is not set. "
-                    + "Run the tests that need it with the Gradle wrapper (gradlew, or gradlew.bat on Windows): databaseTest or businessDbTest, on the repository's test database "
+            throw new IllegalStateException("The test database is not configured: " + property + " (or the environment variable " + variable + ") is not set. "
+                    + "Run the tests that need it with the Gradle wrapper (gradlew, or gradlew.bat on Windows): databaseTest, on the repository's test database "
                     + "or on another one named by the -P properties of the same names for the JDBC URL, the account and the password file (the build gives the driver path).");
         }
         return value;
@@ -375,10 +375,10 @@ public final class TestDatabase {
     /**
      * The schema of the profile and the schemas a test made beside it, and nothing else.
      *
-     * @return sorted list of business schema names
+     * @return sorted list of managed schema names
      * @throws SQLException if querying schema metadata fails
      */
-    public static List<String> businessSchemas() throws SQLException {
+    public static List<String> managedSchemas() throws SQLException {
         List<String> schemas = new ArrayList<>();
         // An underscore of the schema's own name is escaped: in LIKE it would match any character.
         String sql = "SELECT schema_name FROM information_schema.schemata WHERE schema_name = '" + schema() + "' OR schema_name LIKE '" + schema().replace("_", "!_")
@@ -432,7 +432,7 @@ public final class TestDatabase {
      * The names of the tables of the schema as the product stores them, read from the driver; Oracle's recycle bin ({@code BIN$...}) left out.
      *
      * @param connection open JDBC connection to inspect
-     * @return list of table names in the configured business schema
+     * @return list of table names in the configured schema
      * @throws SQLException if reading schema metadata fails
      */
     public static List<String> tables(Connection connection) throws SQLException {
@@ -469,7 +469,7 @@ public final class TestDatabase {
      *
      * @throws SQLException if dropping schemas or tables or renewing pool connections fails
      */
-    public static void dropBusinessSchemas() throws SQLException {
+    public static void dropManagedSchemas() throws SQLException {
         DatabaseProduct product = product();
         if (product != DatabaseProduct.POSTGRESQL) {
             try (Connection connection = connect()) {
@@ -478,11 +478,11 @@ public final class TestDatabase {
             TestDatabaseExtension.renewConnections();
             return;
         }
-        List<String> schemas = businessSchemas();
+        List<String> schemas = managedSchemas();
         try (Connection connection = connect(); Statement statement = connection.createStatement()) {
             for (String schema : schemas) {
-                if (isNotBusinessSchema(schema)) {
-                    throw new IllegalStateException("a schema that is not a business schema was about to be dropped: " + schema);
+                if (isNotManagedSchema(schema)) {
+                    throw new IllegalStateException("a schema that is not managed by the test profile was about to be dropped: " + schema);
                 }
                 statement.execute("DROP SCHEMA \"" + schema + "\" CASCADE");
             }
@@ -567,7 +567,7 @@ public final class TestDatabase {
     }
 
     /**
-     * The start of every test: the rows of every business table removed, so that a test sees only what it wrote itself (the tables of the schema are shared across tests of a class
+     * The start of every test: the rows of every managed table removed, so that a test sees only what it wrote itself (the tables of the schema are shared across tests of a class
      * on one database). The tables the profile keeps ({@link TestDatabaseProfile#keptTables()}) are left as they are. It truncates only tables of the schema.
      *
      * @throws SQLException if truncating or deleting rows fails
@@ -611,7 +611,7 @@ public final class TestDatabase {
         }
         try (ResultSet rows = statement.executeQuery("SELECT table_schema, table_name FROM information_schema.tables WHERE table_type = 'BASE TABLE' "
                 + "AND table_schema = '" + schema() + "'" + notKept() + " ORDER BY table_schema, table_name")) {
-            collectQualifiedTables(statement, rows, tables, TestDatabase::isNotBusinessSchema);
+            collectQualifiedTables(statement, rows, tables, TestDatabase::isNotManagedSchema);
         }
         return tables;
     }
@@ -620,7 +620,7 @@ public final class TestDatabase {
         while (rows.next()) {
             String tableSchema = rows.getString(1);
             if (rejectSchema.test(tableSchema)) {
-                throw new IllegalStateException("a schema that is not a business schema was about to be truncated: " + tableSchema);
+                throw new IllegalStateException("a schema that is not managed by the test profile was about to be truncated: " + tableSchema);
             }
             tables.add(plain(statement, tableSchema) + "." + plain(statement, rows.getString(2)));
         }
@@ -682,7 +682,7 @@ public final class TestDatabase {
     }
 
     /**
-     * The start of every test class: the business schemas as a migration leaves them, and empty business tables. A database that is still as the last reset left it
+     * The start of every test class: the managed schemas as a migration leaves them, and empty managed tables. A database that is still as the last reset left it
      * ({@link #schemaDigest()}) is only emptied, its identity columns starting over; one that a test changed, or that was never reset in this run, is made anew.
      *
      * @throws SQLException if checking, truncating, or resetting the database fails
@@ -697,7 +697,7 @@ public final class TestDatabase {
     }
 
     /**
-     * The business schemas made anew, as a migration leaves them. Where the account may make databases, the work copy is made anew from the migrated template
+     * The managed schemas made anew, as a migration leaves them. Where the account may make databases, the work copy is made anew from the migrated template
      * ({@link Clones}); else the schemas are dropped and migrated again.
      *
      * @throws SQLException if recreating or migrating the database fails
@@ -707,14 +707,14 @@ public final class TestDatabase {
         if (clones.active()) {
             clones.remake();
         } else {
-            dropBusinessSchemas();
+            dropManagedSchemas();
             profile().migrate(dataSources(), config());
         }
         clones.migrated = schemaDigest();
     }
 
     /**
-     * A digest of what {@link #clearData()} does not put back: the definitions of the business schemas (relations, columns, indexes, constraints, triggers, views, functions) and
+     * A digest of what {@link #clearData()} does not put back: the definitions of the managed schemas (relations, columns, indexes, constraints, triggers, views, functions) and
      * the rows of the kept tables ({@link TestDatabaseProfile#keptTables()}). Two equal digests mean a test left nothing behind that emptying the tables would not remove.
      * Null on a product other than PostgreSQL, whose catalogs it does not read: there every class starts anew.
      */

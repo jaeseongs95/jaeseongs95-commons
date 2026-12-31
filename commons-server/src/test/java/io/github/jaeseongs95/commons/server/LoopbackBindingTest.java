@@ -36,7 +36,7 @@ import org.springframework.mock.env.MockEnvironment;
  * </pre>
  */
 class LoopbackBindingTest {
-    private static final String SCOPE = "in this edition";
+    private static final String SCOPE = "for this server";
 
     private static MockEnvironment settings(String serverAddress, Integer serverPort, Integer managementPort, String managementAddress) {
         Map<String, Object> settings = new HashMap<>();

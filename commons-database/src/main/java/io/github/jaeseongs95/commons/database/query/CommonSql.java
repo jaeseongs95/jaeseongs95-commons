@@ -20,7 +20,7 @@ import io.github.jaeseongs95.commons.database.syntax.SqlTarget;
  * non-LOB character expressions across all seven supported engines (including non-UTF-8 SQL Server
  * collations). {@code SUBSTRING} and {@code POSITION} match across all seven engines for Basic
  * Multilingual Plane characters; for supplementary characters, all six server engines count Unicode
- * code points across {@code textType(...)}, {@code personTextType(...)}, literals, and bound
+ * code points across {@code varcharType(...)}, {@code nvarcharType(...)}, literals, and bound
  * {@code :named} parameters, while H2 counts UTF-16 code units (slice or locate supplementary
  * characters in Java via {@link String#codePoints()} when targeting H2 as well). For
  * {@code CAST(... AS VARCHAR(n))}, SQL Server emits {@code NVARCHAR(n)} (maximum {@code n <= 4000})

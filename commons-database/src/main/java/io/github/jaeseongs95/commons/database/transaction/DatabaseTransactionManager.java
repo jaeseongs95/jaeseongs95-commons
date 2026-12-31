@@ -20,13 +20,12 @@ import com.zaxxer.hikari.HikariDataSource;
 import io.github.jaeseongs95.commons.database.DatabaseException;
 
 /**
- * Spring's {@link JdbcTransactionManager} with the translator that gives a failure of commit or rollback its {@code DatabaseException} reason, and nothing else. The time every transaction has (no
- * statement of it starts past that, and a statement is cut when the time left is over, JDBC's query timeout) is the application's setting, {@code spring.transaction.default-timeout},
- * which Boot's {@code TransactionManagerCustomizers} sets on this manager ({@link DatabaseTransactionConfiguration}); this class holds no number.
+ * Spring's {@link JdbcTransactionManager} configured with the translator that maps commit or rollback failures to {@code DatabaseException} reason codes. Transaction timeouts
+ * are supplied by the application (for example {@code spring.transaction.default-timeout} via {@code TransactionManagerCustomizers} in {@link DatabaseTransactionConfiguration});
+ * this class holds no fixed timeout value.
  *
- * <p>Waiting for a lock has no limit of its own: it ends with the transaction's time and the statement's cut is a {@code STORE_TIMEOUT}. The one thing
- * it adds to Spring's behavior is on begin: a connection that cannot be had is the store failure itself, with its code (the database is still being prepared,
- * the pool is exhausted); Spring would hide it behind a generic {@code CannotCreateTransactionException}.
+ * <p>Waiting for a lock ends with the transaction timeout, reported as {@code STORE_TIMEOUT}. On begin, a connection acquisition failure is unwrapped to its corresponding
+ * {@code DatabaseException} reason code (such as pool exhaustion or unreachable database) rather than Spring's generic {@code CannotCreateTransactionException}.
  */
 @Slf4j
 public final class DatabaseTransactionManager extends JdbcTransactionManager {
@@ -36,7 +35,7 @@ public final class DatabaseTransactionManager extends JdbcTransactionManager {
     /**
      * Creates a transaction manager for {@code dataSource} configured with {@link SqlErrors#translator(DataSource)}.
      *
-     * @param dataSource the store's data source
+     * @param dataSource the managed data source
      */
     public DatabaseTransactionManager(DataSource dataSource) {
         super(dataSource);
@@ -80,12 +79,12 @@ public final class DatabaseTransactionManager extends JdbcTransactionManager {
             }
             return waitingIn(source.unwrap(HikariDataSource.class));
         } catch (SQLException unwrapFailed) {
-            LOG.warn("The pool of the store could not be asked how many threads wait for a connection.", unwrapFailed);
+            LOG.warn("The connection pool could not be queried for threads awaiting a connection.", unwrapFailed);
             return -1;
         }
     }
 
-    /** The threads waiting in {@code pool}, which the data source lends and this manager only asks: it is the store's own pool, never closed here. */
+    /** The threads waiting in {@code pool}; the pool is owned by the caller and is never closed here. */
     private static int waitingIn(HikariDataSource pool) {
         var bean = pool.getHikariPoolMXBean(); // null until the pool has started
         return bean == null ? -1 : bean.getThreadsAwaitingConnection();

@@ -74,6 +74,11 @@ public class SqlServerDialect extends JdbcSqlServerDialect implements SqlDialect
         return "DATEPART(" + part + ", " + column + ")";
     }
 
+    @Override
+    public @Untainted String castIntegerType() {
+        return "INT";
+    }
+
     /**
      * Emits {@code NVARCHAR(<length>)}, whose length is measured in UTF-16 code units (maximum
      * {@code 4000} for non-{@code MAX} {@code NVARCHAR}).
@@ -89,6 +94,11 @@ public class SqlServerDialect extends JdbcSqlServerDialect implements SqlDialect
     @Override
     public @Untainted String castTimestampType() {
         return "DATETIME2(3)";
+    }
+
+    @Override
+    public @Untainted String dateLiteral(@Untainted String isoDate) {
+        return "CAST('" + SqlDialect.validateIsoDate(isoDate) + "' AS DATE)";
     }
 
     @Override

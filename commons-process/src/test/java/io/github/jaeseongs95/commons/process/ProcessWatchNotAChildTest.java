@@ -3,7 +3,6 @@
 
 package io.github.jaeseongs95.commons.process;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -11,7 +10,6 @@ import java.io.BufferedReader;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.Instant;
-import java.util.Optional;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
@@ -58,11 +56,11 @@ class ProcessWatchNotAChildTest {
         try (ProcessWatch watch = ProcessWatch.bind(sleeper, Instant.now().toEpochMilli() + 60_000, woken::countDown)) {
             // the start this JVM reads and the start the other JVM read are one birth, as a restored session asks
             assertTrue(watch.sameBirth(storedByAnotherJvm), watch.startToken() + " and " + storedByAnotherJvm);
-            assertEquals(Optional.empty(), watch.endReason());
+            assertFalse(watch.hasEnded());
 
             handle.destroyForcibly();
             assertTrue(woken.await(WAIT.toSeconds(), TimeUnit.SECONDS), "the end of a process that is no child is seen");
-            assertEquals(Optional.of(ProcessWatch.EndReason.PROCESS_ENDED), watch.endReason());
+            assertTrue(watch.hasEnded());
         }
     }
 }

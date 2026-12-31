@@ -20,6 +20,7 @@ public final class Main {
                 HttpClient client = HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1).build()) {
             URI base = URI.create("http://127.0.0.1:" + application.getEnvironment().getRequiredProperty("local.server.port"));
             print(client, "greeting", HttpRequest.newBuilder(base.resolve("/greeting")).header("Accept-Language", "fr"));
+            print(client, "txCheck", HttpRequest.newBuilder(base.resolve("/tx-check")));
             print(client, "small", json(base, HttpRequest.BodyPublishers.ofString("{\"a\":1}")));
             byte[] large = ("{\"a\":\"" + "x".repeat(64) + "\"}").getBytes(StandardCharsets.UTF_8);
             print(client, "large", json(base, HttpRequest.BodyPublishers.ofByteArray(large)));

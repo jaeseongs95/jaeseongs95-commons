@@ -10,11 +10,11 @@ import java.lang.annotation.RetentionPolicy;
 import java.lang.annotation.Target;
 
 /**
- * Marks a service method whose transaction reads an application-wide guard row for update. Such transactions run one after another in the database anyway: a second one waits for
+ * Marks a service method whose transaction serializes writes on a shared database row for update. Such transactions run one after another in the database anyway: a second one waits for
  * the first one's commit, and while it waits it holds a connection of the pool. The {@link GuardedWriteAdmission} around such a method lets it borrow a connection only when it is
  * its turn, so that the waiting is done in this process and not on a pooled connection. The method's own transaction is unchanged; the database still decides who wins.
  *
- * <p>Every public transactional method that reaches such a guard read carries this annotation.
+ * <p>Every public transactional method that reaches such a serialized write carries this annotation.
  */
 @Documented
 @Retention(RetentionPolicy.RUNTIME)

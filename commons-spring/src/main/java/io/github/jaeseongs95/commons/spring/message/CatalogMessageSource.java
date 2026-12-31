@@ -30,26 +30,32 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * Spring's {@link MessageSource} over JSON catalogs, {@code <location>/<language>/*.json} (one flat key to
- * {@link CatalogPattern} object per file; English is the source language, the others are translations). The application registers it as the bean named
- * {@code messageSource}, the name a context looks its message source up by, and gives the location of its catalogs, for example {@code classpath*:locales}, and which keys of a
- * catalog are records about it and no sentences; such a key is neither looked up nor listed.
+ * Spring's {@link MessageSource} over JSON catalogs, {@code <location>/<tag>/*.json} (one flat key
+ * to {@link CatalogPattern} object per file). Catalog tags support BCP 47 language, script, and
+ * region subtags such as {@code en}, {@code ko-KR}, {@code pt-BR}, {@code zh-Hans}, or
+ * {@code zh-Hant-TW}. The application registers it as the bean named {@code messageSource} and
+ * supplies the catalog location (for example {@code classpath*:locales}), a predicate identifying
+ * non-sentence metadata keys, and optionally the default source {@link Locale} (which defaults to
+ * {@link Locale#ENGLISH}).
  *
- * <p>Arguments: a single {@code Map} is the named arguments of the pattern; anything else is positional, named
- * {@code 0}, {@code 1}, and so on. An argument the map lacks is written as {@code {name}}, so a missing value is seen.
+ * <p>Arguments: a single {@code Map} is the named arguments of the pattern; anything else is
+ * positional, named {@code 0}, {@code 1}, and so on. An argument the map lacks is written as
+ * {@code {name}}, so a missing value is seen.
  *
- * <p>A sentence that changes with a value (what ICU wrote as {@code select} or {@code plural}) has one catalog key per wording,
- * {@code <key>#<argument>=<selector>}, and {@code {argument}} in the sentence stands for the wording the argument's value picks: an enum constant's name, a
- * string, or a whole number's digits; {@code other} when no key has that selector. The wording is itself a pattern and takes the same arguments.
+ * <p>A sentence that changes with a value (what ICU wrote as {@code select} or {@code plural}) has
+ * one catalog key per wording, {@code <key>#<argument>=<selector>}, and {@code {argument}} in the
+ * sentence stands for the wording the argument's value picks: an enum constant's name, a string,
+ * or a whole number's digits; {@code other} when no key has that selector. The wording is itself a
+ * pattern and takes the same arguments.
  *
- * <p>A key that is not in the locale's catalog is looked up in English before it is reported missing, as a catalog under translation has gaps. A language with
- * no catalog is answered in English. The patterns are compiled when a catalog is first read, so a broken one stops the application at its first sentence of
- * that language.
+ * <p>Lookup follows a BCP 47 fallback chain from most specific to least specific and ends at the
+ * configured default source locale (for example, {@code zh-Hans-CN} &rarr; {@code zh-Hans} &rarr;
+ * {@code zh} &rarr; default locale, or {@code pt-BR} &rarr; {@code pt} &rarr; default locale).
+ * Patterns are compiled when a catalog is first read, so a broken one fails on its first lookup.
  */
 public final class CatalogMessageSource extends AbstractMessageSource {
-    private static final Locale SOURCE = Locale.ENGLISH;
     private static final String OTHER = "other";
-    private static final Pattern LANGUAGE = Pattern.compile("^[a-z]{2,8}$");
+    private static final Pattern LANGUAGE = Pattern.compile("^[a-z]{2,8}(?:-[A-Z][a-z]{3})?(?:-(?:[A-Z]{2}|[0-9]{3}))?$");
 
     private final ResourcePatternResolver resources;
     private final JsonMapper mapper;
@@ -57,12 +63,15 @@ public final class CatalogMessageSource extends AbstractMessageSource {
     private final String location;
     /** The keys that are no sentences. */
     private final Predicate<String> metadataKeys;
+    private final Locale defaultLocale;
+    private final String defaultTag;
     private final Map<String, Map<String, Sentence>> catalogs = new ConcurrentHashMap<>();
     private final Map<String, Map<String, String>> rawCatalogs = new ConcurrentHashMap<>();
     private volatile @Nullable Map<String, List<Resource>> discoveredResources;
 
     /**
-     * Creates a catalog-backed message source.
+     * Creates a catalog-backed message source using {@link Locale#ENGLISH} as the default source
+     * locale.
      *
      * @param resources finds the catalog files
      * @param mapper reads them
@@ -71,22 +80,57 @@ public final class CatalogMessageSource extends AbstractMessageSource {
      * @throws NullPointerException when any argument is null
      */
     public CatalogMessageSource(ResourcePatternResolver resources, JsonMapper mapper, String location, Predicate<String> metadataKeys) {
+        this(resources, mapper, location, metadataKeys, Locale.ENGLISH);
+    }
+
+    /**
+     * Creates a catalog-backed message source with an explicit default source locale.
+     *
+     * @param resources finds the catalog files
+     * @param mapper reads them
+     * @param location the folder of the catalogs as a resource pattern, without a trailing slash
+     * @param metadataKeys true for a key that is a record about the catalog and no sentence
+     * @param defaultLocale the fallback source locale whose BCP 47 tag matches the catalog layout
+     * @throws NullPointerException when any argument is null
+     * @throws IllegalArgumentException when {@code defaultLocale} does not produce a valid BCP 47
+     *     catalog tag
+     */
+    public CatalogMessageSource(
+            ResourcePatternResolver resources,
+            JsonMapper mapper,
+            String location,
+            Predicate<String> metadataKeys,
+            Locale defaultLocale) {
         this.resources = Objects.requireNonNull(resources, "resources");
         this.mapper = Objects.requireNonNull(mapper, "mapper");
         String nonNullLocation = Objects.requireNonNull(location, "location");
         this.location = nonNullLocation.endsWith("/") ? nonNullLocation.substring(0, nonNullLocation.length() - 1) : nonNullLocation;
         this.metadataKeys = Objects.requireNonNull(metadataKeys, "metadataKeys");
+        Locale nonNullDefault = Objects.requireNonNull(defaultLocale, "defaultLocale");
+        this.defaultTag = validatedDefaultTag(nonNullDefault);
+        this.defaultLocale = Locale.forLanguageTag(this.defaultTag);
     }
 
-    /** A call without a locale is answered in English, not in the JVM's language. */
+    private static String validatedDefaultTag(Locale defaultLocale) {
+        String tag = defaultLocale.toLanguageTag();
+        if ("und".equals(tag) || !LANGUAGE.matcher(tag).matches()) {
+            throw new IllegalArgumentException("The default locale must have a valid BCP 47 catalog tag.");
+        }
+        return tag;
+    }
+
+    /** A call without a locale is answered in the configured default source locale, not in the JVM's language. */
     @Override
     protected @Nullable String getMessageInternal(@Nullable String code, Object @Nullable [] args, @Nullable Locale locale) {
         if (code == null) {
             return null;
         }
-        String language = languageOf(locale);
-        Sentence sentence = sentence(code, language);
-        return sentence == null ? getMessageFromParent(code, args, locale == null ? SOURCE : locale) : format(language, sentence, parameters(args));
+        List<String> chain = fallbackTags(locale);
+        String language = primaryTag(chain);
+        Sentence sentence = sentence(code, chain);
+        return sentence == null
+                ? getMessageFromParent(code, args, locale == null ? defaultLocale : locale)
+                : format(language, sentence, parameters(args));
     }
 
     /** The default message of a caller is a finished text and no pattern. */
@@ -98,8 +142,9 @@ public final class CatalogMessageSource extends AbstractMessageSource {
     /** The compiled pattern of the sentence alone, with its arguments in the order of {@code CatalogPattern.names()}; the wordings they pick are {@link #getMessageInternal}'s. */
     @Override
     protected @Nullable MessageFormat resolveCode(String code, @Nullable Locale locale) {
-        String language = languageOf(locale);
-        Sentence sentence = sentence(code, language);
+        List<String> chain = fallbackTags(locale);
+        String language = primaryTag(chain);
+        Sentence sentence = sentence(code, chain);
         return sentence == null ? null : compiled(language, sentence.pattern());
     }
 
@@ -107,26 +152,58 @@ public final class CatalogMessageSource extends AbstractMessageSource {
     private record Sentence(String key, CatalogPattern pattern, @Nullable Map<String, Map<String, CatalogPattern>> wordings) {
     }
 
-    private @Nullable Sentence sentence(String code, String language) {
-        Sentence sentence = catalog(language).get(code);
-        return sentence != null || language.equals(SOURCE.getLanguage()) ? sentence : catalog(SOURCE.getLanguage()).get(code);
+    private @Nullable Sentence sentence(String code, List<String> chain) {
+        for (String tag : chain) {
+            Sentence found = catalog(tag).get(code);
+            if (found != null) {
+                return found;
+            }
+        }
+        return null;
     }
 
-    private static String normalizedLanguage(@Nullable Locale locale) {
-        if (locale == null) {
-            return SOURCE.getLanguage();
+    private List<String> fallbackTags(@Nullable Locale locale) {
+        Locale effective = locale == null ? defaultLocale : locale;
+        String language = effective.getLanguage();
+        if (language.isEmpty() || !LANGUAGE.matcher(language).matches()) {
+            return List.of(defaultTag);
         }
-        String language = locale.getLanguage();
-        return LANGUAGE.matcher(language).matches() ? language : SOURCE.getLanguage();
+        String script = effective.getScript();
+        String country = effective.getCountry();
+        List<String> chain = new ArrayList<>(4);
+        if (!script.isEmpty() && !country.isEmpty()) {
+            addIfValidTag(chain, language + "-" + script + "-" + country);
+        }
+        if (!script.isEmpty()) {
+            addIfValidTag(chain, language + "-" + script);
+        }
+        if (!country.isEmpty()) {
+            addIfValidTag(chain, language + "-" + country);
+        }
+        addIfValidTag(chain, language);
+        if (!chain.contains(defaultTag)) {
+            chain.add(defaultTag);
+        }
+        return chain;
     }
 
-    /** The language a locale is answered in: its own when it has a catalog, English when it has none (numbers and all). */
-    private String languageOf(@Nullable Locale locale) {
-        String language = normalizedLanguage(locale);
-        if (language.equals(SOURCE.getLanguage())) {
-            return language;
+    private static void addIfValidTag(List<String> chain, String tag) {
+        if (LANGUAGE.matcher(tag).matches() && !chain.contains(tag)) {
+            chain.add(tag);
         }
-        return catalog(language).isEmpty() ? SOURCE.getLanguage() : language;
+    }
+
+    /** The most specific tag in {@code chain} that has a non-empty catalog, or the default source tag. */
+    private String primaryTag(List<String> chain) {
+        for (String tag : chain) {
+            if (tag.equals(defaultTag)) {
+                return tag;
+            }
+            if (!catalog(tag).isEmpty()) {
+                return tag;
+            }
+        }
+        return defaultTag;
     }
 
     private Map<String, Sentence> catalog(String language) {
@@ -141,26 +218,21 @@ public final class CatalogMessageSource extends AbstractMessageSource {
     }
 
     /**
-     * The patterns of the catalog that answers {@code locale}, as written (not formatted), for the keys that start with {@code prefix}. A key the language lacks is
-     * taken from English, as {@link #getMessage} does. For a client that formats the pattern itself, such as a page in a browser: the sentence is made where its
-     * arguments are (a pattern with {@code {name}} and {@code {name,number}}, and the wordings {@code key#name=selector}).
+     * The patterns of the catalog that answers {@code locale}, as written (not formatted), for the
+     * keys that start with {@code prefix}. Entries are merged along the BCP 47 fallback chain so
+     * more specific tags override broader tags and the default source locale.
      *
-     * @param locale the target locale, or {@code null} for English
+     * @param locale the target locale, or {@code null} for the default source locale
      * @param prefix key prefix filter
      * @return an unmodifiable sorted map of matching keys to raw catalog patterns
      * @throws NullPointerException when {@code prefix} is null
      */
     public Map<String, String> patterns(@Nullable Locale locale, String prefix) {
         Objects.requireNonNull(prefix, "prefix");
-        String language = languageOf(locale);
+        List<String> chain = fallbackTags(locale);
         Map<String, String> result = new TreeMap<>();
-        raw(SOURCE.getLanguage()).forEach((key, text) -> {
-            if (key.startsWith(prefix)) {
-                result.put(key, text);
-            }
-        });
-        if (!language.equals(SOURCE.getLanguage())) {
-            raw(language).forEach((key, text) -> {
+        for (int i = chain.size() - 1; i >= 0; i--) {
+            raw(chain.get(i)).forEach((key, text) -> {
                 if (key.startsWith(prefix)) {
                     result.put(key, text);
                 }

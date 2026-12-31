@@ -4,6 +4,7 @@
 package io.github.jaeseongs95.commons.test.database;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -35,8 +36,9 @@ class TestDatabaseSettingsTest {
     @Test
     void aSettingThatIsNotGivenIsAnErrorThatNamesItAndTheTask() {
         IllegalStateException failure = assertThrows(IllegalStateException.class, () -> TestDatabase.setting("a.property", "A_VARIABLE", _ -> null, _ -> ""));
-        for (String named : new String[] {"a.property", "A_VARIABLE", "databaseTest", "businessDbTest"}) {
+        for (String named : new String[] {"a.property", "A_VARIABLE", "databaseTest"}) {
             assertTrue(failure.getMessage().contains(named), failure.getMessage());
         }
+        assertFalse(failure.getMessage().contains("businessDbTest"), failure.getMessage());
     }
 }

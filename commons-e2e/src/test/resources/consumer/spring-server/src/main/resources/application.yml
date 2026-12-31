@@ -1,0 +1,8 @@
+commons:
+  database:
+    types:
+      defaults:
+        date: DATE
+      products:
+        oracle:
+          varchar: "VARCHAR2({length} BYTE)"

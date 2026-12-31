@@ -186,6 +186,10 @@ class LocalFileSealerTest {
         Path file = keyFile();
         LocalFileSealer sealer = sealerAt(file);
         assertThrows(IllegalArgumentException.class, () -> new LocalFileSealer(file, new SecureRandom(), new LocalPrivateStorage(PROBE), "bad\u0000prefix"));
+        Path root = file.toAbsolutePath().getRoot();
+        for (Path invalidKey : List.of(root, root.resolve("."), folder.resolve("."), folder.resolve(".."))) {
+            assertThrows(IllegalArgumentException.class, () -> new LocalFileSealer(invalidKey, new SecureRandom(), new LocalPrivateStorage(PROBE), PREFIX), invalidKey.toString());
+        }
 
         Map<String, String> nulInKey = Map.of("a\u0000b", "1");
         Map<String, String> nulInValue = Map.of("a", "1\u0000b\u00002");

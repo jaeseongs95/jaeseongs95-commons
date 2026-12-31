@@ -33,12 +33,12 @@ public final class Challenges {
     private static final String ALGORITHM = "HmacSHA256";
 
     private final SecretKeySpec key;
-    private final SecureRandom random = new SecureRandom();
+    private final SecureRandom random;
     private final Clock clock;
     private final Duration lifetime;
 
     /**
-     * Creates a stateless challenge issuer and verifier with a fresh process-local HMAC key.
+     * Creates a stateless challenge issuer and verifier with a fresh process-local HMAC key backed by a default {@link SecureRandom}.
      *
      * @param clock the clock used to stamp and validate challenge expiration
      * @param lifetime how long an issued challenge remains valid; must not be negative
@@ -46,13 +46,27 @@ public final class Challenges {
      * @throws IllegalArgumentException when {@code lifetime} is negative
      */
     public Challenges(Clock clock, Duration lifetime) {
+        this(clock, lifetime, new SecureRandom());
+    }
+
+    /**
+     * Creates a stateless challenge issuer and verifier with a fresh process-local HMAC key generated from {@code random}.
+     *
+     * @param clock the clock used to stamp and validate challenge expiration
+     * @param lifetime how long an issued challenge remains valid; must not be negative
+     * @param random the cryptographic random generator used for the HMAC key and challenge nonces
+     * @throws NullPointerException when {@code clock}, {@code lifetime}, or {@code random} is null
+     * @throws IllegalArgumentException when {@code lifetime} is negative
+     */
+    public Challenges(Clock clock, Duration lifetime, SecureRandom random) {
         this.clock = Objects.requireNonNull(clock, "clock");
         this.lifetime = Objects.requireNonNull(lifetime, "lifetime");
         if (lifetime.isNegative()) {
             throw new IllegalArgumentException("Challenge lifetime is not negative: " + lifetime);
         }
+        this.random = Objects.requireNonNull(random, "random");
         byte[] secret = new byte[MAC];
-        random.nextBytes(secret);
+        this.random.nextBytes(secret);
         this.key = new SecretKeySpec(secret, ALGORITHM);
     }
 

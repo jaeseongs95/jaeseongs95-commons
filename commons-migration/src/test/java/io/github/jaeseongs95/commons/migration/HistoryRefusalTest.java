@@ -16,7 +16,6 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.List;
-import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
 
@@ -37,7 +36,7 @@ class HistoryRefusalTest {
     private static final MigrationScript FIRST = script(1, "CREATE TABLE app.one (id INTEGER)");
     private static final MigrationScript SECOND = script(2, "CREATE TABLE app.two (id INTEGER)");
 
-    private final HistoryMigrator migrator = new HistoryMigrator(Clock.fixed(Instant.parse("2026-06-01T10:00:00Z"), ZoneOffset.UTC), "Example", Set.of());
+    private final HistoryMigrator migrator = new HistoryMigrator(Clock.fixed(Instant.parse("2026-06-01T10:00:00Z"), ZoneOffset.UTC), "Example");
     private EmbeddedDatabase database;
     private Connection other;
     private JdbcClient jdbc;

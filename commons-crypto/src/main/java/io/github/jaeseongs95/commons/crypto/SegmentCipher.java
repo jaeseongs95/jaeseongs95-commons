@@ -31,7 +31,7 @@ import lombok.extern.slf4j.Slf4j;
  * which the writer adds once the whole file is checked.
  */
 @Slf4j
-public class SegmentCipher {
+public final class SegmentCipher {
     /** The required AES-256 key size in bytes. */
     public static final int KEY_BYTES = 32;
     /** The bytes of the length prefix of a segment. */
@@ -80,8 +80,13 @@ public class SegmentCipher {
             cipher.init(Cipher.ENCRYPT_MODE, secretKey, new GCMParameterSpec(TAG_BITS, iv));
             cipher.updateAAD(additionalData(storageKey, number, last));
             byte[] sealed = cipher.doFinal(plain);
-            ByteBuffer segment = ByteBuffer.allocate(LENGTH_BYTES + IV_BYTES + sealed.length);
-            segment.putInt(IV_BYTES + sealed.length).put(iv).put(sealed);
+            long bodyLength = (long) IV_BYTES + sealed.length;
+            long totalLength = LENGTH_BYTES + bodyLength;
+            if (totalLength > Integer.MAX_VALUE) {
+                throw SegmentException.cipherFailed(new IllegalArgumentException("Segment exceeds maximum size: " + totalLength));
+            }
+            ByteBuffer segment = ByteBuffer.allocate((int) totalLength);
+            segment.putInt((int) bodyLength).put(iv).put(sealed);
             return segment.array();
         } catch (GeneralSecurityException cause) {
             throw SegmentException.cipherFailed(cause);

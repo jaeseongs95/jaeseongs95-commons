@@ -37,7 +37,7 @@ import org.jspecify.annotations.Nullable;
 
 /**
  * Fails when a module declares a version for a library that a BOM it applies already manages. A Spring Boot release is a curated set of dependency versions (Spring Boot reference, Dependency
- * Management: "you do not need to provide a version"), and so are the sets of Spring AI and Jackson. What a BOM manages is what Gradle read from it, the BOMs it imports included: the
+ * Management: "you do not need to provide a version"), and so are other imported or companion BOMs such as Jackson. What a BOM manages is what Gradle read from it, the BOMs it imports included: the
  * constraints a platform brings into the class paths of the module, one for each library that is on them.
  *
  * <p>The one exception is a version chosen to leave a published vulnerability, when no release of the BOM is without it yet: the declaration says so with {@code because("CVE-...")}, so the reason

@@ -27,8 +27,10 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /** A frozen map does not change with the containers it was made from, and refuses a change by its reader. */
+@VeridgerKind("UNIT")
 class FrozenValuesTest {
     /** A container of the caller, what the caller does to it once it was frozen, and what the frozen copy still says. */
     static Stream<Arguments> containersOfTheCaller() {
@@ -112,6 +114,50 @@ class FrozenValuesTest {
         List<Object> cyclicList = new ArrayList<>();
         cyclicList.add(new ArrayList<>(List.of(cyclicList)));
         assertThrows(IllegalArgumentException.class, () -> FrozenValues.freeze(cyclicList, UnaryOperator.identity()));
+    }
+
+    @Test
+    void freezeOverloadSnapshotsAndRejectsNullTransform() {
+        List<Object> mutable = new ArrayList<>(Arrays.asList("a", null));
+        List<?> frozen = assertInstanceOf(List.class, FrozenValues.freeze(mutable));
+        mutable.add("b");
+        assertEquals(Arrays.asList("a", null), frozen);
+        assertNull(FrozenValues.freeze(null));
+        assertThrows(NullPointerException.class, () -> FrozenValues.freeze("x", nullTransform()));
+        assertThrows(NullPointerException.class, () -> FrozenValues.freezeMap(Map.of("k", "v"), nullTransform()));
+        assertThrows(NullPointerException.class, () -> FrozenValues.freezeMap(null, nullTransform()));
+    }
+
+    @Test
+    void cyclicTransformOutputsAreRejectedAsIllegalArgument() {
+        class Node {
+            Node child;
+        }
+        Node self = new Node();
+        self.child = self;
+        UnaryOperator<Object> nodeToMap = value -> {
+            if (value instanceof Node n) {
+                Map<String, Object> mapped = new LinkedHashMap<>();
+                mapped.put("child", n.child);
+                return mapped;
+            }
+            return value;
+        };
+        assertThrows(IllegalArgumentException.class, () -> FrozenValues.freeze(self, nodeToMap));
+
+        // Shared DAG with transforming wrapper nodes must still succeed.
+        Node leaf = new Node();
+        Map<String, Object> dag = new LinkedHashMap<>();
+        dag.put("left", leaf);
+        dag.put("right", leaf);
+        Map<String, Object> frozen = FrozenValues.freezeMap(dag, nodeToMap);
+        assertNotNull(frozen);
+        assertEquals(Map.of("left", Map.of(), "right", Map.of()), frozen.entrySet().stream()
+                .collect(LinkedHashMap::new, (m, e) -> m.put(e.getKey(), ((Map<?, ?>) e.getValue()).get("child") == null ? Map.of() : e.getValue()), Map::putAll));
+    }
+
+    private static UnaryOperator<Object> nullTransform() {
+        return new java.util.concurrent.atomic.AtomicReference<UnaryOperator<Object>>().get();
     }
 
     private static void assertRefusesAnEntry(Map<String, Object> map) {

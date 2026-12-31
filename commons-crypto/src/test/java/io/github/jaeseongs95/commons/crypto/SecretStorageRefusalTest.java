@@ -3,7 +3,6 @@
 
 package io.github.jaeseongs95.commons.crypto;
 
-import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -20,8 +19,10 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import io.github.jaeseongs95.commons.base.SecretValue;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /** The refusals of the sealer and the storage that name their reason. */
+@VeridgerKind("UNIT")
 class SecretStorageRefusalTest {
     private static final SecretName NAME = new SecretName("provider.key");
     private static final byte[] PLAIN = "value".getBytes(StandardCharsets.UTF_8);
@@ -34,17 +35,59 @@ class SecretStorageRefusalTest {
     }
 
     @Test
-    void aKeyPathThatIsAFolderIsRefusedAsNotPlainBySealingAndByOpening() throws IOException {
+    void aKeyPathThatIsAFolderIsWrappedAsKeyUnavailableBySealingAndByOpening() throws IOException {
         Path keyFile = Files.createDirectory(work.resolve("data.key"));
         LocalFileSealer sealer = sealer(keyFile, new LocalPrivateStorage(".probe-"));
 
-        SecretStorageException sealing = assertThrows(SecretStorageException.class, () -> sealer.seal(NAME, PLAIN, Map.of()));
-        SecretStorageException opening = assertThrows(SecretStorageException.class, () -> sealer.open(new SealedValue("v1.AAAA.AAAA"), NAME, Map.of()));
+        SecretSealException sealing = assertThrows(SecretSealException.class, () -> sealer.seal(NAME, PLAIN, Map.of()));
+        SecretSealException opening = assertThrows(SecretSealException.class, () -> sealer.open(new SealedValue("v1.AAAA.AAAA"), NAME, Map.of()));
 
-        assertEquals(SecretStorageFailure.PRIVATE_STORAGE_NOT_PLAIN, sealing.failure());
-        assertEquals(SecretStorageFailure.PRIVATE_STORAGE_NOT_PLAIN, opening.failure());
-        assertEquals(keyFile.toString(), sealing.path());
-        assertEquals("PRIVATE_STORAGE_NOT_PLAIN", sealing.getMessage(), "the message is the reason only");
+        assertEquals(SecretSealFailure.SECRET_KEY_UNAVAILABLE, sealing.failure());
+        assertEquals(SecretSealFailure.SECRET_KEY_UNAVAILABLE, opening.failure());
+        SecretStorageException sealingCause = assertInstanceOf(SecretStorageException.class, sealing.getCause());
+        SecretStorageException openingCause = assertInstanceOf(SecretStorageException.class, opening.getCause());
+        assertEquals(SecretStorageFailure.PRIVATE_STORAGE_NOT_PLAIN, sealingCause.failure());
+        assertEquals(SecretStorageFailure.PRIVATE_STORAGE_NOT_PLAIN, openingCause.failure());
+        assertEquals(keyFile.toString(), sealingCause.path());
+        assertEquals("PRIVATE_STORAGE_NOT_PLAIN", sealingCause.getMessage(), "the message is the reason only");
+    }
+
+    @Test
+    void aStorageRefusalWhileCreatingAKeyFolderIsWrappedAsKeyUnavailable() {
+        Path keyFile = work.resolve("sub").resolve("data.key");
+        LocalPrivateStorage real = new LocalPrivateStorage(".probe-");
+        SecretStorageException refusal = new SecretStorageException(SecretStorageFailure.PRIVATE_STORAGE_UNSUPPORTED, keyFile.getParent());
+        PrivateStorage refusingCreate = new PrivateStorage() {
+            @Override
+            public void createFolder(Path folder) {
+                throw refusal;
+            }
+
+            @Override
+            public void createFile(Path file) throws IOException {
+                real.createFile(file);
+            }
+
+            @Override
+            public Path createDraft(Path target) throws IOException {
+                return real.createDraft(target);
+            }
+
+            @Override
+            public void requireSafeFolder(Path folder) throws IOException {
+                real.requireSafeFolder(folder);
+            }
+
+            @Override
+            public SecretValue readSecret(Path file) throws IOException {
+                return real.readSecret(file);
+            }
+        };
+
+        SecretSealException failure = assertThrows(SecretSealException.class, () -> sealer(keyFile, refusingCreate).seal(NAME, PLAIN, Map.of()));
+
+        assertEquals(SecretSealFailure.SECRET_KEY_UNAVAILABLE, failure.failure());
+        assertEquals(refusal, failure.getCause());
     }
 
     @Test
@@ -111,10 +154,5 @@ class SecretStorageRefusalTest {
         assertThrows(IllegalArgumentException.class, () -> new SecretName(nullValue()));
         assertThrows(IllegalArgumentException.class, () -> new SecretName("  "));
         assertThrows(IllegalArgumentException.class, () -> new SecretName("provider\u0000key"));
-    }
-
-    @Test
-    void aCarriageReturnThatEndsTheTextIsKept() {
-        assertArrayEquals("a\r".getBytes(StandardCharsets.UTF_8), TextDigests.withLfLineEnds("a\r".getBytes(StandardCharsets.UTF_8)));
     }
 }

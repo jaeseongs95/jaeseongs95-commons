@@ -11,18 +11,24 @@ import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
 import org.springframework.boot.web.servlet.FilterRegistrationBean;
 import org.springframework.context.MessageSource;
 import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Import;
 import org.springframework.core.Ordered;
 import org.springframework.core.io.support.PathMatchingResourcePatternResolver;
+import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.filter.OncePerRequestFilter;
 
+import io.github.jaeseongs95.commons.database.DatabaseProduct;
+import io.github.jaeseongs95.commons.database.syntax.ColumnTypeOverrides;
+import io.github.jaeseongs95.commons.database.transaction.DatabaseTransactionConfiguration;
 import io.github.jaeseongs95.commons.server.BodyGuardFilter;
 import io.github.jaeseongs95.commons.server.SecurityHeaders;
 import io.github.jaeseongs95.commons.spring.RequestLocale;
@@ -30,12 +36,27 @@ import io.github.jaeseongs95.commons.spring.message.CatalogMessageSource;
 import tools.jackson.databind.json.JsonMapper;
 
 @SpringBootApplication
+@Import(DatabaseTransactionConfiguration.class)
 @RestController
 public class Application {
     private final MessageSource messages;
+    private final JdbcClient databaseJdbcClient;
+    private final ColumnTypeOverrides columnTypeOverrides;
 
-    public Application(MessageSource messages) {
+    public Application(
+            MessageSource messages,
+            @Qualifier("databaseJdbcClient") JdbcClient databaseJdbcClient,
+            ColumnTypeOverrides columnTypeOverrides) {
         this.messages = messages;
+        this.databaseJdbcClient = databaseJdbcClient;
+        this.columnTypeOverrides = columnTypeOverrides;
+    }
+
+    @GetMapping("/tx-check")
+    public String txCheck() {
+        Integer one = databaseJdbcClient.sql("SELECT 1").query(Integer.class).single();
+        String varchar = columnTypeOverrides.applyTo(DatabaseProduct.ORACLE).columnTypes().varcharType(20);
+        return one + "|" + varchar;
     }
 
     @GetMapping("/greeting")

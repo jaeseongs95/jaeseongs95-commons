@@ -4,6 +4,7 @@
 package io.github.jaeseongs95.commons.process;
 
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.function.Function;
 
@@ -40,8 +41,11 @@ public final class EnvironmentNames {
      * @param environment the environment as the JDK hands it over, keyed by the spelling it was written with
      * @param lookup the system's lookup of a variable by name ({@link System#getenv(String)})
      * @return {@code true} if {@code lookup} resolves a case-swapped variable name
+     * @throws NullPointerException when {@code environment} or {@code lookup} is {@code null}
      */
     public static boolean ignoresCase(Map<String, String> environment, Function<String, ? extends @Nullable String> lookup) {
+        Objects.requireNonNull(environment, "environment");
+        Objects.requireNonNull(lookup, "lookup");
         for (String name : environment.keySet().stream().sorted().toList()) {
             String swapped = swapCase(name);
             if (swapped.equals(name) || environment.containsKey(swapped)) {
@@ -60,8 +64,11 @@ public final class EnvironmentNames {
      * @param name the variable name to search for
      * @param ignoreCase whether to fall back to case-insensitive matching
      * @return the matching entry, or empty if absent
+     * @throws NullPointerException when {@code environment} or {@code name} is {@code null}
      */
     public static Optional<Map.Entry<String, String>> find(Map<String, String> environment, String name, boolean ignoreCase) {
+        Objects.requireNonNull(environment, "environment");
+        Objects.requireNonNull(name, "name");
         String exact = environment.get(name);
         if (exact != null) {
             return Optional.of(Map.entry(name, exact));
@@ -69,7 +76,9 @@ public final class EnvironmentNames {
         if (!ignoreCase) {
             return Optional.empty();
         }
-        return environment.entrySet().stream().filter(variable -> variable.getKey().equalsIgnoreCase(name)).min(Map.Entry.comparingByKey())
+        return environment.entrySet().stream()
+                .filter(variable -> variable.getKey().equalsIgnoreCase(name) && variable.getValue() != null)
+                .min(Map.Entry.comparingByKey())
                 .map(variable -> Map.entry(variable.getKey(), variable.getValue()));
     }
 
@@ -79,6 +88,7 @@ public final class EnvironmentNames {
      * @param environment the environment map
      * @param name the variable name to look up
      * @return the variable's value, or empty if absent
+     * @throws NullPointerException when {@code environment} or {@code name} is {@code null}
      */
     public static Optional<String> value(Map<String, String> environment, String name) {
         return find(environment, name, HOST_IGNORES_CASE).map(Map.Entry::getValue);

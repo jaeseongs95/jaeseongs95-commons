@@ -35,7 +35,7 @@ public final class LoopbackBinding implements InitializingBean {
      * The settings are read from the environment: the actuator's own properties bean is not there in every context (a packaged image, for one).
      *
      * @param environment the settings of the application
-     * @param scope       the words that end the message of a refusal, saying where loopback is required (for example "in this edition")
+     * @param scope       the words that end the message of a refusal, saying where loopback is required (for example "for this server")
      * @throws NullPointerException when {@code environment} or {@code scope} is null
      */
     public LoopbackBinding(Environment environment, String scope) {

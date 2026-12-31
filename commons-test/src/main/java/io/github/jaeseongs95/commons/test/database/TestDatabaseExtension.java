@@ -115,7 +115,7 @@ public final class TestDatabaseExtension implements BeforeAllCallback {
 
     private static synchronized HikariDataSource hikari() {
         if (root == null) {
-            throw new IllegalStateException("The business pool is asked for outside a test run: the extension TestDatabaseExtension has not seen a test class "
+            throw new IllegalStateException("The test database pool is asked for outside a test run: the extension TestDatabaseExtension has not seen a test class "
                     + "(META-INF/services/org.junit.jupiter.api.extension.Extension and junit.jupiter.extensions.autodetection.enabled=true).");
         }
         HikariDataSource current = pool;
@@ -157,14 +157,14 @@ public final class TestDatabaseExtension implements BeforeAllCallback {
     }
 
     /**
-     * The same, for an edition whose setting is {@code isolation}.
+     * The same, configured with {@code isolation}.
      *
      * @param isolation transaction isolation level for pools created by the returned factory
      * @return {@link DataSourceFactory} configured with {@code isolation}
      */
     public static DataSourceFactory dataSources(Isolation isolation) {
         if (root == null) {
-            throw new IllegalStateException("The business data sources are asked for outside a test run: the extension TestDatabaseExtension has not seen a test class.");
+            throw new IllegalStateException("The test data sources are asked for outside a test run: the extension TestDatabaseExtension has not seen a test class.");
         }
         return TestDatabase.profile().dataSources(drivers(), isolation, new TestPrivateStorage());
     }
@@ -175,7 +175,7 @@ public final class TestDatabaseExtension implements BeforeAllCallback {
             verify(made);
         } catch (SQLException | RuntimeException failure) {
             made.close();
-            throw new IllegalStateException("The business pool of the tests does not fit the account's connection limit: " + failure.getMessage(), failure);
+            throw new IllegalStateException("The test database pool does not fit the account's connection limit: " + failure.getMessage(), failure);
         }
         return made;
     }

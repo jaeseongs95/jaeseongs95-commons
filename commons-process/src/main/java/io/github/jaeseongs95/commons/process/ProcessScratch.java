@@ -53,7 +53,13 @@ final class ProcessScratch {
     static ProcessScratch open(Path trustedRoot, String prefix) throws IOException {
         Objects.requireNonNull(trustedRoot, "trustedRoot");
         Objects.requireNonNull(prefix, "prefix");
-        if (prefix.isEmpty() || prefix.indexOf('/') >= 0 || prefix.indexOf('\\') >= 0) {
+        if (prefix.isEmpty()
+                || prefix.indexOf('/') >= 0
+                || prefix.indexOf('\\') >= 0
+                || prefix.indexOf(':') >= 0
+                || prefix.indexOf('\0') >= 0
+                || ".".equals(prefix)
+                || prefix.contains("..")) {
             throw new IllegalArgumentException("Scratch prefix must be a non-empty file name prefix: " + prefix);
         }
         Path root = trustedRoot.toRealPath();

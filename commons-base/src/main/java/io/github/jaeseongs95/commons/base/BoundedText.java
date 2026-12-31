@@ -1,22 +1,25 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright (C) 2026 Jaeseong Song
 
-package io.github.jaeseongs95.commons.files;
+package io.github.jaeseongs95.commons.base;
 
 import java.util.Objects;
 
-/** Text cut to a length: of the column that keeps it, or of the line that shows it. */
+/**
+ * Truncates text to a maximum UTF-16 {@code char} length without splitting surrogate pairs, so bounded values remain valid text for storage columns,
+ * logs and JSON documents.
+ */
 public final class BoundedText {
     private BoundedText() {
     }
 
     /**
-     * Returns {@code text}, or its beginning when it is longer than {@code max}. The length is counted in {@code char}s, the largest count a database gives a text, and a character of two
-     * {@code char}s (surrogate pair) is kept or dropped whole: half of one is no text that a database or a JSON document takes.
+     * Returns {@code text}, or its beginning when it is longer than {@code max} {@code char} units. A surrogate pair that would be split at the boundary is
+     * dropped whole so the result never ends with an unpaired high surrogate.
      *
      * @param text the text to bound
-     * @param max the maximum length in {@code char} units (must not be negative)
-     * @return the bounded prefix of {@code text}
+     * @param max the maximum length in {@code char} units; must not be negative
+     * @return the bounded prefix of {@code text}, or {@code ""} when {@code max} is {@code 0}
      * @throws NullPointerException when {@code text} is {@code null}
      * @throws IllegalArgumentException when {@code max} is negative
      */
@@ -29,11 +32,12 @@ public final class BoundedText {
     }
 
     /**
-     * Returns {@code text}, or its end when it is longer than {@code max}, counted and kept whole as {@link #fitting} does.
+     * Returns {@code text}, or its end when it is longer than {@code max} {@code char} units. A surrogate pair that would be split at the boundary is
+     * dropped whole so the result never starts with an unpaired low surrogate.
      *
      * @param text the text to bound
-     * @param max the maximum length in {@code char} units (must not be negative)
-     * @return the bounded suffix of {@code text}
+     * @param max the maximum length in {@code char} units; must not be negative
+     * @return the bounded suffix of {@code text}, or {@code ""} when {@code max} is {@code 0}
      * @throws NullPointerException when {@code text} is {@code null}
      * @throws IllegalArgumentException when {@code max} is negative
      */

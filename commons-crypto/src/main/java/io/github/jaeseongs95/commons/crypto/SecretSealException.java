@@ -6,7 +6,6 @@ package io.github.jaeseongs95.commons.crypto;
 import java.io.Serial;
 import java.util.Objects;
 
-import lombok.Getter;
 import org.jspecify.annotations.Nullable;
 
 /** A sealed value could not be opened (wrong key, other name or data, tampered, unknown format) or the key store is unavailable. */
@@ -15,7 +14,6 @@ public final class SecretSealException extends RuntimeException {
     private static final long serialVersionUID = 1L;
 
     /** Why sealing or opening failed. */
-    @Getter
     private final SecretSealFailure failure;
 
     /**
@@ -38,5 +36,14 @@ public final class SecretSealException extends RuntimeException {
      */
     public SecretSealException(SecretSealFailure failure) {
         this(failure, null);
+    }
+
+    /**
+     * Returns why sealing or opening failed.
+     *
+     * @return the structured {@link SecretSealFailure}
+     */
+    public SecretSealFailure failure() {
+        return failure;
     }
 }

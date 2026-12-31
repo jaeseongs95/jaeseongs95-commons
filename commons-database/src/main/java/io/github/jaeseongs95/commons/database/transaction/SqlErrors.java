@@ -44,10 +44,10 @@ import io.github.jaeseongs95.commons.database.DatabaseException.Effect;
 public final class SqlErrors {
     /** Spring's translator for what has no DataSource yet (a start-up connection): the JDBC exception subclass, then the standard SQL state. */
     private static final SQLExceptionTranslator STANDARD = new SQLExceptionSubclassTranslator();
-    /** What Spring's translators call the operation of a failure that has no statement: the start-up and migration connections. */
-    private static final String CONNECTION_TASK = "store connection";
+    /** What Spring's translators call the operation of a failure that has no statement: start-up or unpooled connections. */
+    private static final String CONNECTION_TASK = "database connection";
     /** The operation Spring's translator is told a repository's failed statement was. */
-    private static final String REPOSITORY_TASK = "store repository";
+    private static final String REPOSITORY_TASK = "database repository";
 
     private SqlErrors() {
     }
@@ -79,7 +79,7 @@ public final class SqlErrors {
     }
 
     /**
-     * What a failure of a repository call is, so that it is what the {@code storeJdbc} JdbcClient throws for the same failure. A repository runs on a template with Spring's default
+     * What a failure of a repository call is, so that it matches what a {@code JdbcClient} built with {@link #translator(DataSource)} throws for the same failure. A repository runs on a template with Spring's default
      * translator, which reads the database's answer differently from the store's; the {@link SQLException} behind the failure (also under Spring Data's own wrapper of an aggregate
      * write) is therefore translated again by {@code translator}, the store's. A failure with no SQL statement behind it passes as it is, as it does from the JdbcClient: a
      * {@link DatabaseException}, a connection Spring could not get ({@link CannotGetJdbcConnectionException}), a missing parent, a result of the wrong size.

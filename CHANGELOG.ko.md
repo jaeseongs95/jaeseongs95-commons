@@ -2,9 +2,48 @@
 
 이 저장소의 주요 변경을 기록합니다. 형식은 [Keep a Changelog 1.1.0](https://keepachangelog.com/ko/1.1.0/)을, 버전은 [Semantic Versioning 2.0.0](https://semver.org/lang/ko/)을 따릅니다.
 
-[English](CHANGELOG.md)
+[English](CHANGELOG.md) | **한국어**
 
 ## [Unreleased]
+
+## [0.4.0] - 2026-12-31
+
+### 추가
+
+- `commons-database`: `ColumnTypes`를 13종 표준 이식 SQL 타입(`smallintType`, `integerType`, `bigintType`, `decimalType(precision, scale)`, `booleanType`, `charType(length)`, `varcharType(length)`, `nvarcharType(length)`, `clobType`, `dateType`, `timestampType`, `varbinaryType(length)`, `blobType` 및 `booleanLiteral`, `identityClause`)으로 확장하고 7개 엔진 물리 상한 Javadoc을 추가했습니다(Oracle 12.2+에 네이티브 SQL `TIME`이 없어 `TIME`은 제외).
+- `commons-database`: `ColumnTypeTemplates`(오류 원문 비노출 허용 목록 문법 검증), `ColumnTypeOverrides`, `ConfiguredColumnTypes`, `ConfiguredSqlTarget`, `SqlTarget.overrideKey()`를 추가했습니다.
+- `commons-database`: `CommonSql`에 ANSI `DATE 'YYYY-MM-DD'` 리터럴(`SqlDialect.validateIsoDate`, `dateLiteral`) 및 `SMALLINT`·`INTEGER`·`DECIMAL(p, s)`·`DATE`로의 `CAST`(`castSmallintType`, `castIntegerType`, `castDecimalType`, `emitCastToDate`) 지원을 추가했습니다.
+- `commons-database`: 단일·다중 `DataSource`를 구성하는 `DatabaseTransactionSupport` 정적 팩토리와 `DataSourceFactory.PoolOptions`를 추가했습니다.
+- `commons-database`: `JsonRecords.withEnum`·`withLong`·`withBoolean`, `SqlStatement(SqlTarget)`, `ConnectedDialect(DataSource, ColumnTypeOverrides)`를 추가했습니다.
+- `commons-migration`: `MigrationScript.of(long, String, String)`과 `HistoryMigrator`의 `SqlTarget` 오버로드를 추가하고, `ScriptTranslator`를 `SqlTarget` 또는 `(ColumnTypes, DdlSyntax)`를 받는 공개 API로 승격했습니다.
+- `commons-spring`: `CommonsDatabaseTypeProperties` 및 `CommonsDatabaseTypesAutoConfiguration`(`commons.database.types.*` YAML 컬럼 타입 오버라이드)을 추가했습니다.
+- `commons-base`, `commons-json`, `commons-files`, `commons-crypto`, `commons-process`, `commons-server`, `commons-gradle`: `commons-base`의 `BoundedText`·`TextDigests`, `SecretValue.isEmpty()`, `PrettyJson` 커스텀 `JsonMapper` 오버로드, `CanonicalJson.digestHex`/`hmacSha256`, `OwnerOnly` 명시 `UserPrincipal` 오버로드, `LocalPrivateStorage.strict`, `ProcessWatch` `startTolerance` 오버로드, `Challenges(SecureRandom)`, `AccessTokens` clock-skew/authorities 오버로드, `BodyGuardFilter` `MediaType` 오버로드, `CatalogMessageSource` BCP 47·`defaultLocale` 지원, `JavaConventionsPlugin`의 Java 버전·버전 카탈로그 이름 설정 옵션을 추가했습니다.
+
+### 바뀜
+
+- `commons-database`: `DatabaseTransactionConfiguration`이 범용 빈 이름(`transactionManager`, `databaseJdbcClient`, `databaseErrorTranslationAdvisor`, `databaseTransactionBinding`)을 쓰고 `@Qualifier("store")`를 제거했으며, 선택적 `AdvisedPackages`(미등록 시 `AdvisedPackages.EMPTY`)를 받고 `proxyTargetClass = true` 강제를 해제했습니다.
+- `commons-database`: `EmptyTextAsNullDataSource`가 대용량 `Clob` 쓰기를 서로게이트 안전 청크로 스트리밍하고 임시 CLOB을 해제합니다. `DataSourceFactory`는 더 이상 전역 `System.setProperty`를 변경하지 않습니다.
+- `commons-migration`: `ScriptTranslator`가 SQL 코드 구간의 알 수 없는 `${...}` 자리표시자를 안전 실패(fail closed)로 거부하고, 대소문자 무시 자리표시자·DDL 절 매칭, 단일 패스 대문자 ANSI 타입 치환, `ON DELETE CASCADE` 보존을 수행합니다. `SchemaMetadata`는 `DdlSyntax.sessionBackslashEscapesQuery()`에서 정수 `1`/`0`을 읽습니다.
+- `commons-spring`: `UtcTimestampConversions`에 명시적 자동 구성 순서(`before = DataJdbcRepositoriesAutoConfiguration`, `afterName = {DataSourceAutoConfiguration, JdbcTemplateAutoConfiguration, DataSourceTransactionManagerAutoConfiguration}`)를 선언하고 `JdbcDialect`·`ContentColumnCodec`을 `ObjectProvider`로 선택 주입받습니다. `RandomConfiguration`은 임포트 순서에 무관한 백오프를 위해 Spring `@Fallback`을 사용합니다.
+- `commons-crypto`: `LocalFileSealer`가 `SecretStorageException`을 `SecretSealException(SECRET_KEY_UNAVAILABLE, cause)`로 감싸고 루트 `keyFile` 경로를 거부합니다.
+- `commons-files`: `FileNames.isStrictName`이 `< > " | ? *`를 차단합니다. `OwnerOnly`는 동일 `FileStore` 상위 디렉터리 탐침 폴백을 사용하고 `deleteIfExists` 후 `toRealPath()` 기준으로 수정 시각을 대칭 복원합니다. `PortablePath`는 서로게이트 절단을 내부 처리하고 `Reason.SEPARATOR_IN_NAME`을 추가했습니다.
+- `commons-process` 및 `commons-gradle`: `ToolProcess`가 `ProcessScratch` 오류를 `RunFailure(false, ...)`로 감싸며, `SignJarTask`가 기능 탐지로 `jarsigner`/`jarsigner.exe`를 찾습니다.
+
+### 깨지는 변경 및 이행 안내
+
+`0.y.z` 기간에는 깨지는 정리를 부 버전(`y`) 증가와 함께 1:1 이행 안내로 제공합니다.
+
+- `commons-database`: `ColumnTypes.textType(int)`, `personTextType(int)`, `longTextType()` 제거 → `varcharType(int)`, `nvarcharType(int)`, `clobType()` 사용.
+- `commons-database`: `EncryptedRecords` 2인자 생성자 및 `content()` 제거 → `ContentColumnCodec`을 명시적으로 전달하는 3인자 생성자와 `decode(...)` 사용.
+- `commons-database`: `JsonRecords.withState`/`withRevision` 제거 → `withEnum`, `withLong`, `withBoolean` 사용.
+- `commons-database`: `DatabaseFailure.MIGRATION_*` 상수 및 `DdlSyntax.keepsCascade()` 제거(`ON DELETE CASCADE`는 항상 보존).
+- `commons-database` / `commons-spring`: `ConnectedDialect`, `EncryptedRecords`, `GuardedWriteAdmission`, `UtcTimestampColumns`에서 `@Component` 제거 → 소비자 애플리케이션에서 `@Bean`으로 명시 등록.
+- `commons-database`: 트랜잭션 구성 빈 이름 변경(`storeJdbcClient`/`storeJdbc` → `databaseJdbcClient`, `@Qualifier("store")` 제거, 선택적 `AdvisedPackages`). 인터페이스 구현 `@Service`의 비공개 메서드에 프록시 조언이 필요하면 클래스 기반 프록시를 명시적으로 활성화해야 합니다.
+- `commons-files` / `commons-crypto` → `commons-base`: `BoundedText`(`commons-files`에서 이동) 및 `TextDigests`(`commons-crypto`에서 이동, `citationDigest` 제거)를 `io.github.jaeseongs95.commons.base`로 이동했습니다. `ResolvedWritePaths`는 삭제되었습니다.
+- `commons-migration`: `commons-crypto` 전이 의존성을 제거하고, `HistoryMigrator(Clock, String, Set<String>)` 생성자를 제거했습니다(`SqlTarget` 또는 `ColumnTypes`/`DdlSyntax` 오버로드 사용). `SchemaMetadata`의 비인용 SQL 식별자 매칭에서 `$`를 제외했습니다.
+- `commons-server`: `InstallationKeys` → `Ed25519Verifiers`로 이름을 변경했습니다.
+- `commons-gradle` / `commons-test`: `BusinessDbPlugin` / `BusinessDbTests` → `DatabaseTestsPlugin` / `DatabaseTestsExtension`(플러그인 ID `io.github.jaeseongs95.commons.database-tests` 유지), `@Tag("business-db")` → `@Tag("database")`, `TestDatabase.businessSchemas` / `SharedBusinessDb` → 관리 스키마 메서드(`managedSchemas()`, `dropManagedSchemas()`) 및 갱신된 `TestDatabase` 헬퍼 이름으로 변경했습니다. `TlsStandIn` 생성자와 `TlsStandIn.Received` 레코드 시그니처도 변경되었습니다.
+- `commons-files`, `commons-crypto`, `commons-process`, `commons-spring`: `ProcessWatch.EndReason`(`hasEnded()` 사용), `OwnerOnly`의 `PRIVATE_FILE_REFUSED`, 공개 클래스·예외의 Lombok `@Getter`/`@With`를 제거하고, `GuardedWriteProperties`(`transactionManagerBeanName`) 확장 및 대상 공개 클래스의 `final` 선언을 적용했습니다.
 
 ## [0.3.0] - 2026-12-31
 
@@ -149,7 +188,8 @@
 - `dev/test-db`: 시험 DB 서버 여섯 종의 이미지를 고정하고 loopback 주소에만 여는 Docker Compose 파일.
 - 저장소 규칙: GitFlow 가지 전략, 서명 커밋, Apache-2.0 라이선스, `docs/RELEASING.ko.md`의 발행 절차.
 
-[Unreleased]: https://github.com/jaeseongs95/jaeseongs95-commons/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/jaeseongs95/jaeseongs95-commons/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/jaeseongs95/jaeseongs95-commons/releases/tag/v0.4.0
 [0.3.0]: https://github.com/jaeseongs95/jaeseongs95-commons/releases/tag/v0.3.0
 [0.2.1]: https://github.com/jaeseongs95/jaeseongs95-commons/releases/tag/v0.2.1
 [0.2.0]: https://github.com/jaeseongs95/jaeseongs95-commons/releases/tag/v0.2.0

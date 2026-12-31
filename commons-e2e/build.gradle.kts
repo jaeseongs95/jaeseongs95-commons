@@ -38,25 +38,32 @@ repositories {
     }
 }
 
-afterEvaluate {
-    val hasVeridgerRepo = repositories.any { repo ->
-        repo is org.gradle.api.artifacts.repositories.MavenArtifactRepository && (
-            repo.name != org.gradle.api.artifacts.ArtifactRepositoryContainer.DEFAULT_MAVEN_CENTRAL_REPO_NAME ||
-                !repo.url.toString().startsWith("https://repo.maven.apache.org/maven2")
-            )
-    }
-    if (!hasVeridgerRepo) {
-        listOf("testCompileClasspath", "testRuntimeClasspath").forEach { configName ->
-            configurations.named(configName).configure {
-                incoming.beforeResolve {
-                    throw org.gradle.api.GradleException(
-                        "Cannot resolve test dependency org.veridger:ledger-test-adapter without repository access. " +
-                            "Configure GitHub Packages credentials with read:packages " +
-                            "(Gradle properties githubUser/githubToken or GitHubPackagesUsername/GitHubPackagesPassword, " +
-                            "or env vars GITHUB_ACTOR/GITHUB_TOKEN), pass -PveridgerLocalRepository=<dir>, " +
-                            "or provide a custom Maven repository via --init-script. See docs/TESTING.md for details.",
-                    )
+listOf("testCompileClasspath", "testRuntimeClasspath").forEach { configName ->
+    configurations.named(configName).configure {
+        incoming.beforeResolve {
+            val hasVeridgerRepo = repositories.any { repo ->
+                if (repo is org.gradle.api.artifacts.repositories.MavenArtifactRepository) {
+                    val url = repo.url.toString()
+                    if (repo.name == "VeridgerPackages" || repo.name == "VeridgerLocal" || url.contains("maven.pkg.github.com/jaeseongs95/veridger")) {
+                        true
+                    } else {
+                        val isCentral = repo.name == org.gradle.api.artifacts.ArtifactRepositoryContainer.DEFAULT_MAVEN_CENTRAL_REPO_NAME &&
+                            url.startsWith("https://repo.maven.apache.org/maven2")
+                        val isPluginPortal = url.startsWith("https://plugins.gradle.org/m2")
+                        !isCentral && !isPluginPortal
+                    }
+                } else {
+                    false
                 }
+            }
+            if (!hasVeridgerRepo) {
+                throw org.gradle.api.GradleException(
+                    "Cannot resolve test dependency org.veridger:ledger-test-adapter without repository access. " +
+                        "Configure GitHub Packages credentials with read:packages " +
+                        "(Gradle properties githubUser/githubToken or GitHubPackagesUsername/GitHubPackagesPassword, " +
+                        "or env vars GITHUB_ACTOR/GITHUB_TOKEN), pass -PveridgerLocalRepository=<dir>, " +
+                        "or provide a custom Maven repository via --init-script. See docs/TESTING.md for details.",
+                )
             }
         }
     }

@@ -1,6 +1,6 @@
 # Testing
 
-[**한국어**](TESTING.ko.md) · [Documentation](README.md)
+**English** | [한국어](TESTING.ko.md) · [Documentation](README.md)
 
 Run every command from the repository root. On Windows use `.\gradlew.bat` instead of `./gradlew`.
 
@@ -10,7 +10,7 @@ Run every command from the repository root. On Windows use `.\gradlew.bat` inste
 ./gradlew build
 ```
 
-`build` runs the unit tests, which use the embedded H2 where they need a database. It leaves out the tests tagged `business-db`.
+`build` runs the unit tests, which use the embedded H2 where they need a database. It leaves out the tests tagged `database` (configured via `DatabaseTestsPlugin` / the `databaseTests` extension).
 
 ### Test dependency credentials
 
@@ -36,7 +36,7 @@ Without one of these configured, test classpath resolution fails immediately wit
 
 ## Database tests
 
-The tests tagged `business-db` run in the `databaseTest` task, on one of six database products. The test servers are in [`dev/test-db/compose.yaml`](../dev/test-db/compose.yaml); Docker with Compose 2.30 or later is needed. They listen on `127.0.0.1` only, and the passwords in `dev/test-db/*.pw` are public test values.
+The tests tagged `database` run in the `databaseTest` task, on one of six database products. The test servers are in [`dev/test-db/compose.yaml`](../dev/test-db/compose.yaml); Docker with Compose 2.30 or later is needed. They listen on `127.0.0.1` only, and the passwords in `dev/test-db/*.pw` are public test values.
 
 ### Start the test servers
 

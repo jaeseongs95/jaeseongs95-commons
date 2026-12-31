@@ -17,7 +17,8 @@ dependencies {
     api("jakarta.validation:jakarta.validation-api")
     api("com.zaxxer:HikariCP")
     implementation("org.springframework.boot:spring-boot-jdbc")
-    implementation("org.springframework.boot:spring-boot-transaction")
+    // DatabaseTransactionSupport exposes TransactionManagerCustomizers in its public signature.
+    api("org.springframework.boot:spring-boot-transaction")
     // JsonRecords takes the application's JsonMapper in its public constructor.
     api("tools.jackson.core:jackson-databind")
     implementation("org.slf4j:slf4j-api")

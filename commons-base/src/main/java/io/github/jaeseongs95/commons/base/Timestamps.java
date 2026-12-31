@@ -9,6 +9,7 @@ import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeFormatterBuilder;
 import java.time.temporal.ChronoUnit;
+import java.util.Objects;
 
 import org.jspecify.annotations.Nullable;
 
@@ -35,8 +36,10 @@ public final class Timestamps {
      *
      * @param instant the instant to format
      * @return the formatted UTC timestamp text
+     * @throws NullPointerException when {@code instant} is {@code null}
      */
     public static String format(Instant instant) {
+        Objects.requireNonNull(instant, "instant");
         return FORMAT.format(instant);
     }
 
@@ -45,6 +48,7 @@ public final class Timestamps {
      *
      * @param timestamp the UTC timestamp value to format
      * @return the formatted UTC timestamp text
+     * @throws NullPointerException when {@code timestamp} is {@code null}
      */
     public static String format(LocalDateTime timestamp) {
         return FORMAT.format(toInstant(timestamp));
@@ -55,9 +59,11 @@ public final class Timestamps {
      *
      * @param text the ISO-8601 UTC timestamp text
      * @return the parsed instant
+     * @throws NullPointerException when {@code text} is {@code null}
      * @throws java.time.format.DateTimeParseException when {@code text} is not a valid ISO-8601 instant
      */
     public static Instant parse(String text) {
+        Objects.requireNonNull(text, "text");
         return Instant.parse(text);
     }
 
@@ -66,8 +72,10 @@ public final class Timestamps {
      *
      * @param instant the instant to convert
      * @return the UTC {@link LocalDateTime} truncated to milliseconds
+     * @throws NullPointerException when {@code instant} is {@code null}
      */
     public static LocalDateTime toTimestamp(Instant instant) {
+        Objects.requireNonNull(instant, "instant");
         return LocalDateTime.ofInstant(instant.truncatedTo(ChronoUnit.MILLIS), ZoneOffset.UTC);
     }
 
@@ -76,6 +84,7 @@ public final class Timestamps {
      *
      * @param text the ISO-8601 UTC timestamp text
      * @return the UTC {@link LocalDateTime} truncated to milliseconds
+     * @throws NullPointerException when {@code text} is {@code null}
      * @throws java.time.format.DateTimeParseException when {@code text} is not a valid ISO-8601 instant
      */
     public static LocalDateTime toTimestamp(String text) {
@@ -87,8 +96,10 @@ public final class Timestamps {
      *
      * @param timestamp the UTC timestamp value
      * @return the corresponding {@link Instant}
+     * @throws NullPointerException when {@code timestamp} is {@code null}
      */
     public static Instant toInstant(LocalDateTime timestamp) {
+        Objects.requireNonNull(timestamp, "timestamp");
         return timestamp.toInstant(ZoneOffset.UTC);
     }
 

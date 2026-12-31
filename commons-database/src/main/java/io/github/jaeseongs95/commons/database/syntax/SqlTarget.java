@@ -3,6 +3,8 @@
 
 package io.github.jaeseongs95.commons.database.syntax;
 
+import java.util.Optional;
+
 /**
  * Bundles the three syntax axes of a target database product—its query dialect ({@link SqlDialect}),
  * column type spellings ({@link ColumnTypes}), and DDL/function syntax ({@link DdlSyntax})—so
@@ -29,4 +31,15 @@ public interface SqlTarget {
      * @return the target {@link DdlSyntax}
      */
     DdlSyntax ddl();
+
+    /**
+     * Optional lowercase key used to look up product-specific entries in
+     * {@link ColumnTypeOverrides}. Custom targets return {@link Optional#empty()} by default so
+     * only {@link ColumnTypeOverrides#defaults()} applies.
+     *
+     * @return the product override key, or empty when none is declared
+     */
+    default Optional<String> overrideKey() {
+        return Optional.empty();
+    }
 }

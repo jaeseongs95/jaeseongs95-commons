@@ -14,9 +14,12 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerKind;
 import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
 
 /** The committed form: two spaces, no space before a colon, an empty container on one line, a final newline. */
+@VeridgerKind("UNIT")
 class PrettyJsonTest {
     private static final String EXPECTED = "{\n  \"a\": 1,\n  \"b\": [\n    true,\n    null\n  ],\n  \"c\": {},\n  \"d\": []\n}\n";
 
@@ -28,6 +31,15 @@ class PrettyJsonTest {
     void aDocumentHasTheCommittedForm() {
         assertEquals(EXPECTED, PrettyJson.text(Json.MAPPER.readTree("{\"a\":1,\"b\":[true,null],\"c\":{},\"d\":[]}")));
         assertThrows(NullPointerException.class, () -> PrettyJson.text(nullValue()));
+    }
+
+    @Test
+    void customMapperOverloadFormatsWithCommittedPrinter() {
+        JsonNode node = Json.MAPPER.readTree("{\"a\":1,\"b\":[true,null],\"c\":{},\"d\":[]}");
+        JsonMapper custom = JsonMapper.builder().build();
+        assertEquals(EXPECTED, PrettyJson.text(node, custom));
+        assertThrows(NullPointerException.class, () -> PrettyJson.text(nullValue(), custom));
+        assertThrows(NullPointerException.class, () -> PrettyJson.text(node, nullValue()));
     }
 
     @Test

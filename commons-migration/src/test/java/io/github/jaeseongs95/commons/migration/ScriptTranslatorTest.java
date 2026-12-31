@@ -5,9 +5,10 @@ package io.github.jaeseongs95.commons.migration;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.List;
-import java.util.Set;
+import java.util.Map;
 
 import org.checkerframework.checker.tainting.qual.Untainted;
 import org.junit.jupiter.api.Test;
@@ -17,6 +18,8 @@ import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 import io.github.jaeseongs95.commons.database.DatabaseProduct;
+import io.github.jaeseongs95.commons.database.syntax.ColumnTypeOverrides;
+import io.github.jaeseongs95.commons.database.syntax.SqlTarget;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 
@@ -24,14 +27,7 @@ import org.veridger.adapter.junit5.VeridgerKind;
 @VeridgerKind("MIG")
 class ScriptTranslatorTest {
     private static ScriptTranslator translator(DatabaseProduct product) {
-        return new ScriptTranslator(product.columnTypes(), product.ddl(), Set.of("title", "admin_title", "file_name", "summary"));
-    }
-
-    /** With no column named as a person's, every VARCHAR is the product's ordinary text. */
-    @Test
-    void withNoColumnOfAPersonsTextAVarcharStaysOrdinaryText() {
-        ScriptTranslator none = new ScriptTranslator(DatabaseProduct.SQLSERVER.columnTypes(), DatabaseProduct.SQLSERVER.ddl(), Set.of());
-        assertEquals("title VARCHAR(120), summary VARCHAR(1000)", none.translate("title VARCHAR(120), summary VARCHAR(1000)"));
+        return new ScriptTranslator(product);
     }
 
     @ParameterizedTest
@@ -44,7 +40,7 @@ class ScriptTranslatorTest {
             open BOOLEAN DEFAULT FALSE, kept BOOLEAN DEFAULT TRUE | open BIT DEFAULT 0, kept BIT DEFAULT 1
             ALTER TABLE t ADD COLUMN a BIGINT; | ALTER TABLE t ADD a BIGINT;
             ALTER TABLE t ADD COLUMN a BIGINT, ADD COLUMN b BIGINT | ALTER TABLE t ADD a BIGINT, b BIGINT
-            REFERENCES t (id) ON DELETE CASCADE, | REFERENCES t (id),
+            REFERENCES t (id) ON DELETE CASCADE, | REFERENCES t (id) ON DELETE CASCADE,
             CHECK (OCTET_LENGTH(body) <= 10) | CHECK (DATALENGTH(body) <= 10)
             OCTET_LENGTH(body) > 3 AND POSITION('x' IN body) = 0 | DATALENGTH(body) > 3 AND CHARINDEX('x', body) = 0
             SUBSTRING(body FROM 1 FOR 8) | SUBSTRING(body, 1, 8)
@@ -56,7 +52,7 @@ class ScriptTranslatorTest {
 
     @Test
     void sqlServerIsGivenOneAddForAllTheColumnsOfAStatement() {
-        assertEquals("ALTER TABLE t ADD a INTEGER, b DATETIME2(3);",
+        assertEquals("ALTER TABLE t ADD a INT, b DATETIME2(3);",
                 translator(DatabaseProduct.SQLSERVER).translate("ALTER TABLE t\n    ADD COLUMN a INTEGER,\n    ADD COLUMN b TIMESTAMP;"));
     }
 
@@ -68,29 +64,27 @@ class ScriptTranslatorTest {
                         "-- ADD COLUMN; here\nALTER TABLE t ADD COLUMN a VARCHAR(8) DEFAULT 'x,;' CHECK (a IN ('x', 'y')), ADD COLUMN b BOOLEAN;"));
     }
 
-    /** A VARCHAR of SQL Server counts bytes. A key column stays one, because the size of a key is limited in bytes. */
+    /** Explicit NVARCHAR maps to SQL Server NVARCHAR while plain VARCHAR stays byte-counted VARCHAR. */
     @ParameterizedTest
     @CsvSource(delimiter = '|', value = {
-            "title VARCHAR(120) | title NVARCHAR(120)",
-            "ADD admin_title VARCHAR(120) | ADD admin_title NVARCHAR(120)",
-            "file_name    VARCHAR(512) | file_name    NVARCHAR(512)",
-            "summary VARCHAR(1000) | summary NVARCHAR(1000)",
-            "title VARCHAR(200), run_id VARCHAR(64) | title NVARCHAR(200), run_id VARCHAR(64)",
+            "title NVARCHAR(120) | title NVARCHAR(120)",
+            "ADD admin_title NVARCHAR(120) | ADD admin_title NVARCHAR(120)",
+            "title ${nvarchar(200)}, run_id VARCHAR(64) | title NVARCHAR(200), run_id VARCHAR(64)",
             "target_session VARCHAR(512) | target_session VARCHAR(512)"})
-    void sqlServerCountsTheTextOfAUserInCharacters(@Untainted String standard, String spelled) {
+    void sqlServerDistinguishesNvarcharFromVarchar(@Untainted String standard, String spelled) {
         assertEquals(spelled, translator(DatabaseProduct.SQLSERVER).translate(standard));
     }
 
-    /** MySQL refuses a CHECK on a column of a foreign key with a referential action. */
+    /** Foreign key referential actions are preserved across all supported DBMSs. */
     @ParameterizedTest
-    @EnumSource(names = {"MARIADB", "MYSQL"})
-    void aForeignKeyHasNoActionInMariaDbAndMySql(DatabaseProduct product) {
-        assertEquals("REFERENCES t (id),", translator(product).translate("REFERENCES t (id) ON DELETE CASCADE,"));
+    @EnumSource
+    void foreignKeyOnDeleteCascadeIsPreservedAcrossAllProducts(DatabaseProduct product) {
+        assertEquals("REFERENCES t (id) ON DELETE CASCADE,", translator(product).translate("REFERENCES t (id) ON DELETE CASCADE,"));
     }
 
     @Test
     void aScriptIsSpelledForItsDatabaseWithNothingElseChanged() {
-        String sql = "id BIGINT GENERATED BY DEFAULT AS IDENTITY, at TIMESTAMP, other TIMESTAMP(3), now CURRENT_TIMESTAMP, body ${long_text}";
+        String sql = "id BIGINT GENERATED BY DEFAULT AS IDENTITY, at TIMESTAMP, other TIMESTAMP(3), now CURRENT_TIMESTAMP, body ${clob}";
         assertEquals("id BIGINT GENERATED BY DEFAULT AS IDENTITY, at TIMESTAMP, other TIMESTAMP(3), now CURRENT_TIMESTAMP, body TEXT",
                 translator(DatabaseProduct.POSTGRESQL).translate(sql));
         assertEquals("id BIGINT AUTO_INCREMENT, at DATETIME(3), other TIMESTAMP(3), now CURRENT_TIMESTAMP, body LONGTEXT",
@@ -127,9 +121,97 @@ class ScriptTranslatorTest {
     @EnumSource
     void everyPlaceholderIsFilledByTheProductsTypes(DatabaseProduct product) {
         var types = product.columnTypes();
-        assertEquals(String.join(" ", types.booleanType(), types.timestampType(), types.longTextType(), types.textType(8), types.personTextType(9), types.identityClause(),
-                types.booleanLiteral(true), types.booleanLiteral(false)),
-                translator(product).translate("${boolean} ${timestamp} ${long_text} ${text(8)} ${person_text(9)} ${identity} ${true} ${false}"));
+        String expected = String.join(" ",
+                types.booleanType(), types.booleanLiteral(true), types.booleanLiteral(false),
+                types.smallintType(), types.integerType(), types.bigintType(), types.decimalType(10, 2),
+                types.charType(4), types.varcharType(8), types.nvarcharType(9),
+                types.clobType(), types.dateType(), types.timestampType(),
+                types.varbinaryType(16), types.blobType(), types.identityClause());
+        String template = "${boolean} ${true} ${false} ${smallint} ${integer} ${bigint} ${decimal(10, 2)} "
+                + "${char(4)} ${varchar(8)} ${nvarchar(9)} ${clob} ${date} ${timestamp} "
+                + "${varbinary(16)} ${blob} ${identity}";
+        assertEquals(expected, translator(product).translate(template));
+        assertEquals(expected, translator(product).translate(
+                "${BOOLEAN} ${True} ${FALSE} ${SmallInt} ${INTEGER} ${BigInt} ${DECIMAL(10,2)} "
+                        + "${CHAR(4)} ${VARCHAR(8)} ${NVARCHAR(9)} ${CLOB} ${DATE} ${TIMESTAMP} "
+                        + "${VARBINARY(16)} ${BLOB} ${IDENTITY}"));
+    }
+
+    @Test
+    @VeridgerCase("CF-TC-MIG-0007")
+    void rejectsUnknownOrLegacyPlaceholdersInCodeOnlyAndProtectsLowercaseNamesAndDateLiterals() {
+        ScriptTranslator pg = translator(DatabaseProduct.POSTGRESQL);
+        for (String bad : List.of(
+                "CREATE TABLE t (a ${text(10)});",
+                "CREATE TABLE t (a ${person_text(10)});",
+                "CREATE TABLE t (a ${long_text});",
+                "CREATE TABLE t (a ${unknown});",
+                "CREATE TABLE t (a ${decimal(10)});",
+                "CREATE TABLE t (a ${unclosed);")) {
+            assertThrows(IllegalArgumentException.class, () -> pg.translate(bad), bad);
+        }
+
+        // Tokens inside string literals, comments, or quoted identifiers are neither translated nor rejected.
+        String safe = """
+                -- ${text(10)} ${unknown}
+                /* ${long_text} ${bad */
+                INSERT INTO t ("${not_a_placeholder}") VALUES ('${boolean}', '${unknown}', '${text(5)}');
+                """;
+        assertEquals(safe, pg.translate(safe));
+
+        // Lowercase column names matching ANSI type keywords are never rewritten, while uppercase keywords are translated.
+        SqlTarget overridden = new ColumnTypeOverrides(
+                Map.of("date", "TIMESTAMP", "integer", "BIGINT", "bigint", "DECIMAL(19, 0)"),
+                Map.of()).applyTo(DatabaseProduct.SQLSERVER);
+        ScriptTranslator custom = new ScriptTranslator(overridden);
+        String mixed = "CREATE TABLE t (date DATE, timestamp TIMESTAMP, integer INTEGER, bigint BIGINT, boolean BOOLEAN, "
+                + "d1 VARCHAR(10) DEFAULT 'x'); SELECT DATE '2026-01-01', DATE(date), TIMESTAMP '2026-01-01 00:00:00', "
+                + "CHAR(8) FOR BIT DATA, VARCHAR(16) FOR BIT DATA, CLOB(100), BLOB(2048);";
+        assertEquals("CREATE TABLE t (date TIMESTAMP, timestamp DATETIME2(3), integer BIGINT, bigint DECIMAL(19, 0), boolean BIT, "
+                + "d1 VARCHAR(10) DEFAULT 'x'); SELECT DATE '2026-01-01', DATE(date), TIMESTAMP '2026-01-01 00:00:00', "
+                + "CHAR(8) FOR BIT DATA, VARCHAR(16) FOR BIT DATA, CLOB(100), BLOB(2048);",
+                custom.translate(mixed));
+
+        // Lowercase DDL statements are matched case-insensitively.
+        assertEquals("ALTER TABLE t ADD a INT, b DATETIME2(3);",
+                translator(DatabaseProduct.SQLSERVER).translate("alter table t add column a INTEGER, add column b TIMESTAMP;"));
+        String lowerDrops = "alter table app.t drop column a, drop column b;\nalter table app.t alter column c set not null;";
+        List<ScriptTranslator.ColumnDrop> drops = pg.columnDrops(lowerDrops);
+        assertEquals(1, drops.size());
+        assertEquals(List.of("a", "b"), drops.getFirst().columns());
+        assertEquals("app.t", drops.getFirst().table());
+        List<ScriptTranslator.NotNull> notNulls = pg.notNulls(lowerDrops);
+        assertEquals(1, notNulls.size());
+        assertEquals("c", notNulls.getFirst().column());
+        assertEquals("app.t", notNulls.getFirst().table());
+
+        // Legacy ANSI type keywords translate to Oracle equivalents.
+        assertEquals("CREATE TABLE t (s NUMBER(5), i NUMBER(10), b NUMBER(19), d NUMBER(10, 2), c CHAR(4 CHAR), v VARCHAR2(8 CHAR), n VARCHAR2(9 CHAR), r RAW(16));",
+                translator(DatabaseProduct.ORACLE).translate(
+                        "CREATE TABLE t (s SMALLINT, i INTEGER, b BIGINT, d DECIMAL(10, 2), c CHAR(4), v VARCHAR(8), n NVARCHAR(9), r VARBINARY(16));"));
+
+        // Long string literals (2,500+ chars) must not overflow regex recursion, and repeated "${" must run in linear time.
+        String longLiteral = "'" + "a".repeat(2500) + "''" + "b".repeat(500) + "'";
+        String longDefaultSql = "CREATE TABLE t (body VARCHAR(4000) NOT NULL DEFAULT " + longLiteral + ");";
+        assertEquals("CREATE TABLE t (body VARCHAR(4000) DEFAULT " + longLiteral + " NOT NULL);", pg.translate(longDefaultSql));
+        String longPositionSql = "SELECT POSITION(" + longLiteral + " IN body) FROM t;";
+        assertEquals(longPositionSql, pg.translate(longPositionSql));
+
+        String manyOpenPlaceholders = "SELECT '" + "${".repeat(40_000) + "' FROM t;";
+        long startNanos = System.nanoTime();
+        assertEquals(manyOpenPlaceholders, pg.translate(manyOpenPlaceholders));
+        long elapsedMs = (System.nanoTime() - startNanos) / 1_000_000L;
+        assertTrue(elapsedMs < 500L, "Expected linear placeholder scan, took " + elapsedMs + "ms");
+
+        // Structural parameter bounds and null script rejection.
+        assertThrows(NullPointerException.class, () -> pg.translate(nullValue()));
+        assertThrows(IllegalArgumentException.class, () -> pg.translate("CREATE TABLE t (a ${VARCHAR(0)});"));
+        assertThrows(IllegalArgumentException.class, () -> pg.translate("CREATE TABLE t (a ${DECIMAL(5, 6)});"));
+        assertThrows(IllegalArgumentException.class, () -> pg.translate("CREATE TABLE t (a VARCHAR(0));"));
+    }
+
+    private static <T> T nullValue() {
+        return new java.util.concurrent.atomic.AtomicReference<T>().get();
     }
 
     @Test

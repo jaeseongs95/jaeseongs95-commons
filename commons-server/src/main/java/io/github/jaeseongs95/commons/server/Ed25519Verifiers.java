@@ -16,12 +16,12 @@ import java.util.Objects;
 
 import lombok.extern.slf4j.Slf4j;
 
-/** The Ed25519 keys of installations (JDK providers only). A key or a signature that cannot be read proves nothing. */
+/** Ed25519 signature verification using JDK providers only. A key or a signature that cannot be read proves nothing. */
 @Slf4j
-public final class InstallationKeys {
+public final class Ed25519Verifiers {
     private static final String ALGORITHM = "Ed25519";
 
-    private InstallationKeys() {
+    private Ed25519Verifiers() {
     }
 
     /**

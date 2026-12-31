@@ -7,6 +7,7 @@ import java.io.Serial;
 import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
 import java.util.List;
+import java.util.Objects;
 import java.util.function.Supplier;
 
 import javax.sql.DataSource;
@@ -26,25 +27,45 @@ import org.springframework.stereotype.Repository;
 import org.springframework.stereotype.Service;
 
 /**
- * Keeps the error contract of the stores where a store calls a repository: a repository's failure is translated by Spring's default translator, and around the methods of
- * the classes of the {@link AdvisedPackages} this advice gives it the reason the {@code storeJdbc} JdbcClient gives the same failure ({@link SqlErrors#ofRepository}).
+ * Translates SQL-backed {@link DataAccessException} failures thrown from advised repositories and
+ * services into the same {@code DatabaseException} reason codes produced by
+ * {@link SqlErrors#translator(DataSource)} via {@link SqlErrors#ofRepository}.
  *
- * <p>Order: outside the transaction advice. A failure of COMMIT is already the store's own ({@link DatabaseTransactionManager}), and a {@code DatabaseException} passes
- * unchanged, so this advice adds no second translation; outside the transaction it also sees what a transactional store method lets out, after the rollback rules saw what
- * was thrown inside.
+ * <p>Order: defaults to {@code Ordered.LOWEST_PRECEDENCE - 1000}, outside standard transaction
+ * advice. A failure of {@code COMMIT} is already translated by {@link DatabaseTransactionManager},
+ * and an existing {@code DatabaseException} passes through unchanged.
  */
 final class DatabaseErrorAdvisor extends AbstractPointcutAdvisor {
     @Serial
     private static final long serialVersionUID = 1L;
+    private static final int DEFAULT_ORDER = Ordered.LOWEST_PRECEDENCE - 1000;
+
     private final transient Pointcut pointcut;
     private final transient MethodInterceptor advice;
 
     /**
-     * @param store the DataSource {@code store}, asked for at the first failure: an advisor is made while the context registers its post-processors.
-     * @param packages the classes whose methods are advised
+     * Creates an advisor with the default order ({@code Ordered.LOWEST_PRECEDENCE - 1000}).
+     *
+     * @param dataSource lazily queried on the first failure because advisors are constructed while
+     *     the context registers bean post-processors
+     * @param packages the package prefixes whose matching classes are advised
      */
-    DatabaseErrorAdvisor(Supplier<DataSource> store, AdvisedPackages packages) {
-        setOrder(Ordered.LOWEST_PRECEDENCE - 1000);
+    DatabaseErrorAdvisor(Supplier<DataSource> dataSource, AdvisedPackages packages) {
+        this(dataSource, packages, DEFAULT_ORDER);
+    }
+
+    /**
+     * Creates an advisor with an explicit order.
+     *
+     * @param dataSource lazily queried on the first failure because advisors are constructed while
+     *     the context registers bean post-processors
+     * @param packages the package prefixes whose matching classes are advised
+     * @param order the advisor ordering value
+     */
+    DatabaseErrorAdvisor(Supplier<DataSource> dataSource, AdvisedPackages packages, int order) {
+        Objects.requireNonNull(dataSource, "dataSource");
+        Objects.requireNonNull(packages, "packages");
+        setOrder(order);
         this.pointcut = pointcut(packages.repositoryPackages(), packages.servicePackages());
         this.advice = new MethodInterceptor() {
             private volatile @Nullable SQLExceptionTranslator translator;
@@ -56,7 +77,7 @@ final class DatabaseErrorAdvisor extends AbstractPointcutAdvisor {
                 } catch (DataAccessException failure) {
                     SQLExceptionTranslator current = translator;
                     if (current == null) {
-                        current = SqlErrors.translator(store.get());
+                        current = SqlErrors.translator(dataSource.get());
                         translator = current;
                     }
                     DataAccessException translated = SqlErrors.ofRepository(failure, current);
@@ -69,8 +90,20 @@ final class DatabaseErrorAdvisor extends AbstractPointcutAdvisor {
         };
     }
 
-    /** The public methods of the repository classes, and every method that is not private of the classes of the service packages. */
+    /** Public methods of repository classes and non-private methods of classes in service packages. */
     private static Pointcut pointcut(List<String> repositoryPackages, List<String> servicePackages) {
+        if (repositoryPackages.isEmpty() && servicePackages.isEmpty()) {
+            return new StaticMethodMatcherPointcut() {
+                {
+                    setClassFilter(_ -> false);
+                }
+
+                @Override
+                public boolean matches(Method method, Class<?> targetClass) {
+                    return false;
+                }
+            };
+        }
         return new StaticMethodMatcherPointcut() {
             {
                 setClassFilter(type -> startsWithAny(type, repositoryPackages) && AnnotatedElementUtils.hasAnnotation(type, Repository.class)
@@ -80,7 +113,7 @@ final class DatabaseErrorAdvisor extends AbstractPointcutAdvisor {
 
             @Override
             public boolean matches(Method method, Class<?> targetClass) {
-                if (method.getDeclaringClass() == Object.class) {
+                if (method.getDeclaringClass() == Object.class || method.isSynthetic() || method.isBridge()) {
                     return false;
                 }
                 if (startsWithAny(targetClass, servicePackages)) {

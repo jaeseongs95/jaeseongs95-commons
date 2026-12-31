@@ -15,11 +15,13 @@ import java.util.Arrays;
 import java.util.List;
 
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
  * A secret does not show its value: the text it gives to whatever prints it or holds it is a fixed one.
  * (Jackson and the log line are in commons-json's SecretValueJsonTest, the module that has the JSON mapper.)
  */
+@VeridgerKind("UNIT")
 class SecretValueTest {
     private static final String TEXT = "hunter2-password-value";
 
@@ -129,8 +131,13 @@ class SecretValueTest {
     void anEmptyTextOfTheJsonEntryIsReadAndLeftToTheValidationOfTheRequest() {
         SecretValue empty = SecretValue.fromJson("");
         assertEquals(0, empty.length());
+        assertTrue(empty.isEmpty());
         assertEquals("SecretValue[redacted]", empty.toString());
-        assertEquals(TEXT, new String(SecretValue.fromJson(TEXT).reveal()));
+        SecretValue nonEmpty = SecretValue.fromJson(TEXT);
+        assertFalse(nonEmpty.isEmpty());
+        assertEquals(TEXT, new String(nonEmpty.reveal()));
         assertThrows(NullPointerException.class, () -> SecretValue.fromJson(nullValue()));
+        assertThrows(NullPointerException.class, () -> SecretValue.clear((char[]) nullValue()));
+        assertThrows(NullPointerException.class, () -> SecretValue.clear((byte[]) nullValue()));
     }
 }

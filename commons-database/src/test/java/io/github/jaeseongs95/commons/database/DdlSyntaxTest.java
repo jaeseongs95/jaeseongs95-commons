@@ -100,7 +100,7 @@ class DdlSyntaxTest {
             "MARIADB    | ALTER TABLE s.t MODIFY COLUMN body LONGTEXT NOT NULL",
             "SQLSERVER  | ALTER TABLE s.t ALTER COLUMN body NVARCHAR(MAX) NOT NULL"})
     void setsAColumnNotNull(DatabaseProduct product, String statement) {
-        String type = product.columnTypes().longTextType();
+        String type = product.columnTypes().clobType();
         List<DdlSyntax.Column> columns = List.of(new DdlSyntax.Column("body", type, type));
         assertEquals(List.of(statement), product.ddl().setNotNull("s.t", "body", columns, List.of()));
     }
@@ -186,15 +186,14 @@ class DdlSyntaxTest {
 
     @ParameterizedTest
     @CsvSource({
-            "H2, true, true",
-            "POSTGRESQL, true, false",
-            "ORACLE, true, true",
-            "DB2, true, false",
-            "SQLSERVER, false, false",
-            "MARIADB, false, true",
-            "MYSQL, false, true"})
-    void saysWhetherCascadeStaysAndDdlCommits(DatabaseProduct product, boolean keepsCascade, boolean commits) {
-        assertEquals(keepsCascade, product.ddl().keepsCascade());
+            "H2, true",
+            "POSTGRESQL, false",
+            "ORACLE, true",
+            "DB2, false",
+            "SQLSERVER, false",
+            "MARIADB, true",
+            "MYSQL, true"})
+    void saysWhetherDdlCommitsImmediately(DatabaseProduct product, boolean commits) {
         assertEquals(commits, product.ddl().ddlCommitsImmediately());
     }
 
@@ -305,7 +304,7 @@ class DdlSyntaxTest {
     @VeridgerCase("CF-TC-UNIT-0017")
     @EnumSource(names = {"DB2", "SQLSERVER", "MARIADB", "MYSQL", "ORACLE"})
     void setNotNullIsIdempotentWhenAlreadyNotNullAndRespectsStringLiterals(DatabaseProduct product) {
-        String type = product.columnTypes().textType(10);
+        String type = product.columnTypes().varcharType(10);
         List<Column> alreadyNotNull = List.of(new Column("note", type + " DEFAULT 'x' NOT NULL", type));
         assertEquals(List.of(), product.ddl().setNotNull("s.t", "note", alreadyNotNull, List.of()));
 
@@ -461,9 +460,14 @@ class DdlSyntaxTest {
 
     @ParameterizedTest
     @EnumSource
-    void reportsBackslashEscapingOnlyForMySqlAndMariaDb(DatabaseProduct product) {
+    void reportsBackslashEscapingAndSessionQueryOnlyForMySqlAndMariaDb(DatabaseProduct product) {
         boolean expected = product == DatabaseProduct.MYSQL || product == DatabaseProduct.MARIADB;
         assertEquals(expected, product.ddl().escapesBackslashInStringLiterals());
+        assertEquals(
+                expected
+                        ? Optional.of("SELECT CASE WHEN LOCATE('NO_BACKSLASH_ESCAPES', @@SESSION.sql_mode) > 0 THEN 0 ELSE 1 END")
+                        : Optional.empty(),
+                product.ddl().sessionBackslashEscapesQuery());
     }
 
     @ParameterizedTest

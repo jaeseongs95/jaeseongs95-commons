@@ -8,6 +8,7 @@ import java.sql.Driver;
 import java.sql.SQLException;
 import java.time.Duration;
 import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Properties;
 import java.util.concurrent.TimeUnit;
@@ -61,19 +62,73 @@ public class DataSourceFactory {
     public record PoolSettings(String poolName, Duration borrowWait, Duration firstConnectionWait) {
     }
 
+    /**
+     * Pool tuning and connection behavior options supplied per {@link #create(DatabaseConnectionConfig, PoolOptions)} call.
+     *
+     * @param validationTimeoutMillis connection liveness validation timeout in milliseconds (at least 250)
+     * @param maxLifetimeMillis maximum connection lifetime in milliseconds ({@code 0} for infinite)
+     * @param keepaliveTimeMillis idle connection keepalive interval in milliseconds ({@code 0} to disable)
+     * @param minimumIdle desired minimum idle connections, or {@link #FILL_TO_MAXIMUM} ({@code -1}) to match {@code config.poolSize()}
+     * @param emptyTextAsNull whether to wrap the data source with {@link EmptyTextAsNullDataSource}
+     * @param verifyEncoding whether to run {@link #verifyEncoding(Connection)} before handing out the pool
+     */
+    public record PoolOptions(
+            long validationTimeoutMillis,
+            long maxLifetimeMillis,
+            long keepaliveTimeMillis,
+            int minimumIdle,
+            boolean emptyTextAsNull,
+            boolean verifyEncoding) {
+        /** Default HikariCP validation timeout (250 ms). */
+        public static final long DEFAULT_VALIDATION_TIMEOUT_MILLIS = 250L;
+        /** Default HikariCP max lifetime (30 minutes). */
+        public static final long DEFAULT_MAX_LIFETIME_MILLIS = 1_800_000L;
+        /** Default HikariCP keepalive interval (2 minutes). */
+        public static final long DEFAULT_KEEPALIVE_TIME_MILLIS = 120_000L;
+        /** Sentinel instructing the pool to set {@code minimumIdle} equal to {@code maximumPoolSize}. */
+        public static final int FILL_TO_MAXIMUM = -1;
+
+        /**
+         * Validates option ranges.
+         *
+         * @throws IllegalArgumentException if any timeout or {@code minimumIdle} value is out of range
+         */
+        public PoolOptions {
+            if (validationTimeoutMillis < DEFAULT_VALIDATION_TIMEOUT_MILLIS) {
+                throw new IllegalArgumentException("validationTimeoutMillis must be at least " + DEFAULT_VALIDATION_TIMEOUT_MILLIS + ".");
+            }
+            if (maxLifetimeMillis < 0L) {
+                throw new IllegalArgumentException("maxLifetimeMillis must not be negative.");
+            }
+            if (keepaliveTimeMillis < 0L) {
+                throw new IllegalArgumentException("keepaliveTimeMillis must not be negative.");
+            }
+            if (minimumIdle < FILL_TO_MAXIMUM) {
+                throw new IllegalArgumentException("minimumIdle must be >= -1.");
+            }
+        }
+
+        /**
+         * Returns the default pool options matching historical behavior (250 ms validation, 30 min max
+         * lifetime, 2 min keepalive, fixed pool size, empty-text-as-null enabled, encoding check enabled).
+         *
+         * @return the default {@link PoolOptions}
+         */
+        public static PoolOptions defaults() {
+            return new PoolOptions(
+                    DEFAULT_VALIDATION_TIMEOUT_MILLIS,
+                    DEFAULT_MAX_LIFETIME_MILLIS,
+                    DEFAULT_KEEPALIVE_TIME_MILLIS,
+                    FILL_TO_MAXIMUM,
+                    true,
+                    true);
+        }
+    }
+
     /** How often a new pool is made anew when its first connection is lost while the pool sets it up; {@link PoolSettings#firstConnectionWait} bounds all of them together. */
     private static final int FIRST_CONNECTION_SETUPS = 3;
     /** The SQLSTATE class of a connection that is lost or was never there. */
     private static final String CONNECTION_EXCEPTION_CLASS = "08";
-
-    static {
-        // HikariCP hands out a pool once its first connection is open and opens the others afterwards, one after the other: a call that needed one of them waited for the opening
-        // within its own borrow wait. With this property of HikariCP (read by each new pool; it has no setting of HikariConfig) the pool opens them side by side and is handed out once
-        // it holds minimumIdle of them, or once initializationFailTimeout has passed again. It waits only in a pool whose initializationFailTimeout is above the default 1.
-        if (System.getProperty("com.zaxxer.hikari.blockUntilFilled") == null) {
-            System.setProperty("com.zaxxer.hikari.blockUntilFilled", "true");
-        }
-    }
 
     private final JdbcDrivers drivers;
     private final Isolation isolation;
@@ -97,23 +152,43 @@ public class DataSourceFactory {
     }
 
     /**
-     * The checked pool of the one account; a failed start-up check (the driver, the encoding, the login) is a {@code DatabaseException}.
+     * The checked pool of the one account using {@link PoolOptions#defaults()}; a failed start-up check
+     * (the driver, the encoding, the login) is a {@code DatabaseException}.
      *
      * @param config the verified database connection configuration
      * @return the initialized connection pool
      */
     public HikariDataSource create(DatabaseConnectionConfig config) {
+        return create(config, PoolOptions.defaults());
+    }
+
+    /**
+     * Creates a connection pool for {@code config} applying {@code options}; does not mutate JVM-global
+     * HikariCP system properties.
+     *
+     * @param config the verified database connection configuration
+     * @param options pool tuning and wrapper options
+     * @return the initialized connection pool
+     * @throws NullPointerException if either argument is {@code null}
+     */
+    public HikariDataSource create(DatabaseConnectionConfig config, PoolOptions options) {
+        Objects.requireNonNull(config, "config");
+        Objects.requireNonNull(options, "options");
         SimpleDriverDataSource direct = direct(config);
-        try (Connection check = direct.getConnection()) {
-            check.setAutoCommit(false);
-            verifyEncoding(check);
-        } catch (SQLException failure) {
-            throw SqlErrors.map(failure, false);
-        } catch (DataAccessException failure) {
-            throw SqlErrors.map(failure, false);
+        if (options.verifyEncoding()) {
+            try (Connection check = direct.getConnection()) {
+                check.setAutoCommit(false);
+                verifyEncoding(check);
+            } catch (SQLException failure) {
+                throw SqlErrors.map(failure, false);
+            } catch (DataAccessException failure) {
+                throw SqlErrors.map(failure, false);
+            }
         }
-        return pool(settings.poolName(), direct, config.poolSize(), isolation, settings.borrowWait(), settings.firstConnectionWait().toMillis(),
-                DatabaseProduct.ofJdbcUrl(config.jdbcUrl()) == DatabaseProduct.ORACLE);
+        return pool(settings.poolName(), direct, config.poolSize(), isolation, settings.borrowWait(),
+                settings.firstConnectionWait().toMillis(),
+                DatabaseProduct.ofJdbcUrl(config.jdbcUrl()) == DatabaseProduct.ORACLE,
+                options);
     }
 
     /**
@@ -165,23 +240,20 @@ public class DataSourceFactory {
     }
 
     static HikariDataSource pool(String name, DataSource source, int size, Isolation isolation, Duration borrowWait, long firstConnectionMillis, boolean longTextAsClob) {
+        return pool(name, source, size, isolation, borrowWait, firstConnectionMillis, longTextAsClob, PoolOptions.defaults());
+    }
+
+    static HikariDataSource pool(String name, DataSource source, int size, Isolation isolation, Duration borrowWait, long firstConnectionMillis, boolean longTextAsClob, PoolOptions options) {
         HikariConfig hikari = new HikariConfig();
         hikari.setPoolName(name);
-        // Every statement of the pool writes an empty text as NULL: one meaning of "no value" on every product. On Oracle a long text is bound whole (EmptyTextAsNullDataSource).
-        hikari.setDataSource(new EmptyTextAsNullDataSource(source, longTextAsClob));
+        hikari.setDataSource(options.emptyTextAsNull() ? new EmptyTextAsNullDataSource(source, longTextAsClob) : source);
         hikari.setMaximumPoolSize(size);
-        // A fixed size: the pool keeps open every connection it lends, and no idle one is let go (HikariCP's idleTimeout applies only below the maximum). A borrower waits
-        // connectionTimeout (the borrow wait) and that wait is for a connection another call gives back, never for one to be opened: opening (a backend process the
-        // server starts, the login) is done one after the other on the pool's one adder thread and can take longer than the borrow wait on a busy machine. A pool that kept one
-        // connection and opened the rest on demand answered a burst after a quiet time STORE_POOL_EXHAUSTED while the one it kept was in use. A connection that ends
-        // (maxLifetime, a broken one) is replaced in the background while the others serve.
-        hikari.setMinimumIdle(size);
-        // The borrow wait is the caller's. 250 ms: HikariCP's lowest validationTimeout, which must be less than the borrow wait so a dead connection leaves time for another.
-        // 30 min and 2 min: HikariCP's defaults of maxLifetime and keepaliveTime.
+        int effectiveMinimumIdle = options.minimumIdle() == PoolOptions.FILL_TO_MAXIMUM ? size : Math.min(options.minimumIdle(), size);
+        hikari.setMinimumIdle(effectiveMinimumIdle);
         hikari.setConnectionTimeout(borrowWait.toMillis());
-        hikari.setValidationTimeout(250);
-        hikari.setMaxLifetime(1_800_000);
-        hikari.setKeepaliveTime(120_000);
+        hikari.setValidationTimeout(options.validationTimeoutMillis());
+        hikari.setMaxLifetime(options.maxLifetimeMillis());
+        hikari.setKeepaliveTime(options.keepaliveTimeMillis());
         // No leak detection (HikariCP's default, 0): with a threshold set, every borrow fills in the stack of a new exception and schedules a task, to log a warning for a
         // connection held past the threshold. That cost is paid on each borrow whether a warning ever comes or not, which is what a pool is there to make cheap; a statement
         // that runs long is ended by the statement timeout, and a connection held across other work is a defect the review and the tests find, not a log line.
@@ -205,17 +277,38 @@ public class DataSourceFactory {
         RetryTemplate setups = new RetryTemplate(RetryPolicy.builder().maxRetries(FIRST_CONNECTION_SETUPS - 1).delay(Duration.ZERO).timeout(Duration.ofMillis(firstConnectionMillis))
                 .predicate(failure -> failure instanceof HikariPool.PoolInitializationException && isConnectionLost(failure.getCause())).build());
         try {
-            return setups.invoke(() -> {
+            HikariDataSource created = setups.invoke(() -> {
                 // At least 1 ms: HikariCP reads 0 as "do not fail".
                 hikari.setInitializationFailTimeout(Math.max(1, firstConnectionMillis - TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started)));
                 return new HikariDataSource(hikari);
             });
+            waitUntilFilled(created, effectiveMinimumIdle, started, firstConnectionMillis);
+            return created;
         } catch (HikariPool.PoolInitializationException unreachable) {
             LOG.warn("The first connection of the pool {} could not be opened", name, unreachable);
             if (unreachable.getCause() instanceof SQLException failure) {
                 throw SqlErrors.map(failure, false);
             }
             throw new DatabaseException(DatabaseFailure.STORE_UNREACHABLE, "The database cannot be reached.", unreachable);
+        }
+    }
+
+    /**
+     * Waits up to the remaining {@code firstConnectionMillis} budget for a newly created pool to
+     * reach {@code targetConnections} without mutating JVM-global HikariCP system properties.
+     */
+    private static void waitUntilFilled(HikariDataSource pool, int targetConnections, long startedNanos, long firstConnectionMillis) {
+        if (targetConnections <= 1 || firstConnectionMillis <= 1L) {
+            return;
+        }
+        while (TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startedNanos) < firstConnectionMillis
+                && pool.getHikariPoolMXBean().getTotalConnections() < targetConnections) {
+            try {
+                Thread.sleep(50L);
+            } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+                break;
+            }
         }
     }
 
@@ -294,7 +387,7 @@ public class DataSourceFactory {
         connection.rollback();
         if (bytes < minimumPageBytes) {
             throw new DatabaseException(DatabaseFailure.DB_PAGE_SIZE_TOO_SMALL, "The database's page size is " + bytes + " bytes and the schema needs " + minimumPageBytes
-                    + ": create a new database with pages of at least that size (for Db2, CREATE DATABASE <name> PAGESIZE " + minimumPageBytes / 1024 + " K) and link it. The page size of an existing database cannot be changed. "
+                    + ": create a new database with pages of at least that size (for Db2, CREATE DATABASE <name> PAGESIZE " + minimumPageBytes / 1024 + " K). The page size of an existing database cannot be changed. "
                     + "Nothing was applied.");
         }
     }

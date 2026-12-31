@@ -81,7 +81,7 @@ public final class CommonsLibraryPlugin implements Plugin<Project> {
     static final String COVERAGE_SOURCES = "commons-coverage-sources";
 
     /** The JUnit tag of a test class that needs a real database. */
-    static final String DATABASE_TAG = "business-db";
+    static final String DATABASE_TAG = "database";
 
     /** The Gradle property that names the product of the database tests, and the start of the properties that name another server or driver. */
     private static final String DATABASE_PROPERTY = "commons.test.db.";
@@ -149,32 +149,38 @@ public final class CommonsLibraryPlugin implements Plugin<Project> {
                 repository.content(content -> content.includeGroup("org.veridger"));
             });
         }
-        project.afterEvaluate(evaluated -> {
-            boolean hasVeridgerRepo = evaluated.getRepositories().stream().anyMatch(repo -> {
-                if (repo instanceof MavenArtifactRepository maven) {
-                    return !ArtifactRepositoryContainer.DEFAULT_MAVEN_CENTRAL_REPO_NAME.equals(maven.getName())
-                            || !maven.getUrl().toString().startsWith("https://repo.maven.apache.org/maven2");
-                }
-                return false;
-            });
-            if (!hasVeridgerRepo) {
-                for (String configName : List.of(
-                        JavaPlugin.TEST_COMPILE_CLASSPATH_CONFIGURATION_NAME,
-                        JavaPlugin.TEST_RUNTIME_CLASSPATH_CONFIGURATION_NAME)) {
-                    evaluated.getConfigurations().named(configName).configure(config ->
-                            config.getIncoming().beforeResolve(_ -> {
-                                throw new GradleException(
-                                        "Cannot resolve test dependency org.veridger:ledger-test-adapter without repository access. "
-                                                + "Configure GitHub Packages credentials with read:packages "
-                                                + "(Gradle properties githubUser/githubToken or GitHubPackagesUsername/GitHubPackagesPassword, "
-                                                + "or env vars GITHUB_ACTOR/GITHUB_TOKEN), pass -PveridgerLocalRepository=<dir>, "
-                                                + "or provide a custom Maven repository via --init-script. See docs/TESTING.md for details.");
-                            }));
-                }
-            }
-        });
         project.getPluginManager().apply(JavaLibraryPlugin.class);
         project.getPluginManager().apply(MavenPublishPlugin.class);
+        for (String configName : List.of(
+                JavaPlugin.TEST_COMPILE_CLASSPATH_CONFIGURATION_NAME,
+                JavaPlugin.TEST_RUNTIME_CLASSPATH_CONFIGURATION_NAME)) {
+            project.getConfigurations().named(configName).configure(config ->
+                    config.getIncoming().beforeResolve(_ -> {
+                        boolean hasVeridgerRepo = project.getRepositories().stream().anyMatch(repo -> {
+                            if (repo instanceof MavenArtifactRepository maven) {
+                                String url = maven.getUrl().toString();
+                                if ("VeridgerPackages".equals(maven.getName())
+                                        || "VeridgerLocal".equals(maven.getName())
+                                        || url.contains("maven.pkg.github.com/jaeseongs95/veridger")) {
+                                    return true;
+                                }
+                                boolean isCentral = ArtifactRepositoryContainer.DEFAULT_MAVEN_CENTRAL_REPO_NAME.equals(maven.getName())
+                                        && url.startsWith("https://repo.maven.apache.org/maven2");
+                                boolean isPluginPortal = url.startsWith("https://plugins.gradle.org/m2");
+                                return !isCentral && !isPluginPortal;
+                            }
+                            return false;
+                        });
+                        if (!hasVeridgerRepo) {
+                            throw new GradleException(
+                                    "Cannot resolve test dependency org.veridger:ledger-test-adapter without repository access. "
+                                            + "Configure GitHub Packages credentials with read:packages "
+                                            + "(Gradle properties githubUser/githubToken or GitHubPackagesUsername/GitHubPackagesPassword, "
+                                            + "or env vars GITHUB_ACTOR/GITHUB_TOKEN), pass -PveridgerLocalRepository=<dir>, "
+                                            + "or provide a custom Maven repository via --init-script. See docs/TESTING.md for details.");
+                        }
+                    }));
+        }
         java(project);
         dependencies(project);
         compilation(project);
@@ -232,7 +238,7 @@ public final class CommonsLibraryPlugin implements Plugin<Project> {
     }
 
     private static void tests(Project project) {
-        // A test class that needs a real database is tagged business-db (commons-test DatabaseTest) and runs only in databaseTest, which a run asks for when the test databases are up.
+        // A test class that needs a real database is tagged database (commons-test DatabaseTest) and runs only in databaseTest, which a run asks for when the test databases are up.
         project.getTasks().named(JavaPlugin.TEST_TASK_NAME, Test.class).configure(test -> test.useJUnitPlatform(platform -> platform.excludeTags(DATABASE_TAG)));
         databaseTest(project);
     }
