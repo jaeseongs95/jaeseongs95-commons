@@ -187,7 +187,7 @@ class LocalFileSealerTest {
         LocalFileSealer sealer = sealerAt(file);
         assertThrows(IllegalArgumentException.class, () -> new LocalFileSealer(file, new SecureRandom(), new LocalPrivateStorage(PROBE), "bad\u0000prefix"));
         Path root = file.toAbsolutePath().getRoot();
-        for (Path invalidKey : List.of(root, root.resolve("."), folder.resolve("."), folder.resolve(".."))) {
+        for (Path invalidKey : List.of(Path.of(""), folder.resolve("sub").resolve("..").resolve("data.key"), root, root.resolve("."), folder.resolve("."), folder.resolve(".."))) {
             assertThrows(IllegalArgumentException.class, () -> new LocalFileSealer(invalidKey, new SecureRandom(), new LocalPrivateStorage(PROBE), PREFIX), invalidKey.toString());
         }
 

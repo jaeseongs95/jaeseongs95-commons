@@ -241,7 +241,16 @@ class PathTextTest {
             assertEquals(Form.URI, PathText.classify(uri));
             assertTrue(PathText.isAbsolute(uri));
             assertEquals("file://evil/share" + sep + "x", PathText.canonicalLocator(uri));
+
+            // Trailing ASCII whitespace (\n, \r) is removed by trim(); Unicode line terminators survive trim() and must not trigger '$'.
+            String expectedTrailing = ("\n".equals(sep) || "\r".equals(sep)) ? "file://evil/share" : "file://evil/share/" + sep;
+            assertEquals(expectedTrailing, PathText.canonicalLocator("file://evil/share/" + sep));
+            assertEquals("file://evil/share/" + sep + "x", PathText.canonicalLocator("file://evil/share/" + sep + "x"));
         }
+        assertEquals("//?/UNC\u2028/a/b", PathText.canonicalLocator("//?/UNC\u2028/a/b"));
+        assertFalse(PathText.overlaps(".", "\n../secret"));
+        assertFalse(PathText.overlaps(".", "\r\n.."));
+        assertFalse(PathText.overlaps(".", " ../x"));
     }
 
     @ParameterizedTest

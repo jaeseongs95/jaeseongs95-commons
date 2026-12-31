@@ -174,7 +174,7 @@ public final class OwnerOnly {
     public static UserPrincipal ownerOfNewFiles(Path path, String probeFilePrefix) throws IOException {
         Objects.requireNonNull(path, "path");
         validateProbePrefix(probeFilePrefix);
-        Path folder = path.toAbsolutePath().getParent();
+        Path folder = path.toAbsolutePath().normalize().getParent();
         while (folder != null && !Files.isDirectory(folder)) {
             folder = folder.getParent();
         }
@@ -183,15 +183,7 @@ public final class OwnerOnly {
         }
         FileTime before = readModifiedTime(folder);
         Path probe = Files.createTempFile(folder, probeFilePrefix, ".tmp");
-        try {
-            return Files.getOwner(probe, LinkOption.NOFOLLOW_LINKS);
-        } finally {
-            try {
-                Files.deleteIfExists(probe);
-            } finally {
-                restoreModifiedTime(folder, before);
-            }
-        }
+        return readProbeOwnerAndClean(probe, folder, before);
     }
 
     /**
@@ -407,21 +399,35 @@ public final class OwnerOnly {
                 }
                 FileTime before = readModifiedTime(probeDir);
                 Path probe = Files.createTempFile(probeDir, prefix, ".tmp");
-                try {
-                    return !owner.equals(Files.getOwner(probe, LinkOption.NOFOLLOW_LINKS));
-                } finally {
-                    try {
-                        Files.deleteIfExists(probe);
-                    } finally {
-                        restoreModifiedTime(probeDir, before);
-                    }
-                }
+                return !owner.equals(readProbeOwnerAndClean(probe, probeDir, before));
             } catch (AccessDeniedException noRight) {
                 LOG.log(System.Logger.Level.DEBUG, "No file can be made in directory to learn the user; trying parent ({0})", noRight.getClass().getSimpleName());
             }
         }
         // No writable ancestor on the same file store: fail closed as not owned by this user.
         return true;
+    }
+
+    private static UserPrincipal readProbeOwnerAndClean(Path probe, Path dir, @Nullable FileTime before) throws IOException {
+        Throwable primary = null;
+        try {
+            return Files.getOwner(probe, LinkOption.NOFOLLOW_LINKS);
+        } catch (IOException | RuntimeException | Error failed) {
+            primary = failed;
+            throw failed;
+        } finally {
+            try {
+                Files.deleteIfExists(probe);
+            } catch (IOException | RuntimeException | Error cleanupFailed) {
+                if (primary != null) {
+                    primary.addSuppressed(cleanupFailed);
+                } else {
+                    throw cleanupFailed;
+                }
+            } finally {
+                restoreModifiedTime(dir, before);
+            }
+        }
     }
 
     private static @Nullable FileTime readModifiedTime(Path probeDir) {

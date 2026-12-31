@@ -107,7 +107,7 @@ class OwnerOnlyCheckTest {
         boolean posix = Files.getFileStore(temporary).supportsFileAttributeView("posix");
         Path folder = Files.createDirectory(temporary.resolve("mtime-dir"));
         OwnerOnly.requireFolder(folder, PREFIX);
-        FileTime earlier = FileTime.from(Instant.now().minusSeconds(60));
+        FileTime earlier = FileTime.from(Instant.parse("2025-01-01T00:00:00Z"));
         Files.setLastModifiedTime(folder, earlier);
         OwnerOnly.requireFolder(folder, PREFIX);
         assertEquals(earlier.toInstant().getEpochSecond(), Files.getLastModifiedTime(folder).toInstant().getEpochSecond());
@@ -119,7 +119,10 @@ class OwnerOnlyCheckTest {
 
         // Read-only owned directory (POSIX mode or Windows ACL / relative path).
         Path cwd = Path.of("").toAbsolutePath().normalize();
-        Path localDir = Files.createTempDirectory(cwd.resolve("build"), "owner-ro-rel-");
+        boolean sameRoot = cwd.getRoot() != null && cwd.getRoot().equals(temporary.toAbsolutePath().getRoot());
+        Path localDir = sameRoot
+                ? Files.createTempDirectory(temporary, "owner-ro-rel-")
+                : Files.createTempDirectory(Files.createDirectories(cwd.resolve("build")), "owner-ro-rel-");
         try {
             OwnerOnly.requireFolder(localDir, PREFIX);
             Path relative = cwd.relativize(localDir);
@@ -154,8 +157,136 @@ class OwnerOnlyCheckTest {
                 }
             }
         } finally {
-            Files.deleteIfExists(localDir);
+            if (!sameRoot && Files.exists(localDir)) {
+                try (Stream<Path> walk = Files.walk(localDir)) {
+                    for (Path entry : walk.sorted(java.util.Comparator.reverseOrder()).toList()) {
+                        Files.deleteIfExists(entry);
+                    }
+                }
+            }
         }
+    }
+
+    @Test
+    void ownerOfNewFilesRejectsNormalizedRootAndPreservesPrimaryExceptionOverDeleteFailure() {
+        Path root = temporary.toAbsolutePath().getRoot();
+        assertThrows(OwnerOnly.OwnerUnknownException.class, () -> OwnerOnly.ownerOfNewFiles(root.resolve("."), PREFIX));
+
+        java.nio.file.spi.FileSystemProvider delegate = temporary.getFileSystem().provider();
+        java.nio.file.spi.FileSystemProvider failing = new java.nio.file.spi.FileSystemProvider() {
+            private final java.nio.file.spi.FileSystemProvider self = this;
+            private final java.nio.file.FileSystem fs = new java.nio.file.FileSystem() {
+                @Override public java.nio.file.spi.FileSystemProvider provider() { return self; }
+                @Override public void close() {}
+                @Override public boolean isOpen() { return true; }
+                @Override public boolean isReadOnly() { return false; }
+                @Override public String getSeparator() { return temporary.getFileSystem().getSeparator(); }
+                @Override public Iterable<Path> getRootDirectories() { return temporary.getFileSystem().getRootDirectories(); }
+                @Override public Iterable<java.nio.file.FileStore> getFileStores() { return temporary.getFileSystem().getFileStores(); }
+                @Override public java.util.Set<String> supportedFileAttributeViews() { return temporary.getFileSystem().supportedFileAttributeViews(); }
+                @Override public Path getPath(String first, String... more) { return wrap(temporary.getFileSystem().getPath(first, more)); }
+                @Override public java.nio.file.PathMatcher getPathMatcher(String syntaxAndPattern) { return temporary.getFileSystem().getPathMatcher(syntaxAndPattern); }
+                @Override public java.nio.file.attribute.UserPrincipalLookupService getUserPrincipalLookupService() { return temporary.getFileSystem().getUserPrincipalLookupService(); }
+                @Override public java.nio.file.WatchService newWatchService() throws IOException { return temporary.getFileSystem().newWatchService(); }
+            };
+
+            private Path wrap(Path real) {
+                return (Path) java.lang.reflect.Proxy.newProxyInstance(
+                        Path.class.getClassLoader(),
+                        new Class<?>[] {Path.class},
+                        (_, method, args) -> {
+                            switch (method.getName()) {
+                                case "getFileSystem" -> { return fs; }
+                                case "toAbsolutePath" -> { return wrap(real.toAbsolutePath()); }
+                                case "normalize" -> { return wrap(real.normalize()); }
+                                case "getParent" -> { Path p = real.getParent(); return p == null ? null : wrap(p); }
+                                case "getFileName" -> { Path p = real.getFileName(); return p == null ? null : wrap(p); }
+                                case "resolve" -> {
+                                    Object arg = args[0];
+                                    return wrap(arg instanceof Path p ? real.resolve(unwrap(p)) : real.resolve((String) arg));
+                                }
+                                case "toString" -> { return real.toString(); }
+                                case "equals" -> { return args != null && args.length == 1 && args[0] instanceof Path other && real.equals(unwrap(other)); }
+                                case "hashCode" -> { return real.hashCode(); }
+                                default -> { return method.invoke(real, args); }
+                            }
+                        });
+            }
+
+            private Path unwrap(Path path) {
+                if (java.lang.reflect.Proxy.isProxyClass(path.getClass())) {
+                    return temporary.getFileSystem().getPath(path.toString());
+                }
+                return path;
+            }
+
+            @Override public String getScheme() { return "failprobe"; }
+            @Override public java.nio.file.FileSystem newFileSystem(java.net.URI uri, java.util.Map<String, ?> env) { return fs; }
+            @Override public java.nio.file.FileSystem getFileSystem(java.net.URI uri) { return fs; }
+            @Override public Path getPath(java.net.URI uri) { return wrap(delegate.getPath(uri)); }
+            @Override public java.nio.channels.SeekableByteChannel newByteChannel(Path path, java.util.Set<? extends java.nio.file.OpenOption> options, java.nio.file.attribute.FileAttribute<?>... attrs) throws IOException {
+                return delegate.newByteChannel(unwrap(path), options, attrs);
+            }
+            @Override public java.nio.file.DirectoryStream<Path> newDirectoryStream(Path dir, java.nio.file.DirectoryStream.Filter<? super Path> filter) throws IOException {
+                return delegate.newDirectoryStream(unwrap(dir), filter);
+            }
+            @Override public void createDirectory(Path dir, java.nio.file.attribute.FileAttribute<?>... attrs) throws IOException {
+                delegate.createDirectory(unwrap(dir), attrs);
+            }
+            @Override public void delete(Path path) throws IOException {
+                if (path.toString().endsWith(".tmp")) {
+                    throw new IOException("CLEANUP_DELETE_FAILED");
+                }
+                delegate.delete(unwrap(path));
+            }
+            @Override public void copy(Path source, Path target, java.nio.file.CopyOption... options) throws IOException {
+                delegate.copy(unwrap(source), unwrap(target), options);
+            }
+            @Override public void move(Path source, Path target, java.nio.file.CopyOption... options) throws IOException {
+                delegate.move(unwrap(source), unwrap(target), options);
+            }
+            @Override public boolean isSameFile(Path path, Path path2) throws IOException {
+                return delegate.isSameFile(unwrap(path), unwrap(path2));
+            }
+            @Override public boolean isHidden(Path path) throws IOException {
+                return delegate.isHidden(unwrap(path));
+            }
+            @Override public java.nio.file.FileStore getFileStore(Path path) throws IOException {
+                return delegate.getFileStore(unwrap(path));
+            }
+            @Override public void checkAccess(Path path, java.nio.file.AccessMode... modes) throws IOException {
+                delegate.checkAccess(unwrap(path), modes);
+            }
+            @Override public <V extends java.nio.file.attribute.FileAttributeView> V getFileAttributeView(Path path, Class<V> type, java.nio.file.LinkOption... options) {
+                if (type == java.nio.file.attribute.FileOwnerAttributeView.class && path.toString().endsWith(".tmp")) {
+                    return type.cast(java.lang.reflect.Proxy.newProxyInstance(
+                            type.getClassLoader(),
+                            new Class<?>[] {type},
+                            (_, m, _) -> {
+                                if ("getOwner".equals(m.getName())) {
+                                    throw new IOException("PRIMARY_GET_OWNER_FAILED");
+                                }
+                                return "owner";
+                            }));
+                }
+                return delegate.getFileAttributeView(unwrap(path), type, options);
+            }
+            @Override public <A extends java.nio.file.attribute.BasicFileAttributes> A readAttributes(Path path, Class<A> type, java.nio.file.LinkOption... options) throws IOException {
+                return delegate.readAttributes(unwrap(path), type, options);
+            }
+            @Override public java.util.Map<String, Object> readAttributes(Path path, String attributes, java.nio.file.LinkOption... options) throws IOException {
+                return delegate.readAttributes(unwrap(path), attributes, options);
+            }
+            @Override public void setAttribute(Path path, String attribute, Object value, java.nio.file.LinkOption... options) throws IOException {
+                delegate.setAttribute(unwrap(path), attribute, value, options);
+            }
+        };
+
+        Path wrappedTarget = failing.getFileSystem(null).getPath(temporary.resolve("target").toString());
+        IOException thrown = assertThrows(IOException.class, () -> OwnerOnly.ownerOfNewFiles(wrappedTarget, PREFIX));
+        assertEquals("PRIMARY_GET_OWNER_FAILED", thrown.getMessage());
+        assertEquals(1, thrown.getSuppressed().length);
+        assertEquals("CLEANUP_DELETE_FAILED", thrown.getSuppressed()[0].getMessage());
     }
 
     private static <T> T nullValue() {

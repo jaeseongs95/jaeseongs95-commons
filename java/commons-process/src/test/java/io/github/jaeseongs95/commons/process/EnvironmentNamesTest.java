@@ -66,6 +66,7 @@ class EnvironmentNamesTest {
         assertEquals(Optional.empty(), EnvironmentNames.find(others, "PATH", false));
         assertEquals(Optional.empty(), EnvironmentNames.find(Map.of(), "PATH", true));
         Map<String, String> withNull = new HashMap<>();
+        withNull.put(null, "ignored");
         withNull.put("Path", null);
         assertEquals(Optional.empty(), EnvironmentNames.find(withNull, "PATH", true));
     }

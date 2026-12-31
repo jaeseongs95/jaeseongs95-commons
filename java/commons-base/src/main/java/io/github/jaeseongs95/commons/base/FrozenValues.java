@@ -38,14 +38,14 @@ public final class FrozenValues {
     }
 
     /**
-     * Deeply freezes {@code value}, applying {@code transform} before container inspection so boundary layers can convert
+     * Deeply freezes {@code value}, applying {@code transform} once per non-null value before container inspection so boundary layers can convert
      * library-specific mutable trees (such as JSON nodes) into standard collections or scalars.
      *
      * @param value the value to snapshot, or {@code null}
-     * @param transform an operator applied repeatedly until stable before freezing containers
+     * @param transform an operator applied once to each non-null value before freezing containers
      * @return the deeply unmodifiable snapshot, or {@code null} when {@code value} is {@code null} or transforms to {@code null}
      * @throws NullPointerException when {@code transform} is {@code null}
-     * @throws IllegalArgumentException when {@code value} contains a cyclic container or {@code transform} cycles
+     * @throws IllegalArgumentException when {@code value} contains a cyclic container or {@code transform} produces a cyclic reference
      */
     public static @Nullable Object freeze(@Nullable Object value, UnaryOperator<@Nullable Object> transform) {
         Objects.requireNonNull(transform, "transform");
@@ -64,13 +64,13 @@ public final class FrozenValues {
     }
 
     /**
-     * Deeply freezes a string-keyed map using {@code transform} for non-JDK values; {@code null} input stays {@code null}.
+     * Deeply freezes a string-keyed map using {@code transform} once per non-null nested value; {@code null} input stays {@code null}.
      *
      * @param values the map to snapshot, or {@code null}
-     * @param transform an operator applied before inspecting each nested value
+     * @param transform an operator applied once before inspecting each nested value
      * @return an unmodifiable deep snapshot of {@code values}, or {@code null} when {@code values} is {@code null}
      * @throws NullPointerException when {@code transform} is {@code null}
-     * @throws IllegalArgumentException when a nested container or {@code transform} cycles
+     * @throws IllegalArgumentException when a nested container or {@code transform} produces a cyclic reference
      */
     public static @Nullable Map<String, @Nullable Object> freezeMap(@Nullable Map<String, ?> values, UnaryOperator<@Nullable Object> transform) {
         Objects.requireNonNull(transform, "transform");
@@ -92,27 +92,23 @@ public final class FrozenValues {
         if (value == null) {
             return null;
         }
-        List<Object> extra = null;
-        Object current = value;
+        if (visiting.put(value, Boolean.TRUE) != null) {
+            throw new IllegalArgumentException("Cyclic container or transform cannot be frozen");
+        }
+        Object current = null;
+        boolean addedCurrent = false;
         try {
-            while (current != null) {
+            current = transform.apply(value);
+            if (current == null) {
+                return null;
+            }
+            if (current != value) {
                 if (visiting.put(current, Boolean.TRUE) != null) {
                     throw new IllegalArgumentException("Cyclic container or transform cannot be frozen");
                 }
-                if (current != value) {
-                    if (extra == null) {
-                        extra = new ArrayList<>(2);
-                    }
-                    extra.add(current);
-                }
-                Object next = transform.apply(current);
-                if (next == current) {
-                    break;
-                }
-                current = next;
+                addedCurrent = true;
             }
             return switch (current) {
-                case null -> null;
                 case Map<?, ?> map -> freezeMapEntries(map, transform, visiting);
                 case List<?> list -> freezeList(list, transform, visiting);
                 case Set<?> set -> freezeSet(set, transform, visiting);
@@ -120,12 +116,10 @@ public final class FrozenValues {
                 default -> current.getClass().isArray() ? freezeArray(current, transform, visiting) : current;
             };
         } finally {
-            visiting.remove(value);
-            if (extra != null) {
-                for (Object item : extra) {
-                    visiting.remove(item);
-                }
+            if (addedCurrent && current != null) {
+                visiting.remove(current);
             }
+            visiting.remove(value);
         }
     }
 

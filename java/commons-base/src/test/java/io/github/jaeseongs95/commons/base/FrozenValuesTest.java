@@ -145,6 +145,16 @@ class FrozenValuesTest {
         };
         assertThrows(IllegalArgumentException.class, () -> FrozenValues.freeze(self, nodeToMap));
 
+        // Generative wrapping transform must terminate immediately with IllegalArgumentException (no infinite loop/OOM).
+        assertThrows(IllegalArgumentException.class, () -> FrozenValues.freeze("seed", x -> List.of(x)));
+
+        // Defensive-copy transform terminates in a single step per value and returns an unmodifiable snapshot.
+        List<String> source = new ArrayList<>(List.of("a", "b"));
+        List<?> copied = assertInstanceOf(List.class, FrozenValues.freeze(source, v -> v instanceof List<?> l ? new ArrayList<>(l) : v));
+        source.add("c");
+        assertEquals(List.of("a", "b"), copied);
+        assertThrows(UnsupportedOperationException.class, copied::clear);
+
         // Shared DAG with transforming wrapper nodes must still succeed.
         Node leaf = new Node();
         Map<String, Object> dag = new LinkedHashMap<>();

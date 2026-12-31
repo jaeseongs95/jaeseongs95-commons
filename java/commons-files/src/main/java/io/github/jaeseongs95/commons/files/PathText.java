@@ -42,17 +42,17 @@ public final class PathText {
         RELATIVE
     }
 
-    private static final Pattern URI = Pattern.compile("^([a-z][a-z0-9+.-]*://)(.*)$", Pattern.CASE_INSENSITIVE | Pattern.DOTALL);
+    private static final Pattern URI = Pattern.compile("^([a-z][a-z0-9+.-]*://)(.*)\\z", Pattern.CASE_INSENSITIVE | Pattern.DOTALL);
     private static final Pattern DRIVE_START = Pattern.compile("^[a-z]:", Pattern.CASE_INSENSITIVE);
     private static final Pattern DRIVE_ALONE = Pattern.compile("^[a-z]:\\z", Pattern.CASE_INSENSITIVE);
     private static final Pattern DRIVE_PREFIX = Pattern.compile("^[a-z]:.*", Pattern.CASE_INSENSITIVE | Pattern.DOTALL);
     private static final Pattern DRIVE_ROOT = Pattern.compile("^[a-z]:/\\z", Pattern.CASE_INSENSITIVE);
     private static final Pattern UPPER_DRIVE_PREFIX = Pattern.compile("^[A-Z]:.*", Pattern.DOTALL);
     private static final Pattern REPEATED_SLASH = Pattern.compile("/+");
-    private static final Pattern TRAILING_SLASH = Pattern.compile("/$");
+    private static final Pattern TRAILING_SLASH = Pattern.compile("/\\z");
     private static final Pattern SLASH = Pattern.compile("/");
     /** What follows the two slashes of a device path to a share: {@code ?/UNC} or {@code ./UNC}, empty names between them aside. */
-    private static final Pattern DEVICE_SHARE = Pattern.compile("^/*[?.]/+UNC(?=/|$)", Pattern.CASE_INSENSITIVE);
+    private static final Pattern DEVICE_SHARE = Pattern.compile("^/*[?.]/+UNC(?=/|\\z)", Pattern.CASE_INSENSITIVE);
 
     /**
      * Classifies how the text is written, read from its syntax alone: a backslash is a separator here (text of another platform), surrounding white space is not part of it.
@@ -324,7 +324,8 @@ public final class PathText {
             return false;
         }
         if (".".equals(parent)) {
-            return classify(child) == Form.RELATIVE && !"..".equals(child) && !child.startsWith("../");
+            String trimmed = slashed(child.trim());
+            return !trimmed.isEmpty() && classify(child) == Form.RELATIVE && !"..".equals(trimmed) && !trimmed.startsWith("../");
         }
         if ("/".equals(parent)) {
             return child.startsWith("/") && !child.startsWith("//");

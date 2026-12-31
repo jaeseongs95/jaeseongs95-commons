@@ -221,10 +221,13 @@ class AtomicFilesTest {
 
     @Test
     void rootAndDotSegmentTargetsAreRejectedAcrossAllOperations() throws IOException {
+        Path empty = Path.of("");
+        Path traversal = folder.resolve("sub").resolve("..").resolve("file.txt");
         Path dot = folder.resolve(".");
         Path dotDot = folder.resolve("..");
         Path normalizedRoot = folder.getRoot().resolve(".");
-        for (Path bad : List.of(dot, dotDot, normalizedRoot)) {
+        for (Path bad : List.of(empty, traversal, dot, dotDot, normalizedRoot)) {
+            assertThrows(IllegalArgumentException.class, () -> AtomicFiles.requireTargetFile(bad), bad.toString());
             assertThrows(IllegalArgumentException.class, () -> AtomicFiles.createDraft(bad), bad.toString());
             assertThrows(IllegalArgumentException.class, () -> AtomicFiles.replaceWithProperties(bad, new java.util.Properties(), null), bad.toString());
             Path draft1 = draftWith(folder.resolve("s1.tmp"), "x");

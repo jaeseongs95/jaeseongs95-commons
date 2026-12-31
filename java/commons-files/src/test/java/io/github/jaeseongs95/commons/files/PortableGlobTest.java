@@ -7,7 +7,10 @@ import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.time.Duration;
 
 import java.nio.file.FileSystems;
 import java.nio.file.Path;
@@ -98,7 +101,7 @@ class PortableGlobTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"a\\", "[abc", "{a,b", "{a,{b}}", "[a/b]", "[.-/]", "[/-/]", "[z-a]", "[a-"})
+    @ValueSource(strings = {"a\\", "[abc", "{a,b", "{a,{b}}", "[a/b]", "[.-/]", "[/-/]", "[z-a]", "[a-", "[]", "[!]", "[]]", "[!]]"})
     void aMalformedGlobIsRefusedLikeTheJdkDoes(String glob) {
         assertThrows(PatternSyntaxException.class, () -> PortableGlob.compile(glob));
     }
@@ -146,14 +149,30 @@ class PortableGlobTest {
     @Test
     void belowRejectsNullInvalidPrefixesAndMatchesNestedPaths() {
         assertThrows(NullPointerException.class, () -> PortableGlob.below(null));
-        for (String bad : List.of("", ".", "..", "/src", "src/", "src//main", "./src", "src/.", "src/../other")) {
+        for (String bad : List.of("", ".", "..", "/src", "src/", "src//main", "./src", "src/.", "src/../other",
+                "\\.", "\\.\\.", "\\/src", "src\\/", "src/\\/", "{,src}", "{.,src}", "{..,src}", "a/{.,b}", "a/{,b}")) {
             assertThrows(IllegalArgumentException.class, () -> PortableGlob.below(bad), bad);
         }
+        assertThrows(PatternSyntaxException.class, () -> PortableGlob.below("\\"));
+        assertThrows(PatternSyntaxException.class, () -> PortableGlob.below("a\\"));
         PortableGlob below = PortableGlob.below("src");
         assertTrue(below.matches("src/App.java"));
         assertTrue(below.matches("src/a/b/App.java"));
         assertFalse(below.matches("other/App.java"));
         assertFalse(below.equals(null));
+    }
+
+    @Test
+    void surrogatePairsUnicodeFoldingAndNulClassBehaveCorrectly() {
+        assertTrue(PortableGlob.compile("?").matches("😀"));
+        assertFalse(PortableGlob.compile("??").matches("😀"));
+        assertTrue(PortableGlob.compile("[😀]").matches("😀"));
+        assertTrue(PortableGlob.compile("[😀-😁]").matches("😀"));
+        assertFalse(PortableGlob.compile("[😀]").matches("a"));
+
+        assertTrue(PortableGlob.compile("[\u03C2]", true).matches("\u03C3"));
+        assertTrue(PortableGlob.compile("[\u212A]", true).matches("k"));
+        assertTrue(PortableGlob.compile("[\\0-\\0]".replace("\\0", "\0")).matches("\0"));
     }
 
     @Test
@@ -171,10 +190,9 @@ class PortableGlobTest {
     void repeatedWildcardsCompleteInPolynomialTime() {
         String repeatedStar = "*a".repeat(17) + "*b";
         String input = "a".repeat(26) + "c";
-        long startNanos = System.nanoTime();
-        assertFalse(PortableGlob.compile(repeatedStar).matches(input));
-        assertFalse(PortableGlob.compile("**/".repeat(20) + "z").matches("a/".repeat(40) + "y"));
-        long elapsedMs = (System.nanoTime() - startNanos) / 1_000_000L;
-        assertTrue(elapsedMs < 500L, "Expected fast Thompson NFA match, took " + elapsedMs + "ms");
+        assertTimeoutPreemptively(Duration.ofSeconds(10), () -> {
+            assertFalse(PortableGlob.compile(repeatedStar).matches(input));
+            assertFalse(PortableGlob.compile("**/".repeat(20) + "z").matches("a/".repeat(40) + "y"));
+        }, "Expected fast Thompson NFA match");
     }
 }

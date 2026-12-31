@@ -84,12 +84,7 @@ public final class LocalFileSealer implements SecretSealer {
      * @throws IllegalArgumentException when {@code keyFile} has no parent directory or {@code aadPrefix} contains a NUL character
      */
     public LocalFileSealer(Path keyFile, SecureRandom random, PrivateStorage storages, String aadPrefix) {
-        this.keyFile = Objects.requireNonNull(keyFile, "keyFile");
-        Path normalized = keyFile.toAbsolutePath().normalize();
-        Path rawName = keyFile.getFileName();
-        if (normalized.getParent() == null || rawName == null || ".".equals(rawName.toString()) || "..".equals(rawName.toString())) {
-            throw new IllegalArgumentException("keyFile must have a parent directory: " + keyFile);
-        }
+        this.keyFile = AtomicFiles.requireTargetFile(Objects.requireNonNull(keyFile, "keyFile"));
         this.random = Objects.requireNonNull(random, "random");
         this.storages = Objects.requireNonNull(storages, "storages");
         this.aadPrefix = Objects.requireNonNull(aadPrefix, "aadPrefix");
@@ -204,7 +199,7 @@ public final class LocalFileSealer implements SecretSealer {
             throw new SecretSealException(SecretSealFailure.SECRET_KEY_UNAVAILABLE);
         }
         try {
-            Path folder = keyFile.toAbsolutePath().normalize().getParent();
+            Path folder = keyFile.getParent();
             storages.createFolder(folder);
             storages.requireSafeFolder(folder);
             Path temporary = storages.createDraft(keyFile);
