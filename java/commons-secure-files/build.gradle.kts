@@ -9,7 +9,9 @@ description = "Files and folders that other accounts of the machine must not rea
 
 dependencies {
     api(project(":commons-files"))
-    implementation(project(":commons-process"))
+    // WindowsOwnership takes a ToolRunner in its signature.
+    api(project(":commons-process"))
+    implementation(project(":commons-base"))
     implementation(libs.jna)
     testImplementation(project(":commons-test"))
     testImplementation(project(":commons-test-rules"))
