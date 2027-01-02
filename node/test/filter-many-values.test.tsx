@@ -2,9 +2,9 @@
 // Copyright (C) 2027 Jaeseong Song
 import { veridgerKind } from "@jaeseongs95/veridger-test-adapter/veridger-sdk.js";
 import { beforeEach, expect, test } from "vitest";
-import type { Filter } from "@/devices/kit";
+import type { Filter } from "../src/console/kit.js";
+import { isActive, parametersOf, valueText } from "../src/console/filters.js";
 import { href } from "../src/core/links.js";
-import { isActive, parametersOf, valueText } from "@/records/filters";
 import { texts } from "./texts.js";
 
 veridgerKind("UI");

@@ -3,14 +3,15 @@
 import { router, usePage } from "@inertiajs/react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { useEffect, useRef } from "react";
-import { askedFor, stepAsAsked, useAsked } from "@/lib/asked";
+import { askedFor, stepAsAsked, useAsked } from "../inertia/asked.js";
 import { count } from "../core/format.js";
 import { t } from "../core/i18n.js";
-import { chooseRows, fittingRows, rememberRows } from "../core/rows.js";
+import { fittingRows } from "../core/rows.js";
 import type { Paging } from "../core/types.js";
-import { Button, ButtonLink } from "@/ui/button";
-import { Select } from "@/ui/field";
-import { PAGE_ROWS } from "@/ui/more";
+import { Button, ButtonLink } from "../ui/button.js";
+import { Select } from "../ui/field.js";
+import { useUi } from "../ui/provider.js";
+import { useKit } from "./kit.js";
 
 /** The present address with another number of rows, from its first page. */
 function sized(url: string, size: string): string {
@@ -28,13 +29,15 @@ function sized(url: string, size: string): string {
  */
 function useRememberedRows(sizes: number[] | undefined, part: boolean) {
   const { url, props } = usePage();
+  const { rows } = useUi();
+  const { pageRows } = useKit().frame;
   const nav = useRef<HTMLElement>(null);
   useEffect(() => {
     if (!sizes?.length) return;
     // a message or a refused form takes room above the list, which it does not take at the next opening
     const { flashKey, flashWarningKey, errors, dialogRefused } = props as Record<string, unknown>;
     if (flashKey || flashWarningKey || dialogRefused || Object.keys(errors ?? {}).length > 0) return;
-    rememberRows(part ? null : fittingRows(nav.current?.previousElementSibling, sizes, PAGE_ROWS));
+    rows.rememberRows(part ? null : fittingRows(nav.current?.previousElementSibling, sizes, pageRows));
     // once for each address
   }, [url]);
   return nav;
@@ -56,6 +59,7 @@ export function Pager({
   part?: boolean;
 }) {
   const { url } = usePage();
+  const { rows } = useUi();
   const nav = useRememberedRows(sizes, part);
   useAsked();
   if (shown === 0) return null;
@@ -76,7 +80,7 @@ export function Pager({
           value={String(paging.limit)}
           options={sizes.map((size) => ({ value: String(size), label: t("ui.rows", size) }))}
           onChange={(event) => {
-            chooseRows(Number(event.target.value));
+            rows.chooseRows(Number(event.target.value));
             const [path = ""] = url.split("?", 1);
             const asked = askedFor(path);
             router.get(sized(asked ? `${path}?${asked}` : url, event.target.value), {}, { preserveState: true });

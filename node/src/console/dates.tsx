@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright (C) 2027 Jaeseong Song
 import { useId, useState } from "react";
-import type { Filter } from "@/devices/kit";
+import type { Filter } from "./kit.js";
 import { timeZone } from "../core/format.js";
 import { t } from "../core/i18n.js";
 import type { Query } from "../core/links.js";
-import { Button } from "@/ui/button";
-import { Field, Input, Select } from "@/ui/field";
+import { Button } from "../ui/button.js";
+import { Field, Input, Select } from "../ui/field.js";
 
 /** The ranges that are asked for most, a choice of one click instead of two dates. */
 const RANGES = [7, 30, 90];
@@ -26,7 +26,7 @@ type Dates = Extract<Filter, { type: "dates" }>;
  * once with `pick`.
  */
 export function useDates(filter: Dates, pick?: (values: Query) => void) {
-  const [field, setField] = useState(filter.field ?? "created");
+  const [field, setField] = useState(filter.field ?? filter.fields[0]?.value ?? "");
   const [from, setFrom] = useState(filter.from ?? "");
   const [to, setTo] = useState(filter.to ?? "");
   const [touched, setTouched] = useState(false);
@@ -63,10 +63,7 @@ export function useDates(filter: Dates, pick?: (values: Query) => void) {
               {...control}
               value={field}
               onChange={typed(setField)}
-              options={[
-                { value: "created", label: t("col.created") },
-                { value: "updated", label: t("col.updated") },
-              ]}
+              options={filter.fields}
             />
           )}
         </Field>

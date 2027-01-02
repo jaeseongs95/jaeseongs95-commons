@@ -26,7 +26,7 @@ import { NotChecked, SessionExpired } from "../src/inertia/standing.js";
 import { startConsole } from "../src/inertia/start.js";
 import { RequestTrouble } from "../src/inertia/trouble.js";
 import { TypedConfirm } from "../src/inertia/typed-confirm.js";
-import { type PageData, pageHarness } from "../src/testing/harness.js";
+import { type Opened, type OpenOptions, type PageData, pageHarness } from "../src/testing/harness.js";
 import { Button } from "../src/ui/button.js";
 import { Dialog } from "../src/ui/dialog.js";
 import { Field, Input } from "../src/ui/field.js";
@@ -382,6 +382,30 @@ export const sampleOptions = (): ConsoleOptions => ({
   pageNames: { signIn: "sign-in", error: "error" },
 });
 
+/** Pages of their own with a frame of their own, in place of the sample pages: those of the tests of the console parts. */
+export interface Site {
+  screens: Record<string, ComponentType>;
+  layout: ComponentType<{ children: ReactNode }>;
+  onLoad?: Parameters<typeof pageCode>[1]["onLoad"];
+  /** Stands around the application, once the console has started. */
+  wrap: ComponentType<{ device: Device; children: ReactNode }>;
+}
+
+const siteCode = ({ screens, layout, onLoad }: Site) =>
+  pageCode(Object.fromEntries(Object.entries(screens).map(([name, page]) => [`./shared/${name}.tsx`, async () => ({ default: page })])), { layout, onLoad });
+
+function SampleWrap({ device, children }: { device: Device; children: ReactNode }) {
+  return (
+    <UiProvider link={Link} touch={device !== "desktop"} sheet={device === "phone"} rows={consoleStores().rows}>
+      {children}
+      <RequestTrouble />
+    </UiProvider>
+  );
+}
+
+/** The site of the page that is being opened; each call of openPage says its own. */
+let site: Site | undefined;
+
 const harness = pageHarness<App>({
   sample,
   app: APP,
@@ -391,7 +415,8 @@ const harness = pageHarness<App>({
     await texts(locale);
     told.ended = 0;
     told.removed = 0;
-    const consoleOptions = sampleOptions();
+    const consoleOptions = site ? { ...sampleOptions(), code: siteCode(site) } : sampleOptions();
+    const Wrap = site?.wrap ?? SampleWrap;
     const stopConsole = startConsole(shown as unknown as FirstPage, consoleOptions);
     let unmount = () => {};
     await createInertiaApp({
@@ -406,10 +431,9 @@ const harness = pageHarness<App>({
         const app = createRoot(el);
         unmount = () => app.unmount();
         app.render(
-          <UiProvider link={Link} touch={device !== "desktop"} sheet={device === "phone"} rows={consoleStores().rows}>
+          <Wrap device={device}>
             <InertiaApp {...props} />
-            <RequestTrouble />
-          </UiProvider>,
+          </Wrap>,
         );
       },
     });
@@ -420,8 +444,14 @@ const harness = pageHarness<App>({
   },
 });
 
-/** The page as the server writes it into the document or into an answer; a page is opened as the browser opens it. */
-export const { full, openPage, closePage } = harness;
+/** The page as the server writes it into the document or into an answer. */
+export const { full, closePage } = harness;
+
+/** Opens a page as the browser opens it: a sample page, or one of the `site`. */
+export function openPage(what: string | PageData, { site: own, ...options }: OpenOptions<App> & { site?: Site } = {}): Promise<Opened> {
+  site = own;
+  return harness.openPage(what, options);
+}
 
 export const dialog = (name: string) => screen.findByRole("dialog", { name });
 export const heading = (name: string) => screen.findByRole("heading", { level: 1, name });

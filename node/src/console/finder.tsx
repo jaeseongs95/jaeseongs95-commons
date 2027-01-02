@@ -5,49 +5,55 @@ import { Combobox } from "@base-ui/react/combobox";
 import { Dialog } from "@base-ui/react/dialog";
 import { router } from "@inertiajs/react";
 import { AppWindow, type LucideIcon, Search, X } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
-import { ask } from "@/lib/ask";
-import { FOUND_KEY } from "@/lib/found";
+import { createContext, type ReactNode, useContext, useEffect, useRef, useState } from "react";
 import { t } from "../core/i18n.js";
 import { holdComposingEnter } from "../core/ime.js";
-import { stateLabel, label } from "@/lib/labels";
 import { useLate } from "../core/late.js";
-import { href, recordHref } from "../core/links.js";
-import { Button } from "@/ui/button";
-import { cx } from "@/ui/cx";
-import { Status } from "@/ui/status";
-import { useKit } from "./kit";
-import { navHref, navLabel } from "./nav";
-import { useNav } from "./shared";
+import { Button } from "../ui/button.js";
+import { cx } from "../ui/cx.js";
+import { useRemoteSearch } from "../ui/remote-search.js";
+import { useKit } from "./kit.js";
 
-interface Hit {
+/** A record that the server found. */
+export interface Hit {
   entity: string;
   id: string;
   title: string;
   state: string;
 }
 
-interface Found {
-  text: string;
-  hits: Hit[];
-  more: boolean;
-  failed?: boolean;
-}
-
-interface Target {
+/** What the search leads to: a record or a page. */
+export interface Target {
   key: string;
   title: string;
   address: string;
-  hit?: Hit;
+  /** What a record is, such as its kind and id, in a second line. */
+  detail?: ReactNode;
+  /** The state of a record, as a mark such as a `Status`. A target without one is told apart as a page by its sign. */
+  status?: ReactNode;
   /** The sign of a page, the one that it has in the menu. */
   icon?: LucideIcon;
 }
 
-function recent(): Hit[] {
+export interface FinderProps {
+  /** Asks the server for the records whose text has the words; `more` says that there are more than these. */
+  search: (text: string, signal: AbortSignal) => Promise<{ items: Hit[]; more: boolean }>;
+  /** What a record is shown as and where it leads; null for one that has no page. */
+  describe: (hit: Hit) => Target | null;
+  /** The pages that can be found by their names. */
+  pages: Target[];
+  /** Where the browser keeps the records chosen before, and how many of them it keeps. */
+  recent: { key: string; limit: number };
+  /** Says what can be typed, in the empty box. */
+  hint: string;
+}
+
+/** The records chosen before, newest first. What is kept beyond the limit, such as by an older build, is left out. */
+function readRecent({ key, limit }: FinderProps["recent"]): Hit[] {
   try {
-    const kept: unknown = JSON.parse(localStorage.getItem(FOUND_KEY) ?? "[]");
+    const kept: unknown = JSON.parse(localStorage.getItem(key) ?? "[]");
     return Array.isArray(kept)
-      ? kept.filter((one): one is Hit => ["entity", "id", "title", "state"].every((name) => typeof one?.[name] === "string"))
+      ? kept.filter((one): one is Hit => ["entity", "id", "title", "state"].every((name) => typeof one?.[name] === "string")).slice(0, limit)
       : [];
   } catch (failure) {
     console.error("the records found before could not be read", failure); // the storage is blocked
@@ -55,83 +61,43 @@ function recent(): Hit[] {
   }
 }
 
-function remember(hit: Hit): void {
+function remember(recent: FinderProps["recent"], hit: Hit): void {
   try {
-    localStorage.setItem(FOUND_KEY, JSON.stringify([hit, ...recent().filter((one) => one.id !== hit.id)]));
+    const others = readRecent(recent).filter((one) => one.entity !== hit.entity || one.id !== hit.id);
+    localStorage.setItem(recent.key, JSON.stringify([hit, ...others].slice(0, recent.limit)));
   } catch (failure) {
     console.error("the found record could not be kept", failure); // it is only not shown the next time
   }
 }
 
-const NOTHING: Found = { text: "", hits: [], more: false };
+/** Takes the records chosen before out of the browser, such as when somebody else signs in. */
+export function forgetFound(key: string): void {
+  try {
+    localStorage.removeItem(key);
+  } catch (failure) {
+    console.error("the records found before could not be removed", failure);
+  }
+}
+
 /** How long the typing has to rest before the server is asked. */
 const REST_MILLIS = 200;
 
-async function search(text: string, project: string | null, signal: AbortSignal): Promise<Found> {
-  const answer = await ask(href("/api/search", { q: text, project }), {
-    cache: "no-store",
-    headers: { Accept: "application/json" },
-    signal,
-  });
-  if (!answer.ok) throw new Error(`the search answered ${answer.status}`);
-  const { items, more } = (await answer.json()) as { items: Hit[]; more: boolean };
-  return { text, hits: items, more };
-}
+type Found = Target & { hit?: Hit };
 
-/** The records whose text has the words, those of the present project if there is one. */
-function useRecords(text: string, project: string | null): [found: Found, retry: () => void] {
-  const [found, setFound] = useState<Found>(NOTHING);
-  const [attempt, setAttempt] = useState(0);
-  useEffect(() => {
-    if (!text) {
-      setFound(NOTHING);
-      return undefined;
-    }
-    const request = new AbortController();
-    const timer = setTimeout(async () => {
-      try {
-        const answer = await search(text, project, request.signal);
-        // an answer of words that were replaced must not stand over that of the newer ones
-        if (!request.signal.aborted) setFound(answer);
-      } catch (failure) {
-        if (request.signal.aborted) return;
-        console.error("the search failed", failure);
-        setFound({ text, hits: [], more: false, failed: true });
-      }
-    }, REST_MILLIS);
-    return () => {
-      clearTimeout(timer);
-      request.abort();
-    };
-  }, [text, project, attempt]);
-  // the failed answer goes, so that the list waits again for the same words
-  const retry = () => {
-    setFound(NOTHING);
-    setAttempt((before) => before + 1);
-  };
-  return [found, retry];
-}
-
-function Results({ onClose }: { onClose: () => void }) {
+function Results({ search, describe, pages, recent, hint, onClose }: FinderProps & { onClose: () => void }) {
   const { touch } = useKit();
-  const { groups, project } = useNav();
   const [typed, setTyped] = useState("");
   // the list follows the words at once: the first answer is chosen for Enter only where no older list stood under the new words
   const text = typed.trim();
-  const [found, retry] = useRecords(text, project);
+  const { answer, waiting, failed, retry } = useRemoteSearch(typed, search, REST_MILLIS);
   const input = useRef<HTMLInputElement>(null);
-  const pages: Target[] = groups
-    .flatMap((group) => group.items)
-    .map((item) => ({ key: item.key, title: navLabel(item), address: navHref(item, project), icon: item.icon }))
-    .filter((page) => page.title.toLowerCase().includes(text.toLowerCase()));
-  const [before] = useState(recent);
-  const waiting = text !== found.text;
+  const [before] = useState(() => readRecent(recent));
   // the answer of older words is neither shown nor open to Enter
-  const records: Target[] = (!text ? before : waiting ? [] : found.hits).flatMap((hit) => {
-    const address = recordHref(hit.entity, hit.id);
-    return address ? [{ key: hit.id, title: hit.title, address, hit }] : [];
+  const records: Found[] = (text ? (answer?.items ?? []) : before).flatMap((hit) => {
+    const target = describe(hit);
+    return target ? [{ ...target, hit }] : [];
   });
-  const items = [...records, ...pages];
+  const items: Found[] = [...records, ...pages.filter((page) => page.title.toLowerCase().includes(text.toLowerCase()))];
   const late = useLate(waiting);
   return (
     <Combobox.Root
@@ -140,13 +106,13 @@ function Results({ onClose }: { onClose: () => void }) {
       autoHighlight
       items={items}
       filter={null}
-      itemToStringLabel={(target: Target) => target.title}
+      itemToStringLabel={(target: Found) => target.title}
       value={null}
       inputValue={typed}
       onInputValueChange={(value, { reason }) => reason !== "item-press" && setTyped(value)}
-      onValueChange={(target: Target | null) => {
+      onValueChange={(target: Found | null) => {
         if (!target) return;
-        if (target.hit) remember(target.hit);
+        if (target.hit) remember(recent, target.hit);
         onClose();
         router.visit(target.address);
       }}
@@ -157,23 +123,22 @@ function Results({ onClose }: { onClose: () => void }) {
           ref={input}
           onKeyDown={holdComposingEnter}
           aria-label={t("ui.find")}
-          placeholder={t("ui.find.hint")}
-          maxLength={200}
+          placeholder={hint}
           className="h-14 w-full rounded-t-lg bg-transparent pr-14 pl-11 text-base -outline-offset-2"
         />
       </div>
       <output className="block px-4 pt-3 text-sm text-muted empty:hidden">
         {late
           ? t("ui.find.busy")
-          : found.failed && !waiting
+          : failed
             ? t("ui.find.failed")
             : items.length === 0 && !waiting
               ? t("ui.nothingFound")
-              : found.more && !waiting
+              : answer?.more
                 ? t("ui.find.more")
                 : null}
       </output>
-      {found.failed && !waiting && (
+      {failed && (
         <div className="px-4 pt-2">
           <Button
             onClick={() => {
@@ -187,7 +152,7 @@ function Results({ onClose }: { onClose: () => void }) {
         </div>
       )}
       <Combobox.List aria-busy={waiting} className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-2">
-        {(target: Target) => (
+        {(target: Found) => (
           <Combobox.Item
             key={target.key}
             value={target}
@@ -197,14 +162,10 @@ function Results({ onClose }: { onClose: () => void }) {
             )}
           >
             <span className="min-w-0 flex-1">
-              <span className="line-clamp-2">{target.title}</span>
-              {target.hit && (
-                <span className="block text-xs text-muted">
-                  {label("entity", target.hit.entity)} · {target.hit.id}
-                </span>
-              )}
+              <span className="line-clamp-2" title={target.title}>{target.title}</span>
+              {target.detail && <span className="block text-xs text-muted">{target.detail}</span>}
             </span>
-            {target.hit ? <Status state={target.hit.state}>{stateLabel(target.hit.entity, target.hit.state)}</Status> : (
+            {target.status ?? (
               // a page is told from a record by its sign in the menu, not by a word repeated on every row
               <span className="text-muted">
                 {target.icon ? <target.icon aria-hidden="true" className="size-4" /> : <AppWindow aria-hidden="true" className="size-4" />}
@@ -221,9 +182,19 @@ function Results({ onClose }: { onClose: () => void }) {
 const editable = (target: EventTarget | null) =>
   target instanceof HTMLElement && !!target.closest("input, textarea, select, [contenteditable]");
 
-/** The button of the search. Ctrl+K opens it from anywhere, "/" where nothing is typed into. */
-export function Finder({ wide, className }: { /** Says what it is for and which keys open it. */ wide?: boolean; className?: string }) {
+/** How the frame of a device shows the button of the search; `wide` says what it is for and which keys open it. */
+const Place = createContext<{ wide?: boolean; className?: string }>({});
+
+/** The search of the application, `Frame.finder`, as the frame of a device places it. */
+export function FinderSlot({ wide, className }: { wide?: boolean; className?: string }) {
+  const { finder } = useKit().frame;
+  return <Place value={{ wide, className }}>{finder}</Place>;
+}
+
+/** The button of the search and its popup. Ctrl+K opens it from anywhere, "/" where nothing is typed into. */
+export function Finder(props: FinderProps) {
   const { sheet } = useKit();
+  const { wide, className } = useContext(Place);
   const [open, setOpen] = useState(false);
   useEffect(() => {
     const pressed = (event: KeyboardEvent) => {
@@ -268,7 +239,7 @@ export function Finder({ wide, className }: { /** Says what it is for and which 
           )}
         >
           <Dialog.Title className="sr-only">{t("ui.find")}</Dialog.Title>
-          <Results onClose={() => setOpen(false)} />
+          <Results {...props} onClose={() => setOpen(false)} />
           <Dialog.Close render={<Button look="ghost" label={t("common.close")} icon={<X />} className="absolute top-1.5 right-2" />} />
         </Dialog.Popup>
       </Dialog.Portal>

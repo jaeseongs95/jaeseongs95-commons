@@ -6,8 +6,8 @@ import { ArrowLeft, ArrowRight, Eye, EyeOff, Minus, Plus, Settings2 } from "luci
 import { type ReactNode, useLayoutEffect, useRef } from "react";
 import { MIN_WIDTH } from "../core/columns.js";
 import { t } from "../core/i18n.js";
-import { Button } from "@/ui/button";
-import { cx } from "@/ui/cx";
+import { Button } from "../ui/button.js";
+import { cx } from "../ui/cx.js";
 
 const STEP = 16;
 // every row has columns of the same fixed widths, those of its buttons, so that each name stands over its buttons; a subgrid

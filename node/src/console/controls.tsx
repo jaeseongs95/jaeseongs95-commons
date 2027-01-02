@@ -2,12 +2,12 @@
 // Copyright (C) 2027 Jaeseong Song
 import { Search, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { useKit } from "@/devices/kit";
+import { useKit } from "./kit.js";
 import { t } from "../core/i18n.js";
 import { holdComposingEnter } from "../core/ime.js";
-import { Button } from "@/ui/button";
-import { cx } from "@/ui/cx";
-import { Input } from "@/ui/field";
+import { Button } from "../ui/button.js";
+import { cx } from "../ui/cx.js";
+import { Input } from "../ui/field.js";
 
 /** Searches when Enter is pressed (never while an input method still composes a letter) or when the text is cleared. */
 export function SearchBox({ label, value, onSearch, className, live, example }: {

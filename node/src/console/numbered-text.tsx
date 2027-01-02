@@ -3,10 +3,10 @@
 import { ArrowDownToLine, ArrowUpToLine, ChevronDown, ChevronUp } from "lucide-react";
 import { useState } from "react";
 import { t } from "../core/i18n.js";
-import { SearchBox } from "@/records/controls";
-import { Button } from "@/ui/button";
-import { cx } from "@/ui/cx";
-import { useScrollStop } from "@/ui/scrolls";
+import { SearchBox } from "./controls.js";
+import { Button } from "../ui/button.js";
+import { cx } from "../ui/cx.js";
+import { useScrollStop } from "../ui/scrolls.js";
 
 /**
  * The box of a file read on its own page takes what the head above it and, on a narrow screen, the bar below it leave of the
