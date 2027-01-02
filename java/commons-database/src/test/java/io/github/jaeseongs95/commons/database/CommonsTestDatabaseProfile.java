@@ -20,7 +20,7 @@ import io.github.jaeseongs95.commons.test.database.TestDatabaseProfile;
  */
 @NullMarked
 public final class CommonsTestDatabaseProfile implements TestDatabaseProfile {
-    /** A borrower of the shared pool waits for a connection another test gives back. */
+    /** A borrower of a pool waits this long for a connection to come back. */
     private static final Duration BORROW_WAIT = Duration.ofSeconds(10);
     /** A test server that has only just started answers its first login slowly. */
     private static final Duration FIRST_CONNECTION_WAIT = Duration.ofSeconds(30);

@@ -21,8 +21,9 @@ import org.springframework.core.convert.support.GenericConversionService;
 import org.springframework.jdbc.support.JdbcUtils;
 
 import io.github.jaeseongs95.commons.base.Timestamps;
+import io.github.jaeseongs95.commons.test.database.DatabaseLease;
 import io.github.jaeseongs95.commons.test.database.DatabaseTest;
-import io.github.jaeseongs95.commons.test.database.TestDatabase;
+import io.github.jaeseongs95.commons.test.database.TestSql;
 import org.veridger.adapter.junit5.VeridgerKind;
 
 /** What the driver of the run's database hands over for a timestamp column, read as Spring Data JDBC reads it, becomes the instant that was written. */
@@ -31,7 +32,7 @@ import org.veridger.adapter.junit5.VeridgerKind;
 class UtcTimestampColumnsDatabaseTest {
     // TODO-CASE on the database of the run an instant reads back equal both through the converters and through a plain query
     @Test
-    void anInstantReadsBackEqualThroughWhatTheDriverHandsOver() throws SQLException {
+    void anInstantReadsBackEqualThroughWhatTheDriverHandsOver(DatabaseLease lease) throws SQLException {
         // The precision of the columns of the commons column types.
         Timestamps millis = new Timestamps(ChronoUnit.MILLIS);
         UtcTimestampColumns columns = new UtcTimestampColumns(millis);
@@ -41,8 +42,8 @@ class UtcTimestampColumnsDatabaseTest {
         }
         Instant moment = Instant.parse("2026-03-08T02:30:00.123Z");
         String table = "instants_" + UUID.randomUUID().toString().replace("-", "").substring(0, 12);
-        try (Connection connection = TestDatabase.connect(); Statement statement = connection.createStatement()) {
-            statement.execute("CREATE TABLE " + table + " (at_time " + TestDatabase.product().columnTypes().timestampType() + " NOT NULL)");
+        try (Connection connection = TestSql.connect(lease.owner()); Statement statement = connection.createStatement()) {
+            statement.execute("CREATE TABLE " + table + " (at_time " + lease.product().columnTypes().timestampType() + " NOT NULL)");
             try {
                 try (PreparedStatement insert = connection.prepareStatement("INSERT INTO " + table + " (at_time) VALUES (?)")) {
                     insert.setObject(1, columns.column(moment));

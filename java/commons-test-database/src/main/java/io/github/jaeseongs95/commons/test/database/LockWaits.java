@@ -12,6 +12,7 @@ import java.sql.Statement;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 import java.util.function.BooleanSupplier;
 
 import javax.sql.DataSource;
@@ -122,7 +123,7 @@ public final class LockWaits {
     public long awaitSoleWaiterBlockedBy(long holder, Duration limit) throws SQLException, InterruptedException {
         List<Long> found = waiters(holder, 1, limit, () -> false);
         assertTrue(found != null && found.size() == 1, () -> "one waiter was expected behind the holder " + holder + ", the database lists " + found);
-        return java.util.Objects.requireNonNull(found).getFirst();
+        return Objects.requireNonNull(found).getFirst();
     }
 
     /** Waits as {@link #awaitBlockedBy} does, but answers null as soon as {@code ended} says the awaited call is over: it will not come to wait. */

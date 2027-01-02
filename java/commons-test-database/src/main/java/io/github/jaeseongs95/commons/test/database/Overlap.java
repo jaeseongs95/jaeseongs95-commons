@@ -8,6 +8,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.sql.Connection;
+import java.sql.SQLException;
 import java.sql.Statement;
 import java.time.Duration;
 import java.util.concurrent.Callable;
@@ -94,7 +95,7 @@ public record Overlap<A, B>(A first, @Nullable B second, @Nullable Throwable fai
             Future<A> firstRun = pool.submit(() -> new TransactionTemplate(manager).execute(_ -> {
                 try {
                     backend.set(locks.backendOfThisTransaction(dataSource));
-                } catch (java.sql.SQLException failed) {
+                } catch (SQLException failed) {
                     firstEnded.countDown();
                     throw new IllegalStateException("the first call's session could not be named", failed);
                 }
