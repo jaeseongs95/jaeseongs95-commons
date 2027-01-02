@@ -167,9 +167,12 @@ public final class CommonsLibraryPlugin implements Plugin<Project> {
     private static void compilation(Project project) {
         project.getTasks().withType(JavaCompile.class).configureEach(compile -> {
             compile.getOptions().setEncoding("UTF-8");
+            compile.getOptions().getRelease().set(25);
             // Without "processing": with an annotation processor on the path, that category warns of every annotation the processor does not claim.
             // -parameters: Spring Data JDBC names the parameters of a @Query from the bytecode.
             compile.getOptions().getCompilerArgs().addAll(List.of("-Xlint:all,-processing", "-Werror", "-parameters"));
+            // A short-lived program must start fast: its classes make no invokedynamic call site when they first join strings.
+            compile.getOptions().getCompilerArgs().add("-XDstringConcat=inline");
         });
     }
 
