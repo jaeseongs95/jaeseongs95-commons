@@ -64,7 +64,8 @@ public interface DatabaseLease extends AutoCloseable {
     DataSource application();
 
     /**
-     * A pool of the owner account of its own. The caller may close it; the lease closes it at the latest.
+     * A pool of the owner account of its own. The caller may close it, which gives its connections back to the count of {@link TestDatabases} at once; the lease closes it at
+     * the latest.
      *
      * @param size maximum number of connections
      * @param initSql statements each connection runs when it is opened, after {@link TestDatabaseProfile#sessionInitStatements()}

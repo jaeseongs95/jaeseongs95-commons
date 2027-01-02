@@ -4,15 +4,17 @@
 package io.github.jaeseongs95.commons.test.database;
 
 import java.sql.Connection;
+import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
-import java.sql.Statement;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Objects;
 import java.util.OptionalInt;
 import java.util.ServiceLoader;
 import java.util.Set;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
 import java.util.regex.Pattern;
@@ -21,6 +23,7 @@ import org.checkerframework.checker.tainting.qual.Untainted;
 import org.jspecify.annotations.Nullable;
 import org.springframework.transaction.annotation.Isolation;
 
+import io.github.jaeseongs95.commons.database.DatabaseException;
 import io.github.jaeseongs95.commons.database.DatabaseProduct;
 import io.github.jaeseongs95.commons.database.jdbc.ConfiguredDataSources;
 import io.github.jaeseongs95.commons.database.jdbc.DatabaseConnectionConfig;
@@ -37,16 +40,15 @@ import io.github.jaeseongs95.commons.test.TestPrivateStorage;
  *
  * <p>A test that cannot have its database fails: a missing setting or an unreachable server is an error, never a skipped test.
  *
- * <p>The connections all leases of the JVM hold together are counted: {@code <prefix>.connections} is their limit (by default on PostgreSQL the account's and the database's
- * connection limit, else none). A lease waits until its connections are free.
+ * <p>The connections all leases of the JVM hold together are counted for each account on its own: on PostgreSQL by the connection limit of the account, and for a lease on the
+ * configured database itself by that database's limit too. {@code <prefix>.connections} replaces the limit of the account that owns the schema. A lease waits until its
+ * connections are free.
  */
 public final class TestDatabases implements AutoCloseable {
     /** A schema name that is written into statements. */
     private static final Pattern NAME = Pattern.compile("[a-z][a-z0-9_]*");
     /** The connections of a lease besides its pools: the one holding its locks, the observer and one that a pool check or a migration opens. */
     private static final int BESIDE_THE_POOLS = 3;
-    /** Connections of the account kept free of leases, for the sweep and the check of the account. */
-    private static final int KEPT_FREE = 2;
     private static final long EXTRA_POOL_WAIT_SECONDS = 60;
 
     private final TestDatabaseProfile profile;
@@ -54,12 +56,16 @@ public final class TestDatabases implements AutoCloseable {
     private final @Untainted String schema;
     private final JdbcDrivers drivers;
     private final ConfiguredDataSources factory;
+    private final boolean mayCopy;
+    private final @Nullable ConnectionLimits givenLimits;
     private final Set<Lease> open = new LinkedHashSet<>();
+    private final CountDownLatch ended = new CountDownLatch(1);
+    /** The leases that are being made. */
+    private int making;
     private boolean closed;
     private @Nullable PostgresClones clones;
     private @Nullable ExclusiveDatabase exclusive;
-    private @Nullable Semaphore connections;
-    private int connectionLimit;
+    private @Nullable Budgets budgets;
 
     /**
      * The databases of {@code settings}; nothing is connected until the first lease.
@@ -68,8 +74,15 @@ public final class TestDatabases implements AutoCloseable {
      * @param settings the database the person running the tests names
      */
     public TestDatabases(TestDatabaseProfile profile, TestDatabaseSettings settings) {
+        this(profile, settings, true, null);
+    }
+
+    /** For this module's own tests: {@code mayCopy} false leases the configured database as on a server that cannot copy, and {@code limits} replaces what the server states. */
+    TestDatabases(TestDatabaseProfile profile, TestDatabaseSettings settings, boolean mayCopy, @Nullable ConnectionLimits limits) {
         this.profile = profile;
         this.settings = settings;
+        this.mayCopy = mayCopy;
+        this.givenLimits = limits;
         this.schema = requireName(profile.schema());
         this.drivers = profile.newDrivers();
         this.factory = new ConfiguredDataSources(drivers, new TestPrivateStorage(), profile.dataSources(Isolation.READ_COMMITTED));
@@ -112,7 +125,7 @@ public final class TestDatabases implements AutoCloseable {
      * @return the lease; close it to give the database back
      */
     public DatabaseLease newDatabase() {
-        return lease(false, OptionalInt.empty());
+        return lease(copies -> make(copies, false, OptionalInt.empty()));
     }
 
     /**
@@ -128,7 +141,7 @@ public final class TestDatabases implements AutoCloseable {
         if (version < 1 || version >= newest) {
             throw new IllegalArgumentException("a version between 1 and " + (newest - 1) + " can be asked for: " + version);
         }
-        return lease(false, OptionalInt.of(version));
+        return lease(copies -> make(copies, false, OptionalInt.of(version)));
     }
 
     /**
@@ -137,42 +150,105 @@ public final class TestDatabases implements AutoCloseable {
      * @return the lease
      */
     public DatabaseLease newEmptyDatabase() {
-        return lease(true, OptionalInt.empty());
+        return lease(copies -> make(copies, true, OptionalInt.empty()));
     }
 
-    private DatabaseLease lease(boolean empty, OptionalInt upTo) {
-        PostgresClones copies = prepare();
-        int reserved = BESIDE_THE_POOLS + profile.poolSize() + (settings.applicationUser().isPresent() ? profile.appPoolSize() : 0);
-        AutoCloseable permits = reserve(reserved);
-        boolean leased = false;
-        try {
-            Lease lease = copies != null ? copies.lease(empty, upTo) : exclusive().lease(empty, upTo);
-            lease.closedAtTheEnd(permits);
-            leased = true;
-            synchronized (this) {
-                open.add(lease);
+    /**
+     * A copy of the database of {@code source} as it is now, rows included: for tests that fill a database once and then each write into a copy of their own. The server copies
+     * only a database that nothing is connected to, so fill the source through a {@linkplain DatabaseLease#newPool pool of its own} or a connection, and close that first.
+     *
+     * @param source an open lease of these databases whose pools are all closed
+     * @return the lease of the copy
+     * @throws IllegalStateException if the leases are not copies (the database is leased exclusively), or the source is closed or has a pool or connection open
+     * @throws IllegalArgumentException if the source is not a lease of these databases
+     */
+    public DatabaseLease copyOf(DatabaseLease source) {
+        Objects.requireNonNull(source, "source");
+        if (!(source instanceof Lease origin) || !origin.isOf(this)) {
+            throw new IllegalArgumentException("only a lease of these test databases can be copied");
+        }
+        return lease(copies -> {
+            if (copies == null) {
+                throw new IllegalStateException("a database cannot be copied where the test databases are leased exclusively (" + target(settings.url(), false) + ")");
             }
+            return reserved(() -> origin.copiedBy(copies));
+        });
+    }
+
+    /** How a lease is made, with the copies of the server or, where there are none, exclusively. */
+    private interface Making {
+        Lease make(@Nullable PostgresClones copies) throws SQLException;
+    }
+
+    private interface Copying {
+        Lease copy() throws SQLException;
+    }
+
+    private Lease make(@Nullable PostgresClones copies, boolean empty, OptionalInt upTo) throws SQLException {
+        // The exclusive database reserves its connections itself, once it has the database: a test that waits for it holds none.
+        return copies == null ? exclusive().lease(empty, upTo) : reserved(() -> copies.lease(empty, upTo));
+    }
+
+    /** A copy with its connections reserved before it is made: making it uses them. */
+    private Lease reserved(Copying copying) throws SQLException {
+        AutoCloseable permits = reserveForLease();
+        boolean made = false;
+        try {
+            Lease lease = copying.copy();
+            lease.returnsAtTheEnd(permits);
+            made = true;
             return lease;
-        } catch (SQLException failure) {
-            throw new IllegalStateException("the test database could not be leased: " + failure.getMessage(), failure);
         } finally {
-            if (!leased) {
+            if (!made) {
                 Closing.runAll(List.of(permits));
             }
         }
     }
 
-    /** Decides once how leases are made, and drops what dead JVMs left behind. Null when the database cannot be copied. */
-    private synchronized @Nullable PostgresClones prepare() {
+    private DatabaseLease lease(Making making) {
+        begin();
+        try {
+            Lease lease = making.make(prepare());
+            synchronized (this) {
+                if (!closed) {
+                    open.add(lease);
+                    return lease;
+                }
+            }
+            IllegalStateException refused = new IllegalStateException("the test databases are closed");
+            try {
+                lease.close();
+            } catch (RuntimeException notClosed) {
+                refused.addSuppressed(notClosed);
+            }
+            throw refused;
+        } catch (SQLException | DatabaseException failure) {
+            throw new IllegalStateException("the test database could not be leased: " + target(settings.url(), false) + ": " + failure.getMessage(), failure);
+        } finally {
+            end();
+        }
+    }
+
+    private synchronized void begin() {
         if (closed) {
             throw new IllegalStateException("the test databases are closed");
         }
+        making++;
+    }
+
+    private synchronized void end() {
+        making--;
+        notifyAll();
+    }
+
+    /** Decides once how leases are made, and drops what dead JVMs left behind. Null when the database cannot be copied. */
+    private synchronized @Nullable PostgresClones prepare() {
         if (clones != null || exclusive != null) {
             return clones;
         }
         try {
             var base = settings.baseDatabase();
-            if (DatabaseProduct.ofJdbcUrl(settings.url()) == DatabaseProduct.POSTGRESQL && base.isPresent()) {
+            if (mayCopy && DatabaseProduct.ofJdbcUrl(settings.url()) == DatabaseProduct.POSTGRESQL && base.isPresent()) {
                 PostgresClones made = new PostgresClones(this, base.get());
                 if (made.mayCreate()) {
                     made.sweep();
@@ -180,8 +256,8 @@ public final class TestDatabases implements AutoCloseable {
                     return made;
                 }
             }
-        } catch (SQLException failure) {
-            throw new IllegalStateException("the test database could not be prepared: " + failure.getMessage(), failure);
+        } catch (SQLException | DatabaseException failure) {
+            throw new IllegalStateException("the test database could not be prepared: " + target(settings.url(), false) + ": " + failure.getMessage(), failure);
         }
         exclusive = new ExclusiveDatabase(this);
         return null;
@@ -195,96 +271,201 @@ public final class TestDatabases implements AutoCloseable {
         return current;
     }
 
+    /** The tests that wait for the exclusive database. */
+    synchronized int waitingForTheDatabase() {
+        ExclusiveDatabase current = exclusive;
+        return current == null ? 0 : current.waiting();
+    }
+
     /**
-     * Drops the databases an earlier or another JVM left behind: only those nobody holds.
+     * Drops the databases an earlier or another JVM left behind: only those nobody holds. One that cannot be dropped is logged and stays.
      *
      * @return the names of the dropped databases; empty where leases are not copies
      */
     public List<String> sweep() {
-        PostgresClones copies = prepare();
-        if (copies == null) {
-            return List.of();
-        }
+        begin();
         try {
-            return copies.sweep();
+            PostgresClones copies = prepare();
+            return copies == null ? List.of() : copies.sweep();
         } catch (SQLException failure) {
-            throw new IllegalStateException("the test databases of earlier runs could not be swept: " + failure.getMessage(), failure);
+            throw new IllegalStateException("the test databases of earlier runs could not be swept: " + target(settings.url(), false) + ": " + failure.getMessage(), failure);
+        } finally {
+            end();
         }
     }
 
-    /** Closes the leases that are still open, then the drivers. Closing twice does nothing. */
+    /**
+     * Closes the leases that are still open, and those that are being made, then the drivers. Closing twice does nothing; a call while another one closes returns when that one has
+     * ended.
+     */
     @Override
     public void close() {
-        List<AutoCloseable> steps = new ArrayList<>();
+        boolean first;
+        synchronized (this) {
+            first = !closed;
+            closed = true;
+        }
+        if (!first) {
+            Closing.await(ended);
+            return;
+        }
+        try {
+            Closing.runAll(List.of(this::closeLeases, this::closeCopies, drivers));
+        } finally {
+            ended.countDown();
+        }
+    }
+
+    /** Until no lease is open and none is being made: one that is made may wait for what an open one holds. */
+    private void closeLeases() {
+        boolean interrupted = false;
+        RuntimeException failed = null;
+        while (true) {
+            List<AutoCloseable> batch;
+            synchronized (this) {
+                while (open.isEmpty() && making > 0) {
+                    try {
+                        wait();
+                    } catch (InterruptedException ignored) {
+                        interrupted = true;
+                    }
+                }
+                if (open.isEmpty()) {
+                    break;
+                }
+                batch = List.copyOf(open);
+            }
+            try {
+                Closing.runAll(batch);
+            } catch (RuntimeException failure) {
+                if (failed == null) {
+                    failed = failure;
+                } else {
+                    failed.addSuppressed(failure);
+                }
+            }
+        }
+        if (interrupted) {
+            Thread.currentThread().interrupt();
+        }
+        if (failed != null) {
+            throw failed;
+        }
+    }
+
+    private void closeCopies() throws SQLException {
         PostgresClones copies;
         synchronized (this) {
-            if (closed) {
-                return;
-            }
-            closed = true;
-            open.forEach(lease -> steps.add(lease));
             copies = clones;
         }
         if (copies != null) {
-            steps.add(copies);
+            copies.close();
         }
-        steps.add(drivers);
-        Closing.runAll(steps);
     }
 
     synchronized void forget(Lease lease) {
         open.remove(lease);
+        notifyAll();
     }
 
-    /** Takes {@code count} connections of the budget of the JVM; closing what is returned gives them back. */
-    AutoCloseable reserve(int count) {
-        Semaphore budget = budget();
-        if (count > connectionLimit) {
-            throw new IllegalStateException("a test database needs " + count + " connections and the limit is " + connectionLimit + ": give the account more, or "
-                    + profile.propertyPrefix() + ".connections");
+    /** One count of connections. */
+    private record Budget(String of, int limit, Semaphore free) {
+        Budget(String of, int limit) {
+            this(of, limit, new Semaphore(limit, true));
+        }
+    }
+
+    private record Budgets(Budget owner, Budget application, Budget database) {
+    }
+
+    /** The connections of the pools and locks of one lease. */
+    AutoCloseable reserveForLease() {
+        return reserve(BESIDE_THE_POOLS + profile.poolSize(), settings.applicationUser().isPresent() ? profile.appPoolSize() : 0);
+    }
+
+    /** Takes connections of the budgets of the JVM, always in the same order; closing what is returned gives them back. */
+    AutoCloseable reserve(int owner, int application) {
+        Budgets current = budgets();
+        List<AutoCloseable> taken = new ArrayList<>();
+        boolean all = false;
+        try {
+            taken.add(take(current.owner(), owner));
+            taken.add(take(current.application(), application));
+            taken.add(take(current.database(), owner + application));
+            all = true;
+        } finally {
+            if (!all) {
+                Closing.runAll(taken);
+            }
+        }
+        return () -> Closing.runAll(taken);
+    }
+
+    private AutoCloseable take(Budget budget, int count) {
+        if (count > budget.limit()) {
+            throw new IllegalStateException("a test database needs " + count + " connections of " + budget.of() + " and the limit is " + budget.limit() + ": raise the limit"
+                    + " of the server, or set " + profile.propertyPrefix() + ".connections for the account that owns the schema");
         }
         try {
-            if (!budget.tryAcquire(count, EXTRA_POOL_WAIT_SECONDS, TimeUnit.SECONDS)) {
-                throw new IllegalStateException(count + " connections did not become free within " + EXTRA_POOL_WAIT_SECONDS + " s of a limit of " + connectionLimit);
+            if (!budget.free().tryAcquire(count, EXTRA_POOL_WAIT_SECONDS, TimeUnit.SECONDS)) {
+                throw new IllegalStateException(count + " connections of " + budget.of() + " did not become free within " + EXTRA_POOL_WAIT_SECONDS + " s of a limit of "
+                        + budget.limit());
             }
         } catch (InterruptedException interrupted) {
             Thread.currentThread().interrupt();
             throw new IllegalStateException("interrupted while waiting for connections", interrupted);
         }
-        return () -> budget.release(count);
+        return () -> budget.free().release(count);
     }
 
-    private synchronized Semaphore budget() {
-        Semaphore current = connections;
+    private synchronized Budgets budgets() {
+        Budgets current = budgets;
         if (current == null) {
-            connectionLimit = TestDatabaseSettings.optional(profile.propertyPrefix() + ".connections", profile.environmentPrefix() + "_CONNECTIONS", System::getProperty, System::getenv)
-                    .map(Integer::parseInt).orElseGet(this::accountLimit);
-            current = new Semaphore(connectionLimit, true);
-            connections = current;
+            ConnectionLimits limits = givenLimits != null ? givenLimits : statedLimits();
+            current = new Budgets(new Budget("the account " + settings.user(), limits.owner()),
+                    new Budget("the account " + settings.applicationUser().orElse("of the application"), limits.application()),
+                    new Budget("the database " + TestDatabaseSettings.databaseName(settings.url()), limits.database()));
+            budgets = current;
         }
         return current;
     }
 
-    /** PostgreSQL states the limits of the account and of the database ({@code -1} for none); the other test servers state none for their account. */
-    private int accountLimit() {
+    /** What the server states, and {@code <prefix>.connections} in its place for the account that owns the schema. */
+    private ConnectionLimits statedLimits() {
+        ConnectionLimits stated = accountLimits();
+        return TestDatabaseSettings.optional(profile.propertyPrefix() + ".connections", profile.environmentPrefix() + "_CONNECTIONS", System::getProperty, System::getenv)
+                .map(limit -> stated.withOwner(Integer.parseInt(limit))).orElse(stated);
+    }
+
+    /** PostgreSQL states the limits of the accounts and of the database ({@code -1} for none); the other test servers state none for their account. */
+    private ConnectionLimits accountLimits() {
         if (DatabaseProduct.ofJdbcUrl(settings.url()) != DatabaseProduct.POSTGRESQL) {
-            return Integer.MAX_VALUE;
+            return ConnectionLimits.none();
         }
-        String sql = "SELECT (SELECT rolconnlimit FROM pg_roles WHERE rolname = current_user), (SELECT datconnlimit FROM pg_database WHERE datname = current_database())";
-        try (Connection connection = factory.direct(config(settings.url(), 1)).getConnection(); Statement statement = connection.createStatement();
-                ResultSet row = statement.executeQuery(sql)) {
-            SessionLock.requireRow(row);
-            int smallest = Integer.MAX_VALUE;
-            for (int column = 1; column <= 2; column++) {
-                int limit = row.getInt(column);
-                if (limit > 0 && limit - KEPT_FREE < smallest) {
-                    smallest = limit - KEPT_FREE;
+        String sql = "SELECT (SELECT rolconnlimit FROM pg_roles WHERE rolname = current_user), (SELECT rolconnlimit FROM pg_roles WHERE rolname = ?),"
+                + " (SELECT datconnlimit FROM pg_database WHERE datname = current_database())";
+        try (Connection connection = factory.direct(config(settings.url(), 1)).getConnection(); PreparedStatement statement = connection.prepareStatement(sql)) {
+            statement.setString(1, settings.applicationUser().orElse(null));
+            try (ResultSet row = statement.executeQuery()) {
+                SessionLock.requireRow(row);
+                int application = row.getInt(2);
+                // No such account (or none named): it has no limit here; the grant of a lease says that it is missing.
+                if (row.wasNull()) {
+                    application = -1;
                 }
+                return ConnectionLimits.of(row.getInt(1), application, row.getInt(3), exclusive != null);
             }
-            return smallest;
-        } catch (SQLException failure) {
-            throw new IllegalStateException("the connection limit of the test account could not be read: " + failure.getMessage(), failure);
+        } catch (SQLException | DatabaseException failure) {
+            throw new IllegalStateException("the connection limits of the test database could not be read: " + target(settings.url(), false) + ": " + failure.getMessage(),
+                    failure);
         }
+    }
+
+    /** What a failure to connect is about: the account, the database and the settings that name them. Neither the URL nor a password is part of it. */
+    String target(String url, boolean application) {
+        String prefix = profile.propertyPrefix();
+        String account = application ? settings.applicationUser().orElse("none") + " (" + prefix + ".applicationUser)" : settings.user() + " (" + prefix + ".user)";
+        return "account " + account + " on the database " + TestDatabaseSettings.databaseName(url) + " (" + prefix + ".url)";
     }
 
     TestDatabaseProfile profile() {

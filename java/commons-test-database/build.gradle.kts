@@ -14,4 +14,6 @@ dependencies {
     api(project(":commons-migration"))
     api("org.junit.jupiter:junit-jupiter-api")
     api("com.zaxxer:HikariCP")
+    implementation("org.slf4j:slf4j-api")
+    testImplementation("ch.qos.logback:logback-classic")
 }

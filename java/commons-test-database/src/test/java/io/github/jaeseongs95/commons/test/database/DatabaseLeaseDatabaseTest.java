@@ -6,6 +6,7 @@ package io.github.jaeseongs95.commons.test.database;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -24,6 +25,7 @@ import org.veridger.adapter.junit5.VeridgerKind;
 
 import com.zaxxer.hikari.HikariDataSource;
 
+import io.github.jaeseongs95.commons.database.DatabaseException;
 import io.github.jaeseongs95.commons.database.DatabaseProduct;
 import io.github.jaeseongs95.commons.migration.SchemaMetadata;
 
@@ -145,7 +147,7 @@ class DatabaseLeaseDatabaseTest {
             String message = assertThrows(IllegalStateException.class, databases::newDatabase).getMessage();
 
             assertTrue(message.contains("no_such_test_account"), message);
-            java.util.regex.Matcher database = java.util.regex.Pattern.compile("the test database (\\w+)").matcher(message);
+            java.util.regex.Matcher database = java.util.regex.Pattern.compile("the test database (\\w+_c[0-9a-f]{16})").matcher(message);
             assertTrue(database.find(), message);
             try (Connection connection = TestSql.connect(probe.owner()); Statement statement = connection.createStatement();
                     ResultSet found = statement.executeQuery("SELECT 1 FROM pg_database WHERE datname = '" + database.group(1) + "'")) {
@@ -163,10 +165,7 @@ class DatabaseLeaseDatabaseTest {
         try (HikariDataSource pool = lease.newPool(1, List.of("SET TIME ZONE 'Asia/Seoul'"))) {
             assertEquals("Asia/Seoul", TestSql.client(pool).sql("SHOW TimeZone").query(String.class).single());
         }
-        assertThrows(Exception.class, () -> {
-            try (HikariDataSource pool = lease.newPool(1, List.of("SELECT no_such_column")); Connection connection = pool.getConnection()) {
-                connection.getAutoCommit();
-            }
-        });
+        IllegalStateException refused = assertThrows(IllegalStateException.class, () -> lease.newPool(1, List.of("SELECT no_such_column")).close());
+        assertInstanceOf(DatabaseException.class, refused.getCause());
     }
 }

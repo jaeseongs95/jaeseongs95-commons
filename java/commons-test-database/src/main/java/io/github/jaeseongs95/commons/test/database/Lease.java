@@ -3,24 +3,24 @@
 
 package io.github.jaeseongs95.commons.test.database;
 
-import java.sql.Connection;
 import java.sql.SQLException;
-import java.sql.Statement;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.CountDownLatch;
 import java.util.stream.Stream;
 
 import javax.sql.DataSource;
 
 import org.jspecify.annotations.Nullable;
-import org.springframework.jdbc.datasource.DelegatingDataSource;
 import org.springframework.jdbc.datasource.SingleConnectionDataSource;
 
-import com.zaxxer.hikari.HikariConfig;
 import com.zaxxer.hikari.HikariDataSource;
+import com.zaxxer.hikari.metrics.IMetricsTracker;
 
+import io.github.jaeseongs95.commons.database.DatabaseException;
 import io.github.jaeseongs95.commons.database.DatabaseProduct;
 import io.github.jaeseongs95.commons.database.jdbc.ConfiguredDataSources;
+import io.github.jaeseongs95.commons.database.jdbc.DataSourceFactory;
 import io.github.jaeseongs95.commons.database.jdbc.DatabaseConnectionConfig;
 
 /** The one {@link DatabaseLease} there is: pools over one URL, and the step that gives the database back. */
@@ -29,6 +29,11 @@ final class Lease implements DatabaseLease {
     private final String url;
     private final AutoCloseable release;
     private final List<AutoCloseable> opened = new ArrayList<>();
+    private final CountDownLatch ended = new CountDownLatch(1);
+    /** The connections reserved for the lease itself, given back after the database. */
+    private AutoCloseable permits = () -> { };
+    /** The name of the database where it is a copy of its own. */
+    private @Nullable String copy;
     private @Nullable HikariDataSource owner;
     private @Nullable HikariDataSource application;
     private @Nullable LockWaits lockWaits;
@@ -45,6 +50,30 @@ final class Lease implements DatabaseLease {
         requireOpen();
         opened.add(resource);
         return resource;
+    }
+
+    synchronized void returnsAtTheEnd(AutoCloseable reserved) {
+        permits = reserved;
+    }
+
+    synchronized Lease copied(String name) {
+        copy = name;
+        return this;
+    }
+
+    boolean isOf(TestDatabases owning) {
+        return databases == owning;
+    }
+
+    /** A copy of this database. The lease opens and closes nothing while the server copies it. */
+    synchronized Lease copiedBy(PostgresClones copies) throws SQLException {
+        requireOpen();
+        String name = copy;
+        if (name == null || lockWaits != null || opened.stream().anyMatch(resource -> resource instanceof HikariDataSource pool && !pool.isClosed())) {
+            throw new IllegalStateException("the source of a copy has an open pool or observing connection: fill it through newPool or a connection of its own and close that, "
+                    + "and use owner(), application() and lockWaits() on the copies only");
+        }
+        return copies.copyOf(name);
     }
 
     @Override
@@ -74,7 +103,7 @@ final class Lease implements DatabaseLease {
         requireOpen();
         HikariDataSource pool = owner;
         if (pool == null) {
-            pool = closedAtTheEnd(pool(config(), List.of()));
+            pool = closedAtTheEnd(pool(config(), List.of(), false));
             owner = pool;
         }
         return pool;
@@ -85,34 +114,50 @@ final class Lease implements DatabaseLease {
         requireOpen();
         HikariDataSource pool = application;
         if (pool == null) {
-            pool = closedAtTheEnd(pool(databases.applicationConfig(url), List.of()));
+            pool = closedAtTheEnd(pool(databases.applicationConfig(url), List.of(), true));
             application = pool;
         }
         return pool;
     }
 
     @Override
-    public synchronized HikariDataSource newPool(int size, List<String> initSql) {
-        requireOpen();
-        closedAtTheEnd(databases.reserve(size));
-        return closedAtTheEnd(pool(config(size), initSql));
+    public HikariDataSource newPool(int size, List<String> initSql) {
+        synchronized (this) {
+            requireOpen();
+        }
+        // Outside the lock of the lease: the wait for free connections must not keep the lease from being closed, which frees some.
+        AutoCloseable reserved = databases.reserve(size, 0);
+        boolean kept = false;
+        try {
+            synchronized (this) {
+                requireOpen();
+                HikariDataSource made = closedAtTheEnd(pool(config(size), initSql, false));
+                // HikariCP closes the tracker at the end of the pool's shutdown, whoever closes the pool: the connections are closed then.
+                made.setMetricsTrackerFactory((_, _) -> new IMetricsTracker() {
+                    @Override
+                    public void close() {
+                        Closing.runAll(List.of(reserved));
+                    }
+                });
+                kept = true;
+                return made;
+            }
+        } finally {
+            if (!kept) {
+                Closing.runAll(List.of(reserved));
+            }
+        }
     }
 
-    /** The factory's pool; with statements for new connections, the same pool made anew over a source whose connections run them. */
-    private HikariDataSource pool(DatabaseConnectionConfig config, List<String> initSql) {
-        List<String> statements = Stream.concat(databases.profile().sessionInitStatements().stream(), initSql.stream()).toList();
-        HikariDataSource made = databases.factory().create(config, databases.profile().poolOptions());
-        if (statements.isEmpty()) {
-            return made;
+    /** The factory's pool, whose connections run the profile's statements and then {@code initSql}. */
+    private HikariDataSource pool(DatabaseConnectionConfig config, List<String> initSql, boolean ofTheApplication) {
+        DataSourceFactory.PoolOptions options = databases.profile().poolOptions();
+        List<String> statements = Stream.of(options.connectionInitSql(), databases.profile().sessionInitStatements(), initSql).flatMap(List::stream).toList();
+        try {
+            return databases.factory().create(config, options.withConnectionInitSql(statements));
+        } catch (RuntimeException failure) {
+            throw new IllegalStateException("a pool of the test database could not be opened: " + databases.target(url, ofTheApplication) + ": " + failure.getMessage(), failure);
         }
-        HikariConfig copy = new HikariConfig();
-        DataSource source;
-        try (made) {
-            made.copyStateTo(copy);
-            source = made.getDataSource();
-        }
-        copy.setDataSource(new Initialized(source, statements));
-        return new HikariDataSource(copy);
     }
 
     @Override
@@ -124,8 +169,9 @@ final class Lease implements DatabaseLease {
                 SingleConnectionDataSource observer = new SingleConnectionDataSource(databases.factory().direct(config(1)).getConnection(), true);
                 closedAtTheEnd(observer::destroy);
                 current = LockWaits.observing(observer);
-            } catch (SQLException failure) {
-                throw new IllegalStateException("the observing connection of the test database could not be opened: " + failure.getMessage(), failure);
+            } catch (SQLException | DatabaseException failure) {
+                throw new IllegalStateException("the observing connection of the test database could not be opened: " + databases.target(url, false) + ": " + failure.getMessage(),
+                        failure);
             }
             lockWaits = current;
         }
@@ -143,51 +189,29 @@ final class Lease implements DatabaseLease {
         }
     }
 
+    /** A call while another thread closes the lease returns when that one has ended. */
     @Override
     public void close() {
-        List<AutoCloseable> steps;
+        List<AutoCloseable> steps = null;
         synchronized (this) {
-            if (closed) {
-                return;
+            if (!closed) {
+                closed = true;
+                // The pools first, then what gives the database back, and the reserved connections last.
+                steps = new ArrayList<>(opened.reversed());
+                opened.clear();
+                steps.add(release);
+                steps.add(permits);
             }
-            closed = true;
-            // The pools first, then what gives the database back, and what was reserved last.
-            steps = new ArrayList<>(opened.reversed());
-            opened.clear();
         }
-        steps.add(release);
+        if (steps == null) {
+            Closing.await(ended);
+            return;
+        }
         steps.add(() -> databases.forget(this));
-        Closing.runAll(steps);
-    }
-
-    /** Connections that run statements when they are opened. */
-    private static final class Initialized extends DelegatingDataSource {
-        private final List<String> statements;
-
-        Initialized(DataSource source, List<String> statements) {
-            super(source);
-            this.statements = statements;
-        }
-
-        @Override
-        public Connection getConnection() throws SQLException {
-            Connection connection = super.getConnection();
-            try (Statement statement = connection.createStatement()) {
-                for (String sql : statements) {
-                    statement.execute(sql);
-                }
-                if (!connection.getAutoCommit()) {
-                    connection.commit();
-                }
-            } catch (SQLException | RuntimeException failure) {
-                try {
-                    connection.close();
-                } catch (SQLException notClosed) {
-                    failure.addSuppressed(notClosed);
-                }
-                throw failure;
-            }
-            return connection;
+        try {
+            Closing.runAll(steps);
+        } finally {
+            ended.countDown();
         }
     }
 }
