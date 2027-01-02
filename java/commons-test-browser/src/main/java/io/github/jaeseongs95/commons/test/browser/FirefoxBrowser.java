@@ -25,6 +25,7 @@ import io.github.jaeseongs95.commons.test.Awaiting;
 import org.jspecify.annotations.Nullable;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.node.MissingNode;
 import tools.jackson.databind.node.ObjectNode;
 
 /**
@@ -174,6 +175,10 @@ public final class FirefoxBrowser implements AutoCloseable {
             if (answer == null) {
                 throw new TimeoutException("Firefox did not answer " + method);
             }
+            if (answer.isMissingNode()) {
+                answers.add(answer);
+                throw new IllegalStateException("Firefox closed the connection before it answered " + method);
+            }
             if (answer.path("id").asInt(0) == id) {
                 if (!"success".equals(answer.path("type").asString())) {
                     throw new IllegalStateException(method + " failed: " + answer);
@@ -215,6 +220,17 @@ public final class FirefoxBrowser implements AutoCloseable {
             }
             webSocket.request(1);
             return CompletableFuture.completedStage(null);
+        }
+
+        @Override
+        public @Nullable CompletionStage<?> onClose(WebSocket webSocket, int statusCode, String reason) {
+            answers.add(MissingNode.getInstance());
+            return null;
+        }
+
+        @Override
+        public void onError(WebSocket webSocket, Throwable error) {
+            answers.add(MissingNode.getInstance());
         }
     }
 }
