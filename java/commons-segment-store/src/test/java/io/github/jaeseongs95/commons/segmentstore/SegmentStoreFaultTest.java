@@ -74,17 +74,18 @@ class SegmentStoreFaultTest {
     @Test
     void anUnreadableFileIsNotAMissingOne() throws IOException {
         Stores.write(store, blob, key, FIRST);
-        SegmentStore failing = through(faults().failing(Operation.READ_ATTRIBUTES, file()::equals));
-
-        Stores.assertFails(IO, () -> failing.read(blob, key, 0, 10));
-        Stores.assertFails(IO, () -> failing.verify(blob, key));
-        Stores.assertFails(IO, () -> failing.stream(blob, key, OutputStream.nullOutputStream()));
-        Stores.assertFails(IO, () -> failing.rekey(blob, key, other, key));
-        Stores.assertFails(IO, () -> failing.exists(blob));
-        Stores.assertFails(IO, () -> failing.remove(blob));
-        Stores.assertFails(IO, () -> failing.quarantine(blob));
-        Stores.assertFails(IO, () -> failing.append(blob, key, 1, 1, SECOND, Stores.sha(SECOND)));
-        Stores.assertFails(IO, () -> failing.finish(blob, key, 1, 1, 1, Stores.sha(FIRST)));
+        try (FaultFileSystem faults = faults().failing(Operation.READ_ATTRIBUTES, file()::equals)) {
+            SegmentStore failing = through(faults);
+            Stores.assertFails(IO, () -> failing.read(blob, key, 0, 10));
+            Stores.assertFails(IO, () -> failing.verify(blob, key));
+            Stores.assertFails(IO, () -> failing.stream(blob, key, OutputStream.nullOutputStream()));
+            Stores.assertFails(IO, () -> failing.rekey(blob, key, other, key));
+            Stores.assertFails(IO, () -> failing.exists(blob));
+            Stores.assertFails(IO, () -> failing.remove(blob));
+            Stores.assertFails(IO, () -> failing.quarantine(blob));
+            Stores.assertFails(IO, () -> failing.append(blob, key, 1, 1, SECOND, Stores.sha(SECOND)));
+            Stores.assertFails(IO, () -> failing.finish(blob, key, 1, 1, 1, Stores.sha(FIRST)));
+        }
         assertThat(store.verify(blob, key).sizeBytes()).isEqualTo(FIRST.length);
     }
 
@@ -92,20 +93,26 @@ class SegmentStoreFaultTest {
     @Test
     void aFailingDiskIsAStorageFailure() throws IOException {
         Stores.write(store, blob, key, FIRST);
-        SegmentStore unreadable = through(faults().failing(Operation.READ, file()::equals));
-        Stores.assertFails(IO, () -> unreadable.stream(blob, key, new ByteArrayOutputStream()));
-        Stores.assertFails(IO, () -> unreadable.read(blob, key, 0, 10));
-        Stores.assertFails(IO, () -> unreadable.verify(blob, key));
-        Stores.assertFails(IO, () -> unreadable.rekey(blob, key, other, key));
+        try (FaultFileSystem faults = faults().failing(Operation.READ, file()::equals)) {
+            SegmentStore unreadable = through(faults);
+            Stores.assertFails(IO, () -> unreadable.stream(blob, key, new ByteArrayOutputStream()));
+            Stores.assertFails(IO, () -> unreadable.read(blob, key, 0, 10));
+            Stores.assertFails(IO, () -> unreadable.verify(blob, key));
+            Stores.assertFails(IO, () -> unreadable.rekey(blob, key, other, key));
+        }
         assertThat(store.exists(other)).isFalse();
 
-        SegmentStore stuck = through(faults().failing(Operation.READ, file()::equals).failing(Operation.DELETE, path -> path.equals(Stores.fileOf(root, other))));
-        assertThat(Stores.assertFails(IO, () -> stuck.rekey(blob, key, other, key)).getSuppressed()).isNotEmpty();
+        try (FaultFileSystem faults = faults().failing(Operation.READ, file()::equals).failing(Operation.DELETE, path -> path.equals(Stores.fileOf(root, other)))) {
+            SegmentStore stuck = through(faults);
+            assertThat(Stores.failureOf(IO, () -> stuck.rekey(blob, key, other, key)).getSuppressed()).isNotEmpty();
+        }
 
-        SegmentStore unwritable = through(faults().failing(Operation.WRITE, path -> path.startsWith(root)));
-        SegmentStore.Blob fresh = Stores.blob("cc00000000000000000000000000000c");
-        Stores.assertFails(IO, () -> unwritable.append(fresh, key, 0, 0, FIRST, Stores.sha(FIRST)));
-        Stores.assertFails(IO, () -> unwritable.finish(fresh, key, 0, 0, 0, Stores.sha(new byte[0])));
+        try (FaultFileSystem faults = faults().failing(Operation.WRITE, path -> path.startsWith(root))) {
+            SegmentStore unwritable = through(faults);
+            SegmentStore.Blob fresh = Stores.blob("cc00000000000000000000000000000c");
+            Stores.assertFails(IO, () -> unwritable.append(fresh, key, 0, 0, FIRST, Stores.sha(FIRST)));
+            Stores.assertFails(IO, () -> unwritable.finish(fresh, key, 0, 0, 0, Stores.sha(new byte[0])));
+        }
     }
 
     // TODO-CASE A folder or a file that cannot be looked at ends a list with a failure instead of being left out.
@@ -113,12 +120,14 @@ class SegmentStoreFaultTest {
     void anUnreadableEntryIsNotLeftOut() throws IOException {
         Stores.write(store, blob, key, FIRST);
         for (Path unreadable : new Path[] {file(), file().getParent()}) {
-            SegmentStore failing = through(faults().failing(Operation.READ_ATTRIBUTES, unreadable::equals));
-            Stores.assertFails(IO, failing::list);
+            try (FaultFileSystem faults = faults().failing(Operation.READ_ATTRIBUTES, unreadable::equals)) {
+                Stores.assertFails(IO, through(faults)::list);
+            }
         }
         for (Path unreadable : new Path[] {root, root.resolve(Stores.QUARANTINE)}) {
-            SegmentStore failing = through(faults().failing(Operation.READ_ATTRIBUTES, unreadable::equals));
-            Stores.assertFails(IO, failing::listQuarantined);
+            try (FaultFileSystem faults = faults().failing(Operation.READ_ATTRIBUTES, unreadable::equals)) {
+                Stores.assertFails(IO, through(faults)::listQuarantined);
+            }
         }
         assertThat(store.list()).extracting(SegmentStore.StoredFile::name).containsExactly(blob.name());
     }
@@ -128,22 +137,25 @@ class SegmentStoreFaultTest {
     void aNameIsNeverTakenOver() throws IOException {
         store.append(blob, key, 0, 0, FIRST, Stores.sha(FIRST));
         store.quarantine(blob);
-        FaultFileSystem racing = faults().failing(Operation.MOVE, _ -> {
+        try (FaultFileSystem racing = faults().failing(Operation.MOVE, _ -> {
             try {
                 Files.write(file(), SECOND);
             } catch (IOException failure) {
                 throw new UncheckedIOException(failure);
             }
             return false;
-        });
-        SegmentStore raced = through(racing);
+        })) {
+            SegmentStore raced = through(racing);
 
-        assertThat(Stores.assertFails(IO, () -> raced.restore(blob)).getCause()).isInstanceOf(FileAlreadyExistsException.class);
+            assertThat(Stores.failureOf(IO, () -> raced.restore(blob)).getCause()).isInstanceOf(FileAlreadyExistsException.class);
+        }
         assertThat(file()).hasBinaryContent(SECOND);
 
-        SegmentStore blind = through(faults().failing(Operation.READ_ATTRIBUTES, file()::equals));
-        Stores.assertFails(IO, () -> blind.restore(blob));
-        Stores.assertFails(IO, () -> blind.quarantine(blob));
+        try (FaultFileSystem faults = faults().failing(Operation.READ_ATTRIBUTES, file()::equals)) {
+            SegmentStore blind = through(faults);
+            Stores.assertFails(IO, () -> blind.restore(blob));
+            Stores.assertFails(IO, () -> blind.quarantine(blob));
+        }
         assertThat(file()).hasBinaryContent(SECOND);
         assertThat(store.listQuarantined()).hasSize(1);
     }
@@ -178,7 +190,7 @@ class SegmentStoreFaultTest {
         Stores.write(store, blob, key, FIRST);
         long stored = Files.size(file()) - SegmentCipher.OVERHEAD;
         AtomicInteger looks = new AtomicInteger();
-        SegmentStore raced = through(faults().failing(Operation.READ, path -> {
+        try (FaultFileSystem faults = faults().failing(Operation.READ, path -> {
             if (path.equals(file()) && looks.incrementAndGet() == 2) {
                 try {
                     Stores.leaveTail(file(), stored, new byte[SegmentCipher.OVERHEAD]);
@@ -187,9 +199,11 @@ class SegmentStoreFaultTest {
                 }
             }
             return false;
-        }));
+        })) {
+            SegmentStore raced = through(faults);
 
-        Stores.assertFails(CORRUPTED, () -> raced.finish(blob, key, stored, 1, FIRST.length, sha));
+            Stores.assertFails(CORRUPTED, () -> raced.finish(blob, key, stored, 1, FIRST.length, sha));
+        }
         assertThat(looks).hasValue(2);
     }
 
@@ -203,9 +217,11 @@ class SegmentStoreFaultTest {
         assumeFalse(writable, "this process may write a read-only file");
         byte[] sha = Stores.sha(FIRST);
         long stored = store.append(blob, key, 0, 0, FIRST, sha);
-        SegmentStore raced = through(faults().before(Operation.WRITE, _ -> store.finish(blob, key, stored, 1, FIRST.length, sha)));
+        try (FaultFileSystem faults = faults().before(Operation.WRITE, _ -> store.finish(blob, key, stored, 1, FIRST.length, sha))) {
+            SegmentStore raced = through(faults);
 
-        Stores.assertFails(BUSY, () -> raced.finish(blob, key, stored, 1, FIRST.length, sha));
+            Stores.assertFails(BUSY, () -> raced.finish(blob, key, stored, 1, FIRST.length, sha));
+        }
         assertThat(store.verify(blob, key).sizeBytes()).isEqualTo(FIRST.length);
     }
 }
