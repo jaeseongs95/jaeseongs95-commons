@@ -136,4 +136,14 @@ public final class MariaDbDdl implements DdlSyntax {
     public @Untainted String emptyText(@Untainted String expression) {
         return "CHAR_LENGTH(" + expression + ") = 0";
     }
+
+    @Override
+    public boolean schemaIsDatabase() {
+        return true;
+    }
+
+    @Override
+    public @Untainted String dropForeignKey(@Untainted String table, @Untainted String key) {
+        return "ALTER TABLE " + table + " DROP FOREIGN KEY " + key;
+    }
 }

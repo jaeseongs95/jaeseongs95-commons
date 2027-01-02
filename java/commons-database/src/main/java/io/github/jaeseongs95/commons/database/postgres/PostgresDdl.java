@@ -56,4 +56,9 @@ public final class PostgresDdl implements DdlSyntax {
     public Optional<@Untainted String> identityRestart(@Untainted String table, @Untainted String column, long next) {
         return Optional.of("ALTER TABLE " + table + " ALTER COLUMN " + column + " RESTART WITH " + next);
     }
+
+    @Override
+    public Optional<@Untainted String> dropSchemaWithContents(@Untainted String schema) {
+        return Optional.of("DROP SCHEMA " + schema + " CASCADE");
+    }
 }

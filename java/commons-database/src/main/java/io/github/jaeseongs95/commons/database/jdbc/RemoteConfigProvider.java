@@ -22,8 +22,8 @@ import io.github.jaeseongs95.commons.database.jdbc.DatabaseConnectionConfig.TlsP
 public final class RemoteConfigProvider implements DatabaseConfigProvider {
     private final String jdbcUrl;
     private final String ownerUser;
-    private final Path ownerPasswordRef;
-    private final Path driverPath;
+    private final @Nullable Path ownerPasswordRef;
+    private final @Nullable Path driverPath;
     private final int poolSize;
     /** How the link is protected as the user chose it; null where the URL tells. */
     private final @Nullable TlsPolicy chosenPolicy;
@@ -36,13 +36,13 @@ public final class RemoteConfigProvider implements DatabaseConfigProvider {
      *
      * @param jdbcUrl the user's JDBC URL
      * @param ownerUser the one account of the application
-     * @param ownerPasswordRef the file whose first line is that account's password
-     * @param driverPath the user's JDBC driver jar or folder of jars
+     * @param ownerPasswordRef the file whose first line is that account's password; {@code null} only for an H2 memory database
+     * @param driverPath the user's JDBC driver jar or folder of jars; {@code null} only for an H2 memory database
      * @param poolSize the fixed size of the connection pool, at least 1
      * @param chosenPolicy the user's chosen TLS policy, or {@code null} to derive it from {@code jdbcUrl}
      * @param refused the products the application does not take as this database ({@link DatabaseConnectionConfig}); empty to refuse none
      */
-    public RemoteConfigProvider(String jdbcUrl, String ownerUser, Path ownerPasswordRef, Path driverPath, int poolSize, @Nullable TlsPolicy chosenPolicy,
+    public RemoteConfigProvider(String jdbcUrl, String ownerUser, @Nullable Path ownerPasswordRef, @Nullable Path driverPath, int poolSize, @Nullable TlsPolicy chosenPolicy,
             Set<DatabaseProduct> refused) {
         this.jdbcUrl = jdbcUrl;
         this.ownerUser = ownerUser;

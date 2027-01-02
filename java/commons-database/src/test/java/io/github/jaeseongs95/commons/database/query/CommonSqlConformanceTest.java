@@ -530,6 +530,16 @@ class CommonSqlConformanceTest {
     @NullMarked
     private static final class CustomEighthDialect implements SqlDialect {
         @Override
+        public String sessionIdQuery() {
+            return "SELECT 1";
+        }
+
+        @Override
+        public String blockedSessionsQuery(long holder) {
+            return "SELECT 1";
+        }
+
+        @Override
         public LimitClause limit() {
             return new LimitClause() {
                 @Override

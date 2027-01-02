@@ -7,11 +7,13 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 
-/** {@link DriverCopies#temporaryFiles()}. */
+import io.github.jaeseongs95.commons.securefiles.PrivateTemp;
+
+/** {@link DriverCopies#temporaryFiles()}: a file made in the folder inherits that its owner alone uses it. */
 final class TemporaryDriverCopies implements DriverCopies {
     @Override
     public Path newFolder() throws IOException {
-        return Files.createTempDirectory("jdbc-driver-");
+        return PrivateTemp.directory("jdbc-driver-");
     }
 
     @Override

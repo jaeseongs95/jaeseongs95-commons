@@ -96,6 +96,25 @@ public final class JdbcDrivers implements AutoCloseable {
     }
 
     /**
+     * The driver of the application's class path that accepts {@code url}, for a database inside this JVM (an H2 memory database), where the application brings the driver as a
+     * library of its own. No class is named: the {@code java.sql.Driver} service is asked.
+     */
+    static Driver onClassPath(String url) {
+        try {
+            for (Driver driver : ServiceLoader.load(Driver.class)) {
+                if (driver.acceptsURL(url)) {
+                    return driver;
+                }
+            }
+        } catch (ServiceConfigurationError broken) {
+            throw new DatabaseException(DatabaseFailure.DB_DRIVER_NOT_FOUND, "A JDBC driver of the class path could not be loaded.", broken);
+        } catch (SQLException failure) {
+            throw new DatabaseException(DatabaseFailure.DB_DRIVER_REJECTS_URL, "A JDBC driver of the class path could not tell whether it accepts the JDBC URL.", failure);
+        }
+        throw notFound("No JDBC driver of the class path accepts the JDBC URL: name the driver's jar, or add the driver to the class path.", null);
+    }
+
+    /**
      * The jars at {@code location}: the file, or the jar files of the folder in the order of their names.
      *
      * @param location the driver jar or directory of jars

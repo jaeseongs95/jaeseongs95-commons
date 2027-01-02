@@ -16,6 +16,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Properties;
 import java.util.Set;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
@@ -36,22 +37,28 @@ import io.github.jaeseongs95.commons.database.DatabaseException;
  * no DBMS and no driver class. The URL never carries a password: the account has a user and a file that holds its password.
  *
  * <p>The database the URL names must be one this library has SQL for ({@link DatabaseProduct}) and none the caller refuses ({@code refused}, for example a product the
- * application keeps for another purpose: {@code DATABASE_PRODUCT_REFUSED}). H2 has no options that verify a server, so these settings have no rule for it: an H2 URL that
- * the caller does not refuse is still {@code UNSUPPORTED_DATABASE_PRODUCT}. A URL of another form is refused here, at the settings, and not by a failing statement later.
+ * application keeps for another purpose: {@code DATABASE_PRODUCT_REFUSED}). A URL of another form is refused here, at the settings, and not by a failing statement later.
+ *
+ * <p>H2 is taken only as a named in-memory database, {@code jdbc:h2:mem:<name>} (<a href="https://h2database.com/html/features.html#in_memory_databases">In-Memory Databases</a>),
+ * with no option but {@code DB_CLOSE_DELAY} and {@code LOCK_TIMEOUT}. H2 has no options that verify a server, so a {@code tcp} or {@code ssl} URL cannot be held to the TLS rule,
+ * and a file database, an unnamed one (each connection would have its own) and an {@code INIT} script are not taken either: {@code UNSUPPORTED_DATABASE_PRODUCT} or
+ * {@code INVALID_DATABASE_CONFIG}. Such a database has no server, so it needs neither a password file nor a driver path: without a password file the password is empty, without a
+ * driver path the driver is the one of the class path.
  *
  * <p>The TLS rule is checked here so no provider can skip it: only an IP literal in 127.0.0.0/8 or ::1 may be plain text; a name (localhost included) or any other address needs
  * the server verified, by the options the database's own driver has for it ({@code ServerVerification}, one constant for each product of {@link DatabaseProduct} but H2).
  *
  * @param jdbcUrl the user's JDBC URL in the form its driver documents, with one host and one database ({@code UrlForm})
  * @param ownerUser the one account of the application
- * @param ownerPasswordRef the file whose first line is that account's password
- * @param driverPath the user's JDBC driver: a jar, or a folder of jars
+ * @param ownerPasswordRef the file whose first line is that account's password; {@code null} only for an H2 memory database
+ * @param driverPath the user's JDBC driver: a jar, or a folder of jars; {@code null} only for an H2 memory database
  * @param tlsPolicy how the connection is protected ({@link TlsPolicy})
  * @param poolSize the fixed size of the connection pool, at least 1
  * @param refused the products the application does not take as this database; empty to refuse none
  */
 @Slf4j
-public record DatabaseConnectionConfig(String jdbcUrl, String ownerUser, Path ownerPasswordRef, Path driverPath, TlsPolicy tlsPolicy, int poolSize, Set<DatabaseProduct> refused) {
+public record DatabaseConnectionConfig(String jdbcUrl, String ownerUser, @Nullable Path ownerPasswordRef, @Nullable Path driverPath, TlsPolicy tlsPolicy, int poolSize,
+        Set<DatabaseProduct> refused) {
 
     /** Whether the database connection may use plaintext on a loopback IP literal or must verify the server certificate and host name. */
     public enum TlsPolicy {
@@ -282,6 +289,28 @@ public record DatabaseConnectionConfig(String jdbcUrl, String ownerUser, Path ow
             boolean holdsIn(DatabaseUrl url) {
                 return OptionValue.VERIFY_FULL.exactly(url.value("sslmode")) && !url.value("sslrootcert").isBlank();
             }
+
+            @Override
+            void requireValue(String name, String value, boolean strict) {
+                switch (name) {
+                    case "sslrootcert" -> {
+                        if (!value.isBlank()) {
+                            requireLocalFilePath(name, value, true, false);
+                        } else if (!strict) {
+                            throw new DatabaseException(DatabaseFailure.INVALID_DATABASE_CONFIG,
+                                    "The JDBC URL option " + name + " must not be blank.");
+                        }
+                    }
+                    case "sslcert", "sslkey" -> requireLocalFilePath(name, value, false, false);
+                    case "sslNegotiation" -> {
+                        if (!"postgres".equals(value) && !"direct".equals(value)) {
+                            throw new DatabaseException(DatabaseFailure.INVALID_DATABASE_CONFIG,
+                                    "The JDBC URL option sslNegotiation must be postgres or direct.");
+                        }
+                    }
+                    default -> { }
+                }
+            }
         },
         // https://mariadb.com/docs/connectors/mariadb-connector-j/about-mariadb-connector-j (sslMode)
         MARIADB(UrlForm.QUERY, false, "MariaDB: sslMode=verify-full", List.of("sslMode"),
@@ -294,6 +323,16 @@ public record DatabaseConnectionConfig(String jdbcUrl, String ownerUser, Path ow
             @Override
             boolean holdsIn(DatabaseUrl url) {
                 return OptionValue.VERIFY_FULL.exactly(url.value("sslMode"));
+            }
+
+            @Override
+            void requireValue(String name, String value, boolean strict) {
+                switch (name) {
+                    case "serverSslCert" -> requireLocalFilePath(name, value, false, false);
+                    case "enabledSslProtocolSuites" -> requireTlsVersions(name, value);
+                    case "enabledSslCipherSuites" -> requireStrongCipherSuites(name, value);
+                    default -> { }
+                }
             }
         },
         // https://dev.mysql.com/doc/connector-j/en/connector-j-connp-props-security.html (sslMode)
@@ -310,6 +349,16 @@ public record DatabaseConnectionConfig(String jdbcUrl, String ownerUser, Path ow
             boolean holdsIn(DatabaseUrl url) {
                 return OptionValue.VERIFY_IDENTITY.exactly(url.value("sslMode"));
             }
+
+            @Override
+            void requireValue(String name, String value, boolean strict) {
+                switch (name) {
+                    case "trustCertificateKeyStoreUrl", "clientCertificateKeyStoreUrl" -> requireFileUrl(name, value);
+                    case "tlsVersions" -> requireTlsVersions(name, value);
+                    case "tlsCiphersuites" -> requireStrongCipherSuites(name, value);
+                    default -> { }
+                }
+            }
         },
         // https://download.oracle.com/ocomdocs/global/Oracle-Net-Easy-Connect-Plus.pdf (tcps, SSL_SERVER_DN_MATCH: ON or OFF, the host is matched against the certificate)
         ORACLE(UrlForm.ORACLE_EASY_CONNECT, false, "Oracle: tcps://host:port/service and ssl_server_dn_match=on", List.of("ssl_server_dn_match"),
@@ -324,6 +373,13 @@ public record DatabaseConnectionConfig(String jdbcUrl, String ownerUser, Path ow
             @Override
             boolean holdsIn(DatabaseUrl url) {
                 return OptionValue.TCPS.inAnyCase(url.transport()) && OptionValue.ON.inAnyCase(url.sslServerDnMatch());
+            }
+
+            @Override
+            void requireValue(String name, String value, boolean strict) {
+                if ("wallet_location".equalsIgnoreCase(name)) {
+                    requireLocalFilePath(name, value, false, true);
+                }
             }
 
             @Override
@@ -360,6 +416,15 @@ public record DatabaseConnectionConfig(String jdbcUrl, String ownerUser, Path ow
                 }
                 return (OptionValue.TRUE.inAnyCase(encrypt) || OptionValue.MANDATORY.inAnyCase(encrypt)) && OptionValue.FALSE.inAnyCase(url.value("trustservercertificate"));
             }
+
+            @Override
+            void requireValue(String name, String value, boolean strict) {
+                switch (name) {
+                    case "servercertificate", "truststore", "clientcertificate" -> requireLocalFilePath(name, value, false, false);
+                    case "sslprotocol" -> requireSingleTlsVersion(name, value);
+                    default -> { }
+                }
+            }
         },
         // https://www.ibm.com/docs/en/db2-for-zos/12.0.0?topic=pdsdjs-common-data-server-driver-jdbc-sqlj-properties-db2-db2-zos-servers (sslClientHostnameValidation);
         // https://www.ibm.com/docs/en/db2/12.1.x (sslConnection, "Configuring connections under the IBM Data Server Driver for JDBC and SQLJ to use TLS")
@@ -375,6 +440,16 @@ public record DatabaseConnectionConfig(String jdbcUrl, String ownerUser, Path ow
             @Override
             boolean holdsIn(DatabaseUrl url) {
                 return OptionValue.TRUE.exactly(url.value("sslConnection")) && OptionValue.BASIC.exactly(url.value("sslClientHostnameValidation"));
+            }
+
+            @Override
+            void requireValue(String name, String value, boolean strict) {
+                switch (name) {
+                    case "sslTrustStoreLocation", "sslCertLocation", "sslKeyStoreLocation" -> requireLocalFilePath(name, value, false, false);
+                    case "sslVersion" -> requireTlsVersions(name, value);
+                    case "sslCipherSuites" -> requireStrongCipherSuites(name, value);
+                    default -> { }
+                }
             }
         };
 
@@ -406,6 +481,9 @@ public record DatabaseConnectionConfig(String jdbcUrl, String ownerUser, Path ow
         /** The options ask for the certificate and the host name to be verified, and name the authority where the driver needs it. */
         abstract boolean holdsIn(DatabaseUrl url);
 
+        /** Refuses a value of an allowed option that this driver would read as something else than a setting. */
+        abstract void requireValue(String name, String value, boolean strict);
+
         /** Whether the URL asks for TLS, in any case of the name: another case than the driver's is refused with the settings. */
         boolean requestedBy(DatabaseUrl url) {
             return url.options().keySet().stream().anyMatch(verifyingOptions.getFirst()::equalsIgnoreCase);
@@ -428,6 +506,9 @@ public record DatabaseConnectionConfig(String jdbcUrl, String ownerUser, Path ow
     }
 
     private static final String JDBC_PREFIX = "jdbc:";
+    private static final String H2_MEMORY_PREFIX = "jdbc:h2:mem:";
+    private static final Pattern H2_NAME = Pattern.compile("[A-Za-z0-9_-]+");
+    private static final Set<String> H2_OPTIONS = Set.of("DB_CLOSE_DELAY", "LOCK_TIMEOUT");
     private static final Set<String> ALLOWED_TLS_VERSIONS = Set.of("TLSv1.2", "TLSv1.3");
     private static final Pattern SAFE_CIPHER_NAME = Pattern.compile("^[A-Za-z0-9_-]+$");
     private static final Pattern CIPHER_TOKEN_SPLIT = Pattern.compile("[_-]");
@@ -440,7 +521,7 @@ public record DatabaseConnectionConfig(String jdbcUrl, String ownerUser, Path ow
      */
     public DatabaseConnectionConfig {
         requirePolicy(tlsPolicy);
-        refused = validateCommon(ownerUser, ownerPasswordRef, driverPath, poolSize, refused);
+        refused = validateCommon(jdbcUrl, ownerUser, ownerPasswordRef, driverPath, poolSize, refused);
         checkUrl(jdbcUrl, tlsPolicy, refused);
     }
 
@@ -455,21 +536,25 @@ public record DatabaseConnectionConfig(String jdbcUrl, String ownerUser, Path ow
      */
     static DatabaseConnectionConfig create(@Nullable String jdbcUrl, @Nullable String ownerUser, @Nullable Path ownerPasswordRef,
             @Nullable Path driverPath, @Nullable TlsPolicy chosenPolicy, int poolSize, @Nullable Set<DatabaseProduct> refused) {
-        Set<DatabaseProduct> refusedCopy = validateCommon(ownerUser, ownerPasswordRef, driverPath, poolSize, refused);
+        Set<DatabaseProduct> refusedCopy = validateCommon(jdbcUrl, ownerUser, ownerPasswordRef, driverPath, poolSize, refused);
         if (jdbcUrl == null) {
             throw new DatabaseException(DatabaseFailure.INVALID_DATABASE_CONFIG, "The JDBC URL is required.");
         }
         TlsPolicy policy = chosenPolicy != null ? chosenPolicy : inferTlsPolicy(jdbcUrl, refusedCopy);
-        return new DatabaseConnectionConfig(jdbcUrl, Objects.requireNonNull(ownerUser),
-                Objects.requireNonNull(ownerPasswordRef), Objects.requireNonNull(driverPath), policy, poolSize, refusedCopy);
+        return new DatabaseConnectionConfig(jdbcUrl, Objects.requireNonNull(ownerUser), ownerPasswordRef, driverPath, policy, poolSize, refusedCopy);
     }
 
-    private static Set<DatabaseProduct> validateCommon(@Nullable String ownerUser, @Nullable Path ownerPasswordRef,
+    /** Whether the URL names a database inside this JVM, which has no server, no account to prove and a driver on the class path. */
+    private static boolean isMemoryDatabase(@Nullable String jdbcUrl) {
+        return jdbcUrl != null && jdbcUrl.startsWith(H2_MEMORY_PREFIX);
+    }
+
+    private static Set<DatabaseProduct> validateCommon(@Nullable String jdbcUrl, @Nullable String ownerUser, @Nullable Path ownerPasswordRef,
             @Nullable Path driverPath, int poolSize, @Nullable Set<DatabaseProduct> refused) {
-        if (ownerUser == null || ownerPasswordRef == null) {
+        if (ownerUser == null || ownerPasswordRef == null && !isMemoryDatabase(jdbcUrl)) {
             throw new DatabaseException(DatabaseFailure.INVALID_DATABASE_CONFIG, "The account, its password file and the TLS policy are required.");
         }
-        if (driverPath == null) {
+        if (driverPath == null && !isMemoryDatabase(jdbcUrl)) {
             throw new DatabaseException(DatabaseFailure.INVALID_DATABASE_CONFIG, "The JDBC driver (a jar or a folder of jars) is required: no database driver is shipped.");
         }
         if (poolSize < 1) {
@@ -521,10 +606,19 @@ public record DatabaseConnectionConfig(String jdbcUrl, String ownerUser, Path ow
     }
 
     static void checkUrl(@Nullable String url, TlsPolicy policy, Set<DatabaseProduct> refused) {
+        checkUrl(url, new Properties(), policy, refused);
+    }
+
+    /** The same rules for the options of the URL and those given beside it as connection properties. */
+    static void checkUrl(@Nullable String url, Properties extra, TlsPolicy policy, Set<DatabaseProduct> refused) {
         if (url == null) {
             throw new DatabaseException(DatabaseFailure.INVALID_DATABASE_CONFIG, "The JDBC URL is required.");
         }
         DatabaseProduct product = verifyProduct(url, refused);
+        if (product == DatabaseProduct.H2) {
+            checkMemoryUrl(url, extra, policy);
+            return;
+        }
         ServerVerification verification = ServerVerification.of(product);
         // Before the URL is split: the forms that carry a password differ per product (Db2 ':password=x;', Oracle 'user/secret@'), so the one judgment of JdbcUrlPassword reads the whole text.
         if (JdbcUrlPassword.carriedBy(url)) {
@@ -536,7 +630,7 @@ public record DatabaseConnectionConfig(String jdbcUrl, String ownerUser, Path ow
         if (url.indexOf('#') >= 0) {
             throw new DatabaseException(DatabaseFailure.INVALID_DATABASE_CONFIG, "The JDBC URL must not contain a fragment (#).");
         }
-        DatabaseUrl parts = verification.form.read(url);
+        DatabaseUrl parts = withProperties(verification.form.read(url), extra, verification.foldsNames);
         if (parts.options().keySet().stream().anyMatch(option -> JdbcUrlPassword.carriedBy("?" + option + "=x"))) {
             throw new DatabaseException(DatabaseFailure.INVALID_DATABASE_CONFIG, "The JDBC URL carries no password.");
         }
@@ -545,14 +639,14 @@ public record DatabaseConnectionConfig(String jdbcUrl, String ownerUser, Path ow
         }
         verification.requireAllowedOptions(parts.options().keySet(), product);
         boolean strict = policy == TlsPolicy.VERIFY_FULL || !isLoopbackHost(parts.host());
-        validateOptionValues(parts, product, strict);
+        validateOptionValues(parts, verification, strict);
         if (strict && !(policy == TlsPolicy.VERIFY_FULL && verification.holdsIn(parts))) {
             throw new DatabaseException(DatabaseFailure.REMOTE_DB_TLS_NOT_VERIFIED, "A database that is not an IP-literal loopback address needs its server verified by the driver's own options ("
                     + Arrays.stream(ServerVerification.values()).map(rule -> rule.advice).collect(Collectors.joining("; ")) + ").");
         }
     }
 
-    private static void validateOptionValues(DatabaseUrl url, DatabaseProduct product, boolean strict) {
+    private static void validateOptionValues(DatabaseUrl url, ServerVerification verification, boolean strict) {
         for (Map.Entry<String, String> entry : url.options().entrySet()) {
             String name = entry.getKey();
             String value = entry.getValue();
@@ -560,66 +654,61 @@ public record DatabaseConnectionConfig(String jdbcUrl, String ownerUser, Path ow
                 throw new DatabaseException(DatabaseFailure.INVALID_DATABASE_CONFIG,
                         "The JDBC URL option " + name + " must not contain control characters.");
             }
-            switch (product) {
-                case POSTGRESQL -> {
-                    switch (name) {
-                        case "sslrootcert" -> {
-                            if (!value.isBlank()) {
-                                requireLocalFilePath(name, value, true, false);
-                            } else if (!strict) {
-                                throw new DatabaseException(DatabaseFailure.INVALID_DATABASE_CONFIG,
-                                        "The JDBC URL option " + name + " must not be blank.");
-                            }
-                        }
-                        case "sslcert", "sslkey" -> requireLocalFilePath(name, value, false, false);
-                        case "sslNegotiation" -> {
-                            if (!"postgres".equals(value) && !"direct".equals(value)) {
-                                throw new DatabaseException(DatabaseFailure.INVALID_DATABASE_CONFIG,
-                                        "The JDBC URL option sslNegotiation must be postgres or direct.");
-                            }
-                        }
-                        default -> { }
-                    }
-                }
-                case MARIADB -> {
-                    switch (name) {
-                        case "serverSslCert" -> requireLocalFilePath(name, value, false, false);
-                        case "enabledSslProtocolSuites" -> requireTlsVersions(name, value);
-                        case "enabledSslCipherSuites" -> requireStrongCipherSuites(name, value);
-                        default -> { }
-                    }
-                }
-                case MYSQL -> {
-                    switch (name) {
-                        case "trustCertificateKeyStoreUrl", "clientCertificateKeyStoreUrl" -> requireFileUrl(name, value);
-                        case "tlsVersions" -> requireTlsVersions(name, value);
-                        case "tlsCiphersuites" -> requireStrongCipherSuites(name, value);
-                        default -> { }
-                    }
-                }
-                case ORACLE -> {
-                    if ("wallet_location".equalsIgnoreCase(name)) {
-                        requireLocalFilePath(name, value, false, true);
-                    }
-                }
-                case SQLSERVER -> {
-                    switch (name) {
-                        case "servercertificate", "truststore", "clientcertificate" -> requireLocalFilePath(name, value, false, false);
-                        case "sslprotocol" -> requireSingleTlsVersion(name, value);
-                        default -> { }
-                    }
-                }
-                case DB2 -> {
-                    switch (name) {
-                        case "sslTrustStoreLocation", "sslCertLocation", "sslKeyStoreLocation" -> requireLocalFilePath(name, value, false, false);
-                        case "sslVersion" -> requireTlsVersions(name, value);
-                        case "sslCipherSuites" -> requireStrongCipherSuites(name, value);
-                        default -> { }
-                    }
-                }
-                case H2 -> { }
-            }
+            verification.requireValue(name, value, strict);
         }
+    }
+
+    /**
+     * The options of the URL and of the connection properties as one set. A name in both is refused: which of the two a driver takes differs by driver, so neither could be
+     * judged.
+     */
+    private static DatabaseUrl withProperties(DatabaseUrl url, Properties extra, boolean foldsNames) {
+        if (extra.isEmpty()) {
+            return url;
+        }
+        Map<String, String> options = new LinkedHashMap<>(url.options());
+        Set<String> names = new HashSet<>();
+        options.keySet().forEach(name -> names.add(name.toLowerCase(Locale.ROOT)));
+        extra.forEach((name, value) -> {
+            if (!(name instanceof String key) || !(value instanceof String text)) {
+                throw new DatabaseException(DatabaseFailure.INVALID_DATABASE_CONFIG, "The connection properties are texts under text names.");
+            }
+            if (!names.add(key.toLowerCase(Locale.ROOT))) {
+                throw new DatabaseException(DatabaseFailure.INVALID_DATABASE_CONFIG, "The option " + key + " is given twice, in the JDBC URL or the connection properties.");
+            }
+            options.put(foldsNames ? key.toLowerCase(Locale.ROOT) : key, text);
+        });
+        return new DatabaseUrl(url.host(), url.userInfo(), url.transport(), options);
+    }
+
+    private static void checkMemoryUrl(String url, Properties extra, TlsPolicy policy) {
+        if (!isMemoryDatabase(url)) {
+            throw new DatabaseException(DatabaseFailure.UNSUPPORTED_DATABASE_PRODUCT,
+                    "H2 is taken only as a named in-memory database (jdbc:h2:mem:<name>): it has no options that verify a server, and a file database is not one this library serves.");
+        }
+        if (policy != TlsPolicy.LOOPBACK_PLAINTEXT) {
+            throw new DatabaseException(DatabaseFailure.REMOTE_DB_TLS_NOT_VERIFIED, "An H2 memory database has no server whose certificate could be verified.");
+        }
+        if (JdbcUrlPassword.carriedBy(url)) {
+            throw new DatabaseException(DatabaseFailure.INVALID_DATABASE_CONFIG, "The JDBC URL carries no password.");
+        }
+        if (containsIsoControl(url) || url.indexOf('\\') >= 0) {
+            throw new DatabaseException(DatabaseFailure.INVALID_DATABASE_CONFIG, "The JDBC URL of an H2 memory database must not contain control characters or backslashes.");
+        }
+        String[] parts = url.substring(H2_MEMORY_PREFIX.length()).split(";", -1);
+        if (!H2_NAME.matcher(parts[0]).matches()) {
+            throw new DatabaseException(DatabaseFailure.INVALID_DATABASE_CONFIG,
+                    "An H2 memory database needs a name of letters, digits, underscores and hyphens: without one every connection has a database of its own.");
+        }
+        Set<String> names = new HashSet<>();
+        Stream<String> inUrl = Arrays.stream(parts).skip(1).filter(part -> !part.isEmpty()).map(part -> part.split("=", 2)[0]);
+        Stream.concat(inUrl, extra.keySet().stream().map(String::valueOf)).forEach(name -> {
+            // H2 reads the names of its settings in any case.
+            String folded = name.toUpperCase(Locale.ROOT);
+            if (!H2_OPTIONS.contains(folded) || !names.add(folded)) {
+                throw new DatabaseException(DatabaseFailure.INVALID_DATABASE_CONFIG, "The option of an H2 memory database is not allowed or given twice: " + name + ".");
+            }
+        });
     }
 
     private static void requireLocalFilePath(String name, String value, boolean allowSystemKeyword, boolean rejectDescriptorSyntax) {

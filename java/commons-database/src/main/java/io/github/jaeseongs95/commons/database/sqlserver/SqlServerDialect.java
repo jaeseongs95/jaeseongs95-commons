@@ -183,4 +183,15 @@ public class SqlServerDialect extends JdbcSqlServerDialect implements SqlDialect
     public Optional<@Untainted String> lockTableExclusive(@Untainted String table) {
         return Optional.of("SELECT TOP (1) 1 FROM " + table + " WITH (TABLOCKX, HOLDLOCK)");
     }
+
+    @Override
+    public @Untainted String sessionIdQuery() {
+        return "SELECT @@SPID";
+    }
+
+    // https://learn.microsoft.com/en-us/sql/relational-databases/system-dynamic-management-views/sys-dm-exec-requests-transact-sql
+    @Override
+    public @Untainted String blockedSessionsQuery(long holder) {
+        return "SELECT session_id FROM sys.dm_exec_requests WHERE blocking_session_id = " + holder;
+    }
 }

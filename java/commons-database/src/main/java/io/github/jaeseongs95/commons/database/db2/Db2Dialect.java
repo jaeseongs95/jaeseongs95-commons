@@ -86,4 +86,15 @@ public class Db2Dialect extends JdbcDb2Dialect implements SqlDialect {
     public Optional<@Untainted String> lockTableExclusive(@Untainted String table) {
         return Optional.of("LOCK TABLE " + table + " IN EXCLUSIVE MODE");
     }
+
+    @Override
+    public @Untainted String sessionIdQuery() {
+        return "VALUES MON_GET_APPLICATION_HANDLE()";
+    }
+
+    // https://www.ibm.com/docs/en/db2/11.5?topic=views-mon-lockwaits-administrative-view
+    @Override
+    public @Untainted String blockedSessionsQuery(long holder) {
+        return "SELECT DISTINCT req_application_handle FROM sysibmadm.mon_lockwaits WHERE hld_application_handle = " + holder;
+    }
 }
