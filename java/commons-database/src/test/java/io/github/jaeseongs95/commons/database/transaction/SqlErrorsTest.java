@@ -229,6 +229,7 @@ class SqlErrorsTest {
     void oracleValueTooLargeAndRecoverableExceptionsAndTranslatorUnclassifiedMapCorrectly() {
         SQLException ora12899 = new SQLException("ORA-12899", "72000", 12899);
         assertEquals(DatabaseFailure.INVALID_INPUT, SqlErrors.map(ora12899, false).code());
+        assertEquals(DatabaseFailure.STORE_CONFLICT, SqlErrors.map(new SQLException("Record has changed since last read", "HY000", 1020), false).code());
         SQLException mysql3819 = new SQLException("Check constraint violated", "HY000", 3819);
         assertEquals(DatabaseFailure.INVALID_INPUT, SqlErrors.map(mysql3819, false).code());
 

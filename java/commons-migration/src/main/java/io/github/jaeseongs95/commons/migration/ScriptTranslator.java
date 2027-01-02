@@ -61,6 +61,45 @@ public final class ScriptTranslator {
     record Sentence(int start, int end, boolean terminated, @Untainted String code) {
     }
 
+    /** The opening delimiter of a dollar quoted string; a tag is written as an unquoted identifier without a dollar sign. */
+    private static final Pattern DOLLAR_DELIMITER = Pattern.compile("\\$(?:[\\p{L}_][\\p{L}\\p{M}\\p{N}_]*+)?+\\$");
+
+    /**
+     * Where the dollar quoted string that opens at {@code from} ends (after its closing delimiter), or -1 when none opens there. A dollar sign that follows a character of an
+     * identifier is part of the identifier, and one whose delimiter is never closed is an ordinary character.
+     */
+    private static int dollarQuoteEnd(String sql, int from) {
+        if (sql.charAt(from) != '$') {
+            return -1;
+        }
+        if (from > 0) {
+            char before = sql.charAt(from - 1);
+            if (before == '_' || before == '$' || Character.isLetterOrDigit(before)) {
+                return -1;
+            }
+        }
+        Matcher opening = DOLLAR_DELIMITER.matcher(sql).region(from, sql.length());
+        if (!opening.lookingAt()) {
+            return -1;
+        }
+        int closing = sql.indexOf(opening.group(), opening.end());
+        return closing < 0 ? -1 : closing + opening.group().length();
+    }
+
+    /** Whether the script has a dollar quoted string in its code. */
+    static boolean hasDollarQuotes(String script, boolean dollarQuotes) {
+        if (!dollarQuotes) {
+            return false;
+        }
+        SqlSpans spans = SqlSpans.of(script, true);
+        for (int at = script.indexOf('$'); at >= 0; at = script.indexOf('$', at + 1)) {
+            if (spans.isInDollarOpening(script, at)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     /** Single-pass SQL lexer classifying every character offset as code, string literal, quoted identifier, or comment. */
     private record SqlSpans(byte[] kind) {
         private static final byte CODE = 0;
@@ -69,7 +108,7 @@ public final class ScriptTranslator {
         private static final byte COMMENT = 3;
         private static final byte PLACEHOLDER_SPAN = 4;
 
-        private static SqlSpans of(String sql) {
+        private static SqlSpans of(String sql, boolean dollarQuotes) {
             int length = sql.length();
             byte[] kind = new byte[length];
             int i = 0;
@@ -111,7 +150,14 @@ public final class ScriptTranslator {
                     }
                     i = stop;
                 } else {
-                    i++;
+                    int stop = dollarQuotes ? dollarQuoteEnd(sql, i) : -1;
+                    if (stop < 0) {
+                        i++;
+                    } else {
+                        while (i < stop) {
+                            kind[i++] = STRING;
+                        }
+                    }
                 }
             }
             return new SqlSpans(kind);
@@ -124,6 +170,11 @@ public final class ScriptTranslator {
         boolean isInLiteralOrComment(int index) {
             return index < 0 || index >= kind.length
                     || kind[index] == STRING || kind[index] == IDENTIFIER || kind[index] == COMMENT;
+        }
+
+        /** Whether a dollar quoted string opens at {@code index}: a literal begins there with a dollar sign. */
+        boolean isInDollarOpening(String sql, int index) {
+            return kind[index] == STRING && sql.charAt(index) == '$' && (index == 0 || kind[index - 1] != STRING) && dollarQuoteEnd(sql, index) >= 0;
         }
 
         boolean isFollowedByStringLiteral(String sql, int from) {
@@ -309,7 +360,7 @@ public final class ScriptTranslator {
     /** The {@code DROP COLUMN} statements of a translated script, in the order they stand in it. */
     List<ColumnDrop> columnDrops(@Untainted String translated) {
         List<ColumnDrop> drops = new ArrayList<>();
-        for (Sentence sentence : sentences(translated)) {
+        for (Sentence sentence : sentences(translated, ddl.dollarQuotes())) {
             // the table and the columns are names the patterns let through ([\w.]+, \w+), cut from the script's own text
             @Untainted String code = sentence.code();
             Matcher statement = DROP_COLUMNS.matcher(code);
@@ -336,7 +387,7 @@ public final class ScriptTranslator {
     /** The {@code SET NOT NULL} statements of a translated script, in the order they stand in it. */
     List<NotNull> notNulls(@Untainted String translated) {
         List<NotNull> changes = new ArrayList<>();
-        for (Sentence sentence : sentences(translated)) {
+        for (Sentence sentence : sentences(translated, ddl.dollarQuotes())) {
             // the table and the column are names the pattern lets through, cut from the script's own text
             @Untainted String code = sentence.code();
             Matcher statement = SET_NOT_NULL.matcher(code);
@@ -349,7 +400,7 @@ public final class ScriptTranslator {
     }
 
     /** The script with each place of the ANSI identity clause written as the product spells it; unchanged when the product takes the ANSI one. */
-    private static @Untainted String respelledIdentity(@Untainted String script, @Untainted String own) {
+    private @Untainted String respelledIdentity(@Untainted String script, @Untainted String own) {
         return ANSI_IDENTITY.equals(own) ? script : replaceInCode(IDENTITY, script, _ -> true, (_, _) -> own);
     }
 
@@ -363,7 +414,7 @@ public final class ScriptTranslator {
     }
 
     private @Untainted String ansiTypes(@Untainted String script) {
-        SqlSpans spans = SqlSpans.of(script);
+        SqlSpans spans = SqlSpans.of(script, ddl.dollarQuotes());
         return replaceInCode(ANSI_TYPES, script, spans, _ -> true, (text, found) -> translateAnsiType(text, found, spans));
     }
 
@@ -430,7 +481,7 @@ public final class ScriptTranslator {
      * Each {@code POSITION('literal' IN column)}: what the pattern lets through is a single-quoted literal (with optional {@code ''} escapes) and a name, cut from the script as it is written.
      */
     private @Untainted String positions(@Untainted String script) {
-        SqlSpans spans = SqlSpans.of(script);
+        SqlSpans spans = SqlSpans.of(script, ddl.dollarQuotes());
         StringBuilder spelled = new StringBuilder();
         Matcher found = POSITION.matcher(script);
         int done = 0;
@@ -475,7 +526,7 @@ public final class ScriptTranslator {
     }
 
     private @Untainted String octetLengths(@Untainted String script) {
-        SqlSpans spans = SqlSpans.of(script);
+        SqlSpans spans = SqlSpans.of(script, ddl.dollarQuotes());
         StringBuilder spelled = new StringBuilder();
         Matcher found = OCTET_LENGTH.matcher(script);
         int done = 0;
@@ -501,7 +552,7 @@ public final class ScriptTranslator {
     }
 
     private @Untainted String substrings(@Untainted String script) {
-        SqlSpans spans = SqlSpans.of(script);
+        SqlSpans spans = SqlSpans.of(script, ddl.dollarQuotes());
         StringBuilder spelled = new StringBuilder();
         Matcher found = SUBSTRING.matcher(script);
         int done = 0;
@@ -530,7 +581,7 @@ public final class ScriptTranslator {
 
     /** Each placeholder as the product spells it; any unrecognized {@code ${...}} token remaining in a SQL code span fails closed. */
     private @Untainted String placeholders(@Untainted String script) {
-        SqlSpans spans = SqlSpans.of(script);
+        SqlSpans spans = SqlSpans.of(script, ddl.dollarQuotes());
         StringBuilder spelled = new StringBuilder();
         Matcher found = PLACEHOLDER.matcher(script);
         int done = 0;
@@ -556,7 +607,7 @@ public final class ScriptTranslator {
             searchFrom = done;
         }
         @Untainted String result = done == 0 ? script : spelled.append(script, done, script.length()).toString();
-        rejectUnrecognizedPlaceholders(result, done == 0 ? spans : SqlSpans.of(result));
+        rejectUnrecognizedPlaceholders(result, done == 0 ? spans : SqlSpans.of(result, ddl.dollarQuotes()));
         return result;
     }
 
@@ -564,11 +615,11 @@ public final class ScriptTranslator {
      * The caller's own placeholders: {@code ${name}} outside quoted text and comments becomes the value of {@code name}; every other text, a placeholder of another name among
      * it, stays.
      */
-    static @Untainted String fill(@Untainted String script, Map<String, @Untainted String> values) {
+    static @Untainted String fill(@Untainted String script, Map<String, @Untainted String> values, boolean dollarQuotes) {
         if (values.isEmpty()) {
             return script;
         }
-        SqlSpans spans = SqlSpans.of(script);
+        SqlSpans spans = SqlSpans.of(script, dollarQuotes);
         StringBuilder result = new StringBuilder(script.length());
         int done = 0;
         for (int at = script.indexOf("${"); at >= 0; at = script.indexOf("${", at + 2)) {
@@ -590,8 +641,8 @@ public final class ScriptTranslator {
     }
 
     /** Refuses a placeholder that is left outside quoted text and comments. */
-    static void requireNoPlaceholders(String script) {
-        rejectUnrecognizedPlaceholders(script, SqlSpans.of(script));
+    static void requireNoPlaceholders(String script, boolean dollarQuotes) {
+        rejectUnrecognizedPlaceholders(script, SqlSpans.of(script, dollarQuotes));
     }
 
     private static void rejectUnrecognizedPlaceholders(String script, SqlSpans spans) {
@@ -738,8 +789,8 @@ public final class ScriptTranslator {
         return null;
     }
 
-    private static @Untainted String replaceInCode(Pattern pattern, @Untainted String text, Predicate<Matcher> accept, CodeReplacement spelling) {
-        return replaceInCode(pattern, text, SqlSpans.of(text), accept, spelling);
+    private @Untainted String replaceInCode(Pattern pattern, @Untainted String text, Predicate<Matcher> accept, CodeReplacement spelling) {
+        return replaceInCode(pattern, text, SqlSpans.of(text, ddl.dollarQuotes()), accept, spelling);
     }
 
     private static @Untainted String replaceInCode(Pattern pattern, @Untainted String text, SqlSpans spans, Predicate<Matcher> accept,
@@ -764,9 +815,9 @@ public final class ScriptTranslator {
     }
 
     /** The parts of a clause list, split at the commas that stand in no parentheses and no quotes. */
-    private static List<@Untainted String> topLevelParts(@Untainted String clauses) {
+    private List<@Untainted String> topLevelParts(@Untainted String clauses) {
         List<@Untainted String> parts = new ArrayList<>();
-        SqlSpans spans = SqlSpans.of(clauses);
+        SqlSpans spans = SqlSpans.of(clauses, ddl.dollarQuotes());
         int depth = 0;
         int start = 0;
         for (int at = 0; at < clauses.length(); at++) {
@@ -788,7 +839,7 @@ public final class ScriptTranslator {
     }
 
     /** The statements of a script: split at the semicolons outside quoted text and comments. */
-    static List<Sentence> sentences(@Untainted String script) {
+    static List<Sentence> sentences(@Untainted String script, boolean dollarQuotes) {
         List<Sentence> sentences = new ArrayList<>();
         StringBuilder code = new StringBuilder();
         int start = -1;
@@ -813,7 +864,11 @@ public final class ScriptTranslator {
                 if (start < 0 && !Character.isWhitespace(c)) {
                     start = at;
                 }
-                if (c == '\'' || c == '"') {
+                int dollarEnd = dollarQuotes ? dollarQuoteEnd(script, at) : -1;
+                if (dollarEnd >= 0) {
+                    code.append(script, at, dollarEnd);
+                    at = dollarEnd - 1;
+                } else if (c == '\'' || c == '"') {
                     int end = at + 1;
                     while (end < length) {
                         if (script.charAt(end) == c) {

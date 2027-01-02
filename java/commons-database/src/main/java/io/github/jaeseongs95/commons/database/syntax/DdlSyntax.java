@@ -19,6 +19,15 @@ import org.jspecify.annotations.Nullable;
  */
 public interface DdlSyntax {
     /**
+     * Whether the product reads {@code $$...$$} and {@code $tag$...$tag$} as a quoted string, so that the statements of a script are not split inside one.
+     *
+     * @return {@code true} when the product has dollar quoting; by default {@code false}
+     */
+    default boolean dollarQuotes() {
+        return false;
+    }
+
+    /**
      * One column: its name, the rest of its definition (type, default, nullability) and, when it is known apart from the definition, its data type alone, all fixed SQL. The type
      * is known for a column read from the catalog of a table; a product whose statement that changes a column takes the type and nothing else needs it ({@link #setNotNull}).
      *

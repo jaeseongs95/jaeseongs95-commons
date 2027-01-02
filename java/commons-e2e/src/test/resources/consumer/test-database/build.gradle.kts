@@ -18,8 +18,11 @@ dependencies {
     testImplementation("io.github.jaeseongs95.commons:commons-test-database:$commonsVersion")
     testImplementation("org.junit.jupiter:junit-jupiter")
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")
+    testRuntimeOnly("com.h2database:h2")
 }
 
 tasks.test {
     useJUnitPlatform()
+    // A pool refuses a database whose clock is not UTC; H2 takes the zone of the JVM.
+    systemProperty("user.timezone", "UTC")
 }

@@ -6,6 +6,7 @@ package io.github.jaeseongs95.commons.migration;
 import java.nio.charset.StandardCharsets;
 import java.sql.Connection;
 import java.sql.SQLException;
+import java.sql.Statement;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
@@ -18,10 +19,12 @@ import java.util.stream.Stream;
 import org.checkerframework.checker.tainting.qual.Untainted;
 import org.jspecify.annotations.Nullable;
 import org.springframework.core.io.ByteArrayResource;
+import org.springframework.core.io.support.EncodedResource;
 import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.jdbc.core.RowCallbackHandler;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.jdbc.datasource.init.ResourceDatabasePopulator;
+import org.springframework.jdbc.datasource.init.ScriptStatementFailedException;
 
 import io.github.jaeseongs95.commons.database.syntax.DdlSyntax;
 import io.github.jaeseongs95.commons.database.syntax.SqlTarget;
@@ -48,11 +51,11 @@ final class TableChanges {
     static void runText(Connection connection, JdbcClient jdbc, String file, @Untainted String sql, ScriptTranslator translator, SqlTarget sqlTarget) {
         int done = 0;
         for (ScriptTranslator.TableChange change : of(translator, sql)) {
-            populate(connection, file, sql.substring(done, change.start()));
+            populate(connection, file, sql.substring(done, change.start()), sqlTarget.ddl().dollarQuotes());
             change(connection, jdbc, file, change, sqlTarget);
             done = change.end();
         }
-        populate(connection, file, sql.substring(done));
+        populate(connection, file, sql.substring(done), sqlTarget.ddl().dollarQuotes());
     }
 
     /**
@@ -162,15 +165,34 @@ final class TableChanges {
 
     /**
      * Runs a part of a script with Spring's script reader. A part with no statement is nothing to run. A last statement without its semicolon gets one on a line of its own, so that
-     * a trailing line comment does not swallow it and Spring does not take the line break for the separator of a text that has no semicolon at all.
+     * a trailing line comment does not swallow it and Spring does not take the line break for the separator of a text that has no semicolon at all. Spring's reader does not know
+     * dollar quoting and would split inside such a string, so the statements of a part that has one are run as they are split here.
      */
-    static void populate(Connection connection, String file, @Untainted String sql) {
-        List<ScriptTranslator.Sentence> sentences = ScriptTranslator.sentences(sql);
+    static void populate(Connection connection, String file, @Untainted String sql, boolean dollarQuotes) {
+        List<ScriptTranslator.Sentence> sentences = ScriptTranslator.sentences(sql, dollarQuotes);
         if (sentences.isEmpty()) {
+            return;
+        }
+        if (ScriptTranslator.hasDollarQuotes(sql, dollarQuotes)) {
+            execute(connection, file, sql, sentences);
             return;
         }
         @Untainted String terminated = sentences.getLast().terminated() ? sql : sql + "\n;";
         new ResourceDatabasePopulator(false, false, StandardCharsets.UTF_8.name(), new ByteArrayResource(terminated.getBytes(StandardCharsets.UTF_8), file))
                 .populate(connection);
+    }
+
+    /** Runs each statement as one JDBC statement; a failure is the one Spring's script reader would have thrown. */
+    private static void execute(Connection connection, String file, String sql, List<ScriptTranslator.Sentence> sentences) {
+        int number = 0;
+        for (ScriptTranslator.Sentence sentence : sentences) {
+            number++;
+            try (Statement statement = connection.createStatement()) {
+                statement.execute(sentence.code());
+            } catch (SQLException failure) {
+                throw new ScriptStatementFailedException(sentence.code(), number,
+                        new EncodedResource(new ByteArrayResource(sql.getBytes(StandardCharsets.UTF_8), file), StandardCharsets.UTF_8), failure);
+            }
+        }
     }
 }
