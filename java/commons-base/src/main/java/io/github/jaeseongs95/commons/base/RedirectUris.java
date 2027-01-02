@@ -88,16 +88,17 @@ public record RedirectUris(int maxLength, int maxWildcardSegmentLength) {
      * @return the URI, empty when it is not allowed
      */
     public Optional<String> validateRedirectUri(@Nullable String raw) {
-        if (!isWhole(raw) || raw.indexOf('*') >= 0) {
+        String text = whole(raw);
+        if (text == null || text.indexOf('*') >= 0) {
             return Optional.empty();
         }
-        URI parsed = parse(raw).orElse(null);
+        URI parsed = parse(text).orElse(null);
         if (parsed == null || parsed.getScheme() == null || parsed.getHost() == null || parsed.getRawUserInfo() != null || parsed.getRawFragment() != null) {
             return Optional.empty();
         }
         String scheme = parsed.getScheme().toLowerCase(Locale.ROOT);
         boolean allowed = "https".equals(scheme) || "http".equals(scheme) && LOOPBACK_HOSTS.contains(parsed.getHost().toLowerCase(Locale.ROOT));
-        return allowed ? Optional.of(raw) : Optional.empty();
+        return allowed ? Optional.of(text) : Optional.empty();
     }
 
     /**
@@ -108,23 +109,24 @@ public record RedirectUris(int maxLength, int maxWildcardSegmentLength) {
      * @return the URI, empty when it is not allowed
      */
     public Optional<String> validateManualRedirectUri(@Nullable String raw) {
-        if (!isWhole(raw)) {
+        String text = whole(raw);
+        if (text == null) {
             return Optional.empty();
         }
-        int star = raw.indexOf('*');
+        int star = text.indexOf('*');
         if (star < 0) {
-            return validateRedirectUri(raw);
+            return validateRedirectUri(text);
         }
-        if (!raw.endsWith("/*") || star != raw.length() - 1) {
+        if (!text.endsWith("/*") || star != text.length() - 1) {
             return Optional.empty();
         }
-        URI parsed = parse(raw.substring(0, raw.length() - 1)).orElse(null);
+        URI parsed = parse(text.substring(0, text.length() - 1)).orElse(null);
         if (parsed == null || parsed.getScheme() == null || !"https".equalsIgnoreCase(parsed.getScheme()) || parsed.getHost() == null
                 || parsed.getRawUserInfo() != null || parsed.getRawQuery() != null || parsed.getRawFragment() != null
                 || isNoWildcardPrefix(parsed.getRawPath()) || isNoWildcardPrefix(parsed.getPath())) {
             return Optional.empty();
         }
-        return Optional.of(raw);
+        return Optional.of(text);
     }
 
     /**
@@ -198,9 +200,9 @@ public record RedirectUris(int maxLength, int maxWildcardSegmentLength) {
         return parse(oneLine(redirectUri)).map(URI::getHost).map(host -> host.toLowerCase(Locale.ROOT)).orElse("");
     }
 
-    /** Whether a redirect URI is there, within the length and free of invisible edges and of characters that a line may not hold. */
-    private boolean isWhole(@Nullable String raw) {
-        return raw != null && VisibleText.hasVisibleGlyph(raw) && raw.length() <= maxLength && raw.equals(oneLine(raw));
+    /** The text of a redirect URI that is there, within the length and free of invisible edges and of characters that a line may not hold; {@code null} otherwise. */
+    private @Nullable String whole(@Nullable String raw) {
+        return VisibleText.hasVisibleGlyph(raw) && raw.length() <= maxLength && raw.equals(oneLine(raw)) ? raw : null;
     }
 
     private boolean fillsWildcard(String registered, String requested) {

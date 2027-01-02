@@ -112,9 +112,8 @@ public record Page<T>(List<T> items, boolean truncated, @Nullable String nextCur
      * @throws IllegalStateException when a truncated page names no next page
      */
     public static <T> List<T> all(Function<@Nullable String, Page<T>> fetch) {
-        List<T> all = new ArrayList<>();
         Page<T> page = fetch.apply(null);
-        all.addAll(page.items());
+        List<T> all = new ArrayList<>(page.items());
         while (page.truncated()) {
             String cursor = page.nextCursor();
             if (cursor == null) {
