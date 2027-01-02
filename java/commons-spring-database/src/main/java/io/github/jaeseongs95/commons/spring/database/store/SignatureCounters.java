@@ -8,6 +8,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 
+import org.checkerframework.checker.tainting.qual.Untainted;
 import org.springframework.jdbc.core.simple.JdbcClient;
 
 import io.github.jaeseongs95.commons.database.Statements;
@@ -27,7 +28,7 @@ public final class SignatureCounters {
      * @param count the counter
      * @param updated when it was written
      */
-    public record Table(String name, String id, String count, String updated) {
+    public record Table(@Untainted String name, @Untainted String id, @Untainted String count, @Untainted String updated) {
         /**
          * Checks the names.
          *
@@ -45,7 +46,7 @@ public final class SignatureCounters {
      * @param name the table, with or without its schema
      * @param id the id of the credential
      */
-    public record Revocations(String name, String id) {
+    public record Revocations(@Untainted String name, @Untainted String id) {
         /**
          * Checks the names.
          *

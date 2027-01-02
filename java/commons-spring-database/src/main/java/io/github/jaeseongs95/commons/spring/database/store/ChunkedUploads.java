@@ -11,6 +11,7 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Set;
 
+import org.checkerframework.checker.tainting.qual.Untainted;
 import org.springframework.jdbc.core.RowMapper;
 import org.springframework.jdbc.core.simple.JdbcClient;
 
@@ -41,8 +42,9 @@ public final class ChunkedUploads {
      * @param expires the expiry of an open upload
      * @param updated when the row was last written
      */
-    public record Table(String name, String id, String bundle, String state, String nextSequence, String storedBytes, String receivedBytes, String lastChunkSha256,
-            String storageKey, String declaredSize, String expires, String updated) {
+    public record Table(@Untainted String name, @Untainted String id, @Untainted String bundle, @Untainted String state, @Untainted String nextSequence,
+            @Untainted String storedBytes, @Untainted String receivedBytes, @Untainted String lastChunkSha256, @Untainted String storageKey, @Untainted String declaredSize,
+            @Untainted String expires, @Untainted String updated) {
         /**
          * Checks the names.
          *
@@ -184,7 +186,7 @@ public final class ChunkedUploads {
      * @return the rows
      * @throws IllegalArgumentException if no column, or no column name, is given
      */
-    public <R> List<R> expired(List<String> columns, RowMapper<R> mapper, Instant now, int limit) {
+    public <R> List<R> expired(List<@Untainted String> columns, RowMapper<R> mapper, Instant now, int limit) {
         String select = "SELECT " + StoreSql.columnList(columns) + " FROM " + table.name() + " WHERE " + table.state() + " = ? AND " + table.expires() + " <= ? ORDER BY "
                 + table.expires() + " ASC, " + table.id() + " ASC";
         if (limit <= 0) {
@@ -225,7 +227,7 @@ public final class ChunkedUploads {
         Set<String> held = new LinkedHashSet<>();
         for (List<String> chunk : InLists.DEFAULT.chunks(keys)) {
             held.addAll(jdbc.sql("SELECT " + table.storageKey() + " FROM " + table.name() + " WHERE " + table.storageKey() + " IN (:keys)")
-                    .param("keys", chunk).query(String.class).list());
+                    .param("keys", chunk).query((row, _) -> Objects.requireNonNull(row.getString(1))).list());
         }
         return held;
     }

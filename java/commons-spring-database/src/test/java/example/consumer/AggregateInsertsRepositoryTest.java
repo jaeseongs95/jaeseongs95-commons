@@ -6,6 +6,7 @@ package example.consumer;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
+import java.io.Serial;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
@@ -124,6 +125,7 @@ class AggregateInsertsRepositoryTest {
     }
 
     private static final class Refused extends RuntimeException {
+        @Serial
         private static final long serialVersionUID = 1L;
     }
 }

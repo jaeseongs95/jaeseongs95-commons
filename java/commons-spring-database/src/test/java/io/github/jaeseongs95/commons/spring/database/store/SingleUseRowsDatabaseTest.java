@@ -12,7 +12,9 @@ import java.time.Instant;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 
+import org.checkerframework.checker.tainting.qual.Untainted;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -27,7 +29,7 @@ import io.github.jaeseongs95.commons.test.database.Overlap;
 @VeridgerKind("INT")
 class SingleUseRowsDatabaseTest {
     private StoreDatabase db;
-    private String table;
+    private @Untainted String table;
     private SingleUseRows rows;
 
     @BeforeEach
@@ -54,7 +56,7 @@ class SingleUseRowsDatabaseTest {
     }
 
     private List<String> keys() {
-        return db.committed().sql("SELECT cod_key FROM " + table + " ORDER BY cod_key").query(String.class).list();
+        return db.committed().sql("SELECT cod_key FROM " + table + " ORDER BY cod_key").query((row, _) -> Objects.requireNonNull(row.getString(1))).list();
     }
 
     private LocalDateTime expiry(String key) {

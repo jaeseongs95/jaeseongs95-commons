@@ -9,6 +9,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.function.UnaryOperator;
 
+import org.checkerframework.checker.tainting.qual.Untainted;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.simple.JdbcClient;
 
@@ -36,7 +37,8 @@ public final class ReceiptRows implements ReceiptStore {
      * @param response the response, a text, null until the call finished
      * @param created the {@code TIMESTAMP} at which the receipt was reserved, in UTC
      */
-    public record Table(String name, String author, String key, String operation, String digest, String channel, String response, String created) {
+    public record Table(@Untainted String name, @Untainted String author, @Untainted String key, @Untainted String operation, @Untainted String digest, @Untainted String channel,
+            @Untainted String response, @Untainted String created) {
         /**
          * Checks the names.
          *

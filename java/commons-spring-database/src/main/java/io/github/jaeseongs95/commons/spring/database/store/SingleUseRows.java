@@ -10,6 +10,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 
+import org.checkerframework.checker.tainting.qual.Untainted;
 import org.springframework.jdbc.core.simple.JdbcClient;
 
 import io.github.jaeseongs95.commons.database.ConnectedDialect;
@@ -31,7 +32,7 @@ public final class SingleUseRows {
      * @param openColumn the column that is null while the row was not used
      * @param expiresColumn the expiry of the row, a {@code TIMESTAMP} of UTC fields
      */
-    public record Table(String name, String keyColumn, String openColumn, String expiresColumn) {
+    public record Table(@Untainted String name, @Untainted String keyColumn, @Untainted String openColumn, @Untainted String expiresColumn) {
         /**
          * Checks the names.
          *
@@ -75,24 +76,28 @@ public final class SingleUseRows {
      * @return {@code true} for the one call that used the row, {@code false} when no row was changed
      * @throws IllegalArgumentException if {@code written} does not write the open column, or a name is no column name
      */
-    public boolean spend(Object key, Instant now, Map<String, Object> match, Map<String, Object> written) {
+    public boolean spend(Object key, Instant now, Map<@Untainted String, Object> match, Map<@Untainted String, Object> written) {
         Objects.requireNonNull(key, "key");
         if (!written.containsKey(table.openColumn())) {
             throw new IllegalArgumentException("The use of a row writes its open column " + table.openColumn() + ", else the row stays open.");
         }
         List<Object> parameters = new ArrayList<>();
-        StringBuilder statement = new StringBuilder("UPDATE ").append(table.name()).append(" SET ");
-        String separator = "";
-        for (Map.Entry<String, Object> column : written.entrySet()) {
-            statement.append(separator).append(Statements.requireColumn(column.getKey())).append(" = ?");
-            parameters.add(StoreSql.bound(columns, Objects.requireNonNull(column.getValue(), column.getKey())));
-            separator = ", ";
-        }
+        StringBuilder statement = new StringBuilder("UPDATE ").append(table.name()).append(" SET ").append(assignments(written, parameters));
         statement.append(" WHERE ").append(table.keyColumn()).append(" = ? AND ").append(table.openColumn()).append(" IS NULL AND ").append(table.expiresColumn()).append(" > ?");
         parameters.add(key);
         parameters.add(columns.column(now));
-        StoreSql.match(statement, parameters, match, columns);
+        statement.append(StoreSql.match(parameters, match, columns));
         return jdbc.sql(statement.toString()).params(parameters).update() == 1;
+    }
+
+    /** The list of the {@code SET} clause; adds the value of each entry to the parameters. */
+    private @Untainted String assignments(Map<@Untainted String, Object> written, List<Object> parameters) {
+        StringBuilder assignments = new StringBuilder();
+        written.forEach((column, value) -> {
+            assignments.append(assignments.isEmpty() ? "" : ", ").append(Statements.requireColumn(column)).append(" = ?");
+            parameters.add(StoreSql.bound(columns, Objects.requireNonNull(value, column)));
+        });
+        return assignments.toString();
     }
 
     /**
@@ -130,7 +135,7 @@ public final class SingleUseRows {
     }
 
     /** The keys are read without locks, then deleted by key: no row that meets the condition can stop meeting it. */
-    private int prune(String condition, Instant time, int batch) {
+    private int prune(@Untainted String condition, Instant time, int batch) {
         if (batch <= 0) {
             return 0;
         }

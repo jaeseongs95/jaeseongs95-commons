@@ -13,6 +13,7 @@ import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Set;
 
+import org.checkerframework.checker.tainting.qual.Untainted;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -26,7 +27,7 @@ import io.github.jaeseongs95.commons.test.database.DatabaseTest;
 @VeridgerKind("INT")
 class ChunkedUploadsDatabaseTest {
     private StoreDatabase db;
-    private String table;
+    private @Untainted String table;
     private ChunkedUploads uploads;
 
     @BeforeEach
@@ -47,14 +48,14 @@ class ChunkedUploadsDatabaseTest {
         }
     }
 
-    private void insert(String id, String bundle, long declared, Instant expires) {
+    private void insert(String id, long declared, Instant expires) {
         db.committed().sql("INSERT INTO " + table + " (up_id, up_group, up_status, up_next, up_stored, up_received, up_file, up_declared, up_expires, up_written) "
-                + "VALUES (?, ?, 'OPEN', 0, 0, 0, ?, ?, ?, ?)")
-                .params(id, bundle, "file-" + id, declared, db.at(expires), db.at(BASE)).update();
+                + "VALUES (?, 'b', 'OPEN', 0, 0, 0, ?, ?, ?, ?)")
+                .params(id, "file-" + id, declared, db.at(expires), db.at(BASE)).update();
     }
 
-    private boolean advance(String id, long sequence, Instant now) {
-        return db.yes(() -> uploads.advance(id, sequence, 10, 8, "digest", BASE.plusSeconds(120), now));
+    private boolean advance(long sequence, Instant now) {
+        return db.yes(() -> uploads.advance("a", sequence, 10, 8, "digest", BASE.plusSeconds(120), now));
     }
 
     private LocalDateTime expiry(String id) {
@@ -64,12 +65,12 @@ class ChunkedUploadsDatabaseTest {
     // TODO-CASE a chunk is counted only for the expected number of an open upload that has not expired
     @Test
     void aChunkIsCountedOnce() {
-        insert("a", "b", 100, BASE.plusSeconds(60));
+        insert("a", 100, BASE.plusSeconds(60));
 
-        assertFalse(advance("a", 1, BASE));
-        assertFalse(advance("a", 0, BASE.plusSeconds(60)));
-        assertTrue(advance("a", 0, BASE));
-        assertFalse(advance("a", 0, BASE));
+        assertFalse(advance(1, BASE));
+        assertFalse(advance(0, BASE.plusSeconds(60)));
+        assertTrue(advance(0, BASE));
+        assertFalse(advance(0, BASE));
         assertFalse(db.yes(() -> uploads.restart("a", 0, "other", BASE)));
         assertTrue(db.yes(() -> uploads.restart("a", 1, "other", BASE)));
         assertEquals(0, db.committed().sql("SELECT up_next + up_stored + up_received FROM " + table).query(Long.class).single());
@@ -80,8 +81,8 @@ class ChunkedUploadsDatabaseTest {
     // TODO-CASE the empty file of an upload of size 0 is taken once
     @Test
     void anEmptyFileIsTakenOnce() {
-        insert("empty", "b", 0, BASE.plusSeconds(60));
-        insert("sized", "b", 1, BASE.plusSeconds(60));
+        insert("empty", 0, BASE.plusSeconds(60));
+        insert("sized", 1, BASE.plusSeconds(60));
 
         assertFalse(db.yes(() -> uploads.takeEmpty("sized", "none", BASE)));
         assertFalse(db.yes(() -> uploads.takeEmpty("empty", "none", BASE.plusSeconds(60))));
@@ -92,14 +93,14 @@ class ChunkedUploadsDatabaseTest {
     // TODO-CASE a finished upload is changed by nothing and no longer counts as open
     @Test
     void aFinishedUploadIsNotChanged() {
-        insert("a", "b", 100, BASE.plusSeconds(60));
-        insert("c", "b", 7, BASE.plusSeconds(60));
+        insert("a", 100, BASE.plusSeconds(60));
+        insert("c", 7, BASE.plusSeconds(60));
         assertEquals(107, db.total(uploads::declaredOpenBytes));
 
         assertTrue(db.yes(() -> uploads.complete("a", 100, BASE)));
 
         assertFalse(db.yes(() -> uploads.complete("a", 100, BASE)));
-        assertFalse(advance("a", 0, BASE));
+        assertFalse(advance(0, BASE));
         assertFalse(db.yes(() -> uploads.restart("a", 0, "other", BASE)));
         assertEquals(1, db.count(() -> uploads.extendBundle("b", BASE.plusSeconds(600), BASE)));
         assertEquals(db.at(BASE.plusSeconds(60)), expiry("a"));
@@ -111,9 +112,9 @@ class ChunkedUploadsDatabaseTest {
     // TODO-CASE the expired open uploads are listed earliest first up to the limit and deleted from their expiry on
     @Test
     void expiredUploadsAreListedAndDeleted() {
-        insert("late", "b", 1, BASE);
-        insert("early", "b", 1, BASE.minusSeconds(5));
-        insert("live", "b", 1, BASE.plusSeconds(5));
+        insert("late", 1, BASE);
+        insert("early", 1, BASE.minusSeconds(5));
+        insert("live", 1, BASE.plusSeconds(5));
 
         assertEquals(List.of("early", "late"), db.tx(() -> uploads.expired(List.of("up_id"), (row, _) -> row.getString(1), BASE, 10)));
         assertEquals(List.of("early"), db.tx(() -> uploads.expired(List.of("up_id"), (row, _) -> row.getString(1), BASE, 1)));

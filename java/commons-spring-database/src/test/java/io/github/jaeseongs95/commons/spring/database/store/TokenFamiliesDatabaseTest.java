@@ -12,6 +12,7 @@ import java.sql.SQLException;
 import java.time.Instant;
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Objects;
 import java.util.Map;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
@@ -68,8 +69,8 @@ class TokenFamiliesDatabaseTest {
         db.committed().sql("INSERT INTO " + token.name() + " (tok_hash, tok_family, tok_issued) VALUES (?, ?, ?)").params(hash, familyId, db.at(BASE)).update();
     }
 
-    private LocalDateTime time(String column, String id) {
-        return db.committed().sql("SELECT " + column + " FROM " + family.name() + " WHERE fam_id = ?").params(id).query(LocalDateTime.class).single();
+    private LocalDateTime time(String column) {
+        return db.committed().sql("SELECT " + column + " FROM " + family.name() + " WHERE fam_id = 'f1'").query(LocalDateTime.class).single();
     }
 
     private LocalDateTime rotatedAt(String hash) {
@@ -77,11 +78,11 @@ class TokenFamiliesDatabaseTest {
     }
 
     private List<String> familyIds() {
-        return db.committed().sql("SELECT fam_id FROM " + family.name() + " ORDER BY fam_id").query(String.class).list();
+        return db.committed().sql("SELECT fam_id FROM " + family.name() + " ORDER BY fam_id").query((row, _) -> Objects.requireNonNull(row.getString(1))).list();
     }
 
     private List<String> hashes() {
-        return db.committed().sql("SELECT tok_hash FROM " + token.name() + " ORDER BY tok_hash").query(String.class).list();
+        return db.committed().sql("SELECT tok_hash FROM " + token.name() + " ORDER BY tok_hash").query((row, _) -> Objects.requireNonNull(row.getString(1))).list();
     }
 
     // TODO-CASE of two transactions that rotate one token at once only the first succeeds
@@ -112,7 +113,7 @@ class TokenFamiliesDatabaseTest {
 
         assertEquals(db.at(BASE), rotatedAt("early"));
         assertEquals(db.at(BASE.plusSeconds(5)), rotatedAt("late"));
-        assertEquals(db.at(BASE), time("fam_revoked", "f1"));
+        assertEquals(db.at(BASE), time("fam_revoked"));
         assertEquals("ann", db.committed().sql("SELECT fam_by FROM " + family.name()).query(String.class).single());
     }
 
@@ -135,7 +136,7 @@ class TokenFamiliesDatabaseTest {
             assertTrue(families.rotate("a", BASE));
             assertFalse(families.lockUnrotated("a"));
         });
-        assertEquals(db.at(BASE.plusSeconds(1)), time("fam_touched", "f1"));
+        assertEquals(db.at(BASE.plusSeconds(1)), time("fam_touched"));
     }
 
     // TODO-CASE capping the expiry of a family moves it forward and never later
@@ -144,9 +145,9 @@ class TokenFamiliesDatabaseTest {
         family("f1", "ann", BASE.plusSeconds(60));
 
         assertFalse(db.yes(() -> families.capExpiry("f1", BASE.plusSeconds(90))));
-        assertEquals(db.at(BASE.plusSeconds(60)), time("fam_expires", "f1"));
+        assertEquals(db.at(BASE.plusSeconds(60)), time("fam_expires"));
         assertTrue(db.yes(() -> families.capExpiry("f1", BASE.plusSeconds(30))));
-        assertEquals(db.at(BASE.plusSeconds(30)), time("fam_expires", "f1"));
+        assertEquals(db.at(BASE.plusSeconds(30)), time("fam_expires"));
     }
 
     // TODO-CASE revoking by matching values takes expired families only when no time of liveness is given
@@ -214,7 +215,7 @@ class TokenFamiliesDatabaseTest {
         // The second look for unused tokens comes after the first ones were locked; the new token is committed just before it.
         watched.watch(sql -> {
             if (sql.startsWith("SELECT tok_family, tok_hash ") && looks.incrementAndGet() == 2) {
-                insertOnItsOwnConnection("c", "f2");
+                insertOnItsOwnConnection();
             }
         });
 
@@ -226,9 +227,9 @@ class TokenFamiliesDatabaseTest {
         assertEquals(List.of("b", "c"), hashes());
     }
 
-    private void insertOnItsOwnConnection(String hash, String familyId) {
+    private void insertOnItsOwnConnection() {
         try (HeldTransaction other = HeldTransaction.on(db.lease.owner())) {
-            other.sql("INSERT INTO " + token.name() + " (tok_hash, tok_family, tok_issued) VALUES (?, ?, ?)").params(hash, familyId, db.at(BASE)).update();
+            other.sql("INSERT INTO " + token.name() + " (tok_hash, tok_family, tok_issued) VALUES (?, ?, ?)").params("c", "f2", db.at(BASE)).update();
             other.commit();
         } catch (SQLException failed) {
             throw new IllegalStateException(failed);

@@ -15,6 +15,7 @@ import java.util.function.IntSupplier;
 import java.util.function.LongSupplier;
 import java.util.function.Supplier;
 
+import org.checkerframework.checker.tainting.qual.Untainted;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.simple.JdbcClient;
 
@@ -51,21 +52,22 @@ final class StoreDatabase implements AutoCloseable {
         return lease.product().columnTypes();
     }
 
-    String text(int length) {
+    @Untainted String text(@Untainted int length) {
         return types().varcharType(length);
     }
 
-    String time() {
+    @Untainted String time() {
         return types().timestampType();
     }
 
-    String number() {
+    @Untainted String number() {
         return types().bigintType();
     }
 
     /** Creates a table of a new name. */
-    String table(String prefix, String definition) {
-        String name = prefix + "_" + UUID.randomUUID().toString().replace("-", "").substring(0, 12);
+    @Untainted String table(@Untainted String prefix, @Untainted String definition) {
+        @Untainted long suffix = UUID.randomUUID().getMostSignificantBits() >>> 16;
+        String name = prefix + "_" + suffix;
         committed().sql("CREATE TABLE " + name + " (" + definition + ")").update();
         tables.add(name);
         return name;

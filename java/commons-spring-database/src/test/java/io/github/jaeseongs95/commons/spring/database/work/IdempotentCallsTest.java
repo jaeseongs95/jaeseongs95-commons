@@ -6,10 +6,12 @@ package io.github.jaeseongs95.commons.spring.database.work;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
+import java.io.Serial;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 import org.veridger.adapter.junit5.VeridgerKind;
 
@@ -28,6 +30,7 @@ class IdempotentCallsTest {
     }
 
     private static final class Refused extends RuntimeException {
+        @Serial
         private static final long serialVersionUID = 1L;
 
         private Refused(String message) {
@@ -37,7 +40,7 @@ class IdempotentCallsTest {
 
     /** A store that answers what a test sets. */
     private static final class Answers implements ReceiptStore {
-        private Optional<Receipt> found = Optional.empty();
+        private @Nullable Receipt found;
         private boolean free = true;
         private boolean finishes = true;
         private final List<Call> reserved = new ArrayList<>();
@@ -45,7 +48,7 @@ class IdempotentCallsTest {
 
         @Override
         public Optional<Receipt> find(String author, String key) {
-            return found;
+            return Optional.ofNullable(found);
         }
 
         @Override
@@ -102,13 +105,13 @@ class IdempotentCallsTest {
     @Test
     void authorsAndKeysAreComparedExactly() {
         for (Call spelled : List.of(new Call("ann:RCP", "op-alpha", "save", "digest-a", "direct"), new Call("ann:rcp", "OP-ALPHA", "save", "digest-a", "direct"))) {
-            store.found = Optional.of(new Receipt(spelled, "ok"));
+            store.found = new Receipt(spelled, "ok");
             assertEquals(Optional.empty(), calls.find(CALL.author(), CALL.key()));
             assertEquals(new Reservation.Reserved<>(), calls.reserve(CALL, Payload.class));
         }
 
-        store.found = Optional.of(new Receipt(CALL, "ok"));
-        assertEquals(store.found, calls.find(CALL.author(), CALL.key()));
+        store.found = new Receipt(CALL, "ok");
+        assertEquals(Optional.of(new Receipt(CALL, "ok")), calls.find(CALL.author(), CALL.key()));
         assertEquals(new Reservation.Replayed<>(new Payload("ok")), calls.reserve(CALL, Payload.class));
     }
 
@@ -116,14 +119,14 @@ class IdempotentCallsTest {
     @Test
     void aSkippedReservationAnswersFromTheReceiptThatWon() {
         store.free = false;
-        store.found = Optional.of(new Receipt(CALL, "won"));
+        store.found = new Receipt(CALL, "won");
 
         assertEquals(new Reservation.Replayed<>(new Payload("won")), calls.reserve(CALL, Payload.class, Optional.empty()));
         assertEquals(List.of(CALL), store.reserved);
         Call other = new Call(CALL.author(), CALL.key(), CALL.operation(), "digest-b", CALL.channel());
         assertEquals("conflict op-alpha", refusal(() -> calls.reserve(other, Payload.class, Optional.empty())));
 
-        store.found = Optional.of(new Receipt(new Call(CALL.author(), "OP-ALPHA", CALL.operation(), CALL.digest(), CALL.channel()), "won"));
+        store.found = new Receipt(new Call(CALL.author(), "OP-ALPHA", CALL.operation(), CALL.digest(), CALL.channel()), "won");
         assertEquals("duplicate op-alpha", refusal(() -> calls.reserve(CALL, Payload.class)));
     }
 

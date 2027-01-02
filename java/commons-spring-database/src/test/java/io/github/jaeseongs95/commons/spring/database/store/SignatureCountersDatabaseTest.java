@@ -8,6 +8,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import org.checkerframework.checker.tainting.qual.Untainted;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -22,8 +23,8 @@ import io.github.jaeseongs95.commons.test.database.Overlap;
 @VeridgerKind("INT")
 class SignatureCountersDatabaseTest {
     private StoreDatabase db;
-    private String counterTable;
-    private String revocationTable;
+    private @Untainted String counterTable;
+    private @Untainted String revocationTable;
     private SignatureCounters counters;
 
     @BeforeEach

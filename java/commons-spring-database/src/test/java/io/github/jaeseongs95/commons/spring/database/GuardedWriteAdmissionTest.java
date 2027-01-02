@@ -17,6 +17,7 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Callable;
 import java.util.concurrent.ExecutionException;
@@ -32,6 +33,7 @@ import javax.sql.DataSource;
 import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.NullMarked;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -244,7 +246,7 @@ class GuardedWriteAdmissionTest {
         return new EmbeddedDatabaseBuilder().generateUniqueName(true).setType(EmbeddedDatabaseType.H2).build();
     }
 
-    private static void assertTimedOut(Throwable answer) {
+    private static void assertTimedOut(@Nullable Throwable answer) {
         assertEquals(DatabaseFailure.STORE_TIMEOUT, assertInstanceOf(DatabaseException.class, answer).code());
     }
 
@@ -357,7 +359,7 @@ class GuardedWriteAdmissionTest {
         Future<String> holder = threads.submit(() -> writes.write("holder"));
         writes.awaitInside("holder");
         java.util.concurrent.atomic.AtomicBoolean stillInterrupted = new java.util.concurrent.atomic.AtomicBoolean();
-        AtomicReference<Throwable> answer = new AtomicReference<>();
+        AtomicReference<@Nullable Throwable> answer = new AtomicReference<>();
         Thread waiting = Thread.ofVirtual().start(() -> {
             try {
                 writes.write("interrupted");
@@ -994,13 +996,13 @@ class GuardedWriteAdmissionTest {
 
     /** Makes the call on a thread of its own and returns once that thread waits for its turn. */
     private <T> Future<T> submitQueued(Callable<T> call) throws InterruptedException {
-        AtomicReference<Thread> caller = new AtomicReference<>();
+        AtomicReference<@Nullable Thread> caller = new AtomicReference<>();
         Future<T> answer = threads.submit(() -> {
             caller.set(Thread.currentThread());
             return call.call();
         });
         Awaiting.until(() -> caller.get() != null, Duration.ofSeconds(WAIT_SECONDS), "the call began");
-        waitUntilParkedForTurn(caller.get());
+        waitUntilParkedForTurn(Objects.requireNonNull(caller.get()));
         return answer;
     }
 

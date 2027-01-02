@@ -146,10 +146,7 @@ public final class BackgroundCalls<K> {
      */
     public void carryOut(K key) {
         try {
-            Optional<Work> begun = calls.begin(key);
-            if (begun.isPresent()) {
-                run(key, begun.get());
-            }
+            calls.begin(key).ifPresent(work -> run(key, work));
         } finally {
             handed.remove(key);
         }
