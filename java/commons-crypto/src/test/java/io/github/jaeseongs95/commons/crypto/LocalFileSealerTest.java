@@ -21,12 +21,12 @@ import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.security.SecureRandom;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.Base64;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Vector;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 
@@ -467,9 +467,10 @@ class LocalFileSealerTest {
         assertArrayEquals("value".getBytes(StandardCharsets.UTF_8), sealerAt(link).open(sealed, NAME, AAD));
     }
 
-    /** A null where the signature forbids it: the one slot of a copy that is longer than its empty source. */
-    @SafeVarargs
-    private static <T> T nullValue(T... none) {
-        return Arrays.copyOf(none, 1)[0];
+    /** A null where the signature forbids it: growing a vector fills the new slot with null. */
+    private static <T> T nullValue() {
+        Vector<T> slot = new Vector<>();
+        slot.setSize(1);
+        return slot.getFirst();
     }
 }

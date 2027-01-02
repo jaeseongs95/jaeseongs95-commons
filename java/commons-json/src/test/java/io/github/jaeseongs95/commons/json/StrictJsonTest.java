@@ -15,6 +15,7 @@ import java.time.OffsetDateTime;
 import java.util.Arrays;
 import java.util.Date;
 import java.util.List;
+import java.util.Vector;
 
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
@@ -59,10 +60,11 @@ class StrictJsonTest {
         assertThrows(JacksonException.class, () -> STRICT.readValue(json, Input.class));
     }
 
-    /** A null where the signature forbids it: the one slot of a copy that is longer than its empty source. */
-    @SafeVarargs
-    private static <T> T nullValue(T... none) {
-        return Arrays.copyOf(none, 1)[0];
+    /** A null where the signature forbids it: growing a vector fills the new slot with null. */
+    private static <T> T nullValue() {
+        Vector<T> slot = new Vector<>();
+        slot.setSize(1);
+        return slot.getFirst();
     }
 
     @Test

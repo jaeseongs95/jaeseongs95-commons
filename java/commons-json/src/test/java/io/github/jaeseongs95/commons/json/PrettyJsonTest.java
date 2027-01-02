@@ -7,8 +7,8 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.List;
+import java.util.Vector;
 import java.util.concurrent.Callable;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -25,10 +25,11 @@ import tools.jackson.databind.json.JsonMapper;
 class PrettyJsonTest {
     private static final String EXPECTED = "{\n  \"a\": 1,\n  \"b\": [\n    true,\n    null\n  ],\n  \"c\": {},\n  \"d\": []\n}\n";
 
-    /** A null where the signature forbids it: the one slot of a copy that is longer than its empty source. */
-    @SafeVarargs
-    private static <T> T nullValue(T... none) {
-        return Arrays.copyOf(none, 1)[0];
+    /** A null where the signature forbids it: growing a vector fills the new slot with null. */
+    private static <T> T nullValue() {
+        Vector<T> slot = new Vector<>();
+        slot.setSize(1);
+        return slot.getFirst();
     }
 
     @Test

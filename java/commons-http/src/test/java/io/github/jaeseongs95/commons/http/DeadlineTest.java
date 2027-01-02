@@ -21,8 +21,8 @@ import java.net.SocketTimeoutException;
 import java.net.http.HttpTimeoutException;
 import java.time.Duration;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.List;
+import java.util.Vector;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ForkJoinPool;
 import java.util.concurrent.ForkJoinTask;
@@ -44,10 +44,11 @@ import org.veridger.adapter.junit5.VeridgerKind;
 // one test takes the whole common pool, which every test of the JVM shares
 @Isolated
 class DeadlineTest {
-    /** A null where the signature forbids it: the one slot of a copy that is longer than its empty source. */
-    @SafeVarargs
-    private static <T> T nullValue(T... none) {
-        return Arrays.copyOf(none, 1)[0];
+    /** A null where the signature forbids it: growing a vector fills the new slot with null. */
+    private static <T> T nullValue() {
+        Vector<T> slot = new Vector<>();
+        slot.setSize(1);
+        return slot.getFirst();
     }
 
     private static Deadline over() {

@@ -26,6 +26,7 @@ import java.util.Arrays;
 import java.util.Base64;
 import java.util.HexFormat;
 import java.util.Locale;
+import java.util.Vector;
 import java.util.stream.Stream;
 
 import org.jspecify.annotations.Nullable;
@@ -189,10 +190,11 @@ class Ed25519Test {
         }
     }
 
-    /** A null where the signature forbids it: the one slot of a copy that is longer than its empty source. */
-    @SafeVarargs
-    private static <T> T nullValue(T... none) {
-        return Arrays.copyOf(none, 1)[0];
+    /** A null where the signature forbids it: growing a vector fills the new slot with null. */
+    private static <T> T nullValue() {
+        Vector<T> slot = new Vector<>();
+        slot.setSize(1);
+        return slot.getFirst();
     }
 
     private static EdECPublicKey publicKey(@Nullable NamedParameterSpec params, byte @Nullable [] encoded, EdECPoint point) {
