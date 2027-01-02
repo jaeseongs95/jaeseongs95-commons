@@ -15,11 +15,12 @@ import java.nio.file.attribute.PosixFileAttributes;
 import java.nio.file.attribute.PosixFilePermission;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.util.EnumSet;
+import java.util.Optional;
 import java.util.Set;
 
 /**
  * The permission bits of files, and the read-only mark of a finished file, by what the volume of the path offers ({@link FileKind}). Where there are no permission bits a file is left to
- * the protection of the folder it is in. Every inspection and change of an existing file is of the file itself, never of what a link leads to.
+ * the protection of the folder it is in. Every change of an existing file refuses a symbolic link, a junction or another reparse point: neither the link nor what it leads to is changed.
  */
 public final class FileModes {
     /** A file only its owner can read and write. */
@@ -47,7 +48,7 @@ public final class FileModes {
      * @throws IOException when the volume cannot be found
      */
     public static FileAttribute<?>[] creation(Path path, String mode) throws IOException {
-        return FileKind.of(path).equals(java.util.Optional.of(FileKind.POSIX))
+        return FileKind.of(path).equals(Optional.of(FileKind.POSIX))
                 ? new FileAttribute<?>[] {PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString(mode))}
                 : new FileAttribute<?>[0];
     }
@@ -71,7 +72,7 @@ public final class FileModes {
      * @throws IOException when the file is a link or cannot be changed
      */
     public static void apply(Path file, Set<PosixFilePermission> mode) throws IOException {
-        if (FileKind.of(file).equals(java.util.Optional.of(FileKind.POSIX))) {
+        if (FileKind.of(file).equals(Optional.of(FileKind.POSIX))) {
             PosixFileAttributeView view = Files.getFileAttributeView(file, PosixFileAttributeView.class, LinkOption.NOFOLLOW_LINKS);
             if (view != null) {
                 requirePlain(file, view.readAttributes());
@@ -90,7 +91,7 @@ public final class FileModes {
      */
     public static void makeReadOnly(Path file) throws IOException {
         requireRegularFile(file);
-        if (FileKind.of(file).equals(java.util.Optional.of(FileKind.POSIX))) {
+        if (FileKind.of(file).equals(Optional.of(FileKind.POSIX))) {
             posixView(file).setPermissions(PosixFilePermissions.fromString(PRIVATE_READ_ONLY));
         } else {
             dosView(file).setReadOnly(true);
@@ -105,12 +106,28 @@ public final class FileModes {
      */
     public static void makeWritable(Path file) throws IOException {
         requireRegularFile(file);
-        if (FileKind.of(file).equals(java.util.Optional.of(FileKind.POSIX))) {
+        if (FileKind.of(file).equals(Optional.of(FileKind.POSIX))) {
             PosixFileAttributeView view = posixView(file);
             Set<PosixFilePermission> mode = EnumSet.noneOf(PosixFilePermission.class);
             mode.addAll(view.readAttributes().permissions());
             mode.add(PosixFilePermission.OWNER_WRITE);
             view.setPermissions(mode);
+        } else {
+            dosView(file).setReadOnly(false);
+        }
+    }
+
+    /**
+     * Makes a regular file one that only its owner can read and write: {@link #PRIVATE} where there are permission bits, so that no bit of the group or of others stays, else the
+     * read-only flag is cleared and who may use the file is left to its access list.
+     *
+     * @param file the regular file
+     * @throws IOException when the path is a link or no regular file, the volume has neither permission bits nor the DOS flag, or the change fails
+     */
+    public static void makePrivate(Path file) throws IOException {
+        requireRegularFile(file);
+        if (FileKind.of(file).equals(Optional.of(FileKind.POSIX))) {
+            posixView(file).setPermissions(PosixFilePermissions.fromString(PRIVATE));
         } else {
             dosView(file).setReadOnly(false);
         }

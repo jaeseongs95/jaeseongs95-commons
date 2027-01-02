@@ -8,6 +8,7 @@ import java.net.URI;
 import java.nio.ByteBuffer;
 import java.nio.MappedByteBuffer;
 import java.nio.channels.AsynchronousFileChannel;
+import java.nio.channels.ClosedChannelException;
 import java.nio.channels.CompletionHandler;
 import java.nio.channels.FileChannel;
 import java.nio.channels.FileLock;
@@ -116,6 +117,7 @@ public final class FaultFileSystem extends FileSystem {
     private boolean closeFails;
     private boolean writeFails;
     private Predicate<Path> vanished = _ -> false;
+    private @Nullable Meanwhile folderForce;
 
     /**
      * Wraps the file system of the host.
@@ -351,6 +353,18 @@ public final class FaultFileSystem extends FileSystem {
         return this;
     }
 
+    /**
+     * A folder opened as a file channel from now on opens on every host, also where the system does not open folders, and forcing that channel does {@code onForce} on the real
+     * folder instead. Opening it is a {@link Operation#READ}. The channel does nothing else.
+     *
+     * @param onForce what a force of a folder does
+     * @return this
+     */
+    public FaultFileSystem folderChannels(Meanwhile onForce) {
+        this.folderForce = onForce;
+        return this;
+    }
+
     private void check(Operation operation, Path path) throws IOException {
         Path real = real(path);
         if (failures.getOrDefault(operation, _ -> false).test(real)) {
@@ -486,6 +500,12 @@ public final class FaultFileSystem extends FileSystem {
                 throws IOException {
             boolean writes = options.contains(StandardOpenOption.WRITE) || options.contains(StandardOpenOption.APPEND);
             check(writes ? Operation.WRITE : Operation.READ, path);
+            Meanwhile onForce = folderForce;
+            if (onForce != null && Files.isDirectory(real(path))) {
+                FileChannel folder = new FolderChannel(real(path), onForce);
+                fileChannels.add(folder);
+                return folder;
+            }
             FileChannel channel = real.newFileChannel(real(path), options, attrs);
             fileChannels.add(channel);
             if (writeFails) {
@@ -789,6 +809,105 @@ public final class FaultFileSystem extends FileSystem {
         @Override
         public @Nullable FileLock tryLock(long position, long size, boolean shared) throws IOException {
             return real.tryLock(position, size, shared);
+        }
+    }
+
+    /** The channel of a folder that can only be forced and closed. */
+    private static final class FolderChannel extends FileChannel {
+
+        private final Path folder;
+        private final Meanwhile onForce;
+
+        FolderChannel(Path folder, Meanwhile onForce) {
+            this.folder = folder;
+            this.onForce = onForce;
+        }
+
+        @Override
+        public void force(boolean metaData) throws IOException {
+            if (!isOpen()) {
+                throw new ClosedChannelException();
+            }
+            onForce.on(folder);
+        }
+
+        @Override
+        protected void implCloseChannel() {
+        }
+
+        @Override
+        public int read(ByteBuffer into) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public long read(ByteBuffer[] into, int offset, int length) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public int read(ByteBuffer into, long position) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public int write(ByteBuffer from) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public long write(ByteBuffer[] from, int offset, int length) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public int write(ByteBuffer from, long position) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public long position() {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public FileChannel position(long position) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public long size() {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public FileChannel truncate(long size) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public long transferTo(long position, long count, WritableByteChannel target) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public long transferFrom(ReadableByteChannel source, long position, long count) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public MappedByteBuffer map(MapMode mode, long position, long size) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public FileLock lock(long position, long size, boolean shared) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public FileLock tryLock(long position, long size, boolean shared) {
+            throw new UnsupportedOperationException();
         }
     }
 

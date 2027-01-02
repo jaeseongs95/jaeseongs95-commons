@@ -9,6 +9,7 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.io.IOException;
 import java.nio.channels.AsynchronousFileChannel;
 import java.nio.channels.FileChannel;
 import java.nio.channels.FileLock;
@@ -20,10 +21,10 @@ import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.time.Duration;
 import java.util.List;
-import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
 
 import org.junit.jupiter.api.Test;
@@ -32,6 +33,7 @@ import org.junit.jupiter.api.io.TempDir;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 
+import io.github.jaeseongs95.commons.test.Awaiting;
 import io.github.jaeseongs95.commons.test.FaultFileSystem;
 
 /** {@link FileLocks#lock}: the wait with a limit, the turn of the threads of one process, and what is given back when it fails. */
@@ -51,16 +53,14 @@ class FileLocksWaitTest {
     @VeridgerCase("CF-TC-UNIT-0233")
     void aSecondThreadWaitsForTheFirst() throws Exception {
         Path file = Files.createFile(dir.resolve("a.lck"));
-        CountDownLatch waiting = new CountDownLatch(1);
         try (ExecutorService pool = Executors.newVirtualThreadPerTaskExecutor()) {
             FileLocks.Held held = FileLocks.lock(file, Duration.ofSeconds(5));
             Future<Boolean> second = pool.submit(() -> {
-                waiting.countDown();
                 try (FileLocks.Held mine = FileLocks.lock(file, Duration.ofSeconds(STUCK_SECONDS))) {
                     return mine.lock().isValid();
                 }
             });
-            assertTrue(waiting.await(STUCK_SECONDS, TimeUnit.SECONDS));
+            Awaiting.until(() -> FileLocks.hasWaiter(file), Duration.ofSeconds(STUCK_SECONDS), "the second thread waits for its turn");
             assertFalse(second.isDone(), "the second thread is still waiting while the first holds the lock");
             held.close();
             assertTrue(second.get(STUCK_SECONDS, TimeUnit.SECONDS));
@@ -133,10 +133,48 @@ class FileLocksWaitTest {
         Path file = files.wrap(real);
         try (FileChannel other = FileChannel.open(real, StandardOpenOption.WRITE); FileLock outside = other.lock()) {
             assertTrue(outside.isValid());
-            assertThrows(OverlappingFileLockException.class, lockAndClose(file, Duration.ofSeconds(5)));
+            FileLocks.Busy busy = assertThrows(FileLocks.Busy.class, lockAndClose(file, Duration.ofMillis(200)));
+            assertTrue(busy.getCause() instanceof OverlappingFileLockException);
         }
         assertEquals(1, files.asynchronousChannels().size());
         assertTrue(files.asynchronousChannels().stream().noneMatch(AsynchronousFileChannel::isOpen));
+        assertFalse(FileLocks.hasTurn(file));
+    }
+
+    // TODO-CASE A lock that another channel of this process holds is waited for until it is let go.
+    @Test
+    void aChannelOfThisProcessIsWaitedFor() throws Exception {
+        Path file = Files.createFile(dir.resolve("channel.lck"));
+        FutureTask<Boolean> mine = new FutureTask<>(() -> {
+            try (FileLocks.Held held = FileLocks.lock(file, Duration.ofSeconds(STUCK_SECONDS))) {
+                return held.lock().isValid();
+            }
+        });
+        try (FileChannel other = FileChannel.open(file, StandardOpenOption.WRITE); FileLock outside = other.lock()) {
+            Thread waiter = Thread.ofPlatform().daemon().start(mine);
+            Awaiting.until(() -> waiter.getState() == Thread.State.TIMED_WAITING, Duration.ofSeconds(STUCK_SECONDS), "the waiter asks again");
+            assertFalse(mine.isDone());
+            outside.release();
+        }
+        assertTrue(mine.get(STUCK_SECONDS, TimeUnit.SECONDS));
+    }
+
+    // TODO-CASE An interrupted wait for a channel of this process ends the lock, keeps the interrupt and gives the turn back.
+    @Test
+    void anInterruptedWaitForAChannelGivesTheTurnBack() throws Exception {
+        Path file = Files.createFile(dir.resolve("interrupted.lck"));
+        FutureTask<Boolean> interrupted = new FutureTask<>(() -> {
+            IOException failure = assertThrows(IOException.class, lockAndClose(file, Duration.ofSeconds(STUCK_SECONDS)));
+            assertTrue(failure.getCause() instanceof InterruptedException);
+            return Thread.currentThread().isInterrupted();
+        });
+        try (FileChannel other = FileChannel.open(file, StandardOpenOption.WRITE); FileLock outside = other.lock()) {
+            assertTrue(outside.isValid());
+            Thread waiter = Thread.ofPlatform().daemon().start(interrupted);
+            Awaiting.until(() -> waiter.getState() == Thread.State.TIMED_WAITING, Duration.ofSeconds(STUCK_SECONDS), "the waiter asks again");
+            waiter.interrupt();
+            assertTrue(interrupted.get(STUCK_SECONDS, TimeUnit.SECONDS), "the interrupt is kept");
+        }
         assertFalse(FileLocks.hasTurn(file));
     }
 

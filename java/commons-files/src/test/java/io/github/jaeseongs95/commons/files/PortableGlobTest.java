@@ -13,6 +13,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.nio.file.FileSystems;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Objects;
 import java.util.regex.PatternSyntaxException;
 
 import org.junit.jupiter.api.Test;
@@ -156,6 +157,85 @@ class PortableGlobTest {
         List<String> paths = List.of("A.java", "src/a/B.java", "abc", "ax", "b/c", "x.md", "a/q/z", "zzz", "bq", "a/z");
         assertAll(globs.stream().flatMap(glob -> paths.stream().map(path -> () -> assertEquals(
                 FileSystems.getDefault().getPathMatcher("glob:" + glob).matches(Path.of(path)), matches(glob, path), glob + " vs " + path))));
+    }
+
+    /** Whether the paths of the host take two names that differ in case only for one. */
+    private static final boolean ONE_CASE = Objects.equals(Path.of("a"), Path.of("A"));
+
+    private static final List<Path> HOST_PATHS = List.of(Path.of("a.xml"), Path.of("A.XML"), Path.of("b1.xml"), Path.of("b-.xml"), Path.of("^1.xml"),
+            Path.of("build", "a.xml"), Path.of("build", "deep", "b1.xml"), Path.of("build", "a.txt"), Path.of("a,b}.xml"), Path.of("\uD83D\uDE00.xml"));
+
+    /** The names of a path without its root, as a glob over portable paths is held against them. */
+    private static String portable(Path path) {
+        return PathText.slashed(path.toString());
+    }
+
+    // TODO-CASE The globs that a person gives a command match the paths that the matcher of the host matches.
+    @ParameterizedTest
+    @ValueSource(strings = {"*.xml", "**.xml", "**/*.xml", "**", "*", "?.xml", "a?xml", "[ab].xml", "[a-b]1.xml", "[!a-b]?.xml",
+            "[^1]1.xml", "[b][-1].xml", "[b][1-].xml", "{a,b1}.xml", "build/{a.*,deep/**}", "{,build/}a.xml", "build/*",
+            "build/**/b?.xml", "***.xml", "a,b}.xml", "a.xml", "build", "B1.XML", "[A-B]1.xml"})
+    void aCommandGlobAnswersAsTheHostDoes(String glob) {
+        var host = FileSystems.getDefault().getPathMatcher("glob:" + glob);
+        PortableGlob own = PortableGlob.compile(glob, ONE_CASE);
+
+        assertAll(HOST_PATHS.stream().map(path -> () -> assertEquals(host.matches(path), own.matches(portable(path)), glob + " on " + path)));
+    }
+
+    // TODO-CASE A set or a group that is not whole is refused with the glob as it was given.
+    @ParameterizedTest
+    @ValueSource(strings = {"[unclosed", "[", "[]", "[b-a]", "[a/b]", "{a,b", "{a,{b,c}}", "[a-b-c]", "[a-b-]", "[--a]", "[!--]"})
+    void aBrokenSetOrGroupIsRefused(String glob) {
+        assertEquals(glob, assertThrows(PatternSyntaxException.class, () -> PortableGlob.compile(glob)).getPattern());
+    }
+
+    // TODO-CASE Many wildcards and a very long set are answered on long paths.
+    @Test
+    void longGlobsAreAnswered() {
+        // A matcher that backtracks over these would try more ways than it can finish: that the calls return is the judgment.
+        assertFalse(PortableGlob.compile("**/".repeat(40) + "b").matches("a/".repeat(40) + "a".repeat(40) + "c"));
+        assertFalse(PortableGlob.compile("*a".repeat(40) + "b").matches("a/".repeat(40) + "a".repeat(40) + "c"));
+        assertFalse(PortableGlob.compile("{a,aa}".repeat(40) + "b").matches("a/".repeat(40) + "a".repeat(40) + "c"));
+        assertFalse(PortableGlob.compile("**/".repeat(2000) + "b").matches("a/".repeat(2000) + "a".repeat(2000) + "c"));
+        PortableGlob longSet = PortableGlob.compile("[" + "b".repeat(100_000) + "c-d].xml");
+        assertTrue(longSet.matches("d.xml"));
+        assertFalse(longSet.matches("a.xml"));
+    }
+
+    // TODO-CASE An empty alternative lets a glob say whole folders, none included, with the groups it has.
+    @ParameterizedTest
+    @CsvSource({
+        "'{,**/}src/test{,/**}', src/test/java/ATest.java, true",
+        "'{,**/}src/test{,/**}', app/core/src/test/java/ATest.java, true",
+        "'{,**/}src/test{,/**}', app/src/testing/ATest.java, false",
+        "'{,**/}x', x, true",
+        "'{,**/}x', a/b/x, true",
+        "'{,**/}x', ax, false",
+        "'a/{,**/}b', a/b, true",
+        "'a/{,**/}b', a/x/y/b, true",
+        "'a/{,**/}b', a/xb, false",
+        "'front/{,**/}cart.?s', front/a/b/cart.ts, true",
+        "'front/{,**/}cart.?s', front/a/b/cart.mts, false",
+        "'front/ui{,/**}', front/ui/cart.test.js, true",
+        "'front/ui{,/**}', front/ui, true",
+        "'front/ui{,/**}', front/uix, false",
+        "'FRONT{,/**}', front/cart.test.js, false",
+        "'front/*.test.js', front/shop/cart.test.js, false",
+        "'**', a.test.js, true",
+        "'a{b,}c', ac, true"
+    })
+    void anEmptyAlternativeStandsForNothing(String glob, String path, boolean matches) {
+        assertEquals(matches, matches(glob, path));
+    }
+
+    // TODO-CASE Many optional whole folders in a row are answered on a long path.
+    @ParameterizedTest
+    @ValueSource(ints = {40, 2000})
+    void manyOptionalFoldersAreAnswered(int times) {
+        PortableGlob glob = PortableGlob.compile("{,**/}".repeat(times) + "b");
+
+        assertFalse(glob.matches("a/".repeat(times) + "c"));
+        assertTrue(glob.matches("a/".repeat(times) + "b"));
     }
 
     @Test

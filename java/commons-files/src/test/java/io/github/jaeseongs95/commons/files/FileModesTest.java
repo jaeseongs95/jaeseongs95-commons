@@ -64,6 +64,7 @@ class FileModesTest {
             assertEquals(1, attributes.length);
             assertEquals("posix:permissions", attributes[0].name());
             assertEquals(PosixFilePermissions.fromString("rw-------"), attributes[0].value());
+            assertEquals(PosixFilePermissions.fromString("rwx------"), FileModes.creation(folderIn(linux).resolve("new"), FileModes.PRIVATE_DIRECTORY)[0].value());
             assertEquals(0, FileModes.creation(folderIn(neither), FileModes.PRIVATE).length);
             assertEquals(0, FileModes.creation(folderIn(acl).resolve("x"), FileModes.PRIVATE).length);
         }
@@ -110,6 +111,48 @@ class FileModesTest {
 
             assertEquals("rw-r-----", PosixFilePermissions.toString(node.permissions));
         }
+    }
+
+    // TODO-CASE A file made private has the mode of its owner alone where there are permission bits, and loses only the read-only flag where there is DOS.
+    @Test
+    void makePrivateLeavesNothingToTheGroupOrOthers() throws IOException {
+        try (InMemoryFileSystem posix = new InMemoryFileSystem(InMemoryFileSystem.POSIX);
+                InMemoryFileSystem dos = new InMemoryFileSystem(InMemoryFileSystem.DOS_ONLY)) {
+            Path shared = posix.path("/shared");
+            InMemoryFileSystem.Node node = posix.add(shared, false);
+            for (String mode : new String[] {"rw-r--r--", "r--------", "rwxrwxrwx"}) {
+                node.permissions = PosixFilePermissions.fromString(mode);
+                FileModes.makePrivate(shared);
+                assertEquals(FileModes.PRIVATE, PosixFilePermissions.toString(node.permissions), mode);
+            }
+            Path closed = dos.path("C:/closed");
+            InMemoryFileSystem.Node closedNode = dos.add(closed, false);
+            closedNode.readOnly = true;
+            FileModes.makePrivate(closed);
+            assertFalse(closedNode.readOnly);
+            assertEquals(0, closedNode.permissionChanges);
+        }
+    }
+
+    // TODO-CASE Setting and clearing the read-only flag leaves the other DOS attributes of a file as they were.
+    @Test
+    void theOtherDosAttributesStayAsTheyWere() throws IOException {
+        try (FileSystem fs = Jimfs.newFileSystem(Configuration.windows().toBuilder().setAttributeViews("basic", "owner", "dos").build())) {
+            Path file = Files.createFile(fs.getPath("C:\\attributed"));
+            DosFileAttributeView dos = Files.getFileAttributeView(file, DosFileAttributeView.class);
+            dos.setHidden(true);
+            dos.setSystem(true);
+            dos.setArchive(true);
+            for (Change change : new Change[] {FileModes::makeReadOnly, FileModes::makeWritable, FileModes::makeReadOnly, FileModes::makePrivate}) {
+                change.apply(file);
+                assertTrue(dos.readAttributes().isHidden() && dos.readAttributes().isSystem() && dos.readAttributes().isArchive());
+            }
+            assertFalse(dos.readAttributes().isReadOnly());
+        }
+    }
+
+    private interface Change {
+        void apply(Path file) throws IOException;
     }
 
     @Test
@@ -182,6 +225,7 @@ class FileModesTest {
             for (Path refused : new Path[] {link, other, junction}) {
                 assertThrows(FileSystemException.class, () -> FileModes.makeReadOnly(refused));
                 assertThrows(FileSystemException.class, () -> FileModes.makeWritable(refused));
+                assertThrows(FileSystemException.class, () -> FileModes.makePrivate(refused));
             }
             assertEquals(0, linkNode.permissionChanges + otherNode.permissionChanges);
             assertFalse(junctionNode.readOnly);
@@ -206,6 +250,9 @@ class FileModesTest {
             assertThrows(IOException.class, () -> FileModes.makeReadOnly(plain));
             assertThrows(IOException.class, () -> FileModes.makeReadOnly(dosFile));
             assertThrows(IOException.class, () -> FileModes.makeReadOnly(posixFile));
+            for (Path refused : new Path[] {plain, dosFile, posixFile}) {
+                assertThrows(IOException.class, () -> FileModes.makePrivate(refused));
+            }
 
             assertFalse(plainNode.readOnly);
             assertEquals(0, plainNode.permissionChanges);
