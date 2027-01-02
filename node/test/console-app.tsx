@@ -326,9 +326,32 @@ export interface Opened {
   answered: () => Promise<void>;
 }
 
+/** Pages of their own with a frame of their own, in place of the sample pages: those of the tests of the console parts. */
+export interface Site {
+  screens: Record<string, ComponentType>;
+  layout: ComponentType<{ children: ReactNode }>;
+  onLoad?: Parameters<typeof pageCode>[1]["onLoad"];
+  /** Stands around the application, once the console has started. */
+  wrap: ComponentType<{ children: ReactNode }>;
+}
+
+const siteCode = ({ screens, layout, onLoad }: Site) =>
+  pageCode(Object.fromEntries(Object.entries(screens).map(([name, page]) => [`./shared/${name}.tsx`, async () => ({ default: page })])), { layout, onLoad });
+
+function SampleWrap({ children }: { children: ReactNode }) {
+  return (
+    <UiProvider link={Link} touch={false} sheet={false} rows={consoleStores().rows}>
+      {children}
+      <RequestTrouble />
+    </UiProvider>
+  );
+}
+
 /** Opens a page, given as the name of a sample or as its data; `app` is what every page is told. */
-export async function openPage(what: string | PageData, options: { props?: Props; app?: Partial<App> } = {}): Promise<Opened> {
+export async function openPage(what: string | PageData, options: { props?: Props; app?: Partial<App>; site?: Site; storage?: Record<string, string> } = {}): Promise<Opened> {
   closePage();
+  // what the browser had kept before the page is opened
+  for (const [key, value] of Object.entries(options.storage ?? {})) localStorage.setItem(key, value);
   await texts("en");
   const page = typeof what === "string" ? sample(what) : what;
   const info = options.app ?? {};
@@ -376,7 +399,8 @@ export async function openPage(what: string | PageData, options: { props?: Props
   unwatch = [router.on("start", () => void visits++), router.on("finish", () => void visits--)];
   told.ended = 0;
   told.removed = 0;
-  const consoleOptions = sampleOptions();
+  const consoleOptions = options.site ? { ...sampleOptions(), code: siteCode(options.site) } : sampleOptions();
+  const Wrap = options.site?.wrap ?? SampleWrap;
   await act(async () => {
     const stopConsole = startConsole(shown as unknown as FirstPage, consoleOptions);
     let unmount = () => {};
@@ -392,10 +416,9 @@ export async function openPage(what: string | PageData, options: { props?: Props
         const app = createRoot(el);
         unmount = () => app.unmount();
         app.render(
-          <UiProvider link={Link} touch={false} sheet={false} rows={consoleStores().rows}>
+          <Wrap>
             <InertiaApp {...props} />
-            <RequestTrouble />
-          </UiProvider>,
+          </Wrap>,
         );
       },
     });
