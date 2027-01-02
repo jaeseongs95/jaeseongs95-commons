@@ -103,7 +103,7 @@ function NarrowMenu() {
   const { url } = usePage();
   useEffect(() => setOpen(false), [url]);
   return (
-    <div className="flex h-12 items-center gap-2 border-b bg-sunken px-5 lg:hidden">
+    <div data-frame="" className="flex h-12 items-center gap-2 border-b bg-sunken px-5 lg:hidden">
       <Button look="ghost" label={t("nav.menu.open")} icon={<MenuIcon />} onClick={() => setOpen(true)} />
       <Link href={brand.homeHref} className="flex min-h-8 items-center gap-2 font-semibold">
         <Mark logo={brand.logo} className="size-5" />

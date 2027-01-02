@@ -482,7 +482,8 @@ public final class PageWalk {
              */
             private boolean returnTo(List<String> keys, List<String> marks) {
                 restore();
-                int at = marks.lastIndexOf(state().mark());
+                // the page may be another one still, whose controls are none of this screen
+                int at = marks.lastIndexOf(script("openers", "state").path("mark").asString());
                 if (at < 0) {
                     load();
                     at = 0;

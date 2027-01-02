@@ -163,6 +163,7 @@ function Page({ title, subtitle, description, back, badges, primary, actions = [
               trigger={
                 <button
                   type="button"
+                  data-frame=""
                   aria-label={`${shown.label}: ${shown.name}`}
                   className="flex h-11 min-w-0 max-w-[min(7rem,40vw)] min-[360px]:max-w-[min(10rem,40vw)] items-center gap-1 rounded-md px-2 text-muted"
                 >
@@ -173,7 +174,9 @@ function Page({ title, subtitle, description, back, badges, primary, actions = [
               choices={shown.choices}
             />
           )}
-          <FinderSlot />
+          <span data-frame="" className="contents">
+            <FinderSlot />
+          </span>
           <Menu actions={actions} narrow />
         </div>
       </header>

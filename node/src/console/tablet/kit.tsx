@@ -70,7 +70,7 @@ function TopBar() {
   const { sourceUrl } = useAbout();
   return (
     // a text twice as large still fits: the name of the product keeps its room, the project gives way, and the bar may grow
-    <div className="sticky top-0 z-20 flex min-h-14 flex-wrap items-center gap-x-3 border-b bg-canvas/95 px-6 backdrop-blur-sm">
+    <div data-frame="" className="sticky top-0 z-20 flex min-h-14 flex-wrap items-center gap-x-3 border-b bg-canvas/95 px-6 backdrop-blur-sm">
       <Link href={brand.homeHref} className="flex min-h-11 shrink-0 items-center gap-2.5 font-semibold whitespace-nowrap">
         <Mark logo={brand.logo} className="size-6" />
         {brand.name}
