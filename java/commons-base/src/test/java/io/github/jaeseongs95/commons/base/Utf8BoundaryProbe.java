@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright (C) 2026 Jaeseong Song
 
-package io.github.jaeseongs95.commons.process;
+package io.github.jaeseongs95.commons.base;
 
 import java.io.FileDescriptor;
 import java.io.FileOutputStream;
