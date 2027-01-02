@@ -180,7 +180,7 @@ class PrivateRecordFolderTest {
     // TODO-CASE With access lists an exposed folder of the program, a record folder of another owner and a home that another may change are refused.
     @Test
     void accessListsAboveAndOnTheFolderAreJudged() throws IOException {
-        assumeTrue(FileKind.of(root) == FileKind.ACL, "needs a file system with access lists");
+        assumeTrue(FileKind.of(root).filter(FileKind.ACL::equals).isPresent(), "needs a file system with access lists");
         UserPrincipal owner = Files.getOwner(home);
         OwnerOnly ownerOnly = new OwnerOnly(AccessPolicy.ownedBy(owner, AccessPolicy.OwnerCheck.ONE_OF_OWNERS), OwnerOnly.AdministratorEntries.KEEP_EXISTING);
         ownerOnly.enforce(home, true);

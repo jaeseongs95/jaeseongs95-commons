@@ -698,7 +698,7 @@ public final class ScriptTranslator {
     private @Untainted String addColumns(@Untainted String script) {
         StringBuilder spelled = new StringBuilder();
         int done = 0;
-        for (Sentence sentence : sentences(script)) {
+        for (Sentence sentence : sentences(script, ddl.dollarQuotes())) {
             @Untainted String code = sentence.code();
             Matcher statement = ADD_COLUMNS.matcher(code);
             if (!statement.matches()) {
@@ -736,7 +736,7 @@ public final class ScriptTranslator {
     private @Untainted String createIndexes(@Untainted String script) {
         StringBuilder spelled = new StringBuilder();
         int done = 0;
-        for (Sentence sentence : sentences(script)) {
+        for (Sentence sentence : sentences(script, ddl.dollarQuotes())) {
             @Untainted String code = sentence.code();
             Matcher statement = CREATE_INDEX.matcher(code);
             if (!statement.matches()) {
