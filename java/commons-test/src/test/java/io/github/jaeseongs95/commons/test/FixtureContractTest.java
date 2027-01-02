@@ -121,8 +121,9 @@ class FixtureContractTest {
         Path file = folder.resolve("secret");
 
         storage.createFolder(folder);
-        storage.createFile(file);
-        assertThrows(FileAlreadyExistsException.class, () -> storage.createFile(file));
+        storage.writeSecret(file, new byte[] {1}, AtomicFiles.Existing.NOTHING);
+        assertThrows(FileAlreadyExistsException.class, () -> storage.writeSecret(file, new byte[] {2}, AtomicFiles.Existing.NOTHING));
+        Files.write(file, new byte[0]);
         SecretStorageException empty = assertThrows(SecretStorageException.class, () -> storage.readSecret(file));
         assertEquals(SecretStorageFailure.PRIVATE_STORAGE_EMPTY, empty.failure());
         assertEquals(file.toString(), empty.path());
@@ -134,15 +135,13 @@ class FixtureContractTest {
         assertEquals(SecretStorageFailure.PRIVATE_STORAGE_NOT_PLAIN, assertThrows(SecretStorageException.class, () -> storage.requireSafeFolder(file)).failure());
         assertThrows(NoSuchFileException.class, () -> storage.readSecret(folder.resolve("missing")));
 
-        Path draft = storage.createDraft(file);
-        assertEquals(folder, draft.getParent());
-        assertNotEquals(file, draft);
-        assertEquals(0, Files.size(draft));
-        assertEquals("value", Files.readString(file));
+        try (var entries = Files.list(folder)) {
+            assertEquals(List.of(file), entries.toList(), "no draft is left");
+        }
 
         List<String> calls = storage.calls();
-        assertEquals(List.of("createFolder " + folder, "createFile " + file, "createFile " + file, "readSecret " + file), calls.subList(0, 4));
-        assertEquals("createDraft " + file, calls.getLast());
+        assertEquals(List.of("createFolder " + folder, "writeSecret " + file, "writeSecret " + file, "readSecret " + file), calls.subList(0, 4));
+        assertEquals("readSecret " + folder.resolve("missing"), calls.getLast());
         assertThrows(UnsupportedOperationException.class, () -> calls.add("x"));
     }
 

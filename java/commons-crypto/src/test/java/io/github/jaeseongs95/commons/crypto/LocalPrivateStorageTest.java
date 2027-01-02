@@ -27,6 +27,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import io.github.jaeseongs95.commons.base.SecretValue;
+import io.github.jaeseongs95.commons.files.AtomicFiles;
 import io.github.jaeseongs95.commons.files.OwnerOnly;
 import io.github.jaeseongs95.commons.test.ForeignAccess;
 import io.github.jaeseongs95.commons.test.LinkFixtures;
@@ -59,8 +60,7 @@ class LocalPrivateStorageTest {
 
     private Path fileWithSecret(String name) throws IOException {
         Path file = folder.resolve(name);
-        storage.createFile(file);
-        Files.write(file, SECRET);
+        storage.writeSecret(file, SECRET, AtomicFiles.Existing.NOTHING);
         return file;
     }
 
@@ -68,12 +68,10 @@ class LocalPrivateStorageTest {
 
     @Test
     @VeridgerCase("CF-TC-SEC-0207")
-    void aFileIsCreatedEmptyAndNeverReplaced() throws Exception {
+    void aNewFileIsWrittenAndNeverReplaced() throws Exception {
         Path file = folder.resolve("key");
-        storage.createFile(file);
-        assertEquals(0, Files.size(file));
-        Files.write(file, SECRET);
-        assertThrows(FileAlreadyExistsException.class, () -> storage.createFile(file));
+        storage.writeSecret(file, SECRET, AtomicFiles.Existing.NOTHING);
+        assertThrows(FileAlreadyExistsException.class, () -> storage.writeSecret(file, new byte[] {1}, AtomicFiles.Existing.NOTHING));
         assertArrayEquals(SECRET, Files.readAllBytes(file), "an existing file is not replaced");
     }
 
@@ -158,7 +156,7 @@ class LocalPrivateStorageTest {
     @VeridgerCase("CF-TC-SEC-0213")
     void anEmptySecretFileAndAMissingOneAreAnErrorAndNeverAnEmptySecret() throws Exception {
         Path file = folder.resolve("empty");
-        storage.createFile(file);
+        Files.createFile(file);
         SecretStorageException empty = assertThrows(SecretStorageException.class, () -> storage.readSecret(file));
         assertEquals(SecretStorageFailure.PRIVATE_STORAGE_EMPTY, empty.failure(), "an empty secret file is refused with the contract's reason, not an IOException of no shape");
         assertEquals(file.toString(), empty.path(), "the refusal names the path and never the content");

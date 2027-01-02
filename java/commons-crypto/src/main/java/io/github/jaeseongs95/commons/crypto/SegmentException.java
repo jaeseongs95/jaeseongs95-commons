@@ -33,8 +33,8 @@ public final class SegmentException extends RuntimeException {
     }
 
     /**
-     * Returns a fixed word describing what is wrong for {@link SegmentFailure#CORRUPTED} ({@code file-missing}, {@code file-short}, {@code segment-boundary},
-     * {@code segment-length}, {@code segment-short}, {@code segment-tag}), or {@code null} otherwise.
+     * Returns a fixed word describing what is wrong for {@link SegmentFailure#CORRUPTED} ({@code segment-short}, {@code segment-tag}),
+     * or {@code null} otherwise.
      *
      * @return the corruption reason word, or {@code null}
      */

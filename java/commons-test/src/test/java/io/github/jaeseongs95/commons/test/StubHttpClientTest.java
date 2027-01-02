@@ -6,12 +6,15 @@ package io.github.jaeseongs95.commons.test;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
 import java.net.URI;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
 
 import org.junit.jupiter.api.Test;
 import org.veridger.adapter.junit5.VeridgerCase;
@@ -29,13 +32,17 @@ class StubHttpClientTest {
             HttpResponse<String> answer = client.send(REQUEST, HttpResponse.BodyHandlers.ofString());
             assertEquals(404, answer.statusCode());
             assertEquals("/a", answer.body());
-            assertThrows(UnsupportedOperationException.class, () -> client.sendAsync(REQUEST, HttpResponse.BodyHandlers.ofString()));
+            CompletableFuture<HttpResponse<String>> later = client.sendAsync(REQUEST, HttpResponse.BodyHandlers.ofString());
+            assertTrue(later.isDone());
+            assertEquals("/a", later.join().body());
         }
         IOException broken = new IOException("broken");
         try (StubHttpClient client = new StubHttpClient(_ -> {
             throw broken;
         })) {
             assertSame(broken, assertThrows(IOException.class, () -> client.send(REQUEST, HttpResponse.BodyHandlers.ofString())));
+            CompletableFuture<HttpResponse<String>> later = client.sendAsync(REQUEST, HttpResponse.BodyHandlers.ofString());
+            assertSame(broken, assertThrows(CompletionException.class, later::join).getCause());
         }
     }
 }

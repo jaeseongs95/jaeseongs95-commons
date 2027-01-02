@@ -3,7 +3,7 @@
 
 package io.github.jaeseongs95.commons.crypto;
 
-/** Why a segment of an encrypted file ({@link SegmentCipher}, {@link SegmentFiles}) could not be made or read. */
+/** Why a segment of an encrypted file ({@link SegmentCipher}) could not be made or read. */
 public enum SegmentFailure {
     /** The file is not what was written: missing, cut short, a damaged length or a segment that does not open under its place. */
     CORRUPTED,

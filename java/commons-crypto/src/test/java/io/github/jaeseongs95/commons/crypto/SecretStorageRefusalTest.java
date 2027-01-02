@@ -68,16 +68,6 @@ class SecretStorageRefusalTest {
             }
 
             @Override
-            public void createFile(Path file) throws IOException {
-                real.createFile(file);
-            }
-
-            @Override
-            public Path createDraft(Path target) throws IOException {
-                return real.createDraft(target);
-            }
-
-            @Override
             public void requireSafeFolder(Path folder) throws IOException {
                 real.requireSafeFolder(folder);
             }
@@ -131,16 +121,6 @@ class SecretStorageRefusalTest {
         @Override
         public void createFolder(Path folder) throws IOException {
             real.createFolder(folder);
-        }
-
-        @Override
-        public void createFile(Path file) throws IOException {
-            real.createFile(file);
-        }
-
-        @Override
-        public Path createDraft(Path target) throws IOException {
-            return real.createDraft(target);
         }
 
         @Override

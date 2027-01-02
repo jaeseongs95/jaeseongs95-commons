@@ -34,7 +34,7 @@ public final class TestPrivateStorage implements PrivateStorage {
     }
 
     /**
-     * The calls taken so far, in order, as {@code createFolder <path>}, {@code createFile <path>}, {@code createDraft <path>}, {@code requireSafeFolder <path>}, {@code readSecret <path>},
+     * The calls taken so far, in order, as {@code createFolder <path>}, {@code requireSafeFolder <path>}, {@code readSecret <path>} and
      * {@code writeSecret <path>}.
      *
      * @return immutable snapshot of recorded calls in invocation order
@@ -47,18 +47,6 @@ public final class TestPrivateStorage implements PrivateStorage {
     public void createFolder(Path folder) throws IOException {
         calls.add("createFolder " + folder);
         Files.createDirectories(folder);
-    }
-
-    @Override
-    public void createFile(Path file) throws IOException {
-        calls.add("createFile " + file);
-        Files.createFile(file);
-    }
-
-    @Override
-    public Path createDraft(Path target) throws IOException {
-        calls.add("createDraft " + target);
-        return AtomicFiles.createDraft(target);
     }
 
     @Override

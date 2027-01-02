@@ -127,6 +127,19 @@ class LocalPrivateStorageProtectionTest {
         assertEquals(List.of(), names(work));
     }
 
+    // TODO-CASE A secret in a folder that others can change is not read while exposure is refused, and nothing is changed.
+    @Test
+    void aSecretInAnExposedFolderIsNotRead() throws IOException {
+        Path file = work.resolve("key");
+        storage(REFUSE, MAX_BYTES).writeSecret(file, SECRET, Existing.NOTHING);
+        Files.setPosixFilePermissions(work, PosixFilePermissions.fromString("rwxrwxrwx"));
+
+        assertEquals(SecretStorageFailure.PRIVATE_STORAGE_EXPOSED, failure(() -> storage(REFUSE, MAX_BYTES).readSecret(file)));
+        assertEquals("rwxrwxrwx", mode(work));
+        assertEquals("rw-------", mode(file));
+        assertArrayEquals(SECRET, storage(NONE, MAX_BYTES).readSecret(file).revealBytes());
+    }
+
     @Test
     @VeridgerCase("CF-TC-SEC-0063")
     void aLinkIsRefusedAsTheFileAndAboveIt() throws IOException {
@@ -165,8 +178,10 @@ class LocalPrivateStorageProtectionTest {
             @Override
             public List<Exposure> inspect(Path path, boolean directory) throws IOException {
                 List<Exposure> found = super.inspect(path, directory);
-                Files.delete(path);
-                Files.createSymbolicLink(path, other);
+                if (!directory) {
+                    Files.delete(path);
+                    Files.createSymbolicLink(path, other);
+                }
                 return found;
             }
         };

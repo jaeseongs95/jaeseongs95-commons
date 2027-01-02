@@ -205,6 +205,21 @@ class SegmentCipherTest {
         assertInstanceOf(InvalidKeyException.class, onOpen.getCause());
     }
 
+    @Test
+    @VeridgerCase("CF-TC-SEC-0242")
+    void aKeyTheCipherCannotUseIsACipherFailureAndNotACorruptedFile() {
+        SecretKey wrongSize = new SecretKeySpec(new byte[5], "AES");
+        byte[] body = new byte[SegmentCipher.IV_BYTES + SegmentCipher.TAG_BYTES];
+
+        for (SegmentException failure : Arrays.asList(assertThrows(SegmentException.class, () -> cipher.seal(wrongSize, STORAGE_KEY, 0, false, new byte[1])),
+                assertThrows(SegmentException.class, () -> cipher.open(wrongSize, STORAGE_KEY, 0, false, body)))) {
+            assertEquals(SegmentFailure.CIPHER_FAILED, failure.failure());
+            assertNull(failure.reason());
+            assertEquals("CIPHER_FAILED", failure.getMessage());
+            assertInstanceOf(InvalidKeyException.class, failure.getCause());
+        }
+    }
+
     // TODO-CASE A key whose bytes cannot be read is a cipher failure, and a key that was used is not overwritten.
     @Test
     void aKeyWithoutAnEncodedFormIsRefusedAndAUsedKeyStaysAsItWas() {

@@ -10,20 +10,25 @@ import java.net.ProxySelector;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.net.http.HttpTimeoutException;
 import java.net.http.WebSocket;
 import java.time.Duration;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Executor;
+import java.util.concurrent.TimeUnit;
+import java.util.function.Function;
 
 import javax.net.ssl.SSLContext;
 import javax.net.ssl.SSLParameters;
 
 /**
- * A JDK client that gives each request a time within which the answer's headers must arrive ({@link HttpRequest.Builder#timeout}). Spring's request factory has no setting for
- * that: {@code JdkClientHttpRequestFactory.setReadTimeout} puts nothing on the request and runs a timer of its own over the whole exchange, the body included. The body has its own
- * time, which whoever reads it keeps ({@link Deadline#guard}).
+ * A JDK client that gives each request a time within which the answer's headers must arrive, and none for the body, which has its own time that whoever reads it keeps
+ * ({@link Deadline#guard}). The sender waits for the headers itself and puts no {@link HttpRequest.Builder#timeout} on the request: from Java 26 that timeout covers the body too.
+ * Spring's request factory has no setting for this either: {@code JdkClientHttpRequestFactory.setReadTimeout} runs a timer over the whole exchange. Headers that are late fail the
+ * request with an {@link HttpTimeoutException} and cancel the exchange. A timeout that the request already has is left to the client that sends.
  */
 public final class HeaderTimeoutHttpClient extends HttpClient {
     private final HttpClient client;
@@ -44,23 +49,75 @@ public final class HeaderTimeoutHttpClient extends HttpClient {
         }
     }
 
-    private HttpRequest timed(HttpRequest request) {
-        return HttpRequest.newBuilder(request, (_, _) -> true).timeout(headers).build();
-    }
-
     @Override
     public <T> HttpResponse<T> send(HttpRequest request, HttpResponse.BodyHandler<T> body) throws IOException, InterruptedException {
-        return client.send(timed(request), body);
+        CompletableFuture<HttpResponse<T>> answer = sendAsync(request, body);
+        try {
+            return answer.get();
+        } catch (InterruptedException interrupted) {
+            answer.cancel(true);
+            throw interrupted;
+        } catch (ExecutionException failed) {
+            Throwable cause = failed.getCause();
+            if (cause instanceof RuntimeException unchecked) {
+                throw unchecked;
+            }
+            if (cause instanceof Error error) {
+                throw error;
+            }
+            throw cause instanceof IOException io ? io : new IOException(cause);
+        }
     }
 
     @Override
     public <T> CompletableFuture<HttpResponse<T>> sendAsync(HttpRequest request, HttpResponse.BodyHandler<T> body) {
-        return client.sendAsync(timed(request), body);
+        return awaitingHeaders(body, noting -> client.sendAsync(request, noting));
     }
 
     @Override
     public <T> CompletableFuture<HttpResponse<T>> sendAsync(HttpRequest request, HttpResponse.BodyHandler<T> body, HttpResponse.PushPromiseHandler<T> pushes) {
-        return client.sendAsync(timed(request), body, pushes);
+        return awaitingHeaders(body, noting -> client.sendAsync(request, noting, pushes));
+    }
+
+    /** Sends with a handler that notes the arrival of the headers, which is when a body handler is asked, and cancels an exchange whose headers are late. */
+    private <T> CompletableFuture<HttpResponse<T>> awaitingHeaders(HttpResponse.BodyHandler<T> body,
+            Function<HttpResponse.BodyHandler<T>, CompletableFuture<HttpResponse<T>>> sender) {
+        Objects.requireNonNull(body, "body");
+        CompletableFuture<Void> arrived = new CompletableFuture<>();
+        CompletableFuture<HttpResponse<T>> exchange = sender.apply(info -> {
+            arrived.complete(null);
+            return body.apply(info);
+        });
+        CompletableFuture<HttpResponse<T>> answer = new CompletableFuture<>();
+        exchange.whenComplete((response, failure) -> {
+            arrived.complete(null);
+            if (arrived.isCompletedExceptionally()) {
+                answer.completeExceptionally(late());
+            } else if (failure != null) {
+                answer.completeExceptionally(failure);
+            } else {
+                answer.complete(response);
+            }
+        });
+        arrived.orTimeout(TimeUnit.NANOSECONDS.convert(headers), TimeUnit.NANOSECONDS).whenComplete((_, overdue) -> {
+            if (overdue != null) {
+                // not on the timer thread, which every delayed action of the JVM shares, and not on a pool that may be full
+                Thread.startVirtualThread(() -> {
+                    exchange.cancel(true);
+                    answer.completeExceptionally(late());
+                });
+            }
+        });
+        answer.whenComplete((_, _) -> {
+            if (answer.isCancelled()) {
+                exchange.cancel(true);
+            }
+        });
+        return answer;
+    }
+
+    private HttpTimeoutException late() {
+        return new HttpTimeoutException("no headers within " + headers);
     }
 
     @Override

@@ -326,16 +326,6 @@ class LocalFileSealerTest {
         }
 
         @Override
-        public void createFile(Path file) {
-            throw new AssertionError("should not create file");
-        }
-
-        @Override
-        public Path createDraft(Path target) {
-            throw new AssertionError("should not create draft");
-        }
-
-        @Override
         public void requireSafeFolder(Path folder) {
             throw new AssertionError("should not require folder");
         }
