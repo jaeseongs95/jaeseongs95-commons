@@ -18,6 +18,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
@@ -60,7 +61,7 @@ class ImmutableJsonTest {
     @VeridgerCase("CF-TC-UNIT-0522")
     void aTreeWithinAMapIsKeptAsWell() {
         ObjectNode tree = tree();
-        Map<String, Object> kept = ImmutableJson.freezeMap(Map.of("tree", tree));
+        Map<String, @Nullable Object> kept = ImmutableJson.freezeMap(Map.of("tree", tree));
         assertNotNull(kept);
         tree.put("text", "changed");
 
@@ -93,11 +94,11 @@ class ImmutableJsonTest {
         assertThrows(UnsupportedOperationException.class, frozenNested::clear);
         assertThrows(UnsupportedOperationException.class, frozenItems::clear);
 
-        List<String> inner = new ArrayList<>(Arrays.asList("x", null));
-        Map<String, Object> source = new LinkedHashMap<>();
+        List<@Nullable String> inner = new ArrayList<>(Arrays.asList("x", null));
+        Map<String, @Nullable Object> source = new LinkedHashMap<>();
         source.put("second", null);
         source.put("first", inner);
-        Map<String, Object> frozenMap = ImmutableJson.freezeMap(source);
+        Map<String, @Nullable Object> frozenMap = ImmutableJson.freezeMap(source);
         source.put("first", "changed");
         inner.add("y");
 
