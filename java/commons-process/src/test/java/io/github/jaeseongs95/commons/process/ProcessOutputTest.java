@@ -78,7 +78,7 @@ class ProcessOutputTest {
         assertEquals("a token", new String(kept.tail(), StandardCharsets.UTF_8));
 
         assertThrows(NullPointerException.class, () -> new ProcessOutput.Kept(nullValue(), new byte[0], 0, false, null));
-        assertThrows(NullPointerException.class, () -> new ProcessOutput.Kept(new byte[0], nullValue(), 0, false));
+        assertThrows(NullPointerException.class, () -> new ProcessOutput.Kept(new byte[0], nullValue(), 0, false, null));
         assertThrows(IllegalArgumentException.class, () -> new ProcessOutput.Kept(new byte[0], new byte[0], -1, false, null));
         assertThrows(IllegalArgumentException.class, () -> new ProcessOutput.Kept(new byte[2], new byte[2], 3, false, null));
     }
