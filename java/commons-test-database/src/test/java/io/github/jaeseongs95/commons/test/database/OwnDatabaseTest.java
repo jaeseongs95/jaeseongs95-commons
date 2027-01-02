@@ -12,6 +12,7 @@ import java.sql.Statement;
 import java.time.Duration;
 import java.util.Optional;
 
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.springframework.transaction.annotation.Isolation;
 import org.veridger.adapter.junit5.VeridgerKind;
@@ -37,7 +38,7 @@ class OwnDatabaseTest {
 
     // TODO-CASE 새 DB를 만드는 프로필의 두 임대는 서로 다른 DB이고 닫은 뒤에는 없음
     @Test
-    @DatabaseTest
+    @Tag("database")
     @EnabledOnDatabase(value = {DatabaseProduct.MARIADB, DatabaseProduct.MYSQL, DatabaseProduct.SQLSERVER},
             reason = "a new database is leased on these; PostgreSQL copies, and Oracle and Db2 make none")
     void twoLeasesAreTwoDatabases() {
@@ -45,7 +46,6 @@ class OwnDatabaseTest {
                 DatabaseLease first = databases.newDatabase();
                 DatabaseLease second = databases.newDatabase()) {
             TestSql.client(first.owner()).sql("INSERT INTO own_lease (id) VALUES (1)").update();
-            first.owner();
 
             assertNotEquals(first.config().jdbcUrl(), second.config().jdbcUrl());
             assertEquals(0, TestSql.client(second.owner()).sql("SELECT COUNT(*) FROM own_lease").query(Integer.class).single());
