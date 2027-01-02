@@ -7,6 +7,7 @@ import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.io.Serial;
 import java.nio.charset.StandardCharsets;
 import java.security.DigestInputStream;
 import java.security.DigestOutputStream;
@@ -17,6 +18,8 @@ import java.util.Objects;
 
 import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
+
+import org.jspecify.annotations.Nullable;
 
 /**
  * The one place an SHA-256 digest and an HMAC-SHA256 are made. The JDK's {@link MessageDigest}, {@link Mac} and {@link HexFormat} do the work; this class
@@ -60,6 +63,100 @@ public final class Digests {
         MessageDigest digest = newSha256();
         source.writeTo(new DigestOutputStream(OutputStream.nullOutputStream(), digest));
         return HexFormat.of().formatHex(digest.digest());
+    }
+
+    /** The target of {@link #copy} did not take the bytes: a failure to write, which is no fault of what was read. The cause is the failure of the target. */
+    public static final class TargetWriteException extends IOException {
+        @Serial
+        private static final long serialVersionUID = 1L;
+
+        private TargetWriteException(IOException cause) {
+            super("The target did not take the bytes", cause);
+        }
+    }
+
+    /**
+     * Writes what {@code source} writes to {@code target} and computes the SHA-256 digest of the bytes that the target took, in lower-case hex. The target is not closed.
+     * A failure of the target is told apart from one of the source: it is thrown as {@link TargetWriteException}, also when the source caught it and threw something else,
+     * which is then suppressed in it, or threw nothing.
+     *
+     * @param <E> what the source throws, which reaches the caller unchanged unless the target failed
+     * @param source writes the bytes
+     * @param target takes them
+     * @return the lower-case hexadecimal SHA-256 digest
+     * @throws NullPointerException when {@code source} or {@code target} is {@code null}
+     * @throws TargetWriteException when the target fails
+     * @throws E when the source fails
+     */
+    public static <E extends Exception> String copy(StreamSource<E> source, OutputStream target) throws E, TargetWriteException {
+        Objects.requireNonNull(source, "source");
+        DigestedTarget out = new DigestedTarget(Objects.requireNonNull(target, "target"));
+        try {
+            source.writeTo(out);
+        } catch (Exception failure) {
+            TargetWriteException refused = out.refused;
+            if (refused == null) {
+                throw failure;
+            }
+            if (failure != refused) {
+                refused.addSuppressed(failure);
+            }
+            throw refused;
+        }
+        if (out.refused != null) {
+            throw out.refused;
+        }
+        return HexFormat.of().formatHex(out.digest.digest());
+    }
+
+    /** Passes the bytes on to a target, takes those it accepted into the digest and keeps its first failure; nothing is written after it. */
+    private static final class DigestedTarget extends OutputStream {
+        private final OutputStream target;
+        private final MessageDigest digest = newSha256();
+        private @Nullable TargetWriteException refused;
+
+        DigestedTarget(OutputStream target) {
+            this.target = target;
+        }
+
+        @Override
+        public void write(int value) throws IOException {
+            write(new byte[] {(byte) value}, 0, 1);
+        }
+
+        @Override
+        public void write(byte[] bytes, int offset, int length) throws IOException {
+            Objects.checkFromIndexSize(offset, length, bytes.length);
+            requireTaking();
+            try {
+                target.write(bytes, offset, length);
+            } catch (IOException failure) {
+                throw refuse(failure);
+            }
+            digest.update(bytes, offset, length);
+        }
+
+        @Override
+        public void flush() throws IOException {
+            requireTaking();
+            try {
+                target.flush();
+            } catch (IOException failure) {
+                throw refuse(failure);
+            }
+        }
+
+        private void requireTaking() throws TargetWriteException {
+            if (refused != null) {
+                throw refused;
+            }
+        }
+
+        private TargetWriteException refuse(IOException failure) {
+            TargetWriteException wrapped = new TargetWriteException(failure);
+            refused = wrapped;
+            return wrapped;
+        }
     }
 
     /**

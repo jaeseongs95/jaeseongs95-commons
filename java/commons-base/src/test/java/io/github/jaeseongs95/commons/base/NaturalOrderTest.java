@@ -8,6 +8,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
+import java.util.stream.Stream;
 
 import org.junit.jupiter.api.Test;
 import org.veridger.adapter.junit5.VeridgerCase;
@@ -34,5 +35,13 @@ class NaturalOrderTest {
                 assertEquals(Objects.equals(left, right), forward == 0, left + " equals " + right);
             }
         }
+    }
+
+    // TODO-CASE ids with the same part before the number come in the order of the numbers, also past 9999
+    @Test
+    void idsComeInTheOrderOfTheirNumbers() {
+        assertEquals(List.of("ACME-TC-INT-2000", "ACME-TC-INT-9999", "ACME-TC-INT-10000", "ACME-TC-INT-10001", "ACME-TC-UNIT-0001"),
+                Stream.of("ACME-TC-UNIT-0001", "ACME-TC-INT-10000", "ACME-TC-INT-9999", "ACME-TC-INT-2000", "ACME-TC-INT-10001")
+                        .sorted(NaturalOrder.BY_NUMBER_AFTER_PREFIX).toList());
     }
 }

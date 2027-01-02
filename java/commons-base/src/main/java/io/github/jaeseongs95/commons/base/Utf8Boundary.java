@@ -11,8 +11,10 @@ import java.io.PrintStream;
 import java.nio.ByteBuffer;
 import java.nio.CharBuffer;
 import java.nio.charset.Charset;
+import java.nio.charset.CharsetDecoder;
 import java.nio.charset.StandardCharsets;
 import java.util.Objects;
+import java.util.Optional;
 
 import org.jspecify.annotations.Nullable;
 
@@ -63,6 +65,25 @@ public final class Utf8Boundary {
         CharBuffer text = CharBuffer.allocate(output.length);
         boolean utf8 = !StandardCharsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(output), text, false).isError();
         return utf8 ? text.flip().toString() : SYSTEM_ENCODING.decode(ByteBuffer.wrap(output)).toString();
+    }
+
+    /**
+     * The text of bytes that must be UTF-8, such as a settings file or a secret, where a replaced character would be written back or be a part of a password.
+     *
+     * @param bytes the bytes
+     * @param cut whether the bytes are the start of a longer text, cut at a number of bytes: a character that the end cuts is then left out; otherwise it is refused like
+     *        any other byte that is no UTF-8
+     * @return the text, empty when the bytes are no UTF-8
+     * @throws NullPointerException when {@code bytes} is {@code null}
+     */
+    public static Optional<String> strict(byte[] bytes, boolean cut) {
+        CharsetDecoder decoder = StandardCharsets.UTF_8.newDecoder();
+        CharBuffer text = CharBuffer.allocate(bytes.length);
+        // While more input may follow, the decoder leaves the bytes of an unfinished character unread and reports no error for them.
+        if (decoder.decode(ByteBuffer.wrap(bytes), text, !cut).isError()) {
+            return Optional.empty();
+        }
+        return Optional.of(text.flip().toString());
     }
 
     /**

@@ -5,12 +5,15 @@ package io.github.jaeseongs95.commons.base;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
 import java.util.HexFormat;
@@ -101,5 +104,62 @@ class DigestsTest {
         assertArrayEquals("a한\uD83D\uDE00".getBytes(StandardCharsets.UTF_8), Digests.textBytes("a한\uD83D\uDE00"));
         assertArrayEquals(new byte[] {'a', (byte) 0xED, (byte) 0xA0, (byte) 0x80, 'b'}, Digests.textBytes("a\uD800b"));
         assertArrayEquals(new byte[] {(byte) 0xED, (byte) 0xBF, (byte) 0xBF}, Digests.textBytes("\uDFFF"));
+    }
+
+    // TODO-CASE a copy gives the digest of the bytes that the target took and leaves the target open
+    @Test
+    void aCopyDigestsWhatTheTargetTook() throws IOException {
+        byte[] full = "copied-and-digested".getBytes(StandardCharsets.UTF_8);
+        boolean[] closed = new boolean[1];
+        ByteArrayOutputStream target = new ByteArrayOutputStream() {
+            @Override
+            public void close() {
+                closed[0] = true;
+            }
+        };
+
+        String digest = Digests.copy(out -> {
+            out.write(full[0]);
+            out.write(full, 1, full.length - 1);
+            out.close();
+        }, target);
+
+        assertEquals(Digests.sha256Hex(full), digest);
+        assertArrayEquals(full, target.toByteArray());
+        assertFalse(closed[0]);
+    }
+
+    // TODO-CASE a failure of the target is told from a failure of the source, also when the source hides it
+    @Test
+    void aFailureToWriteIsNoFailureToRead() {
+        IOException full = new IOException("no space");
+        OutputStream target = new OutputStream() {
+            @Override
+            public void write(int value) throws IOException {
+                throw full;
+            }
+        };
+
+        assertSame(full, assertThrows(Digests.TargetWriteException.class, () -> Digests.copy(out -> out.write(1), target)).getCause());
+        assertSame(full, assertThrows(Digests.TargetWriteException.class, () -> Digests.copy(out -> {
+            try {
+                out.write(1);
+            } catch (IOException swallowed) {
+                assertSame(full, swallowed.getCause());
+            }
+        }, target)).getCause());
+        IllegalStateException wrapped = new IllegalStateException("read failed");
+        Digests.TargetWriteException told = assertThrows(Digests.TargetWriteException.class, () -> Digests.copy(out -> {
+            try {
+                out.write(1);
+            } catch (IOException failure) {
+                throw wrapped;
+            }
+        }, target));
+        assertSame(wrapped, told.getSuppressed()[0]);
+        IOException unreadable = new IOException("unreadable");
+        assertSame(unreadable, assertThrows(IOException.class, () -> Digests.copy(out -> {
+            throw unreadable;
+        }, OutputStream.nullOutputStream())));
     }
 }

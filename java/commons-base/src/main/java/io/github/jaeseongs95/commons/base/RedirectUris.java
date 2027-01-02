@@ -28,9 +28,6 @@ import org.jspecify.annotations.Nullable;
 public record RedirectUris(int maxLength, int maxWildcardSegmentLength) {
     private static final Set<String> LOOPBACK_HOSTS = Set.of("127.0.0.1", "[::1]", "::1", "localhost");
     private static final Set<String> LOOPBACK_IP_LITERALS = Set.of("127.0.0.1", "[::1]");
-    private static final int MAX_HOST_NAME_LENGTH = 253;
-    private static final Pattern HOST_LABEL = Pattern.compile("[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?");
-    private static final Pattern DOT = Pattern.compile("\\.");
     private static final Pattern WILDCARD_SEGMENT = Pattern.compile("[A-Za-z0-9._-]+");
 
     /**
@@ -180,23 +177,15 @@ public record RedirectUris(int maxLength, int maxWildcardSegmentLength) {
     }
 
     /**
-     * An exact host name for the list of the hosts of redirect URIs (no scheme, port, path, wildcard or white space inside), in lower case: labels of ASCII letters, digits
-     * and inner hyphens, at most 63 characters each and 253 in all (RFC 1123).
+     * An exact host name for the list of the hosts of redirect URIs (no scheme, port, path, wildcard or white space inside), in lower case: a
+     * {@linkplain WebAddress#isHostName host name} as it is given, so that no letter outside ASCII becomes one by the lower case.
      *
      * @param raw the host name, or {@code null}
      * @return the name in lower case, empty when it is none
      */
     public static Optional<String> validateRedirectHost(@Nullable String raw) {
-        String host = oneLine(raw).toLowerCase(Locale.ROOT);
-        if (host.length() > MAX_HOST_NAME_LENGTH) {
-            return Optional.empty();
-        }
-        for (String label : DOT.split(host, -1)) {
-            if (!HOST_LABEL.matcher(label).matches()) {
-                return Optional.empty();
-            }
-        }
-        return Optional.of(host);
+        String host = oneLine(raw);
+        return WebAddress.isHostName(host) ? Optional.of(host.toLowerCase(Locale.ROOT)) : Optional.empty();
     }
 
     /**
