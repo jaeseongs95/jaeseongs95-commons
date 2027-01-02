@@ -7,10 +7,14 @@ package io.github.jaeseongs95.commons.crypto;
 public enum SecretStorageFailure {
     /** A secret file has no byte: it is no secret, and the caller judges what an empty one means for it. */
     PRIVATE_STORAGE_EMPTY,
-    /** The path is not a regular file where a file is required, or not a folder where a folder is required. */
+    /** The path is a link where none is accepted, not a regular file where a file is required, or not a folder where a folder is required. */
     PRIVATE_STORAGE_NOT_PLAIN,
-    /** The file store offers neither permission bits nor an access list, so a folder or file that is private to its owner cannot be made there and the path is not used. */
+    /** The volume offers neither permission bits nor an access list, so a folder or file cannot be protected there and the path is not used. */
     PRIVATE_STORAGE_UNSUPPORTED,
-    /** The account the process runs as is not known to the file system, so a file that is private to it cannot be made. */
-    PRIVATE_STORAGE_USER_UNKNOWN
+    /** The path is owned by an account that may not own it. */
+    PRIVATE_STORAGE_NOT_OWNED,
+    /** The path is open to more than allowed; {@link SecretStorageException#exposures()} says to what. */
+    PRIVATE_STORAGE_EXPOSED,
+    /** The secret is larger than the storage takes. */
+    PRIVATE_STORAGE_TOO_LARGE
 }

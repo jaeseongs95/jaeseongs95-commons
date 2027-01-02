@@ -29,6 +29,8 @@ import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.io.TempDir;
 import org.opentest4j.TestAbortedException;
 
+import io.github.jaeseongs95.commons.files.OwnerOnly;
+import io.github.jaeseongs95.commons.files.AccessPolicy;
 import io.github.jaeseongs95.commons.base.SecretValue;
 import io.github.jaeseongs95.commons.crypto.LocalPrivateStorage;
 import io.github.jaeseongs95.commons.crypto.SecretStorageException;
@@ -92,7 +94,7 @@ class FixtureContractTest {
     @Test
     void onlyAPathGivenToAnotherAccountIsOpenToOthers() throws Exception {
         Path file = work.resolve("private.txt");
-        new LocalPrivateStorage(".probe-").createFile(file);
+        new LocalPrivateStorage(new OwnerOnly(AccessPolicy.ownedBy(OwnerOnly.ownerOfNewFiles(file, ".probe-"))), LocalPrivateStorage.ReadCheck.NONE, 1024).createFile(file);
         assertFalse(ForeignAccess.isOpenToOthers(file), "control: a file made private to its owner");
 
         ForeignAccess.grant(file);

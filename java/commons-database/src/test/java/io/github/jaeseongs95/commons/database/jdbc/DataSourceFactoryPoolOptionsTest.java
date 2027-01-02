@@ -36,6 +36,8 @@ import org.junit.jupiter.api.io.TempDir;
 import org.springframework.jdbc.datasource.AbstractDataSource;
 import org.springframework.transaction.annotation.Isolation;
 
+import io.github.jaeseongs95.commons.files.OwnerOnly;
+import io.github.jaeseongs95.commons.files.AccessPolicy;
 import io.github.jaeseongs95.commons.crypto.LocalPrivateStorage;
 import io.github.jaeseongs95.commons.database.DatabaseException;
 import io.github.jaeseongs95.commons.database.DatabaseFailure;
@@ -169,7 +171,7 @@ class DataSourceFactoryPoolOptionsTest {
             DataSourceFactory factory = new DataSourceFactory(
                     drivers,
                     Isolation.DEFAULT,
-                    new LocalPrivateStorage(".probe-"),
+                    new LocalPrivateStorage(new OwnerOnly(AccessPolicy.ownedBy(OwnerOnly.ownerOfNewFiles(pwFile, ".probe-"))), LocalPrivateStorage.ReadCheck.NONE, 1024),
                     new DataSourceFactory.PoolSettings("opts-pool-" + UUID.randomUUID(), Duration.ofSeconds(2), Duration.ofSeconds(2)));
             DatabaseConnectionConfig config = new DatabaseConnectionConfig(
                     "jdbc:postgresql://127.0.0.1:55450/commons_test",

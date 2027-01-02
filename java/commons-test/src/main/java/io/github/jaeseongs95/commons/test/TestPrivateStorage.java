@@ -4,6 +4,7 @@
 package io.github.jaeseongs95.commons.test;
 
 import java.io.IOException;
+import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.BasicFileAttributes;
@@ -31,7 +32,8 @@ public final class TestPrivateStorage implements PrivateStorage {
     }
 
     /**
-     * The calls taken so far, in order, as {@code createFolder <path>}, {@code createFile <path>}, {@code createDraft <path>}, {@code requireSafeFolder <path>}, {@code readSecret <path>}.
+     * The calls taken so far, in order, as {@code createFolder <path>}, {@code createFile <path>}, {@code createDraft <path>}, {@code requireSafeFolder <path>}, {@code readSecret <path>},
+     * {@code writeSecret <path>}.
      *
      * @return immutable snapshot of recorded calls in invocation order
      */
@@ -77,6 +79,28 @@ public final class TestPrivateStorage implements PrivateStorage {
             return SecretValue.ofBytes(bytes);
         } finally {
             SecretValue.clear(bytes);
+        }
+    }
+
+    @Override
+    public void writeSecret(Path file, byte[] content, AtomicFiles.Existing existing) throws IOException {
+        calls.add("writeSecret " + file);
+        if (content.length == 0) {
+            throw new IllegalArgumentException("A secret has at least one byte");
+        }
+        if (existing == AtomicFiles.Existing.PLAIN_FILE && Files.exists(file) && !Files.isRegularFile(file)) {
+            throw refusal(SecretStorageFailure.PRIVATE_STORAGE_NOT_PLAIN, file);
+        }
+        Path draft = AtomicFiles.createDraft(file);
+        try {
+            Files.write(draft, content);
+            if (existing != AtomicFiles.Existing.NOTHING) {
+                AtomicFiles.replace(draft, file);
+            } else if (!AtomicFiles.createNew(draft, file)) {
+                throw new FileAlreadyExistsException(file.toString());
+            }
+        } finally {
+            Files.deleteIfExists(draft);
         }
     }
 

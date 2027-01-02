@@ -10,6 +10,8 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 
+import io.github.jaeseongs95.commons.files.OwnerOnly;
+import io.github.jaeseongs95.commons.files.AccessPolicy;
 import io.github.jaeseongs95.commons.crypto.LocalPrivateStorage;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -25,7 +27,7 @@ class AccessStandInsTest {
     @Test
     void aPrivateFileIsOwnerOnlyAndAnOpenedOneIsNot() throws IOException {
         Path file = work.resolve("private");
-        new LocalPrivateStorage(".probe-").createFile(file);
+        new LocalPrivateStorage(new OwnerOnly(AccessPolicy.ownedBy(OwnerOnly.ownerOfNewFiles(file, ".probe-"))), LocalPrivateStorage.ReadCheck.NONE, 1024).createFile(file);
         assertTrue(ForeignAccess.isOwnerOnly(file));
 
         ForeignAccess.grant(file);

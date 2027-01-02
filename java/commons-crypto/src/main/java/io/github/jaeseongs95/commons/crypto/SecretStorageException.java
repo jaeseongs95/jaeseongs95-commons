@@ -5,9 +5,13 @@ package io.github.jaeseongs95.commons.crypto;
 
 import java.io.Serial;
 import java.nio.file.Path;
+import java.util.List;
 import java.util.Objects;
 
 import org.jspecify.annotations.Nullable;
+
+import io.github.jaeseongs95.commons.files.ExposedPathException;
+import io.github.jaeseongs95.commons.files.Exposure;
 
 /**
  * A folder or a file that holds a secret is not what the storage of secrets ({@link PrivateStorage}) needs: it is refused and nothing is repaired or skipped. The message is the
@@ -54,6 +58,15 @@ public final class SecretStorageException extends RuntimeException {
      */
     public SecretStorageFailure failure() {
         return failure;
+    }
+
+    /**
+     * Returns what is open in the refused path, where that is why it was refused.
+     *
+     * @return the exposures of the {@link ExposedPathException} behind this refusal, or an empty list
+     */
+    public List<Exposure> exposures() {
+        return getCause() instanceof ExposedPathException exposed ? exposed.exposures() : List.of();
     }
 
     /**

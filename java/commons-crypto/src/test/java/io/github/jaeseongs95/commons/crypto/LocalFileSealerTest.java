@@ -38,6 +38,8 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
 import io.github.jaeseongs95.commons.base.SecretValue;
+import io.github.jaeseongs95.commons.files.AtomicFiles;
+import io.github.jaeseongs95.commons.test.ForeignAccess;
 import io.github.jaeseongs95.commons.test.LinkFixtures;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
@@ -45,13 +47,16 @@ import org.veridger.adapter.junit5.VeridgerKind;
 @VeridgerKind("SEC")
 class LocalFileSealerTest {
     private static final String PREFIX = "test.seal";
-    private static final String PROBE = ".test-owner-";
     private static final SecretName NAME = new SecretName("provider.key");
     private static final Map<String, String> AAD = Map.of("scope", "pc", "scope_id", "local", "fingerprint", "sha256:abc");
 
     /** The sealer with a random source of its own. */
     private static LocalFileSealer sealerAt(Path file) {
-        return new LocalFileSealer(file, new SecureRandom(), new LocalPrivateStorage(PROBE), PREFIX);
+        return new LocalFileSealer(file, new SecureRandom(), storageAt(file), PREFIX);
+    }
+
+    private static LocalPrivateStorage storageAt(Path file) {
+        return assertDoesNotThrow(() -> TestStorages.trusting(file));
     }
 
     /** JUnit deletes this folder, and everything the test put in it, after each test. */
@@ -112,7 +117,7 @@ class LocalFileSealerTest {
     void aValueDoesNotOpenUnderAnotherPrefix() throws Exception {
         Path file = keyFile();
         SealedValue sealed = sealerAt(file).seal(NAME, "value".getBytes(StandardCharsets.UTF_8), AAD);
-        LocalFileSealer other = new LocalFileSealer(file, new SecureRandom(), new LocalPrivateStorage(PROBE), "other.seal");
+        LocalFileSealer other = new LocalFileSealer(file, new SecureRandom(), storageAt(file), "other.seal");
         assertEquals(SecretSealFailure.SECRET_UNREADABLE, assertThrows(SecretSealException.class, () -> other.open(sealed, NAME, AAD)).failure());
     }
 
@@ -185,10 +190,10 @@ class LocalFileSealerTest {
     void aadNulAndNullEntriesAreRefusedWithoutCreatingAKeyFile() throws Exception {
         Path file = keyFile();
         LocalFileSealer sealer = sealerAt(file);
-        assertThrows(IllegalArgumentException.class, () -> new LocalFileSealer(file, new SecureRandom(), new LocalPrivateStorage(PROBE), "bad\u0000prefix"));
+        assertThrows(IllegalArgumentException.class, () -> new LocalFileSealer(file, new SecureRandom(), storageAt(file), "bad\u0000prefix"));
         Path root = file.toAbsolutePath().getRoot();
         for (Path invalidKey : List.of(Path.of(""), folder.resolve("sub").resolve("..").resolve("data.key"), root, root.resolve("."), folder.resolve("."), folder.resolve(".."))) {
-            assertThrows(IllegalArgumentException.class, () -> new LocalFileSealer(invalidKey, new SecureRandom(), new LocalPrivateStorage(PROBE), PREFIX), invalidKey.toString());
+            assertThrows(IllegalArgumentException.class, () -> new LocalFileSealer(invalidKey, new SecureRandom(), storageAt(file), PREFIX), invalidKey.toString());
         }
 
         Map<String, String> nulInKey = Map.of("a\u0000b", "1");
@@ -297,6 +302,11 @@ class LocalFileSealerTest {
             readCalls.incrementAndGet();
             return SecretValue.ofBytes(fixedKey);
         }
+
+        @Override
+        public void writeSecret(Path file, byte[] content, AtomicFiles.Existing existing) {
+            throw new AssertionError("should not write a secret");
+        }
     }
 
     /**
@@ -355,7 +365,7 @@ class LocalFileSealerTest {
                 }
             }
         };
-        SealedValue second = new LocalFileSealer(file, whileTheOtherFinishes, new LocalPrivateStorage(PROBE), PREFIX).seal(NAME, "second".getBytes(StandardCharsets.UTF_8), AAD);
+        SealedValue second = new LocalFileSealer(file, whileTheOtherFinishes, storageAt(file), PREFIX).seal(NAME, "second".getBytes(StandardCharsets.UTF_8), AAD);
         assertNotNull(first.get(), "the other process made its key in the window");
         assertArrayEquals(firstKey.get(), Files.readAllBytes(file), "the first key is not replaced");
         assertArrayEquals("first".getBytes(StandardCharsets.UTF_8), sealerAt(file).open(first.get(), NAME, AAD));
@@ -371,7 +381,7 @@ class LocalFileSealerTest {
     void aKeyFileThatOthersMayReadIsStillReadAndNotRepaired() throws Exception {
         Path file = keyFile();
         SealedValue sealed = sealerAt(file).seal(NAME, "value".getBytes(StandardCharsets.UTF_8), AAD);
-        OpenedToOthers.open(file);
+        ForeignAccess.grant(file);
         String opened = ObservedFileSystem.describeAccess(file);
         assertArrayEquals("value".getBytes(StandardCharsets.UTF_8), sealerAt(file).open(sealed, NAME, AAD));
         assertEquals(opened, ObservedFileSystem.describeAccess(file), "nothing is repaired");

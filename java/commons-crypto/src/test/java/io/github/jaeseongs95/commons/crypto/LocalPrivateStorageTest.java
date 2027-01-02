@@ -16,39 +16,43 @@ import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.AclEntry;
-import java.nio.file.attribute.AclEntryPermission;
 import java.nio.file.attribute.AclEntryType;
 import java.nio.file.attribute.AclFileAttributeView;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.nio.file.attribute.UserPrincipal;
-import java.util.ArrayList;
-import java.util.EnumSet;
 import java.util.List;
 
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import io.github.jaeseongs95.commons.base.SecretValue;
 import io.github.jaeseongs95.commons.files.OwnerOnly;
+import io.github.jaeseongs95.commons.test.ForeignAccess;
 import io.github.jaeseongs95.commons.test.LinkFixtures;
 
 /**
- * The local storage of secrets. It trusts the PC: what it creates is private to its owner from its first instant (checked here by the mode or the access
+ * The local storage of secrets at its trusting level: what it creates is private to its owner from its first instant (checked here by the mode or the access
  * list), and what exists is read as it is, whatever its access or owner and through a link; only a folder where a file is needed, a file where a folder is needed and an empty secret
  * file are refused. A case that needs permission bits runs where the file store of the test folder has them, and a case that needs an access control list where the file store has one and
  * has no permission bits: the file store is asked, not the name of the operating system, so a file system of either kind is judged the same way wherever it is. A link is made by
  * {@link LinkFixtures}, which fails a case on a machine that allows none.
  */
 class LocalPrivateStorageTest {
-    private static final String PROBE = ".test-owner-";
+    private static final String PROBE = TestStorages.PROBE;
 
     private static final byte[] SECRET = "s3cret-value-0268".getBytes(StandardCharsets.UTF_8);
 
-    /** The storage as a product builds it: where an access list is made it names the owner the file system gives to a file this process creates. */
-    private final LocalPrivateStorage storage = new LocalPrivateStorage(PROBE);
-
     @TempDir
     Path folder;
+
+    /** A storage that reads what exists as it is; its access lists name the owner the file system gives to a file this process creates. */
+    private LocalPrivateStorage storage;
+
+    @BeforeEach
+    void storage() throws IOException {
+        storage = TestStorages.trusting(folder.resolve("probe"));
+    }
 
     private Path fileWithSecret(String name) throws IOException {
         Path file = folder.resolve(name);
@@ -183,21 +187,13 @@ class LocalPrivateStorageTest {
     void aFileAnotherAccountMayReadIsReadAndAFolderAnotherAccountMayWriteIsAccepted() throws Exception {
         assumeTrue(hasAccessListOnly(), "needs a file store with an access list and no permission bits");
         Path file = fileWithSecret("key");
-        UserPrincipal users = AnotherAccount.other(folder).orElse(null);
-        assumeTrue(users != null, "every place of this machine belongs to the owner, so there is no other account to give access");
+        ForeignAccess.grant(file);
         AclFileAttributeView fileAcl = Files.getFileAttributeView(file, AclFileAttributeView.class);
-        List<AclEntry> fileEntries = new ArrayList<>(fileAcl.getAcl());
-        fileEntries.add(AclEntry.newBuilder().setType(AclEntryType.ALLOW).setPrincipal(users)
-                .setPermissions(EnumSet.of(AclEntryPermission.READ_DATA, AclEntryPermission.WRITE_DATA)).build());
-        fileAcl.setAcl(fileEntries);
+        List<AclEntry> fileEntries = fileAcl.getAcl();
         assertArrayEquals(SECRET, storage.readSecret(file).revealBytes());
         Path directory = folder.resolve("a-folder");
         storage.createFolder(directory);
-        AclFileAttributeView folderAcl = Files.getFileAttributeView(directory, AclFileAttributeView.class);
-        List<AclEntry> folderEntries = new ArrayList<>(folderAcl.getAcl());
-        folderEntries.add(AclEntry.newBuilder().setType(AclEntryType.ALLOW).setPrincipal(users)
-                .setPermissions(EnumSet.of(AclEntryPermission.WRITE_DATA, AclEntryPermission.ADD_FILE)).build());
-        folderAcl.setAcl(folderEntries);
+        ForeignAccess.grant(directory);
         storage.requireSafeFolder(directory);
         assertEquals(fileEntries.size(), fileAcl.getAcl().size(), "nothing is repaired");
     }
