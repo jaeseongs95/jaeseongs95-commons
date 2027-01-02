@@ -747,7 +747,7 @@ public final class ArchitectureRules {
      */
     public static ArchRule testsUseNoClientOfTheirOwn(Predicate<JavaClass> sharedTool, String... packages) {
         return classes().that().resideInAnyPackage(packages)
-                .and(DescribedPredicate.describe("are no shared tool", sharedTool.negate()::test))
+                .and(DescribedPredicate.describe("are no shared tool", sharedTool.negate()))
                 .should(makeNo("call no HTTP client and no connection",
                         access -> isHttpOrJdbcClient(access.getTargetOwner())))
                 .andShould(ArchCondition.from(DescribedPredicate.describe("are no client themselves",
@@ -762,7 +762,7 @@ public final class ArchitectureRules {
      * @return the rule
      */
     public static ArchRule testsCommitThroughTheSharedTools(Predicate<JavaClass> sharedTool) {
-        return classes().that(DescribedPredicate.describe("are no shared tool", sharedTool.negate()::test))
+        return classes().that(DescribedPredicate.describe("are no shared tool", sharedTool.negate()))
                 .should(makeNo("commit or roll back nothing by hand", ArchitectureRules::commitsByHand));
     }
 
@@ -927,7 +927,7 @@ public final class ArchitectureRules {
      */
     public static ArchRule typesAreRecordsEnumsOrInterfaces(String... packages) {
         return classes().that().resideInAnyPackage(requirePackages(packages))
-                .should(new ArchCondition<JavaClass>("be a record, an enum or an interface") {
+                .should(new ArchCondition<>("be a record, an enum or an interface") {
                     @Override
                     public void check(JavaClass type, ConditionEvents events) {
                         if (!type.getModifiers().contains(JavaModifier.SYNTHETIC) && !type.isAnonymousClass()
@@ -987,7 +987,7 @@ public final class ArchitectureRules {
      */
     public static ArchRule oneErrorAdvice(Class<?> advice) {
         String name = advice.getName();
-        return classes().should(new ArchCondition<JavaClass>("leave the handling of errors to " + name) {
+        return classes().should(new ArchCondition<>("leave the handling of errors to " + name) {
             private boolean seen;
 
             @Override
@@ -1045,7 +1045,7 @@ public final class ArchitectureRules {
     public static ArchRule noCodeCatches(Class<? extends Throwable> caught, String... allowedPackages) {
         String type = caught.getName();
         return classes().that().resideOutsideOfPackages(allowedPackages)
-                .should(new ArchCondition<JavaClass>("not catch " + type) {
+                .should(new ArchCondition<>("not catch " + type) {
                     @Override
                     public void check(JavaClass item, ConditionEvents events) {
                         for (JavaCodeUnit unit : item.getCodeUnits()) {
@@ -1073,7 +1073,7 @@ public final class ArchitectureRules {
             throw new IllegalArgumentException("no package to check");
         }
         return fields().that().areDeclaredInClassesThat().resideInAPackage(modelPackage)
-                .should(new ArchCondition<JavaField>("hold a time as an Instant") {
+                .should(new ArchCondition<>("hold a time as an Instant") {
                     @Override
                     public void check(JavaField field, ConditionEvents events) {
                         JavaClass type = field.getRawType();

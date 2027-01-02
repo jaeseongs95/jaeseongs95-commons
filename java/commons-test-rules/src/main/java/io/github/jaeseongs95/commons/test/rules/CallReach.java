@@ -69,7 +69,7 @@ public final class CallReach {
      * @return the walk
      */
     public static CallReach byAnyCode(Predicate<JavaClass> within) {
-        return new CallReach(unit -> unit.getAccessesFromSelf().stream().<AccessTarget>map(JavaAccess::getTarget),
+        return new CallReach(unit -> unit.getAccessesFromSelf().stream().map(JavaAccess::getTarget),
                 unit -> anyCodeBehind(unit).stream(), within);
     }
 
@@ -107,7 +107,7 @@ public final class CallReach {
 
     private static Stream<AccessTarget> calls(JavaCodeUnit unit) {
         return Stream.<JavaAccess<?>>concat(unit.getMethodCallsFromSelf().stream(), unit.getMethodReferencesFromSelf().stream())
-                .<AccessTarget>map(JavaAccess::getTarget);
+                .map(JavaAccess::getTarget);
     }
 
     private static Stream<JavaCodeUnit> calledMethods(JavaCodeUnit unit) {

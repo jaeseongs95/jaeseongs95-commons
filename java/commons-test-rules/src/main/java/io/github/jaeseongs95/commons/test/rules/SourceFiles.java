@@ -72,9 +72,9 @@ public final class SourceFiles {
         return files;
     }
 
-    /** As {@link #under(List, String...)} for a rule, which needs at least one file. */
-    static List<Path> requiredUnder(Path[] roots, String... endings) {
-        return required(under(List.of(roots), endings), Arrays.toString(roots));
+    /** The Java files that {@link #under(List, String...)} finds, for a rule, which needs at least one file. */
+    static List<Path> requiredJavaUnder(Path[] roots) {
+        return required(under(List.of(roots), ".java"), Arrays.toString(roots));
     }
 
     static String read(Path file) {

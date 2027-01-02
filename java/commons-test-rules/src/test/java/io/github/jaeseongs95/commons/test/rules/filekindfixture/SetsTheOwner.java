@@ -13,6 +13,7 @@ public final class SetsTheOwner implements DirectoryStream.Filter<Path> {
 
     @Override
     public boolean accept(Path path) throws IOException {
-        return Files.setOwner(path, path.getFileSystem().getUserPrincipalLookupService().lookupPrincipalByName("x")) != null;
+        Files.setOwner(path, path.getFileSystem().getUserPrincipalLookupService().lookupPrincipalByName("x"));
+        return true;
     }
 }

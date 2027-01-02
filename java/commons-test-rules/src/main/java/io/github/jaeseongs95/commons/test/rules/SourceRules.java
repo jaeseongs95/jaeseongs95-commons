@@ -106,7 +106,7 @@ public final class SourceRules {
      */
     public static List<String> injectionAnnotations(Path... roots) {
         List<String> problems = new ArrayList<>();
-        CodeUses.in(SourceFiles.requiredUnder(roots, ".java"), INJECTION)
+        CodeUses.in(SourceFiles.requiredJavaUnder(roots), INJECTION)
                 .forEach((file, uses) -> uses.forEach(use -> problems.add(file + ":" + use)));
         return problems;
     }
@@ -153,7 +153,7 @@ public final class SourceRules {
      */
     public static List<String> directEnvironmentChanges(Path... roots) {
         List<String> problems = new ArrayList<>();
-        CodeUses.in(SourceFiles.requiredUnder(roots, ".java"), PLAIN_ENVIRONMENT_CHANGE)
+        CodeUses.in(SourceFiles.requiredJavaUnder(roots), PLAIN_ENVIRONMENT_CHANGE)
                 .forEach((file, uses) -> uses.forEach(use -> problems.add(file + ":" + use)));
         return problems;
     }
@@ -175,7 +175,7 @@ public final class SourceRules {
         Pattern written = Pattern.compile("@(?:" + Pattern.quote(annotation.substring(0, dot + 1)) + ")?"
                 + Pattern.quote(annotation.substring(dot + 1)));
         Set<Path> packages = new TreeSet<>();
-        for (Path file : SourceFiles.requiredUnder(sourceRoots, ".java")) {
+        for (Path file : SourceFiles.requiredJavaUnder(sourceRoots)) {
             Path folder = file.getParent();
             packages.add(folder == null ? Path.of("") : folder);
         }

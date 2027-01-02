@@ -120,7 +120,7 @@ class SourceRulesTest {
     @Test
     void theOperatingSystemRuleReadsScripts(@TempDir Path dir) throws IOException {
         // joined at run time so that this source file does not trip the rule it tests
-        Path python = Files.writeString(dir.resolve("a.py"), "import sys\nx = sys." + "platform\n");
+        Path python = Files.writeString(dir.resolve("a.py"), "import sys\nx = sys.%s\n".formatted("platform"));
         Path module = Files.writeString(dir.resolve("b.mjs"), "const x = process." + "platform;\n");
         Path typed = Files.writeString(dir.resolve("c.ts"), "const x = os." + "type();\n");
         Path script = Files.writeString(dir.resolve("d.js"), "const x = os." + "platform ();\n");
