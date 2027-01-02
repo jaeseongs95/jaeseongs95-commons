@@ -6,6 +6,7 @@ package io.github.jaeseongs95.commons.base;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
+import java.util.Arrays;
 import java.util.List;
 import java.util.function.Function;
 
@@ -30,7 +31,13 @@ class KeysetsTest {
     @Test
     void aKeyThatNoRowHasIsNotTheEnd() {
         assertEquals(-1, Keysets.startAfter(ORDERED, row -> true, Function.identity(), "z"));
-        assertEquals(-1, Keysets.startAfter(List.<String>of(), row -> true, Function.identity(), "a"));
-        assertThrows(NullPointerException.class, () -> Keysets.startAfter(ORDERED, row -> true, Function.identity(), null));
+        assertEquals(-1, Keysets.startAfter(List.of(), row -> true, Function.identity(), "a"));
+        assertThrows(NullPointerException.class, () -> Keysets.startAfter(ORDERED, row -> true, Function.identity(), nullValue()));
+    }
+
+    /** A null where the signature forbids it: the one slot of a copy that is longer than its empty source. */
+    @SafeVarargs
+    private static <T> T nullValue(T... none) {
+        return Arrays.copyOf(none, 1)[0];
     }
 }

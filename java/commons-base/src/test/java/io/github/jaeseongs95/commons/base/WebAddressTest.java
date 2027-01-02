@@ -22,6 +22,8 @@ import org.veridger.adapter.junit5.VeridgerKind;
 /** The rule for every address a program of the client side connects to or opens: {@code https}, or {@code http} for a loopback host only. */
 @VeridgerKind("UNIT")
 class WebAddressTest {
+    private static final String KELVIN = Character.toString(0x212A);
+
     /** Long past what a linear judgement takes on any machine: it only ends a run that is stuck. */
     private static final Duration STUCK = Duration.ofMinutes(2);
 
@@ -125,7 +127,7 @@ class WebAddressTest {
         for (String name : List.of("localhost", "App.Example.COM", "a-1.example", "1.2.3.4", "a".repeat(63), longest)) {
             assertTrue(WebAddress.isHostName(name), name);
         }
-        for (String name : List.of("", ".", "a.", ".a", "a..b", "-a.com", "a-.com", "a_b.com", "a b", "a.com:443", "[::1]", "\u212Aexample.test",
+        for (String name : List.of("", ".", "a.", ".a", "a..b", "-a.com", "a-.com", "a_b.com", "a b", "a.com:443", "[::1]", KELVIN + "example.test",
                 "한글.example", "a".repeat(64), longest + "a")) {
             assertFalse(WebAddress.isHostName(name), name);
         }
@@ -134,7 +136,7 @@ class WebAddressTest {
     // TODO-CASE only characters outside ASCII are percent-encoded, without Unicode normalization
     @Test
     void charactersOutsideAsciiArePercentEncoded() {
-        assertEquals("/history?q=%ED%95%9C%EA%B8%80+%C3%A9 %C3%A9", WebAddress.asciiEncoded("/history?q=한글+%C3%A9 \u00E9"));
+        assertEquals("/history?q=%ED%95%9C%EA%B8%80+%C3%A9 %C3%A9", WebAddress.asciiEncoded("/history?q=한글+%C3%A9 é"));
         assertEquals("/e%CC%81", WebAddress.asciiEncoded("/e\u0301"));
         assertEquals("/%F0%9F%98%80", WebAddress.asciiEncoded("/\uD83D\uDE00"));
         assertEquals("/%ED%A0%80", WebAddress.asciiEncoded("/\uD800"));

@@ -21,6 +21,7 @@ import org.veridger.adapter.junit5.VeridgerKind;
 @VeridgerKind("UNIT")
 class RedirectUrisTest {
     private static final RedirectUris URIS = new RedirectUris(2000, 512);
+    private static final String KELVIN = Character.toString(0x212A);
 
     // TODO-CASE a non-loopback http address is refused as a server address
     @ParameterizedTest
@@ -212,7 +213,7 @@ class RedirectUrisTest {
         }
         assertEquals(Optional.empty(), RedirectUris.validateRedirectHost(null));
         // the Kelvin sign is no letter of a host name, although its lower case is k
-        assertEquals(Optional.empty(), RedirectUris.validateRedirectHost("\u212Aexample.test"));
+        assertEquals(Optional.empty(), RedirectUris.validateRedirectHost(KELVIN + "example.test"));
         assertEquals("app.example.com", RedirectUris.extractRedirectHost("https://App.Example.com:8443/cb"));
         assertEquals("", RedirectUris.extractRedirectHost("https://[::1"));
         assertEquals("", RedirectUris.extractRedirectHost("urn:x"));

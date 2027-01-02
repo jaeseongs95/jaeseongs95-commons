@@ -19,6 +19,8 @@ import org.veridger.adapter.junit5.VeridgerKind;
 /** The shared constraints as a validator runs them: which values break them and under which message key. */
 @VeridgerKind("UNIT")
 class ValidationConstraintsTest {
+    private static final String HANGUL_FILLER = Character.toString(0x3164);
+
     private record Line(@HasVisibleText String text) {
     }
 
@@ -50,7 +52,7 @@ class ValidationConstraintsTest {
         List<String> control = List.of("{commons.validation.control-character}");
 
         assertEquals(List.of(), templates(new Line("a")));
-        assertEquals(required, templates(new Line("\u00A0\u3164")));
+        assertEquals(required, templates(new Line("\u00A0" + HANGUL_FILLER)));
         assertEquals(required, templates(new Line("")));
         assertEquals(control, templates(new Line("a\nb")));
         assertEquals(control, templates(new Line("\u202Ea")));
