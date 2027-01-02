@@ -45,7 +45,8 @@ import tools.jackson.databind.JsonNode;
  * <p>Found on the way, besides what the caller's look finds: a session that ended, a control that says that it opens something
  * and does not, one that is not there a second time, a part that keeps adding and taking away nodes without input, a press that
  * leads to a path that no screen shows, violations of the content security policy, uncaught exceptions, console errors, and a
- * screen that could not be walked at all, with the whole failure.
+ * screen that could not be walked at all, with the whole failure. The errors that a screen says it makes on purpose
+ * ({@link Screen#expectedErrors}) are left out.
  */
 public final class PageWalk {
 
@@ -258,6 +259,8 @@ public final class PageWalk {
             FutureTask<Set<String>> mine = new FutureTask<>(() -> {
                 Walk walk = new Walk(browser, window, home, found, Set.of());
                 walk.load();
+                // what the browser reported so far is of the navigation screen, not of the one that is walked next
+                walk.watched();
                 Set<String> keys = new HashSet<>();
                 for (Opener opener : walk.state().openers()) {
                     if (opener.key().startsWith(NAVIGATION_KEY)) {
@@ -553,12 +556,16 @@ public final class PageWalk {
                 return true;
             }
 
-            /** What the browser itself reported about the page. */
+            /** What the browser itself reported about the page, without what the screen makes on purpose. */
             private void watched() {
-                browser.cspViolations().forEach(violation -> report(List.of(), "content security policy", violation));
-                browser.runtimeExceptions().forEach(failure -> report(List.of(), "exception", failure));
-                browser.consoleErrors().forEach(error -> report(List.of(), "console", error));
+                reportUnexpected("content security policy", browser.cspViolations());
+                reportUnexpected("exception", browser.runtimeExceptions());
+                reportUnexpected("console", browser.consoleErrors());
                 browser.clearObservedErrors();
+            }
+
+            private void reportUnexpected(String check, List<String> errors) {
+                errors.stream().filter(screen.expectedErrors().negate()).forEach(error -> report(List.of(), check, error));
             }
         }
     }

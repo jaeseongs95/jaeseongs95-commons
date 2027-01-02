@@ -67,6 +67,17 @@ public record WalkRules(String popups, String openers, String folds, String navi
         }
     }
 
+    /**
+     * These rules without a navigation screen, so that every screen presses all of its navigation: for a walk of some of the
+     * screens, among which the navigation screen may not be.
+     *
+     * @return the changed copy
+     */
+    public WalkRules withoutNavigationScreen() {
+        return new WalkRules(popups, openers, folds, navigation, content, rows, lists, rowState, neverPressed, forgottenCookies,
+                themeAttribute, signInPath, listedPath, null, quietFrames, hidden);
+    }
+
     /** The rules as the scripts read them. */
     Map<String, Object> scriptArguments() {
         return Map.ofEntries(Map.entry("popups", popups), Map.entry("openers", openers), Map.entry("folds", folds),

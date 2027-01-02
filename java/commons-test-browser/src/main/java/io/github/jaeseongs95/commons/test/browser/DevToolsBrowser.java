@@ -765,6 +765,43 @@ public final class DevToolsBrowser implements AutoCloseable {
         browser.channel().call("Browser.grantPermissions", grant);
     }
 
+    /**
+     * Gives this page, and no other, a virtual authenticator for passkeys like the one that a device has built in: CTAP2 over
+     * the internal transport, which keeps resident keys and verifies its user, who is present and verified whenever it is asked.
+     * {@code navigator.credentials} of the page then answers without a person, also after the page has gone to another address.
+     * A page has at most one such authenticator at a time. Passkeys need a secure context with a host name, such as
+     * {@code http://localhost}: a browser refuses them for an IP address.
+     *
+     * @return the id of the authenticator ({@link #removeVirtualAuthenticator})
+     * @throws IllegalStateException when the browser refuses, such as for a second authenticator of the page
+     */
+    public String addVirtualAuthenticator() {
+        call("WebAuthn.enable", object());
+        ObjectNode parameters = object();
+        parameters.putObject("options").put("protocol", "ctap2").put("transport", "internal").put("hasResidentKey", true)
+                .put("hasUserVerification", true).put("isUserVerified", true).put("automaticPresenceSimulation", true);
+        return call("WebAuthn.addVirtualAuthenticator", parameters).path("authenticatorId").asString();
+    }
+
+    /**
+     * Takes an authenticator of this page away, with the credentials it keeps.
+     *
+     * @param id what {@link #addVirtualAuthenticator} answered
+     * @throws IllegalStateException when the page has no authenticator of that id
+     */
+    public void removeVirtualAuthenticator(String id) {
+        call("WebAuthn.removeVirtualAuthenticator", object().put("authenticatorId", id));
+    }
+
+    /**
+     * Takes away every cookie that this page has, also those that scripts cannot read. A page of {@link #page} has cookies of its
+     * own, so those of the other pages stay.
+     */
+    public void clearCookies() {
+        // the command takes the cookies of the storage of the page it is sent to, not those of the whole browser
+        call("Network.clearBrowserCookies", object());
+    }
+
     /** Flushes pending microtasks, macrotasks (including CSP3 violation events), and DevTools log notifications. */
     public void flushEvents() {
         evaluate("new Promise((resolve) => setTimeout(() => requestAnimationFrame(() => setTimeout(() => resolve(true), 0)), 0))");
