@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright (C) 2026 Jaeseong Song
 
-package io.github.jaeseongs95.commons.spring;
+package io.github.jaeseongs95.commons.spring.database;
 
 /**
  * The part of a repository that writes a new row whose key the application chose. Spring Data tells a new aggregate from a stored one by its key or version, and an aggregate with a key

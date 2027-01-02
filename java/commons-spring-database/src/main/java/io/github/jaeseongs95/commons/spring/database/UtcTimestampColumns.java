@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright (C) 2026 Jaeseong Song
 
-package io.github.jaeseongs95.commons.spring;
+package io.github.jaeseongs95.commons.spring.database;
 
 import java.sql.ResultSet;
 import java.sql.SQLException;

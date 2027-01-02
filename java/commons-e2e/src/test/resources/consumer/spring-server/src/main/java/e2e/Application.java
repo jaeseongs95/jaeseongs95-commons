@@ -34,10 +34,10 @@ import io.github.jaeseongs95.commons.database.transaction.DatabaseTransactionCon
 import io.github.jaeseongs95.commons.server.BodyGuardFilter;
 import io.github.jaeseongs95.commons.server.Ed25519Verifiers;
 import io.github.jaeseongs95.commons.server.SecurityHeaders;
-import io.github.jaeseongs95.commons.spring.GuardedWrite;
-import io.github.jaeseongs95.commons.spring.GuardedWriteAdmission;
-import io.github.jaeseongs95.commons.spring.GuardedWriteProperties;
 import io.github.jaeseongs95.commons.spring.RequestLocale;
+import io.github.jaeseongs95.commons.spring.database.GuardedWrite;
+import io.github.jaeseongs95.commons.spring.database.GuardedWriteAdmission;
+import io.github.jaeseongs95.commons.spring.database.GuardedWriteProperties;
 import io.github.jaeseongs95.commons.spring.message.CatalogMessageSource;
 import tools.jackson.databind.json.JsonMapper;
 
