@@ -9,7 +9,11 @@ import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Proxy;
 import java.net.URI;
 import java.nio.ByteBuffer;
+import java.nio.MappedByteBuffer;
 import java.nio.channels.FileChannel;
+import java.nio.channels.FileLock;
+import java.nio.channels.ReadableByteChannel;
+import java.nio.channels.WritableByteChannel;
 import java.nio.channels.SeekableByteChannel;
 import java.nio.file.AccessMode;
 import java.nio.file.CopyOption;
@@ -57,6 +61,7 @@ public final class ObservedFileSystem {
     private final Wrapper wrapper = new Wrapper();
     private final Provider provider = new Provider();
     private final List<Observation> observations = new CopyOnWriteArrayList<>();
+    private final List<String> durability = new CopyOnWriteArrayList<>();
     private volatile boolean hardLinks = true;
 
     public ObservedFileSystem(FileSystem real) {
@@ -70,6 +75,14 @@ public final class ObservedFileSystem {
 
     List<Observation> observations() {
         return List.copyOf(observations);
+    }
+
+    /**
+     * What was forced to the device and what was named, in order: {@code force <size>} for a file, {@code force folder <name>} for a folder and {@code name <name>} for the name a
+     * link or a move gave.
+     */
+    List<String> durability() {
+        return List.copyOf(durability);
     }
 
     public Path wrap(Path path) {
@@ -285,14 +298,116 @@ public final class ObservedFileSystem {
             return new ObservedChannel(file, delegate().newByteChannel(file, options, attributes));
         }
 
+        /** A file channel of the delegate that notes who may read the file before each write to it, and each time it is forced to the device. */
+        @RequiredArgsConstructor(access = AccessLevel.PACKAGE)
+        private final class ObservedFileChannel extends FileChannel {
+            private final Path file;
+            private final FileChannel channel;
+
+            private void beforeWrite(ByteBuffer source) throws IOException {
+                if (source.hasRemaining()) {
+                    observations.add(observe(file));
+                }
+            }
+
+            @Override
+            public int read(ByteBuffer destination) throws IOException {
+                return channel.read(destination);
+            }
+
+            @Override
+            public long read(ByteBuffer[] destinations, int offset, int length) throws IOException {
+                return channel.read(destinations, offset, length);
+            }
+
+            @Override
+            public int read(ByteBuffer destination, long position) throws IOException {
+                return channel.read(destination, position);
+            }
+
+            @Override
+            public int write(ByteBuffer source) throws IOException {
+                beforeWrite(source);
+                return channel.write(source);
+            }
+
+            @Override
+            public long write(ByteBuffer[] sources, int offset, int length) throws IOException {
+                for (int i = offset; i < offset + length; i++) {
+                    beforeWrite(sources[i]);
+                }
+                return channel.write(sources, offset, length);
+            }
+
+            @Override
+            public int write(ByteBuffer source, long position) throws IOException {
+                beforeWrite(source);
+                return channel.write(source, position);
+            }
+
+            @Override
+            public long position() throws IOException {
+                return channel.position();
+            }
+
+            @Override
+            public FileChannel position(long newPosition) throws IOException {
+                channel.position(newPosition);
+                return this;
+            }
+
+            @Override
+            public long size() throws IOException {
+                return channel.size();
+            }
+
+            @Override
+            public FileChannel truncate(long size) throws IOException {
+                channel.truncate(size);
+                return this;
+            }
+
+            @Override
+            public void force(boolean metaData) throws IOException {
+                channel.force(metaData);
+                durability.add(Files.isDirectory(file) ? "force folder " + file.getFileName() : "force " + channel.size());
+            }
+
+            @Override
+            public long transferTo(long position, long count, WritableByteChannel target) throws IOException {
+                return channel.transferTo(position, count, target);
+            }
+
+            @Override
+            public long transferFrom(ReadableByteChannel source, long position, long count) {
+                throw new UnsupportedOperationException("A transfer into a file would escape the observation.");
+            }
+
+            @Override
+            public MappedByteBuffer map(MapMode mode, long position, long size) {
+                throw new UnsupportedOperationException("A mapped file would escape the observation.");
+            }
+
+            @Override
+            public FileLock lock(long position, long size, boolean shared) throws IOException {
+                return channel.lock(position, size, shared);
+            }
+
+            @Override
+            public FileLock tryLock(long position, long size, boolean shared) throws IOException {
+                return channel.tryLock(position, size, shared);
+            }
+
+            @Override
+            protected void implCloseChannel() throws IOException {
+                channel.close();
+            }
+        }
+
         @Override
         public FileChannel newFileChannel(Path path, Set<? extends OpenOption> options, FileAttribute<?>... attributes) throws IOException {
             Path file = unwrap(path);
-            // The one file channel of a publication is the lock file that gives writers their turns where there are no hard links (AtomicFiles); no key byte goes into it.
-            if (!file.getFileName().toString().endsWith(".lock")) {
-                throw new UnsupportedOperationException("The sealer writes through newByteChannel; a file channel would escape the observation.");
-            }
-            return delegate().newFileChannel(file, options, attributes);
+            return new ObservedFileChannel(file, delegate().newFileChannel(file, options, attributes));
         }
 
         /** The entries of a folder of the delegate, each in the wrapping of this file system; closing it closes the delegate's stream. */
@@ -345,6 +460,7 @@ public final class ObservedFileSystem {
         @Override
         public void move(Path source, Path target, CopyOption... options) throws IOException {
             delegate().move(unwrap(source), unwrap(target), options);
+            durability.add("name " + unwrap(target).getFileName());
         }
 
         @Override
@@ -353,6 +469,7 @@ public final class ObservedFileSystem {
                 throw new UnsupportedOperationException("This file system has no hard links.");
             }
             delegate().createLink(unwrap(link), unwrap(existing));
+            durability.add("name " + unwrap(link).getFileName());
         }
 
         @Override

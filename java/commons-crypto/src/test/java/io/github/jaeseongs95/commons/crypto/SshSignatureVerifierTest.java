@@ -18,9 +18,13 @@ import java.security.interfaces.EdECPublicKey;
 import java.security.spec.EdECPoint;
 import java.util.Arrays;
 import java.util.Base64;
+import java.util.EnumMap;
+import java.util.EnumSet;
+import java.util.Map;
 
 import org.junit.jupiter.api.Test;
 
+import io.github.jaeseongs95.commons.crypto.SshSignatureException.Reason;
 import io.github.jaeseongs95.commons.test.TestSshSignatures;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
@@ -161,6 +165,32 @@ class SshSignatureVerifierTest {
 
     private static void assertBlobRefused(SshSignatureVerifier verifier, byte[] message, byte[] blob, String reason) {
         assertRefused(verifier, message, TestSshSignatures.armor(blob), reason);
+    }
+
+    // TODO-CASE Every refusal of a signature says which one it is by a reason, so a caller can word it its own way.
+    @Test
+    void everyRefusalHasItsReason() throws IOException {
+        KeyPair key = TestSshSignatures.newKey();
+        SshSignatureVerifier verifier = verifier(TestSshSignatures.authorizedKey(key));
+        byte[] message = "manifest".getBytes(StandardCharsets.US_ASCII);
+        byte[] signer = TestSshSignatures.publicBlob(key);
+        byte[] raw = TestSshSignatures.rawSignature(key, NAMESPACE, "sha512", message);
+        byte[] none = new byte[0];
+        Map<SshSignatureException.Reason, byte[]> refused = new EnumMap<>(SshSignatureException.Reason.class);
+        refused.put(Reason.UNUSABLE_SIZE, none);
+        refused.put(Reason.MALFORMED, "not a signature".getBytes(StandardCharsets.US_ASCII));
+        refused.put(Reason.MAGIC_VERSION, TestSshSignatures.armor(TestSshSignatures.blob("SSHSIG", 2, signer, NAMESPACE, "sha512", "ssh-ed25519", raw, none)));
+        refused.put(Reason.TRAILING_DATA, TestSshSignatures.armor(TestSshSignatures.blob("SSHSIG", 1, signer, NAMESPACE, "sha512", "ssh-ed25519", raw, new byte[] {0})));
+        refused.put(Reason.RESERVED, TestSshSignatures.armor(TestSshSignatures.blob("SSHSIG", 1, signer, NAMESPACE, new byte[] {1}, "sha512", "ssh-ed25519", raw, none)));
+        refused.put(Reason.OTHER_KEY, TestSshSignatures.sign(TestSshSignatures.newKey(), NAMESPACE, message));
+        refused.put(Reason.OTHER_NAMESPACE, TestSshSignatures.sign(key, NAMESPACE + "-x", message));
+        refused.put(Reason.UNSUPPORTED_HASH, TestSshSignatures.armor(TestSshSignatures.blob("SSHSIG", 1, signer, NAMESPACE, "sha1", "ssh-ed25519", raw, none)));
+        refused.put(Reason.NOT_ED25519, TestSshSignatures.armor(TestSshSignatures.blob("SSHSIG", 1, signer, NAMESPACE, "sha512", "ssh-rsa", raw, none)));
+        refused.put(Reason.MISMATCH, TestSshSignatures.sign(key, NAMESPACE, "another".getBytes(StandardCharsets.US_ASCII)));
+
+        assertEquals(EnumSet.allOf(Reason.class), refused.keySet());
+        refused.forEach((reason, signature) -> assertEquals(reason,
+                assertThrows(SshSignatureException.class, () -> verifier.verify(message, signature)).reason(), reason.name()));
     }
 
     @Test
