@@ -33,6 +33,9 @@ class SqlRulesTest {
     private static final SqlRules.SchemaPolicy POLICY = new SqlRules.SchemaPolicy(Set.of("user", "order"), 30,
             Pattern.compile("VARCHAR\\(\\d+\\)|TEXT|INTEGER|BIGINT|TIMESTAMP|DECIMAL(\\(\\d+,\\d+\\))?"));
 
+    private static final SqlRules.WriteCalls NO_CALLS = new SqlRules.WriteCalls(Set.of(), Set.of());
+    private static final SqlRules.WriteCalls UPSERT_CALL = new SqlRules.WriteCalls(Set.of("generateUpsert"), Set.of());
+
     private record Sample(Banned banned, String violation) {
     }
 
@@ -201,12 +204,12 @@ class SqlRulesTest {
         for (String written : List.of("INSERT INTO history (a) VALUES (1)", "update public.history set a = 1", "DELETE FROM \"History\"",
                 "MERGE INTO history h USING s ON h.a = s.a", "TRUNCATE TABLE other, history", "DELETE FROM other, history",
                 "DELETE FROM %s WHERE id = :id", "UPDATE ")) {
-            assertThat(SqlRules.writesTo(literal(written), Set.of("HISTORY"))).as(written).isNotEmpty();
+            assertThat(SqlRules.writesTo(literal(written), Set.of("HISTORY"), NO_CALLS)).as(written).isNotEmpty();
         }
         for (String other : List.of("SELECT a FROM history FOR UPDATE", "INSERT INTO history_archive (a) VALUES (1)",
                 "UPDATE project SET a = 'DELETE FROM history'", "-- DELETE FROM history\nSELECT 1 FROM t", "the update of history failed",
                 "ALTER TABLE t ADD CONSTRAINT f FOREIGN KEY (a) REFERENCES history (a) ON UPDATE CASCADE")) {
-            assertThat(SqlRules.writesTo(literal(other), Set.of("history"))).as(other).isEmpty();
+            assertThat(SqlRules.writesTo(literal(other), Set.of("history"), NO_CALLS)).as(other).isEmpty();
         }
     }
 
@@ -216,10 +219,10 @@ class SqlRulesTest {
         for (String change : List.of("UPDATE history SET a = 1", "DELETE FROM history", "TRUNCATE history",
                 "INSERT INTO history (a) VALUES (1) ON CONFLICT (a) DO UPDATE SET a = 2",
                 "INSERT INTO history (a) VALUES (1) ON DUPLICATE KEY UPDATE a = 2")) {
-            assertThat(SqlRules.changesTo(literal(change), Set.of("history"))).as(change).isNotEmpty();
+            assertThat(SqlRules.changesTo(literal(change), Set.of("history"), NO_CALLS)).as(change).isNotEmpty();
         }
-        assertThat(SqlRules.changesTo(literal("INSERT INTO history (a) VALUES (1)"), Set.of("history"))).isEmpty();
-        assertThat(SqlRules.writesTo(literal("INSERT INTO history (a) VALUES (1)"), Set.of("history")))
+        assertThat(SqlRules.changesTo(literal("INSERT INTO history (a) VALUES (1)"), Set.of("history"), NO_CALLS)).isEmpty();
+        assertThat(SqlRules.writesTo(literal("INSERT INTO history (a) VALUES (1)"), Set.of("history"), NO_CALLS))
                 .containsExactly(new Write("INSERT", "history"));
     }
 
@@ -228,8 +231,41 @@ class SqlRulesTest {
     void anInsertOfSqlMergeIsAWrite() {
         String source = "SqlMerge.into(dialect, \"history\").key(\"id\", id).insertIfAbsent(template, bind);";
 
-        assertThat(SqlRules.writesTo(source, Set.of("history"))).containsExactly(new Write("INSERT", "history"));
-        assertThat(SqlRules.changesTo(source, Set.of("history"))).isEmpty();
+        assertThat(SqlRules.writesTo(source, Set.of("history"), NO_CALLS)).containsExactly(new Write("INSERT", "history"));
+        assertThat(SqlRules.changesTo(source, Set.of("history"), NO_CALLS)).isEmpty();
+    }
+
+    // TODO-CASE a call that only inserts, and each builder of SqlMerge, is an insert of its table, and an upsert where one runs it
+    @Test
+    void insertsOfCallsAndBuildersAreWrites() {
+        Set<String> tables = Set.of("history", "test_result");
+        SqlRules.WriteCalls calls = new SqlRules.WriteCalls(Set.of("generateUpsert"), Set.of("generateInsertUnlessKey"));
+
+        Map<String, Write> inserts = Map.ofEntries(
+                Map.entry("b.generateInsertUnlessKey(\"history\", COLUMNS, KEY)", new Write("INSERT", "history")),
+                Map.entry("b.generateInsertUnlessKey( \"ledger.History\", COLUMNS, KEY)", new Write("INSERT", "history")),
+                Map.entry("b.generateInsertUnlessKey(\"history\")", new Write("INSERT", "history")),
+                Map.entry("static final String T = \"history\"; void f() { b.generateInsertUnlessKey(T, COLUMNS, KEY); }",
+                        new Write("INSERT", "history")),
+                Map.entry("b.generateInsertUnlessKey(Tables.HISTORY, COLUMNS, KEY)", new Write("INSERT", "Tables.HISTORY")),
+                Map.entry("SqlMerge.into(dialect, \"history\").key(\"id\", id)", new Write("INSERT", "history")),
+                Map.entry("SqlMerge.insertAllIfAbsent(template, ids.stream().map(id -> SqlMerge.into(dialect, \"history\")"
+                        + ".key(\"id\", id)).toList(), bind);", new Write("INSERT", "history")),
+                Map.entry("SqlMerge m = SqlMerge.into(dialect, \"history\").key(\"id\", id); m.insertIfAbsent(template, bind);",
+                        new Write("INSERT", "history")));
+        assertThat(inserts).allSatisfy((source, insert) -> {
+            assertThat(SqlRules.writesTo(source, tables, calls)).containsExactly(insert);
+            assertThat(SqlRules.changesTo(source, tables, calls)).isEmpty();
+        });
+        assertThat(List.of("var m = SqlMerge.into(dialect, \"history\").key(\"id\", id); m.set(\"a\", \";\").upsert(template, bind);",
+                "merge = SqlMerge.into(dialect, \"history\"); log(); merge.upsert(template, bind);",
+                "SqlMerge.into(dialect, \"history\").set(\"a\", \"x;y\").upsert(template, bind);"))
+                .allSatisfy(source -> assertThat(SqlRules.changesTo(source, tables, calls))
+                        .containsExactly(new Write("UPSERT", "history")));
+        assertThat(List.of("public Insert generateInsertUnlessKey(String table, List<String> columns) { return null; }",
+                "b.generateInsertUnlessKey(\"task\", COLUMNS, KEY)"))
+                .allSatisfy(source -> assertThat(SqlRules.writesTo(source, tables, calls)).isEmpty());
+        assertThat(SqlRules.writesTo("b.generateInsertUnlessKey(\"history\", COLUMNS, KEY)", tables, NO_CALLS)).isEmpty();
     }
 
     // TODO-CASE every written form of a change of an append-only table is found, whatever stands between its words
@@ -267,7 +303,7 @@ class SqlRulesTest {
                 Map.entry("sql(\"DELETE /* outer /* inner */ */ FROM history\")", new Write("DELETE", "history")));
 
         assertThat(forms).allSatisfy((source, change) ->
-                assertThat(SqlRules.changesTo(source, appendOnly, "generateUpsert")).containsExactly(change));
+                assertThat(SqlRules.changesTo(source, appendOnly, UPSERT_CALL)).containsExactly(change));
     }
 
     // TODO-CASE a table of a list, behind any white space of Java, or in a clause appended later is found
@@ -277,23 +313,23 @@ class SqlRulesTest {
 
         assertThat(List.of("TRUNCATE task, history", "TRUNCATE TABLE task, history", "TRUNCATE ONLY task, ledger.history",
                 "TRUNCATE task *, ONLY (issue), history CASCADE", "TRUNCATE(task),history", "TRUNCATE TABLE(task),history"))
-                .allSatisfy(source -> assertThat(SqlRules.changesTo(source, appendOnly))
+                .allSatisfy(source -> assertThat(SqlRules.changesTo(source, appendOnly, NO_CALLS))
                         .containsExactly(new Write("TRUNCATE", "history")));
         assertThat(List.of("sql(\"DELETE\\tFROM\\thistory\")", "sql(\"DELETE\\r\\nFROM\\r\\nhistory\")",
                 "sql(\"DELETE\\fFROM\\fhistory\")", "sql(\"DELETE\\40FROM\\shistory\")", "sql(\"DELETE\\u0020FROM history\")",
                 "sql(\"DELETE -- why\\r FROM history\")"))
-                .allSatisfy(source -> assertThat(SqlRules.changesTo(source, appendOnly))
+                .allSatisfy(source -> assertThat(SqlRules.changesTo(source, appendOnly, NO_CALLS))
                         .containsExactly(new Write("DELETE", "history")));
-        assertThat(SqlRules.changesTo("sql(\"UPDATE\\thistory SET x=1\")", appendOnly))
+        assertThat(SqlRules.changesTo("sql(\"UPDATE\\thistory SET x=1\")", appendOnly, NO_CALLS))
                 .containsExactly(new Write("UPDATE", "history"));
         assertThat(SqlRules.changesTo("StringBuilder sb = new StringBuilder(\"INSERT INTO history (id) VALUES (1)\"); "
-                + "sb.append(\" ON CONFLICT (id) DO UPDATE SET x = 1\");", appendOnly))
+                + "sb.append(\" ON CONFLICT (id) DO UPDATE SET x = 1\");", appendOnly, NO_CALLS))
                 .containsExactly(new Write("UPSERT", "history"));
         assertThat(List.of("String tail = \" ON CONFLICT (id) DO UPDATE SET x = 1\"; "
                         + "sql(\"INSERT INTO history (id) VALUES (1)\" + tail); log(\"done\");",
                 "var head = \" ON CONFLICT (id) \"; var tail = head + \"DO UPDATE SET x = 1\"; "
                         + "sb.append(\"INSERT INTO history (id) VALUES (1)\").append(tail);"))
-                .allSatisfy(source -> assertThat(SqlRules.changesTo(source, appendOnly))
+                .allSatisfy(source -> assertThat(SqlRules.changesTo(source, appendOnly, NO_CALLS))
                         .containsExactly(new Write("UPSERT", "history")));
     }
 
@@ -310,13 +346,13 @@ class SqlRulesTest {
                 "sql(\"DELETE FROM his\" + end)",
                 "sql(\"DELETE FROM ledger.\" + table)",
                 "sb.append(\"DELETE FROM \").append(table);"))
-                .allSatisfy(source -> assertThat(SqlRules.changesTo(source, Set.of("history")))
+                .allSatisfy(source -> assertThat(SqlRules.changesTo(source, Set.of("history"), NO_CALLS))
                         .singleElement().extracting(Write::verb).isEqualTo("DELETE"));
         assertThat(List.of("sql(\"UPDATE \").append(table)", "sql(\"update %s set x = 1\".formatted(table))",
                 "StringBuilder sb = new StringBuilder(\"update \"); sb.append(\"history\"); sb.append(\" set x = 1\");"))
-                .allSatisfy(source -> assertThat(SqlRules.changesTo(source, Set.of("history")))
+                .allSatisfy(source -> assertThat(SqlRules.changesTo(source, Set.of("history"), NO_CALLS))
                         .singleElement().extracting(Write::verb).isEqualTo("UPDATE"));
-        assertThat(SqlRules.changesTo("sql(\"TRUNCATE task, \" + table)", Set.of("history")))
+        assertThat(SqlRules.changesTo("sql(\"TRUNCATE task, \" + table)", Set.of("history"), NO_CALLS))
                 .containsExactly(new Write("TRUNCATE", "table"));
     }
 
@@ -336,7 +372,7 @@ class SqlRulesTest {
                 "repository.update(history); audit.add(truncate(history)); set.add(history);",
                 "String tail = \" RETURNING id\"; sql(\"INSERT INTO history (id) VALUES (1)\" + tail);",
                 "String tail = \" ON CONFLICT (id) DO UPDATE SET n = 1\"; sql(\"INSERT INTO task (id) VALUES (1)\" + tail);"))
-                .allSatisfy(source -> assertThat(SqlRules.changesTo(source, appendOnly, "generateUpsert")).isEmpty());
+                .allSatisfy(source -> assertThat(SqlRules.changesTo(source, appendOnly, UPSERT_CALL)).isEmpty());
     }
 
     // TODO-CASE a grant is read in every written form, and the tables without an update or delete grant are the appended-to ones
@@ -377,8 +413,8 @@ class SqlRulesTest {
                         new Write("UPSERT", "test_run_shard")));
 
         assertThat(changes).allSatisfy((source, change) ->
-                assertThat(SqlRules.changesTo(source, appendOnly, "generateUpsert")).containsExactly(change));
-        assertThat(SqlRules.changesTo("UPDATE common_code SET state = 'ACTIVE'", appendOnly)).isEmpty();
+                assertThat(SqlRules.changesTo(source, appendOnly, UPSERT_CALL)).containsExactly(change));
+        assertThat(SqlRules.changesTo("UPDATE common_code SET state = 'ACTIVE'", appendOnly, NO_CALLS)).isEmpty();
     }
 
     // TODO-CASE the changes of the Java and SQL files under the roots are reported by file, and a comment of a SQL file is not read
@@ -389,10 +425,10 @@ class SqlRulesTest {
         Path sql = Files.writeString(dir.resolve("V2.sql"), "-- DELETE FROM history;\nUPDATE history SET a = 'x;y';\n");
         Files.writeString(dir.resolve("V1.sql"), "INSERT INTO history (a) VALUES ('DELETE FROM history');\n");
 
-        assertThat(SqlRules.changesTo(List.of(dir), Set.of("history"))).containsOnly(
+        assertThat(SqlRules.changesTo(List.of(dir), Set.of("history"), NO_CALLS)).containsOnly(
                 Map.entry(java, List.of(new Write("DELETE", "history"))), Map.entry(sql, List.of(new Write("UPDATE", "history"))));
-        assertThat(SqlRules.writesTo(List.of(dir), Set.of("history"))).hasSize(3);
-        assertThatThrownBy(() -> SqlRules.writesTo(List.of(), Set.of("history"))).isInstanceOf(IllegalArgumentException.class);
+        assertThat(SqlRules.writesTo(List.of(dir), Set.of("history"), NO_CALLS)).hasSize(3);
+        assertThatThrownBy(() -> SqlRules.writesTo(List.of(), Set.of("history"), NO_CALLS)).isInstanceOf(IllegalArgumentException.class);
     }
 
     // TODO-CASE a plain schema file passes

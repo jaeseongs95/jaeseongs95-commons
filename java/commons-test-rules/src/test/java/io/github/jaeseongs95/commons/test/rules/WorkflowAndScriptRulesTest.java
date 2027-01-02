@@ -15,6 +15,7 @@ import java.security.NoSuchAlgorithmException;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.function.UnaryOperator;
+import java.util.regex.Pattern;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.veridger.adapter.junit5.VeridgerKind;
@@ -268,6 +269,27 @@ class WorkflowAndScriptRulesTest {
         assertThat(ScriptRules.differingFunctions(List.of("gone"), List.of(one, two), normalize)).hasSize(2);
         assertThatThrownBy(() -> ScriptRules.differingFunctions(List.of("check"), List.of(one), normalize))
                 .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    // TODO-CASE lines without a name that differ between two scripts, or are missing in one, are found
+    @Test
+    void sharedLinesAreAlike(@TempDir Path dir) throws IOException {
+        Path one = workflow(dir, "one.cmd", "set \"A_X=1\"\necho a\nif A_X goto :refused\n");
+        Path two = workflow(dir, "two.cmd", "set \"B_X=1\"\r\necho b\r\nif B_X goto :refused\r\n");
+        Path none = workflow(dir, "none.cmd", "echo a\n");
+        Pattern lines = Pattern.compile("^set |goto :refused$");
+        UnaryOperator<String> normalize = text -> text.replaceAll("\\b[AB]_", "V_");
+
+        assertThat(ScriptRules.differingLines(one, two, lines, normalize)).isEmpty();
+        assertThat(ScriptRules.differingLines(one, one, lines)).isEmpty();
+        assertThat(ScriptRules.differingLines(one, two, lines)).singleElement().asString()
+                .contains("set \"A_X=1\"\nif A_X goto :refused").contains("set \"B_X=1\"\nif B_X goto :refused");
+        // one match over several lines takes all of them
+        assertThat(ScriptRules.differingLines(one, two, Pattern.compile("(?s)^set .*?:refused$"), normalize))
+                .singleElement().asString().contains("echo a").contains("echo b");
+        assertThat(ScriptRules.differingLines(one, none, lines, normalize))
+                .containsExactly(none + ": has no line that matches " + lines.pattern());
+        assertThat(ScriptRules.differingLines(none, none, lines)).hasSize(2);
     }
 
     private static Path workflow(Path dir, String name, String text) throws IOException {

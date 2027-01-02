@@ -161,4 +161,14 @@ class ScriptSourceTest {
         return ScriptSource.unconfirmedRequests(source, (before, whole) -> ASKING.matcher(before).find()
                 || PAGE_FORM.matcher(before).find() && whole.contains("<Dialog"));
     }
+
+    // TODO-CASE the comments of a script that holds markup are taken out and the address of a link is kept
+    @Test
+    void commentsOfMarkupAreTakenOut() {
+        String source = "<a href=\"https://example.org\">x</a> // fetch(\"/a\")\n{/* <input name=\"b\" />\n */}\n"
+                + "const path = /\\//;\n";
+
+        assertThat(ScriptSource.withoutMarkupComments(source))
+                .isEqualTo("<a href=\"https://example.org\">x</a>  \n{ }\nconst path = /\\//;\n");
+    }
 }

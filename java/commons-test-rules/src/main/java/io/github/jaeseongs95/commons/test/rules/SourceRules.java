@@ -22,16 +22,21 @@ import lombok.NoArgsConstructor;
 public final class SourceRules {
 
     private static final List<String> OS_TOKENS = List.of("os.name", "os.arch", "separatorChar", "File.separator",
-            "EnabledOnOs", "DisabledOnOs", "EnabledIf(\"os", "condition.OS", "SystemUtils.IS_OS", "/proc/",
-            "OperatingSystem.current(");
+            "EnabledOnOs", "DisabledOnOs", "EnabledIf(\"os", "condition.OS", "SystemUtils.IS_OS", "/proc/");
     private static final Pattern OS_HELPER_CALL = Pattern
             .compile("\\b(?:isWindows|isLinux|isMac|isMacOs|isPosix|isUnix|windowsPaths)\\s*\\(");
     private static final Pattern PATH_SEPARATOR_SNIFF = Pattern.compile(
             "pathSeparator(?:Char)?\\s*(?:==|!=|\\.equals)|[\"';:]\\s*(?:==|!=|\\.equals\\s*\\()\\s*(?:java\\.io\\.)?File\\.pathSeparator");
 
+    private static final String GRADLE_ASKS = "\\bOperatingSystem\\.current\\b|\\bOs\\.isFamily\\b";
+    /** What a shell asks, in a script or in the text that a program hands to one; PowerShell names have no case. */
+    private static final String SHELL_ASKS = "\\buname\\b|\\$\\{?OSTYPE\\b|(?i:\\$Is(?:Windows|Linux|MacOS)|\\$env:OS)\\b"
+            + "|\\bOSVersion\\b|\\bIsOSPlatform\\b";
+    private static final Pattern BUILD_AND_SHELL_OS = Pattern.compile(GRADLE_ASKS + "|" + SHELL_ASKS);
     private static final Pattern SCRIPT_OS = Pattern.compile("\\b(?:os\\.name|sys\\.platform|process\\.platform)\\b"
-            + "|\\b(?:os\\.platform|os\\.type|platform\\.system|platform\\.platform)\\s*\\(");
-    private static final List<String> SCRIPTS = List.of(".js", ".mjs", ".ts", ".py");
+            + "|\\b(?:os\\.platform|os\\.type|platform\\.system|platform\\.platform)\\s*\\(|" + GRADLE_ASKS + "|" + SHELL_ASKS);
+    private static final List<String> SCRIPTS = List.of(".js", ".mjs", ".ts", ".py", ".sh", ".ps1");
+    private static final List<String> JVM_SOURCES = List.of(".java", ".gradle", ".gradle.kts");
     /** Folders that hold what the tools of a script install or cache, and no source of the build. */
     private static final Set<String> NOT_SOURCES = Set.of("node_modules", "__pycache__", ".pytest_cache");
 
@@ -55,10 +60,12 @@ public final class SourceRules {
      * Java does not need to know the operating system. No source reads the OS name, decides by the path separator, switches a
      * test by operating system or reads {@code /proc}. Paths, {@code Files.isSameFile}, {@code PathMatcher},
      * {@code ProcessHandle} and file system capabilities ({@code supportedFileAttributeViews()}) replace them. The same holds for
-     * the build scripts ({@code *.gradle.kts}): a program is found by looking for it in the folders of the PATH. A script
-     * ({@code *.js}, {@code *.mjs}, {@code *.ts}, {@code *.py}) does not ask for the name of the platform either; the folders
-     * {@code node_modules}, {@code __pycache__} and {@code .pytest_cache} are not entered. The text is read as it stands,
-     * comments and literals included.
+     * the build scripts ({@code *.gradle}, {@code *.gradle.kts}): a program is found by looking for it in the folders of the PATH,
+     * and neither {@code OperatingSystem.current} nor {@code Os.isFamily} is asked. A script ({@code *.js}, {@code *.mjs},
+     * {@code *.ts}, {@code *.py}, {@code *.sh}, {@code *.ps1}) does not ask for the name of the platform either. No file of these
+     * asks a shell for it: {@code uname}, {@code $OSTYPE}, {@code $IsWindows}, {@code $IsLinux}, {@code $IsMacOS},
+     * {@code $env:OS}, {@code OSVersion}, {@code IsOSPlatform}. The folders {@code node_modules}, {@code __pycache__} and
+     * {@code .pytest_cache} are not entered. The text is read as it stands, comments and literals included.
      *
      * @param roots folders or single files
      * @return one text per kind of detection in a file, at its first line
@@ -66,7 +73,7 @@ public final class SourceRules {
      * @throws java.io.UncheckedIOException when a root does not exist or cannot be read
      */
     public static List<String> operatingSystemDetection(Path... roots) {
-        String[] endings = Stream.concat(Stream.of(".java", ".gradle.kts"), SCRIPTS.stream()).toArray(String[]::new);
+        String[] endings = Stream.concat(JVM_SOURCES.stream(), SCRIPTS.stream()).toArray(String[]::new);
         List<Path> files = Stream.of(roots).flatMap(root -> SourceFiles.under(root, NOT_SOURCES, endings).stream()).toList();
         List<String> problems = new ArrayList<>();
         for (Path file : SourceFiles.required(files, Arrays.toString(roots))) {
@@ -83,6 +90,10 @@ public final class SourceRules {
                 if (at >= 0) {
                     problems.add(place(file, text, at) + "operating system detection '" + token + "'");
                 }
+            }
+            Matcher asked = BUILD_AND_SHELL_OS.matcher(text);
+            if (asked.find()) {
+                problems.add(place(file, text, asked.start()) + "operating system detection '" + asked.group() + "'");
             }
             Matcher helper = OS_HELPER_CALL.matcher(text);
             if (helper.find()) {

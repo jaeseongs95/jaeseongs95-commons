@@ -18,6 +18,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.function.Predicate;
 import java.util.function.Function;
+import java.util.regex.Pattern;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -194,6 +195,24 @@ class PrincipleRulesTest {
 
         assertThat(keys(PrincipleRules.variableEquals(sources))).containsExactlyInAnyOrder("Planted.java",
                 "PlantedCalls.java");
+    }
+
+    // TODO-CASE a refused text is found in each source that holds it and keyed by the path of the file below the roots
+    @Test
+    void refusedTextIsKeyedByPath() throws IOException {
+        Path one = Files.createDirectories(sources.resolve("one/org"));
+        Path two = Files.createDirectories(sources.resolve("two/org"));
+        Files.writeString(one.resolve("Same.java"), "@Profile(\"!embedded\") class Same { }\n");
+        Files.writeString(two.resolve("Same.java"), "class Same {\n    String a = \"embedded\";\n    String b = \"embedded\";\n}\n");
+        Files.writeString(two.resolve("Clean.java"), "// the embedded database of the seed\nclass Clean { }\n");
+
+        List<Finding> found = PrincipleRules.textInSources(Pattern.compile("\"!?embedded\""), "a bypass",
+                sources.resolve("one"), sources.resolve("two"));
+
+        assertThat(keys(found)).containsExactly("one/org/Same.java", "two/org/Same.java");
+        assertThat(found.get(1).message()).endsWith("Same.java:2: \"embedded\": a bypass");
+        assertThatThrownBy(() -> PrincipleRules.textInSources(Pattern.compile(""), "why", sources))
+                .isInstanceOf(IllegalArgumentException.class);
     }
 
     private static final JavaClasses CLEAN_SPRING = ArchitectureRules.classesOf(CleanSpring.SampleBean.class,
