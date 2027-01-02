@@ -1,0 +1,136 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright (C) 2027 Jaeseong Song
+
+package io.github.jaeseongs95.commons.resident;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import com.sun.jna.Native;
+import com.sun.jna.Pointer;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.time.Duration;
+import java.util.List;
+import java.util.Map;
+import org.junit.jupiter.api.Assumptions;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import org.veridger.adapter.junit5.VeridgerKind;
+
+import io.github.jaeseongs95.commons.test.Awaiting;
+
+/** Unit and live Windows isolated-spawn boundary tests for {@link WindowsIsolatedProcess}. */
+@VeridgerKind("CLI")
+class WindowsIsolatedProcessTest {
+
+    // TODO-CASE The startup information holds its length, the flag of the standard handles, the three handles and the attribute list at the offsets of the ABI, and zero everywhere else.
+    @Test
+    @DisplayName("the startup information holds its length, the flag of the standard handles, the three handles and the attribute list at the offsets of the ABI, and zero everywhere else")
+    void startupInformationHoldsItsMembersAtTheOffsetsOfTheAbi() {
+        boolean is64Bit = Native.POINTER_SIZE == Long.BYTES;
+        long[] expected = new long[is64Bit ? 112 / Integer.BYTES : 72 / Integer.BYTES];
+        expected[0] = is64Bit ? 112 : 72;
+        expected[(is64Bit ? 60 : 44) / Integer.BYTES] = 0x00000100;
+        expected[(is64Bit ? 80 : 56) / Integer.BYTES] = 0x1001;
+        expected[(is64Bit ? 88 : 60) / Integer.BYTES] = 0x1002;
+        expected[(is64Bit ? 96 : 64) / Integer.BYTES] = 0x1003;
+        expected[(is64Bit ? 104 : 68) / Integer.BYTES] = 0x1004;
+
+        try (var startupInfo = new WindowsIsolatedProcess.StartupInfoEx(Pointer.createConstant(0x1001L),
+                Pointer.createConstant(0x1002L), Pointer.createConstant(0x1003L), Pointer.createConstant(0x1004L))) {
+            long[] written = new long[expected.length];
+            for (int i = 0; i < written.length; i++) {
+                written[i] = startupInfo.getInt((long) i * Integer.BYTES);
+            }
+            assertThat(written).containsExactly(expected);
+        }
+    }
+
+    // TODO-CASE Isolated Windows spawn appends stdout and stderr to an existing logFile, reads NUL as stdin, reports exact exit codes including 259, and supports idempotent close.
+    @Test
+    @DisplayName("Isolated Windows spawn appends stdout and stderr to an existing logFile, reads NUL as stdin, reports exact exit codes including 259, and supports idempotent close")
+    void spawnsIsolatedProcessCapturesLogsAndReadsExitCode(@TempDir Path work) throws Exception {
+        Assumptions.assumeTrue(WindowsIsolatedProcess.isSupported(), "requires an ACL host");
+        Path logFile = Files.writeString(work.resolve("resident.log"), "prior-entry\n", StandardCharsets.UTF_8);
+
+        DetachedProcess.Started secondClose;
+        // Exit code 259 matches Win32 STILL_ACTIVE: WaitForSingleObject distinguishes running vs exited with 259.
+        try (DetachedProcess.Started started = WindowsIsolatedProcess.spawn(
+                List.of("cmd.exe", "/c", "set /p unused= & echo out-isolated & echo err-isolated 1>&2 & exit /b 259"),
+                System.getenv(), work, logFile)) {
+            Awaiting.until(() -> !started.isAlive(), Duration.ofSeconds(60), "the end of the child");
+            assertThat(started.isAlive()).as("the child finished without waiting for input").isFalse();
+            assertThat(started.exitValue()).isEqualTo(259);
+            secondClose = started;
+        }
+        // Second try-with-resources exercises idempotent handle closing without explicit close() lint warnings.
+        try (DetachedProcess.Started duplicate = secondClose) {
+            assertThat(duplicate.isAlive()).isFalse();
+            assertThatThrownBy(duplicate::exitValue).isInstanceOf(IllegalStateException.class);
+        }
+
+        String logged = Files.readString(logFile, StandardCharsets.UTF_8);
+        assertThat(logged).contains("prior-entry", "out-isolated", "err-isolated");
+    }
+
+    // TODO-CASE Live isolated Windows process reports alive and refuses exitValue until termination.
+    @Test
+    @DisplayName("Live isolated Windows process reports alive and refuses exitValue until termination")
+    void liveIsolatedProcessReportsAliveAndRefusesExitValueWhileRunning(@TempDir Path work) throws Exception {
+        Assumptions.assumeTrue(WindowsIsolatedProcess.isSupported(), "requires an ACL host");
+        Path logFile = work.resolve("live.log");
+
+        // the child runs until the test makes this file in its working directory
+        Path go = work.resolve("go");
+
+        try (DetachedProcess.Started started = WindowsIsolatedProcess.spawn(
+                List.of("powershell.exe", "-NoProfile", "-Command",
+                        "while (-not (Test-Path -LiteralPath go)) { Start-Sleep -Milliseconds 20 }; exit 7"),
+                System.getenv(), work, logFile)) {
+            try {
+                assertThat(started.isAlive()).as("the child waits for the file").isTrue();
+                assertThatThrownBy(started::exitValue).isInstanceOf(IllegalThreadStateException.class);
+            } finally {
+                Files.createFile(go);
+            }
+            Awaiting.until(() -> !started.isAlive(), Duration.ofSeconds(60), "the end of the child");
+            assertThat(started.exitValue()).isEqualTo(7);
+        }
+    }
+
+    // TODO-CASE Missing executable surfaces IOException naming CreateProcessW and the Win32 error.
+    @Test
+    @DisplayName("Missing executable surfaces IOException naming CreateProcessW and the Win32 error")
+    void missingExecutableSurfacesCreateProcessError(@TempDir Path work) {
+        Assumptions.assumeTrue(WindowsIsolatedProcess.isSupported(), "requires an ACL host");
+        Path logFile = work.resolve("missing.log");
+
+        assertThatThrownBy(() -> spawnExpectingFailure(
+                List.of("nonexistent-binary-isolated-spawn-test.exe"), work, logFile))
+                .isInstanceOf(IOException.class)
+                .hasMessageContaining("CreateProcessW")
+                .hasMessageContaining("error");
+    }
+
+    /** Spawns a process where the call must fail; a process it starts after all is closed again. */
+    private static void spawnExpectingFailure(List<String> command, Path workingDirectory, Path logFile)
+            throws IOException {
+        try (var _ = WindowsIsolatedProcess.spawn(command, System.getenv(), workingDirectory, logFile)) {
+            throw new AssertionError("spawn started a process instead of failing");
+        }
+    }
+
+    // TODO-CASE An environment without a variable is a block of two NULs, which CreateProcessW requires; one NUL is not a valid block.
+    @Test
+    @DisplayName("an empty environment block ends with two NULs")
+    void anEmptyEnvironmentIsTwoNuls() {
+        try (var block = WindowsIsolatedProcess.environmentBlock(Map.of())) {
+            assertThat(block.size()).isEqualTo(2L * Native.WCHAR_SIZE);
+            assertThat(block.getByteArray(0, (int) block.size())).containsOnly(0);
+        }
+    }
+}
