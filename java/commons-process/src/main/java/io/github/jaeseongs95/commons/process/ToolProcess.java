@@ -1,267 +1,519 @@
 // SPDX-License-Identifier: Apache-2.0
-// Copyright (C) 2026 Jaeseong Song
+// Copyright (C) 2027 Jaeseong Song
 
 package io.github.jaeseongs95.commons.process;
 
+import java.io.ByteArrayOutputStream;
 import java.io.Closeable;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.io.Serial;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.OptionalInt;
+import java.util.concurrent.ThreadFactory;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.Predicate;
+import java.util.function.UnaryOperator;
 import java.util.stream.Collectors;
 
 import org.jspecify.annotations.Nullable;
 
 /**
- * Runs OS tools. {@link #run(Request, Path, String, Duration)} captures output in a file with a deadline and an optional output limit. This keeps an inherited
- * output handle from holding up the caller and prevents a full pipe from stopping the tool. A tool that overruns the deadline or limit
- * is killed with everything it started. {@link #startStdio(List, Path, Map, Duration)} provides the streams for a live protocol process, whose caller
- * controls the protocol deadline and owns the process lifetime.
+ * Runs OS tools. {@link #run(Command)} runs a tool to its end, deadline or output limit. Its pipes are read without ever making a read that can wait, so a process that the tool
+ * started and left holding them does not hold up the caller, and a full pipe never stops the tool. A tool that overruns its deadline or limit is ended with everything it
+ * started ({@link ProcessTree}). Input bytes go to the tool through a pipe and are never written to disk. {@link #start(Command)} keeps the pipes open for a live protocol
+ * process, whose caller controls the protocol deadline and owns the process lifetime.
  */
 public final class ToolProcess {
-    private static final System.Logger LOG = System.getLogger(ToolProcess.class.getName());
-    /** The poll step of the wait: how often the output size is looked at and how late a deadline can be noticed. */
-    private static final long POLL_MILLIS = 25;
+    /** The step of the wait: how late a deadline or an output limit can be noticed. */
+    private static final long POLL_MILLIS = 10;
 
     private ToolProcess() {
     }
 
-    /** What happens to the tool's error stream. */
-    public enum Stderr {
-        /** Into the output, in the order the tool wrote it. */
-        MERGE,
-        /** Dropped. */
-        DISCARD,
-        /** This process's own error stream. */
-        INHERIT
-    }
-
     /**
-     * What to run. {@code directory} and {@code input} may be null; a null value in {@code environment} removes that variable from the child's. An environment value may be a secret
-     * (a token, a password), so the text of a request names the variables and shows no value. Command arguments are visible in the operating system's process list and included in
-     * {@link #toString()}, so secrets belong in environment variables or input rather than command arguments.
+     * What to run. Command arguments are visible in the operating system's process list and included in {@link #toString()}, so secrets belong in the environment or the input
+     * rather than the arguments; the text of a command shows neither.
      *
-     * @param command the program and its arguments; must be non-empty with no null elements
-     * @param directory optional working directory for the child process
-     * @param environment environment overrides; a null value removes an inherited variable, keys must not be null
-     * @param input optional bytes sent to standard input
-     * @param stderr how the child's standard error stream is handled
+     * @param command the program and its arguments; non-empty with no null elements
+     * @param directory the working directory of the child, or {@code null} for this process's
+     * @param environment what the child's environment is made of
+     * @param stdin what the child reads from standard input
+     * @param stdout what happens to its standard output
+     * @param stderr what happens to its error output
      * @param timeout strictly positive execution deadline
-     * @param maxOutputBytes non-negative upper bound on captured output bytes
-     * @param inheritEnvironment whether the child inherits this process's environment before overrides are applied
+     * @param grace the time the processes are given to end by themselves when they are ended; zero to kill them at once
+     * @param endWait strictly positive: how long the end of a killed process and the rest of the output of a command are waited for
+     * @param leftovers when what the tool started is ended
      */
-    public record Request(List<String> command, @Nullable Path directory, Map<String, @Nullable String> environment, byte @Nullable [] input, Stderr stderr, Duration timeout, long maxOutputBytes,
-            boolean inheritEnvironment) {
-        /** No output limit. */
-        public static final long UNLIMITED = Long.MAX_VALUE;
-
+    public record Command(List<String> command, @Nullable Path directory, Environment environment, Stdin stdin, Capture stdout, Capture stderr, Duration timeout, Duration grace,
+            Duration endWait, Leftovers leftovers) {
         /**
-         * Creates a request that inherits this process's environment.
+         * Validates and copies.
          *
-         * @param command the program and its arguments
-         * @param directory optional working directory
-         * @param environment environment overrides
-         * @param input optional standard input bytes
-         * @param stderr standard error handling mode
-         * @param timeout strictly positive deadline
-         * @param maxOutputBytes non-negative output byte limit
+         * @throws NullPointerException when a component other than {@code directory} is null
+         * @throws IllegalArgumentException when {@code command} is empty, {@code timeout} or {@code endWait} is not strictly positive, {@code grace} is negative, {@code stdout} is
+         *     {@link Capture#mergedIntoStdout()}, or both outputs go to one file
          */
-        public Request(List<String> command, @Nullable Path directory, Map<String, @Nullable String> environment, byte @Nullable [] input, Stderr stderr, Duration timeout, long maxOutputBytes) {
-            this(command, directory, environment, input, stderr, timeout, maxOutputBytes, true);
-        }
-
-        /**
-         * Validates and defensively copies the request fields.
-         *
-         * @throws NullPointerException when {@code command}, {@code environment}, an environment key, {@code stderr}, or {@code timeout} is null
-         * @throws IllegalArgumentException when {@code command} is empty, {@code timeout} is not strictly positive, or {@code maxOutputBytes} is negative
-         */
-        public Request {
-            Objects.requireNonNull(command, "command");
+        public Command {
+            command = List.copyOf(command);
             Objects.requireNonNull(environment, "environment");
+            Objects.requireNonNull(stdin, "stdin");
+            Objects.requireNonNull(stdout, "stdout");
             Objects.requireNonNull(stderr, "stderr");
             Objects.requireNonNull(timeout, "timeout");
+            Objects.requireNonNull(grace, "grace");
+            Objects.requireNonNull(endWait, "endWait");
+            Objects.requireNonNull(leftovers, "leftovers");
             if (command.isEmpty()) {
                 throw new IllegalArgumentException("A command needs a program.");
             }
             if (timeout.isNegative() || timeout.isZero()) {
                 throw new IllegalArgumentException("A command needs a deadline: " + timeout);
             }
-            if (maxOutputBytes < 0) {
-                throw new IllegalArgumentException("The output limit is not negative: " + maxOutputBytes);
+            if (grace.isNegative()) {
+                throw new IllegalArgumentException("The grace is not negative: " + grace);
             }
-            command = List.copyOf(command);
-            Map<String, @Nullable String> copy = new LinkedHashMap<>();
-            environment.forEach((key, value) -> copy.put(Objects.requireNonNull(key, "environment key"), value));
-            // not Map.copyOf, which refuses null values: a null value is how a request removes a variable
-            environment = Collections.unmodifiableMap(copy);
-            input = input == null ? null : input.clone();
+            if (endWait.isNegative() || endWait.isZero()) {
+                throw new IllegalArgumentException("A command needs a wait: " + endWait);
+            }
+            if (stdout instanceof Capture.Merged) {
+                throw new IllegalArgumentException("Only the error output can be merged into the output.");
+            }
+            if (stdout instanceof Capture.ToFile(Path output) && stderr instanceof Capture.ToFile(Path error) && output.equals(error)) {
+                throw new IllegalArgumentException("Two outputs in one file overwrite each other; merge the error output into the output.");
+            }
         }
 
         /**
-         * Returns a defensive copy of the input bytes, or {@code null} when no input was provided.
-         *
-         * @return a copy of the standard input bytes, or {@code null}
-         */
-        @Override
-        public byte @Nullable [] input() {
-            return input == null ? null : input.clone();
-        }
-
-        /**
-         * Creates a request with no directory override, no environment overrides, no input, unlimited output, and inherited environment.
+         * A command that inherits this process's environment, reads no input, has its outputs dropped, runs in this process's directory and has what it started ended only
+         * when it is ended itself.
          *
          * @param command the program and its arguments
-         * @param stderr standard error handling mode
          * @param timeout strictly positive deadline
-         * @return a new request
+         * @param grace the time processes are given to end by themselves
+         * @param endWait how long the end of a killed process and the rest of the output are waited for
+         * @return a new command
          */
-        public static Request of(List<String> command, Stderr stderr, Duration timeout) {
-            return new Request(command, null, Map.of(), null, stderr, timeout, UNLIMITED);
+        public static Command of(List<String> command, Duration timeout, Duration grace, Duration endWait) {
+            return new Command(command, null, Environment.inherited(), Stdin.none(), Capture.discard(), Capture.discard(), timeout, grace, endWait, Leftovers.END_ON_TIMEOUT);
         }
 
         /**
-         * Returns a copy of this request running in {@code newDirectory}.
+         * A copy in {@code newDirectory}.
          *
-         * @param newDirectory the working directory, or {@code null} to clear it
-         * @return a new request with the updated directory
+         * @param newDirectory the working directory, or {@code null}
+         * @return a new command
          */
-        public Request inDirectory(@Nullable Path newDirectory) {
-            return new Request(command, newDirectory, environment, input, stderr, timeout, maxOutputBytes, inheritEnvironment);
+        public Command inDirectory(@Nullable Path newDirectory) {
+            return new Command(command, newDirectory, environment, stdin, stdout, stderr, timeout, grace, endWait, leftovers);
         }
 
         /**
-         * Returns a copy of this request with {@code newEnvironment} overrides.
+         * A copy with {@code newEnvironment}.
          *
-         * @param newEnvironment environment overrides; keys must not be {@code null}, a {@code null} value removes an inherited variable
-         * @return a new request with the updated environment overrides
-         * @throws NullPointerException when {@code newEnvironment} or any key is {@code null}
+         * @param newEnvironment the environment
+         * @return a new command
          */
-        public Request withEnvironment(Map<String, @Nullable String> newEnvironment) {
-            return new Request(command, directory, newEnvironment, input, stderr, timeout, maxOutputBytes, inheritEnvironment);
+        public Command withEnvironment(Environment newEnvironment) {
+            return new Command(command, directory, newEnvironment, stdin, stdout, stderr, timeout, grace, endWait, leftovers);
         }
 
         /**
-         * Returns a copy of this request with standard input set to a copy of {@code newInput}.
+         * A copy reading {@code newStdin}.
          *
-         * @param newInput the standard input bytes, or {@code null} for no input
-         * @return a new request with the updated standard input
+         * @param newStdin the input
+         * @return a new command
          */
-        public Request withInput(byte @Nullable [] newInput) {
-            return new Request(command, directory, environment, newInput, stderr, timeout, maxOutputBytes, inheritEnvironment);
+        public Command withStdin(Stdin newStdin) {
+            return new Command(command, directory, environment, newStdin, stdout, stderr, timeout, grace, endWait, leftovers);
         }
 
         /**
-         * Returns a copy of this request with output limited to {@code bytes}.
+         * A copy with these outputs.
          *
-         * @param bytes non-negative byte limit
-         * @return a new request with the updated output limit
+         * @param newStdout what happens to the standard output
+         * @param newStderr what happens to the error output
+         * @return a new command
          */
-        public Request limitedTo(long bytes) {
-            return new Request(command, directory, environment, input, stderr, timeout, bytes, inheritEnvironment);
+        public Command withOutput(Capture newStdout, Capture newStderr) {
+            return new Command(command, directory, environment, stdin, newStdout, newStderr, timeout, grace, endWait, leftovers);
         }
 
         /**
-         * Returns a copy of this request that starts with an empty environment instead of inheriting this process's variables.
+         * A copy with {@code newLeftovers}.
          *
-         * @return a new request with {@code inheritEnvironment} set to {@code false}
+         * @param newLeftovers when what the tool started is ended
+         * @return a new command
          */
-        public Request withoutInheritedEnvironment() {
-            return new Request(command, directory, environment, input, stderr, timeout, maxOutputBytes, false);
+        public Command withLeftovers(Leftovers newLeftovers) {
+            return new Command(command, directory, environment, stdin, stdout, stderr, timeout, grace, endWait, newLeftovers);
         }
-
-        @Override
-        public boolean equals(@Nullable Object other) {
-            if (this == other) return true;
-            if (!(other instanceof Request(var otherCommand, var otherDirectory, var otherEnvironment, var otherInput, var otherStderr,
-                    var otherTimeout, var otherMaxOutputBytes, var otherInheritEnvironment))) return false;
-            return maxOutputBytes == otherMaxOutputBytes && inheritEnvironment == otherInheritEnvironment
-                    && Objects.equals(command, otherCommand) && Objects.equals(directory, otherDirectory)
-                    && Objects.equals(environment, otherEnvironment) && Arrays.equals(input, otherInput)
-                    && stderr == otherStderr && Objects.equals(timeout, otherTimeout);
-        }
-
-        @Override
-        public int hashCode() {
-            return 31 * Objects.hash(command, directory, environment, stderr, timeout, maxOutputBytes, inheritEnvironment) + Arrays.hashCode(input);
-        }
-
-        @Override
-        public String toString() {
-            // the names only: a value may be a secret
-            String variables = environment.entrySet().stream()
-                    .map(variable -> variable.getKey() + "=" + (variable.getValue() == null ? "<unset>" : "<hidden>"))
-                    .collect(Collectors.joining(", ", "{", "}"));
-            return "Request[command=" + command + ", directory=" + directory + ", environment=" + variables
-                    + ", input=" + (input == null ? "null" : "<" + input.length + " bytes>") + ", stderr=" + stderr
-                    + ", timeout=" + timeout + ", maxOutputBytes=" + maxOutputBytes + ", inheritEnvironment=" + inheritEnvironment + "]";
-        }
-    }
-
-    /** How a run ended. */
-    public sealed interface Outcome {
     }
 
     /**
-     * The tool ended by itself, with any exit code; {@code output} is all it wrote (and its error stream under {@link Stderr#MERGE}).
+     * What the environment of a child is made of: this process's or nothing, without the variables {@code remove} takes, with the variables of {@code set} put over. A variable
+     * of {@code set} replaces the inherited one of the same name by the host's rule for names ({@link EnvironmentNames#hostIgnoresCase()}). The values may be secrets, so the
+     * text of an environment shows only names.
      *
-     * @param exitCode the exit status returned by the tool
-     * @param output the captured output bytes; never null
+     * @param inherit whether the child starts from this process's environment
+     * @param remove takes the names of inherited variables that the child does not get
+     * @param set variables put over what is left
      */
-    public record Finished(int exitCode, byte[] output) implements Outcome {
+    public record Environment(boolean inherit, Predicate<String> remove, Map<String, String> set) {
         /**
-         * Validates and defensively copies {@code output}.
+         * Validates and copies.
          *
-         * @throws NullPointerException when {@code output} is null
+         * @throws NullPointerException when {@code remove}, {@code set} or a name or value of {@code set} is null
          */
-        public Finished {
-            Objects.requireNonNull(output, "output");
-            output = output.clone();
+        public Environment {
+            Objects.requireNonNull(remove, "remove");
+            Map<String, String> copy = new LinkedHashMap<>();
+            set.forEach((name, value) -> copy.put(Objects.requireNonNull(name, "environment name"), Objects.requireNonNull(value, "environment value")));
+            set = Collections.unmodifiableMap(copy);
         }
 
         /**
-         * Returns a defensive copy of the captured output bytes.
+         * This process's environment.
          *
-         * @return a copy of the output bytes
+         * @return the environment
          */
-        @Override
-        public byte[] output() {
-            return output.clone();
+        public static Environment inherited() {
+            return new Environment(true, _ -> false, Map.of());
         }
 
-        @Override
-        public boolean equals(@Nullable Object other) {
-            return this == other || other instanceof Finished(int otherExitCode, byte[] otherOutput) && exitCode == otherExitCode && Arrays.equals(output, otherOutput);
+        /**
+         * No variables.
+         *
+         * @return the environment
+         */
+        public static Environment empty() {
+            return new Environment(false, _ -> false, Map.of());
         }
 
-        @Override
-        public int hashCode() {
-            return 31 * Integer.hashCode(exitCode) + Arrays.hashCode(output);
+        /**
+         * A copy that also removes the inherited variables whose name {@code names} takes.
+         *
+         * @param names takes the names to remove
+         * @return a new environment
+         */
+        public Environment removing(Predicate<String> names) {
+            Objects.requireNonNull(names, "names");
+            return new Environment(inherit, remove.or(names), set);
+        }
+
+        /**
+         * A copy that also removes the inherited variable {@code name}, found by the host's rule for names.
+         *
+         * @param name the name
+         * @return a new environment
+         */
+        public Environment without(String name) {
+            Objects.requireNonNull(name, "name");
+            return removing(existing -> EnvironmentNames.hostIgnoresCase() ? existing.equalsIgnoreCase(name) : existing.equals(name));
+        }
+
+        /**
+         * A copy that puts {@code variables} over what is set already.
+         *
+         * @param variables the variables
+         * @return a new environment
+         */
+        public Environment setting(Map<String, String> variables) {
+            Map<String, String> all = new LinkedHashMap<>(set);
+            all.putAll(variables);
+            return new Environment(inherit, remove, all);
         }
 
         @Override
         public String toString() {
-            return "Finished[exitCode=" + exitCode + ", output=<" + output.length + " bytes>]";
+            return "Environment[inherit=" + inherit + ", set=" + set.keySet().stream().map(name -> name + "=<hidden>").collect(Collectors.joining(", ", "{", "}")) + "]";
         }
     }
 
-    /** The tool was still running at the deadline and was killed. */
-    public record TimedOut() implements Outcome {
+    /** What a child reads from standard input. */
+    public sealed interface Stdin {
+        /**
+         * Nothing: the child sees the end of its input at once.
+         *
+         * @return the input
+         */
+        static Stdin none() {
+            return new NoInput();
+        }
+
+        /**
+         * These bytes, through a pipe and never through a file. A child that ends or closes its input without reading them all is no failure.
+         *
+         * @param bytes the input
+         * @return the input
+         */
+        static Stdin bytes(byte[] bytes) {
+            return new Bytes(bytes);
+        }
+
+        /**
+         * A file of the caller, which is read as it is.
+         *
+         * @param file the file
+         * @return the input
+         */
+        static Stdin file(Path file) {
+            return new FromFile(file);
+        }
+
+        /** No input. */
+        record NoInput() implements Stdin {
+        }
+
+        /**
+         * Bytes given through a pipe.
+         *
+         * @param content the bytes
+         */
+        record Bytes(byte[] content) implements Stdin {
+            /**
+             * Copies the bytes.
+             *
+             * @throws NullPointerException when {@code content} is null
+             */
+            public Bytes {
+                content = content.clone();
+            }
+
+            /**
+             * A copy of the bytes.
+             *
+             * @return the bytes
+             */
+            @Override
+            public byte[] content() {
+                return content.clone();
+            }
+
+            @Override
+            public boolean equals(@Nullable Object other) {
+                return other instanceof Bytes(byte[] otherContent) && Arrays.equals(content, otherContent);
+            }
+
+            @Override
+            public int hashCode() {
+                return Arrays.hashCode(content);
+            }
+
+            @Override
+            public String toString() {
+                return "Bytes[<" + content.length + " bytes>]";
+            }
+        }
+
+        /**
+         * A file as the input.
+         *
+         * @param file the file
+         */
+        record FromFile(Path file) implements Stdin {
+            /**
+             * Validates the file.
+             *
+             * @throws NullPointerException when {@code file} is null
+             */
+            public FromFile {
+                Objects.requireNonNull(file, "file");
+            }
+        }
     }
 
-    /** The tool wrote more than the limit and was killed (or ended with more than it). Partial output is never returned. */
-    public record Overflowed() implements Outcome {
+    /** What happens past the limit of a captured output. */
+    public enum Overflow {
+        /** The tool is ended with what it started, and none of the stream is returned ({@link Result#overflowed()}). */
+        FAIL,
+        /** The first bytes are kept and the rest is read and dropped, so the tool is not stopped. */
+        KEEP_HEAD
+    }
+
+    /** What happens to one output of the child. */
+    public sealed interface Capture {
+        /**
+         * Dropped.
+         *
+         * @return the capture
+         */
+        static Capture discard() {
+            return new Discard();
+        }
+
+        /**
+         * This process's own stream.
+         *
+         * @return the capture
+         */
+        static Capture inherit() {
+            return new Inherit();
+        }
+
+        /**
+         * For the error output only: into the output, in the order the tool wrote it.
+         *
+         * @return the capture
+         */
+        static Capture mergedIntoStdout() {
+            return new Merged();
+        }
+
+        /**
+         * Into a file, which is replaced, without a limit. A file that exists keeps its permissions; make it first where the output may hold secrets.
+         *
+         * @param file the file
+         * @return the capture
+         */
+        static Capture file(Path file) {
+            return new ToFile(file);
+        }
+
+        /**
+         * Into memory, at most {@code max} bytes.
+         *
+         * @param max the limit, not negative
+         * @param overflow what happens past it
+         * @return the capture
+         */
+        static Capture bytes(int max, Overflow overflow) {
+            return new InMemory(max, overflow);
+        }
+
+        /** Dropped. */
+        record Discard() implements Capture {
+        }
+
+        /** This process's own stream. */
+        record Inherit() implements Capture {
+        }
+
+        /** Into the output. */
+        record Merged() implements Capture {
+        }
+
+        /**
+         * Into a file.
+         *
+         * @param file the file
+         */
+        record ToFile(Path file) implements Capture {
+            /**
+             * Validates the file.
+             *
+             * @throws NullPointerException when {@code file} is null
+             */
+            public ToFile {
+                Objects.requireNonNull(file, "file");
+            }
+        }
+
+        /**
+         * Into memory.
+         *
+         * @param max the limit
+         * @param overflow what happens past it
+         */
+        record InMemory(int max, Overflow overflow) implements Capture {
+            /**
+             * Validates the limit.
+             *
+             * @throws IllegalArgumentException when {@code max} is negative or more than an array holds
+             * @throws NullPointerException when {@code overflow} is null
+             */
+            public InMemory {
+                Objects.requireNonNull(overflow, "overflow");
+                if (max < 0 || max > Integer.MAX_VALUE - 8) {
+                    throw new IllegalArgumentException("The output limit is not negative and fits an array: " + max);
+                }
+            }
+        }
+    }
+
+    /** When what the tool started is ended. */
+    public enum Leftovers {
+        /** Always, also after a tool that ended by itself, where the system still names what it started. */
+        END_ALWAYS,
+        /** When the tool is ended: at its deadline, at an output limit, and when the run fails or is interrupted. */
+        END_ON_TIMEOUT
+    }
+
+    /**
+     * What was captured of one output.
+     *
+     * @param bytes the bytes; empty when the output was not captured in memory
+     * @param truncated whether the tool wrote more than was kept
+     */
+    public record Captured(byte[] bytes, boolean truncated) {
+        /**
+         * Copies the bytes.
+         *
+         * @throws NullPointerException when {@code bytes} is null
+         */
+        public Captured {
+            bytes = bytes.clone();
+        }
+
+        /**
+         * A copy of the bytes.
+         *
+         * @return the bytes
+         */
+        @Override
+        public byte[] bytes() {
+            return bytes.clone();
+        }
+
+        @Override
+        public boolean equals(@Nullable Object other) {
+            return other instanceof Captured(byte[] otherBytes, boolean otherTruncated) && truncated == otherTruncated && Arrays.equals(bytes, otherBytes);
+        }
+
+        @Override
+        public int hashCode() {
+            return 31 * Arrays.hashCode(bytes) + Boolean.hashCode(truncated);
+        }
+
+        @Override
+        public String toString() {
+            return "Captured[bytes=<" + bytes.length + " bytes>, truncated=" + truncated + "]";
+        }
+    }
+
+    /**
+     * How a run ended.
+     *
+     * @param exitCode the exit status of a tool that ended by itself; empty after a timeout or a {@link Overflow#FAIL} overflow
+     * @param stdout what was captured of the standard output
+     * @param stderr what was captured of the error output
+     * @param timedOut whether the tool was still running at its deadline
+     * @param overflowed whether an output captured with {@link Overflow#FAIL} went past its limit
+     * @param survivors the processes that were to be ended and are still running
+     */
+    public record Result(OptionalInt exitCode, Captured stdout, Captured stderr, boolean timedOut, boolean overflowed, List<ProcessHandle> survivors) {
+        /**
+         * Validates and copies.
+         *
+         * @throws NullPointerException when a component is null
+         */
+        public Result {
+            Objects.requireNonNull(exitCode, "exitCode");
+            Objects.requireNonNull(stdout, "stdout");
+            Objects.requireNonNull(stderr, "stderr");
+            survivors = List.copyOf(survivors);
+        }
     }
 
     /** An I/O failure with an explicit launch boundary. A started failure cannot be retried as a known non-send. */
@@ -287,41 +539,269 @@ public final class ToolProcess {
     }
 
     /**
-     * Starts a protocol process that exchanges requests and replies over standard I/O while it stays open. The caller owns its protocol deadline.
+     * Runs the tool to its end, deadline or limit. The call returns within the deadline, the grace and the waits of the command, whatever the processes the tool started do. Input
+     * bytes are written by a virtual thread of their own; a process that keeps the input open and does not read it holds that thread until it ends, and never the caller. Input that
+     * did not reach the tool (it ended or closed its input first) is no failure of the run: it is logged at debug level and the result tells how the tool ended.
      *
-     * @param command the program and its arguments; must be non-empty
-     * @param directory the working directory
-     * @param environment the complete environment given to the child; keys must not be null
-     * @param killGrace maximum time {@link Stdio#close()} waits for the process tree to exit; must not be negative
-     * @return a handle to the started process and its standard streams
-     * @throws IOException when the process cannot be started
-     * @throws NullPointerException when any argument or environment key is null
-     * @throws IllegalArgumentException when {@code command} is empty, {@code killGrace} is negative, or an environment variable is rejected by the OS
+     * @param command what to run
+     * @return how the run ended
+     * @throws RunFailure when the tool cannot be launched or its output cannot be read ({@link RunFailure#started()} tells which)
+     * @throws IOException as declared; every I/O failure of a run is a {@link RunFailure}
+     * @throws InterruptedException when the calling thread is interrupted; the tool and what it started are killed first
+     * @throws NullPointerException when {@code command} is null
+     * @throws IllegalArgumentException when the system refuses an environment variable
      */
-    public static Stdio startStdio(List<String> command, Path directory, Map<String, @Nullable String> environment, Duration killGrace) throws IOException {
-        Objects.requireNonNull(command, "command");
-        Objects.requireNonNull(directory, "directory");
-        Objects.requireNonNull(environment, "environment");
-        requireKillGrace(killGrace);
-        if (command.isEmpty()) {
-            throw new IllegalArgumentException("A command needs a program.");
-        }
-        List<String> copiedCommand = List.copyOf(command);
-        Map<String, @Nullable String> copiedEnvironment = new LinkedHashMap<>();
-        environment.forEach((key, value) -> copiedEnvironment.put(Objects.requireNonNull(key, "environment key"), value));
-        // a stdio peer gets only the environment it is given, and its error stream is not part of the protocol
-        return new Stdio(configure(new ProcessBuilder(copiedCommand), directory, copiedEnvironment, false, Stderr.DISCARD).start(), killGrace);
+    public static Result run(Command command) throws IOException, InterruptedException {
+        return run(command, Thread.ofVirtual().factory());
     }
 
-    /** Live standard-I/O session with a child process started by {@link ToolProcess#startStdio(List, Path, Map, Duration)}. */
+    /**
+     * As {@link #run(Command)}, with the threads that read the captured outputs. A thread that cannot be started ends the tool like every other failure.
+     *
+     * @param command what to run
+     * @param readers makes the threads that read the outputs
+     * @return how the run ended
+     * @throws IOException as {@link #run(Command)}
+     * @throws InterruptedException as {@link #run(Command)}
+     */
+    public static Result run(Command command, ThreadFactory readers) throws IOException, InterruptedException {
+        return run(command, readers, UnaryOperator.identity());
+    }
+
+    /** As {@link #run(Command, ThreadFactory)}; {@code pipes} stands between each captured pipe and its reader. */
+    static Result run(Command command, ThreadFactory readers, UnaryOperator<InputStream> pipes) throws IOException, InterruptedException {
+        Objects.requireNonNull(command, "command");
+        Objects.requireNonNull(readers, "readers");
+        ProcessBuilder builder = builder(command);
+        switch (command.stdin()) {
+            case Stdin.FromFile(Path file) -> builder.redirectInput(file.toFile());
+            case Stdin.NoInput _, Stdin.Bytes _ -> {
+            }
+        }
+        long timeout = TimeUnit.NANOSECONDS.convert(command.timeout());
+        Process process;
+        try {
+            process = builder.start();
+        } catch (IOException failure) {
+            throw new RunFailure(false, failure);
+        }
+        long deadline = System.nanoTime() + timeout;
+        ProcessTree tree = ProcessTree.of(process);
+        List<Collector> collectors = new ArrayList<>(2);
+        boolean fed = false;
+        boolean finished = false;
+        try {
+            Collector stdout = Collector.of(command.stdout(), command.stdout() instanceof Capture.InMemory ? pipes.apply(process.getInputStream()) : null, readers, "tool-stdout");
+            if (stdout != null) {
+                collectors.add(stdout);
+            }
+            Collector stderr = Collector.of(command.stderr(), command.stderr() instanceof Capture.InMemory ? pipes.apply(process.getErrorStream()) : null, readers, "tool-stderr");
+            if (stderr != null) {
+                collectors.add(stderr);
+            }
+            collectors.forEach(collector -> collector.reader.start());
+            feed(process, command.stdin());
+            fed = true;
+            boolean exited = false;
+            boolean overflowed = false;
+            boolean timedOut = false;
+            while (!exited && !overflowed && !timedOut) {
+                long left = deadline - System.nanoTime();
+                exited = process.waitFor(Math.clamp(TimeUnit.NANOSECONDS.toMillis(left), 0, POLL_MILLIS), TimeUnit.MILLISECONDS);
+                overflowed = collectors.stream().anyMatch(Collector::failed);
+                timedOut = !exited && left <= 0;
+            }
+            List<ProcessHandle> survivors = List.of();
+            if (!exited || command.leftovers() == Leftovers.END_ALWAYS) {
+                survivors = tree.end(command.grace(), command.endWait());
+            }
+            finish(collectors, command.endWait());
+            // the output can be past its limit only once it was all read
+            overflowed = collectors.stream().anyMatch(Collector::failed);
+            if (!overflowed && !timedOut) {
+                for (Collector collector : collectors) {
+                    IOException failure = collector.reader.failure();
+                    if (failure != null) {
+                        throw new RunFailure(true, failure);
+                    }
+                }
+            }
+            Result result = new Result(timedOut || overflowed ? OptionalInt.empty() : OptionalInt.of(process.exitValue()),
+                    captured(stdout), captured(stderr), timedOut, overflowed, survivors);
+            finished = true;
+            return result;
+        } finally {
+            if (!finished) {
+                // an interrupt or a failure ends the grace: nothing is waited for before the kill
+                tree.end(Duration.ZERO, command.endWait());
+                finish(collectors, command.endWait());
+                // once the input was handed to its writer, the writer alone touches the stream
+                if (!fed) {
+                    Stdio.release(process.getOutputStream());
+                }
+            }
+        }
+    }
+
+    private static Captured captured(@Nullable Collector collector) {
+        return collector == null ? new Captured(new byte[0], false) : collector.captured();
+    }
+
+    /** Lets the readers take what is in the pipes and ends them, within two waits. */
+    private static void finish(List<Collector> collectors, Duration wait) {
+        PipeReader[] readers = collectors.stream().map(collector -> collector.reader).toArray(PipeReader[]::new);
+        for (PipeReader reader : readers) {
+            reader.discardUnstarted();
+            reader.drain();
+        }
+        PipeReader.await(wait, readers);
+        for (PipeReader reader : readers) {
+            reader.release();
+        }
+        PipeReader.await(wait, readers);
+    }
+
+    /** Gives the child its input. The write is on a thread of its own, which a process that does not read the pipe can hold; the caller is never held. */
+    private static void feed(Process process, Stdin stdin) {
+        switch (stdin) {
+            case Stdin.NoInput _ -> {
+                try {
+                    process.getOutputStream().close();
+                } catch (IOException undelivered) {
+                    inputNotDelivered(undelivered);
+                }
+            }
+            case Stdin.FromFile _ -> {
+            }
+            case Stdin.Bytes bytes -> {
+                byte[] content = bytes.content();
+                Thread.ofVirtual().name("tool-stdin").start(() -> {
+                    try (OutputStream input = process.getOutputStream()) {
+                        input.write(content);
+                    } catch (IOException undelivered) {
+                        inputNotDelivered(undelivered);
+                    } finally {
+                        Arrays.fill(content, (byte) 0);
+                    }
+                });
+            }
+        }
+    }
+
+    /** The tool ended or closed its input before it had it all, which is its own choice: how the run ended is told by the tool's exit. */
+    private static void inputNotDelivered(IOException failure) {
+        log().log(System.Logger.Level.DEBUG, "The input of a command was not delivered to its end ({0})", failure.getClass().getSimpleName());
+    }
+
+    /** The captured part of one pipe. */
+    private static final class Collector {
+        private final Capture.InMemory limit;
+        private final ByteArrayOutputStream kept = new ByteArrayOutputStream();
+        private volatile boolean truncated;
+        private final PipeReader reader;
+
+        private Collector(Capture.InMemory limit, InputStream source, ThreadFactory readers, String name) {
+            this.limit = limit;
+            this.reader = new PipeReader(readers, name, source, this::accept, () -> {
+            });
+        }
+
+        static @Nullable Collector of(Capture capture, @Nullable InputStream source, ThreadFactory readers, String name) {
+            return capture instanceof Capture.InMemory memory && source != null ? new Collector(memory, source, readers, name) : null;
+        }
+
+        private synchronized void accept(byte[] data, int length) {
+            int keep = Math.min(length, limit.max() - kept.size());
+            kept.write(data, 0, keep);
+            if (keep < length) {
+                truncated = true;
+            }
+        }
+
+        boolean failed() {
+            return truncated && limit.overflow() == Overflow.FAIL;
+        }
+
+        synchronized Captured captured() {
+            return new Captured(failed() ? new byte[0] : kept.toByteArray(), truncated);
+        }
+    }
+
+    private static ProcessBuilder builder(Command command) {
+        ProcessBuilder builder = new ProcessBuilder(command.command());
+        if (command.directory() != null) {
+            builder.directory(command.directory().toFile());
+        }
+        environment(builder.environment(), command.environment());
+        switch (command.stdout()) {
+            case Capture.Discard _ -> builder.redirectOutput(ProcessBuilder.Redirect.DISCARD);
+            case Capture.Inherit _ -> builder.redirectOutput(ProcessBuilder.Redirect.INHERIT);
+            case Capture.ToFile(Path file) -> builder.redirectOutput(file.toFile());
+            case Capture.InMemory _, Capture.Merged _ -> builder.redirectOutput(ProcessBuilder.Redirect.PIPE);
+        }
+        switch (command.stderr()) {
+            case Capture.Discard _ -> builder.redirectError(ProcessBuilder.Redirect.DISCARD);
+            case Capture.Inherit _ -> builder.redirectError(ProcessBuilder.Redirect.INHERIT);
+            case Capture.ToFile(Path file) -> builder.redirectError(file.toFile());
+            case Capture.InMemory _ -> builder.redirectError(ProcessBuilder.Redirect.PIPE);
+            case Capture.Merged _ -> builder.redirectErrorStream(true);
+        }
+        return builder;
+    }
+
+    private static void environment(Map<String, String> target, Environment environment) {
+        if (environment.inherit()) {
+            target.keySet().removeIf(environment.remove());
+        } else {
+            target.clear();
+        }
+        boolean ignoreCase = EnvironmentNames.hostIgnoresCase();
+        environment.set().forEach((name, value) -> {
+            if (ignoreCase) {
+                target.keySet().removeIf(existing -> existing.equalsIgnoreCase(name));
+            } else {
+                target.remove(name);
+            }
+            try {
+                target.put(name, value);
+            } catch (IllegalArgumentException refused) {
+                // the JDK's message quotes a refused value, so it is neither repeated nor kept as the cause
+                throw new IllegalArgumentException("The system refuses the environment variable " + name + "=<hidden>");
+            }
+        });
+    }
+
+    /**
+     * Starts a protocol process that exchanges requests and replies over standard I/O while it stays open. The caller owns its protocol deadline, so the timeout and the
+     * leftovers of the command are not used; its grace and end wait are those of {@link Stdio#close()}.
+     *
+     * @param command what to start; its input must be {@link Stdin#none()} and its output {@link Capture#discard()} (both are the open pipes), and its error output is not
+     *     captured in memory
+     * @return a handle to the started process and its standard streams
+     * @throws IOException when the process cannot be started
+     * @throws NullPointerException when {@code command} is null
+     * @throws IllegalArgumentException when the command asks for another input or output, or the system refuses an environment variable
+     */
+    public static Stdio start(Command command) throws IOException {
+        Objects.requireNonNull(command, "command");
+        if (!(command.stdin() instanceof Stdin.NoInput) || !(command.stdout() instanceof Capture.Discard) || command.stderr() instanceof Capture.InMemory) {
+            throw new IllegalArgumentException("The input and output of a protocol process are its open pipes, and its error output is not captured.");
+        }
+        ProcessBuilder builder = builder(command).redirectOutput(ProcessBuilder.Redirect.PIPE);
+        return new Stdio(builder.start(), command.grace(), command.endWait());
+    }
+
+    /** Live standard-I/O session with a child process started by {@link ToolProcess#start(Command)}. */
     public static final class Stdio implements AutoCloseable {
         private final Process process;
-        private final Duration killGrace;
+        private final Duration grace;
+        private final Duration wait;
         private final AtomicBoolean closed = new AtomicBoolean();
 
-        private Stdio(Process process, Duration killGrace) {
+        private Stdio(Process process, Duration grace, Duration wait) {
             this.process = process;
-            this.killGrace = killGrace;
+            this.grace = grace;
+            this.wait = wait;
         }
 
         /**
@@ -361,16 +841,34 @@ public final class ToolProcess {
             return process.waitFor();
         }
 
-        /** Ends the process tree and gives its streams back to the system: nothing is written after it, and nothing new is read. Calls after the first are no-ops. */
+        /**
+         * Closes the input, gives the process the grace to end by itself, ends what is left of its tree and gives its streams back to the system: nothing is written after it,
+         * and nothing new is read. An interrupt ends the grace and stays set. Calls after the first are no-ops.
+         *
+         * @return the processes of the tree that are still running; empty after the first call
+         */
+        public List<ProcessHandle> end() {
+            if (!closed.compareAndSet(false, true)) {
+                return List.of();
+            }
+            ProcessTree tree = ProcessTree.of(process);
+            tree.look();
+            // On threads of their own: a write that waits on a full pipe, or a program the process started that keeps the output open, would otherwise hold the close.
+            Thread.ofVirtual().name("stdio-input-close").start(() -> release(process.getOutputStream()));
+            try {
+                process.waitFor(grace);
+            } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+            }
+            List<ProcessHandle> survivors = tree.end(Duration.ZERO, wait);
+            Thread.ofPlatform().daemon().name("stdio-output-close").start(() -> release(process.getInputStream()));
+            return survivors;
+        }
+
+        /** As {@link #end()}. */
         @Override
         public void close() {
-            if (!closed.compareAndSet(false, true)) {
-                return;
-            }
-            ProcessTree.of(process).kill(killGrace);
-            release(process.getOutputStream());
-            // On a thread of its own: a program the process started can outlive it with the output still open, and Windows then holds the close until a read that waits there ends.
-            Thread.ofPlatform().daemon().name("stdio-output-close").start(() -> release(process.getInputStream()));
+            end();
         }
 
         private static void release(Closeable stream) {
@@ -378,164 +876,12 @@ public final class ToolProcess {
                 stream.close();
             } catch (IOException ended) {
                 // What was still to be written has no reader any more.
-                LOG.log(System.Logger.Level.DEBUG, "A stream of an ended process did not close cleanly ({0})", ended.getClass().getSimpleName());
+                log().log(System.Logger.Level.DEBUG, "A stream of an ended process did not close cleanly ({0})", ended.getClass().getSimpleName());
             }
         }
     }
 
-    /**
-     * Runs the tool to its end, the deadline or the limit. The scratch of the run is made in {@code home} and removed with the run: a folder the caller owns, in practice the user's
-     * home, which the caller takes from its environment ({@code user.home}) because this module reads no property of the JVM itself.
-     *
-     * @param request the command, environment, input, stderr mode, deadline, and output limit
-     * @param home the folder the scratch of the run is made in; the run is refused when it is not a folder this process may keep private
-     * @param scratchPrefix the start of the name of the scratch folder of the run (the folder is {@code <prefix>-<random>}, and a short-lived {@code <prefix>-owner-} file may be made in {@code home} to learn
-     *     the owner of new files); there is no default
-     * @param killGrace maximum time to wait when terminating the process tree on timeout, overflow, interruption, or error; must not be negative
-     * @return the outcome of the run ({@link Finished}, {@link TimedOut}, or {@link Overflowed})
-     * @throws RunFailure when preparing scratch files, launching the tool, or reading its output fails (with {@link RunFailure#started()} distinguishing pre-launch and post-launch failures)
-     * @throws IOException when an I/O error occurs
-     * @throws InterruptedException when the calling thread is interrupted; the tool and what it started are killed first
-     * @throws NullPointerException when any argument is null
-     * @throws IllegalArgumentException when {@code scratchPrefix} is invalid or {@code killGrace} is negative
-     */
-    public static Outcome run(Request request, Path home, String scratchPrefix, Duration killGrace) throws IOException, InterruptedException {
-        Objects.requireNonNull(request, "request");
-        requireKillGrace(killGrace);
-        Objects.requireNonNull(home, "home");
-        Objects.requireNonNull(scratchPrefix, "scratchPrefix");
-        ProcessScratch scratch;
-        try {
-            scratch = ProcessScratch.open(home, scratchPrefix);
-        } catch (IOException failure) {
-            throw new RunFailure(false, failure);
-        }
-        return runInternal(request, scratch, new ProcessBuilder(request.command()), killGrace);
-    }
-
-    private static void requireKillGrace(Duration killGrace) {
-        Objects.requireNonNull(killGrace, "killGrace");
-        if (killGrace.isNegative()) {
-            throw new IllegalArgumentException("Kill grace is not negative: " + killGrace);
-        }
-    }
-
-    private static Outcome runInternal(Request request, ProcessScratch scratch, ProcessBuilder launch, Duration killGrace) throws IOException, InterruptedException {
-        Path output;
-        try {
-            output = scratch.file(".out");
-        } catch (IOException failure) {
-            deleteQuietly(scratch.directory());
-            throw new RunFailure(false, failure);
-        }
-        Path input = null;
-        Process process = null;
-        boolean killTree = true;
-        try {
-            ProcessBuilder builder = configure(launch, request.directory(), request.environment(), request.inheritEnvironment(), request.stderr())
-                    .redirectOutput(output.toFile());
-            byte[] inputBytes = request.input();
-            if (inputBytes != null) {
-                input = scratch.file(".in");
-                Files.write(input, inputBytes);
-                builder.redirectInput(input.toFile());
-            }
-            long deadline = System.nanoTime() + TimeUnit.NANOSECONDS.convert(request.timeout());
-            process = builder.start();
-            if (inputBytes == null) {
-                // No input: the tool sees the end of its input at once instead of waiting on a pipe nobody writes.
-                process.getOutputStream().close();
-            }
-            Outcome outcome = await(process, output, request.maxOutputBytes(), deadline);
-            if (outcome instanceof Finished finished) {
-                Outcome snapped = snapshot(output, request.maxOutputBytes(), finished.exitCode());
-                if (snapped instanceof Finished) {
-                    killTree = false;
-                }
-                return snapped;
-            }
-            return outcome;
-        } catch (IOException failure) {
-            throw new RunFailure(process != null, failure);
-        } finally {
-            if (process != null && (killTree || process.isAlive())) {
-                ProcessTree.of(process).kill(killGrace);
-            }
-            deleteQuietly(output);
-            if (input != null) {
-                deleteQuietly(input);
-            }
-            deleteQuietly(scratch.directory());
-        }
-    }
-
-    private static ProcessBuilder configure(ProcessBuilder builder, @Nullable Path directory, Map<String, @Nullable String> environment, boolean inheritEnvironment, Stderr stderr) {
-        Map<String, String> target = builder.environment();
-        if (!inheritEnvironment) {
-            target.clear();
-        }
-        if (directory != null) {
-            builder.directory(directory.toFile());
-        }
-        boolean ignoreCase = EnvironmentNames.hostIgnoresCase();
-        environment.forEach((name, value) -> {
-            if (ignoreCase) {
-                target.keySet().removeIf(existing -> existing.equalsIgnoreCase(name));
-            } else {
-                target.remove(name);
-            }
-            if (value != null) {
-                try {
-                    target.put(name, value);
-                } catch (IllegalArgumentException refused) {
-                    // the JDK's message quotes a refused value, so it is neither repeated nor kept as the cause
-                    throw new IllegalArgumentException("The system refuses the environment variable " + name + "=<hidden>");
-                }
-            }
-        });
-        switch (stderr) {
-            case MERGE -> builder.redirectErrorStream(true);
-            case DISCARD -> builder.redirectError(ProcessBuilder.Redirect.DISCARD);
-            case INHERIT -> builder.redirectError(ProcessBuilder.Redirect.INHERIT);
-        }
-        return builder;
-    }
-
-    /** Waits in short steps so the output size is looked at while the tool runs. A Finished outcome from here carries no output yet: the caller reads the file. */
-    private static Outcome await(Process process, Path output, long limit, long deadline) throws IOException, InterruptedException {
-        while (true) {
-            long remaining = deadline - System.nanoTime();
-            if (remaining <= 0) {
-                return process.isAlive() ? new TimedOut() : ended(process, output, limit);
-            }
-            if (process.waitFor(Math.clamp(TimeUnit.NANOSECONDS.toMillis(remaining), 1, POLL_MILLIS), TimeUnit.MILLISECONDS)) {
-                return ended(process, output, limit);
-            }
-            if (Files.size(output) > limit) {
-                return new Overflowed();
-            }
-        }
-    }
-
-    private static Outcome ended(Process process, Path output, long limit) throws IOException {
-        return Files.size(output) > limit ? new Overflowed() : new Finished(process.exitValue(), new byte[0]);
-    }
-
-    /** Freeze the size before reading so a descendant that keeps writing cannot enlarge the returned output indefinitely. */
-    private static Outcome snapshot(Path output, long limit, int exitCode) throws IOException {
-        long size = Files.size(output);
-        if (size > limit) return new Overflowed();
-        if (size > Integer.MAX_VALUE) throw new IOException("Tool output is too large to return as a byte array");
-        try (InputStream input = Files.newInputStream(output)) {
-            return new Finished(exitCode, input.readNBytes((int) size));
-        }
-    }
-
-    private static void deleteQuietly(Path path) {
-        try {
-            Files.deleteIfExists(path);
-        } catch (IOException left) {
-            LOG.log(System.Logger.Level.DEBUG, "A scratch entry could not be deleted ({0})", left.getClass().getSimpleName());
-        }
+    private static System.Logger log() {
+        return System.getLogger(ToolProcess.class.getName());
     }
 }

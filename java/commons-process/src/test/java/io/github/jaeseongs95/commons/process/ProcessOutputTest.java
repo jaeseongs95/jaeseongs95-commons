@@ -8,6 +8,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.ByteArrayInputStream;
@@ -18,6 +19,8 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.util.concurrent.ThreadFactory;
+import java.util.Objects;
 import java.util.Arrays;
 import java.util.List;
 import java.util.concurrent.CountDownLatch;
@@ -54,7 +57,7 @@ class ProcessOutputTest {
         byte[] head = "a password".getBytes(StandardCharsets.UTF_8);
         byte[] tail = "a token".getBytes(StandardCharsets.UTF_8);
 
-        ProcessOutput.Kept kept = new ProcessOutput.Kept(head, tail, 17, false);
+        ProcessOutput.Kept kept = new ProcessOutput.Kept(head, tail, 17, false, null);
         String printed = kept.toString();
 
         for (byte[] part : List.of(head, tail)) {
@@ -74,10 +77,10 @@ class ProcessOutputTest {
         leakedTail[0] = 'W';
         assertEquals("a token", new String(kept.tail(), StandardCharsets.UTF_8));
 
-        assertThrows(NullPointerException.class, () -> new ProcessOutput.Kept(nullValue(), new byte[0], 0, false));
+        assertThrows(NullPointerException.class, () -> new ProcessOutput.Kept(nullValue(), new byte[0], 0, false, null));
         assertThrows(NullPointerException.class, () -> new ProcessOutput.Kept(new byte[0], nullValue(), 0, false));
-        assertThrows(IllegalArgumentException.class, () -> new ProcessOutput.Kept(new byte[0], new byte[0], -1, false));
-        assertThrows(IllegalArgumentException.class, () -> new ProcessOutput.Kept(new byte[2], new byte[2], 3, false));
+        assertThrows(IllegalArgumentException.class, () -> new ProcessOutput.Kept(new byte[0], new byte[0], -1, false, null));
+        assertThrows(IllegalArgumentException.class, () -> new ProcessOutput.Kept(new byte[2], new byte[2], 3, false, null));
     }
 
     @TempDir
@@ -552,5 +555,61 @@ class ProcessOutputTest {
             assertThrows(IllegalArgumentException.class, () -> new ProcessOutput(empty, empty, Duration.ZERO, outLog, errLog, -1, 0));
             assertThrows(IllegalArgumentException.class, () -> new ProcessOutput(empty, empty, Duration.ZERO, outLog, errLog, 0, -1));
         }
+    }
+
+    // TODO-CASE A read of a command's output that fails is told with what was kept.
+    @Test
+    void aReadThatFailsIsToldWithWhatWasKept() throws IOException {
+        InputStream unreadable = new InputStream() {
+            @Override
+            public int available() throws IOException {
+                throw new IOException("the pipe cannot be read");
+            }
+
+            @Override
+            public int read() throws IOException {
+                throw new IOException("the pipe cannot be read");
+            }
+        };
+
+        ProcessOutput output = output(unreadable, new ByteArrayInputStream(new byte[0]), Duration.ofSeconds(30)).finish(UnaryOperator.identity());
+
+        assertEquals("the pipe cannot be read", Objects.requireNonNull(output.stdout().readFailure()).getMessage());
+        assertNull(output.stderr().readFailure());
+    }
+
+    // TODO-CASE A second output reader that cannot be started leaves no stream or log file open.
+    @Test
+    void aSecondReaderThatCannotBeStartedClosesBothStreamsAndBothFiles() throws IOException {
+        AtomicInteger asked = new AtomicInteger();
+        ThreadFactory second = task -> {
+            if (asked.incrementAndGet() > 1) {
+                throw new OutOfMemoryError("no thread");
+            }
+            return Thread.ofVirtual().unstarted(task);
+        };
+        AtomicInteger closed = new AtomicInteger();
+        InputStream first = new ByteArrayInputStream(new byte[0]) {
+            @Override
+            public void close() {
+                closed.incrementAndGet();
+            }
+        };
+        InputStream other = new ByteArrayInputStream(new byte[0]) {
+            @Override
+            public void close() {
+                closed.incrementAndGet();
+            }
+        };
+        LogFile outLog = log();
+        LogFile errLog = log();
+
+        assertThrows(OutOfMemoryError.class, () -> new ProcessOutput(second, first, other, Duration.ofSeconds(30), outLog, errLog, HEAD_BYTES, TAIL_BYTES));
+
+        assertEquals(2, closed.get());
+        outLog.write(new byte[1], 1);
+        errLog.write(new byte[1], 1);
+        assertTrue(outLog.truncated(), "a closed file takes nothing");
+        assertTrue(errLog.truncated());
     }
 }
