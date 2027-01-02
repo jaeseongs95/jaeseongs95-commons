@@ -119,6 +119,33 @@ class LoopbackProgramClientTest {
                 .isInstanceOf(ResidentUnreachableException.class).hasMessageContaining("cannot be reached");
     }
 
+    // TODO-CASE The answer is waited for only as long as the budget lasts.
+    @Test
+    @DisplayName("the budget bounds the wait for the answer")
+    void theBudgetBoundsTheAnswer() throws IOException {
+        // the connection is taken into the queue of the socket and never answered
+        try (ServerSocket silent = program()) {
+            assertThatThrownBy(() -> client(true).post(address(silent.getLocalPort()), "/call", Map.of(), new byte[0],
+                    TimeBudget.after(Duration.ofSeconds(2)), (got, _, _) -> got))
+                    .isInstanceOf(ResidentException.class).hasMessage("the program did not answer in time");
+        }
+    }
+
+    // TODO-CASE A program that closes the connection without an answer has taken the call: the failure is not one of a request that was not taken.
+    @Test
+    @DisplayName("a connection closed without an answer is a failure")
+    void aConnectionClosedWithoutAnAnswer() throws Exception {
+        try (ServerSocket program = program()) {
+            CompletableFuture<String> request = CompletableFuture.supplyAsync(() -> answerOnce(program, ""));
+
+            assertThatThrownBy(() -> client(true).post(address(program.getLocalPort()), "/call", Map.of(), new byte[0], TimeBudget.after(LONG),
+                    (got, _, _) -> got))
+                    .isInstanceOf(ResidentException.class).isNotInstanceOf(ResidentUnreachableException.class)
+                    .hasMessage("the call to the program failed: EOFException");
+            request.join();
+        }
+    }
+
     // TODO-CASE A call whose budget is spent asks nobody.
     @Test
     @DisplayName("a spent budget asks nobody")

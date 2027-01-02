@@ -177,6 +177,53 @@ class ProgramCopyTest {
         assertThat(nested.resolve("marker")).isRegularFile();
     }
 
+    // TODO-CASE A copy that an ended program still holds for a moment is removed after a pause.
+    @Test
+    @DisplayName("prune waits for a holder that lets go")
+    void pruneWaitsForAHolderThatLetsGo() throws IOException {
+        Path copy = install(copies(), source("jar-bytes"), "build-old");
+        FaultFileSystem held = new FaultFileSystem(FileSystems.getDefault()).failing(Operation.DELETE, FaultFileSystem.nth(1, copy::equals));
+        FakeTicker ticker = new FakeTicker();
+
+        assertThat(new ProgramCopy(held.wrap(home), new FileProtection.Unprotected(), ticker).pruneOtherBuilds(held.wrap(root()), "keep")).isZero();
+
+        assertThat(copy.getParent()).doesNotExist();
+        assertThat(ticker.nanoTime()).isPositive();
+    }
+
+    // TODO-CASE An interrupt during the pauses of a removal keeps the copy and the interrupt.
+    @Test
+    @DisplayName("an interrupted removal keeps the interrupt")
+    void anInterruptedRemoval() throws IOException {
+        Path copy = install(copies(), source("jar-bytes"), "build-old");
+        FaultFileSystem held = new FaultFileSystem(FileSystems.getDefault()).failing(Operation.DELETE, _ -> true);
+        Ticker interrupted = new Ticker() {
+            @Override
+            public long nanoTime() {
+                return 0;
+            }
+
+            @Override
+            public void sleep(long millis) throws InterruptedException {
+                throw new InterruptedException();
+            }
+
+            @Override
+            public Closeable awaitLock(Path file, long millis) throws IOException {
+                throw new IOException("no lock is taken here");
+            }
+        };
+
+        try {
+            assertThat(new ProgramCopy(held.wrap(home), new FileProtection.Unprotected(), interrupted).pruneOtherBuilds(held.wrap(root()), "keep"))
+                    .isEqualTo(1);
+            assertThat(copy).exists();
+        } finally {
+            // the flag is the test's own to clear
+            assertThat(Thread.interrupted()).isTrue();
+        }
+    }
+
     // TODO-CASE Prune returns zero for a missing, empty, non-directory or linked root, removes stray entries and unlinks link entries.
     @Test
     @DisplayName("prune handles unusual roots and entries")

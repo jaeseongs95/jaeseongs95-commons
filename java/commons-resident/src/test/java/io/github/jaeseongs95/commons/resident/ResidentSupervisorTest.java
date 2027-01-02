@@ -5,6 +5,7 @@ package io.github.jaeseongs95.commons.resident;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import java.io.Closeable;
 import java.io.IOException;
@@ -21,11 +22,14 @@ import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.veridger.adapter.junit5.VeridgerKind;
 
 import io.github.jaeseongs95.commons.base.TimeBudget;
 import io.github.jaeseongs95.commons.files.FileLocks;
 import io.github.jaeseongs95.commons.securefiles.FileProtection;
+import io.github.jaeseongs95.commons.test.ForeignAccess;
 
 /** Starting, replacing, stopping and calling the program of a state folder, with a program of the test and a clock of the test. */
 @VeridgerKind("UNIT")
@@ -45,6 +49,16 @@ class ResidentSupervisorTest {
     private long nextPid = 100;
     /** What the started program does. */
     private Starting starting = Starting.READY;
+
+    /** What a program does that is asked to stop. */
+    private Stopping stopping = Stopping.ENDS;
+    /** The clock of the supervisor: the one of the test, or one that a test wraps around it. */
+    private Ticker clock = ticker;
+    private final AtomicReference<Path> startedIn = new AtomicReference<>();
+
+    private enum Stopping {
+        ENDS, REFUSES, STAYS
+    }
 
     private enum Starting {
         READY, NEVER_READY, ENDS_AT_ONCE
@@ -92,8 +106,9 @@ class ResidentSupervisorTest {
         ResidentSupervisor.Launch launch = new ResidentSupervisor.Launch(jar, home, copyRoot(), "program.jar", BUILD,
                 (copy, _) -> List.of("java", "-jar", copy.toString()), Map.of("KEPT", "1", "Secret_Token", "2"), Set.of("SECRET_TOKEN"), home,
                 state().resolve("program.log"));
-        DetachedProcess.Starter starter = (command, variables, _, _) -> {
+        DetachedProcess.Starter starter = (command, variables, directory, _) -> {
             commands.add(command);
+            startedIn.set(directory);
             environment.set(variables);
             long pid = nextPid++;
             if (starting != Starting.ENDS_AT_ONCE) {
@@ -126,14 +141,19 @@ class ResidentSupervisorTest {
                 throw new ResidentException("the lock cannot be looked at", failure);
             }
             stopped.add(address);
-            processes.end(address.pid());
+            if (stopping == Stopping.REFUSES) {
+                throw new ResidentException("refused");
+            }
+            if (stopping == Stopping.ENDS) {
+                processes.end(address.pid());
+            }
             if (publishedWhileStopping != null) {
                 book.address.set(publishedWhileStopping);
             }
         };
         return new ResidentSupervisor<>(new ResidentSupervisor.Wording("the program", "the call ran out of its time"), startupLock(),
                 new FileProtection.Unprotected(), launch, new ResidentSupervisor.Timing(WAIT, Duration.ofSeconds(5), Duration.ofMillis(20)),
-                new ResidentFinder<>(book, processes, ofAnyBuild), processes, book, stopper, ticker, starter);
+                new ResidentFinder<>(book, processes, ofAnyBuild), processes, book, stopper, clock, starter);
     }
 
     private TestAddress running(String build) {
@@ -155,6 +175,7 @@ class ResidentSupervisorTest {
         assertThat(copy).hasContent("jar");
         assertThat(environment.get()).containsExactly(Map.entry("KEPT", "1"));
         assertThat(state().resolve("program.log")).exists();
+        assertThat(startedIn.get()).isEqualTo(home);
         assertThat(isStartupLocked()).as("the lock is released").isFalse();
     }
 
@@ -289,6 +310,144 @@ class ResidentSupervisorTest {
             throw new IOException("broke off");
         }, TimeBudget.none())).isInstanceOf(IOException.class);
         assertThat(asked).hasSize(1);
+    }
+
+    // TODO-CASE A call whose budget is spent before it finds a program starts none.
+    @Test
+    @DisplayName("a spent budget starts nothing")
+    void aSpentBudgetStartsNothing() throws Exception {
+        assertThatThrownBy(() -> supervisor(false).call((address, _) -> address, TimeBudget.after(Duration.ZERO, ticker)))
+                .isInstanceOf(ResidentException.class).hasMessageStartingWith("the call ran out of its time; ");
+        assertThat(commands).isEmpty();
+    }
+
+    // TODO-CASE An older build that refuses to stop, or says yes and stays, is ended by force.
+    @ParameterizedTest
+    @EnumSource(value = Stopping.class, names = {"REFUSES", "STAYS"})
+    @DisplayName("an older build that does not stop is ended by force")
+    void anOlderBuildIsEndedByForce(Stopping how) throws Exception {
+        stopping = how;
+        TestAddress other = running("1-3-old");
+
+        TestAddress address = supervisor(false).ensureRunning(Duration.ofSeconds(60));
+
+        assertThat(processes.destroyed).containsExactly(other.pid());
+        assertThat(address.build()).isEqualTo(BUILD);
+    }
+
+    // TODO-CASE An older build that is still ending when the deadline of the start is reached is neither forgotten nor pruned, and no program is started beside it.
+    @Test
+    @DisplayName("a replacement ends with the deadline")
+    void aReplacementEndsWithTheDeadline() throws Exception {
+        Path old = Files.createDirectories(copyRoot().resolve("1-3-old"));
+        TestAddress other = running("1-3-old");
+        stopping = Stopping.STAYS;
+        processes.stubborn.add(other.pid());
+
+        assertThatThrownBy(() -> supervisor(false).ensureRunning(Duration.ofSeconds(1))).isInstanceOf(ResidentException.class)
+                .hasMessageContaining("of another build (pid " + other.pid() + ") did not end in time");
+
+        assertThat(commands).isEmpty();
+        assertThat(book.address.get()).isEqualTo(other);
+        assertThat(old).exists();
+    }
+
+    // TODO-CASE A program that survives its forced end is told, and its address stays.
+    @Test
+    @DisplayName("stop of a program that survives")
+    void aProgramThatSurvivesStop() throws Exception {
+        TestAddress running = running(BUILD);
+        stopping = Stopping.STAYS;
+        processes.stubborn.add(running.pid());
+
+        assertThatThrownBy(() -> supervisor(false).stop(WAIT)).isInstanceOf(ResidentException.class)
+                .hasMessageContaining("did not exit after stop and forced termination");
+        assertThat(book.address.get()).isEqualTo(running);
+    }
+
+    // TODO-CASE A start that waits for the one that holds the lock gives the address that one publishes, and starts nothing.
+    @Test
+    @DisplayName("the address of the lock holder is used")
+    void theAddressOfTheLockHolderIsUsed() throws Exception {
+        clock = new Ticker() {
+            @Override
+            public long nanoTime() {
+                return ticker.nanoTime();
+            }
+
+            @Override
+            public void sleep(long millis) {
+                ticker.sleep(millis);
+            }
+
+            @Override
+            public Closeable awaitLock(Path file, long millis) throws IOException {
+                // the other starter publishes while this one waits
+                if (file.equals(startupLock())) {
+                    running(BUILD);
+                }
+                return ticker.awaitLock(file, millis);
+            }
+        };
+
+        assertThat(supervisor(false).ensureRunning(WAIT)).isEqualTo(book.address.get());
+        assertThat(commands).isEmpty();
+    }
+
+    // TODO-CASE An interrupt while a start is waited for ends the wait with a failure and keeps the interrupt.
+    @Test
+    @DisplayName("an interrupted wait is a failure")
+    void anInterruptedWait() throws Exception {
+        starting = Starting.NEVER_READY;
+        clock = new Ticker() {
+            @Override
+            public long nanoTime() {
+                return ticker.nanoTime();
+            }
+
+            @Override
+            public void sleep(long millis) throws InterruptedException {
+                throw new InterruptedException();
+            }
+
+            @Override
+            public Closeable awaitLock(Path file, long millis) throws IOException {
+                return ticker.awaitLock(file, millis);
+            }
+        };
+
+        try {
+            assertThatThrownBy(() -> supervisor(false).ensureRunning(WAIT)).isInstanceOf(ResidentException.class)
+                    .hasMessageContaining("interrupted while waiting");
+            assertThat(Thread.currentThread().isInterrupted()).isTrue();
+        } finally {
+            // the flag is the test's own to clear
+            assertThat(Thread.interrupted()).isTrue();
+        }
+    }
+
+    // TODO-CASE A state folder that cannot be made is told as a program that cannot be started.
+    @Test
+    @DisplayName("a folder that cannot be made")
+    void aFolderThatCannotBeMade() throws Exception {
+        Files.writeString(home.resolve(".state"), "not a folder");
+
+        assertThatThrownBy(() -> supervisor(false).ensureRunning(WAIT)).isInstanceOf(ResidentException.class)
+                .hasMessageStartingWith("the program cannot be started: ");
+        assertThat(commands).isEmpty();
+    }
+
+    // TODO-CASE No program is started where another account can change a folder between the home and the state folder, and the refusal names the folder.
+    @Test
+    @DisplayName("a folder that another account can change")
+    void aFolderThatAnotherAccountCanChange() throws Exception {
+        assumeTrue(ForeignAccess.supported(home), "another account is kept out by permissions or ACLs");
+        Path open = Files.createDirectory(home.resolve(".state"));
+        ForeignAccess.grantReadWrite(open);
+
+        assertThatThrownBy(() -> supervisor(false).ensureRunning(WAIT)).isInstanceOf(ResidentException.class)
+                .hasMessageContaining(open.toString()).hasMessageContaining("another account can change it");
+        assertThat(commands).isEmpty();
     }
 
     // TODO-CASE Stop asks the program and removes the address while it holds the startup lock.
