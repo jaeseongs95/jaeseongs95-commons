@@ -15,6 +15,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.TreeMap;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Predicate;
@@ -26,6 +27,8 @@ import org.springframework.context.support.AbstractMessageSource;
 import org.springframework.core.io.Resource;
 import org.springframework.core.io.support.ResourcePatternResolver;
 
+import tools.jackson.core.JacksonException;
+import tools.jackson.core.StreamReadFeature;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -40,7 +43,8 @@ import tools.jackson.databind.json.JsonMapper;
  *
  * <p>Arguments: a single {@code Map} is the named arguments of the pattern; anything else is
  * positional, named {@code 0}, {@code 1}, and so on. An argument the map lacks is written as
- * {@code {name}}, so a missing value is seen.
+ * {@code {name}}, so a missing value is seen. An argument that is a {@code MessageSourceResolvable}
+ * (a field name of a validation error) is translated first, as Spring's own sources do.
  *
  * <p>A sentence that changes with a value (what ICU wrote as {@code select} or {@code plural}) has
  * one catalog key per wording, {@code <key>#<argument>=<selector>}, and {@code {argument}} in the
@@ -52,6 +56,8 @@ import tools.jackson.databind.json.JsonMapper;
  * configured default source locale (for example, {@code zh-Hans-CN} &rarr; {@code zh-Hans} &rarr;
  * {@code zh} &rarr; default locale, or {@code pt-BR} &rarr; {@code pt} &rarr; default locale).
  * Patterns are compiled when a catalog is first read, so a broken one fails on its first lookup.
+ * So does a catalog that is not one JSON object, has a value that is no string, or has one key twice,
+ * in one file or in two of the same language: which of them would win is an accident of the scan.
  */
 public final class CatalogMessageSource extends AbstractMessageSource {
     private static final String OTHER = "other";
@@ -130,7 +136,7 @@ public final class CatalogMessageSource extends AbstractMessageSource {
         Sentence sentence = sentence(code, chain);
         return sentence == null
                 ? getMessageFromParent(code, args, locale == null ? defaultLocale : locale)
-                : format(language, sentence, parameters(args));
+                : format(language, sentence, parameters(args, locale == null ? defaultLocale : locale));
     }
 
     /** The default message of a caller is a finished text and no pattern. */
@@ -261,18 +267,43 @@ public final class CatalogMessageSource extends AbstractMessageSource {
         try {
             for (Resource file : files) {
                 try (InputStream in = file.getInputStream()) {
-                    JsonNode body = mapper.readTree(in);
-                    body.properties().forEach(entry -> {
-                        if (!metadataKeys.test(entry.getKey())) {
-                            patterns.put(entry.getKey(), entry.getValue().asString());
+                    for (Map.Entry<String, JsonNode> entry : entries(file, in)) {
+                        String key = entry.getKey();
+                        if (metadataKeys.test(key)) {
+                            continue;
                         }
-                    });
+                        if (!entry.getValue().isString()) {
+                            throw refused(file, "the value of " + key + " is no string", null);
+                        }
+                        if (patterns.put(key, entry.getValue().stringValue()) != null) {
+                            throw refused(file, "the key " + key + " is in two files of " + language, null);
+                        }
+                    }
                 }
             }
         } catch (IOException cause) {
             throw new IllegalStateException("The message catalog of " + language + " could not be read.", cause);
         }
         return patterns;
+    }
+
+    /** The entries of one catalog file, which is one object with each key once. */
+    private Set<Map.Entry<String, JsonNode>> entries(Resource file, InputStream in) {
+        JsonNode body;
+        try {
+            // Whatever the caller's mapper allows: a key written twice would keep the last without a word.
+            body = mapper.reader().with(StreamReadFeature.STRICT_DUPLICATE_DETECTION).readTree(in);
+        } catch (JacksonException cause) {
+            throw refused(file, cause.getOriginalMessage(), cause);
+        }
+        if (!body.isObject()) {
+            throw refused(file, "it is no JSON object", null);
+        }
+        return body.properties();
+    }
+
+    private static IllegalStateException refused(Resource file, String why, @Nullable Throwable cause) {
+        return new IllegalStateException("The message catalog file " + file.getDescription() + " is not valid: " + why, cause);
     }
 
     /**
@@ -360,15 +391,16 @@ public final class CatalogMessageSource extends AbstractMessageSource {
         return sentences;
     }
 
-    private static Map<String, @Nullable Object> parameters(Object @Nullable [] args) {
+    private Map<String, @Nullable Object> parameters(Object @Nullable [] args, Locale locale) {
         if (args != null && args.length == 1 && args[0] instanceof Map<?, ?> named) {
             Map<String, @Nullable Object> parameters = new HashMap<>();
-            named.forEach((name, value) -> parameters.put(String.valueOf(name), value));
+            named.forEach((name, value) -> parameters.put(String.valueOf(name), resolveArguments(new Object[] {value}, locale)[0]));
             return parameters;
         }
+        Object[] resolved = resolveArguments(args, locale);
         Map<String, @Nullable Object> positional = new HashMap<>();
-        for (int index = 0; args != null && index < args.length; index++) {
-            positional.put(Integer.toString(index), args[index]);
+        for (int index = 0; index < resolved.length; index++) {
+            positional.put(Integer.toString(index), resolved[index]);
         }
         return positional;
     }

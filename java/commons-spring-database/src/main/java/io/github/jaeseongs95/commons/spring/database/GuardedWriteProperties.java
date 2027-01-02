@@ -3,35 +3,39 @@
 
 package io.github.jaeseongs95.commons.spring.database;
 
+import java.time.Duration;
+import java.util.Objects;
+
 import jakarta.validation.constraints.Min;
 import org.jspecify.annotations.Nullable;
 import org.springframework.boot.context.properties.bind.ConstructorBinding;
 
 /**
- * Configures how many {@link GuardedWrite} transactions of this process may hold a connection at
- * once, and optionally which {@code PlatformTransactionManager} bean manages the guarded resource.
- * The application binds these settings and registers a bean of this record; without one,
- * {@link GuardedWriteAdmission} allows one concurrent turn and resolves the transaction manager
- * automatically.
+ * How many {@link GuardedWrite} transactions of this process may hold a connection at once, how long a call waits for its turn, and optionally which
+ * {@code PlatformTransactionManager} bean manages the guarded resource. The application binds these settings and registers a bean of this record; {@link EnableGuardedWrites} needs
+ * one.
  *
- * @param permits the number of guarded transactions that may borrow a connection at the same time.
- *     One is enough when they serialize on the same database lock row; a larger number lets more
- *     of them wait in the database on pooled connections.
- * @param transactionManagerBeanName optional bean name of the transaction manager governing the
- *     guarded resource; blank values are normalized to {@code null} (meaning auto-resolve a unique
- *     {@code PlatformTransactionManager}, falling back to {@code "transactionManager"})
+ * @param permits the number of guarded transactions that may borrow a connection at the same time. One is enough when they serialize on the same database lock row; a larger number
+ *     lets more of them wait in the database on pooled connections.
+ * @param maxWait how long a call waits for its turn before it fails; positive
+ * @param transactionManagerBeanName optional bean name of the transaction manager governing the guarded resource; blank values are normalized to {@code null} (meaning
+ *     auto-resolve a unique {@code PlatformTransactionManager}, falling back to {@code "transactionManager"})
  */
-public record GuardedWriteProperties(@Min(1) int permits, @Nullable String transactionManagerBeanName) {
+public record GuardedWriteProperties(@Min(1) int permits, Duration maxWait, @Nullable String transactionManagerBeanName) {
     /**
-     * Validates that at least one permit is configured and normalizes a blank transaction manager
-     * bean name to {@code null}.
+     * Validates the settings and normalizes a blank transaction manager bean name to {@code null}.
      *
-     * @throws IllegalArgumentException when {@code permits} is below one
+     * @throws NullPointerException when {@code maxWait} is not given
+     * @throws IllegalArgumentException when {@code permits} is below one or {@code maxWait} is not positive
      */
     @ConstructorBinding
     public GuardedWriteProperties {
         if (permits < 1) {
             throw new IllegalArgumentException("permits must be at least 1: " + permits);
+        }
+        Objects.requireNonNull(maxWait, "maxWait");
+        if (!maxWait.isPositive()) {
+            throw new IllegalArgumentException("maxWait must be positive: " + maxWait);
         }
         if (transactionManagerBeanName != null) {
             String stripped = transactionManagerBeanName.strip();
@@ -40,13 +44,14 @@ public record GuardedWriteProperties(@Min(1) int permits, @Nullable String trans
     }
 
     /**
-     * Creates properties with the specified permit count and automatic transaction manager
-     * resolution.
+     * Creates settings with automatic transaction manager resolution.
      *
      * @param permits the number of guarded transactions allowed to borrow a connection at once
-     * @throws IllegalArgumentException when {@code permits} is below one
+     * @param maxWait how long a call waits for its turn
+     * @throws NullPointerException when {@code maxWait} is not given
+     * @throws IllegalArgumentException when {@code permits} is below one or {@code maxWait} is not positive
      */
-    public GuardedWriteProperties(int permits) {
-        this(permits, null);
+    public GuardedWriteProperties(int permits, Duration maxWait) {
+        this(permits, maxWait, null);
     }
 }

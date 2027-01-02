@@ -1,0 +1,2 @@
+# Spring Data looks for the implementation of a repository fragment in the base packages of the repositories and, for one outside them, here by the name of the interface.
+io.github.jaeseongs95.commons.spring.database.AggregateInserts=io.github.jaeseongs95.commons.spring.database.AggregateInsertsImpl

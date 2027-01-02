@@ -9,8 +9,8 @@ import java.sql.Timestamp;
 import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
-import java.time.temporal.ChronoUnit;
 import java.util.List;
+import java.util.Objects;
 import java.util.TimeZone;
 
 import org.jspecify.annotations.Nullable;
@@ -23,51 +23,60 @@ import io.github.jaeseongs95.commons.base.Timestamps;
 /**
  * The one place where an {@link Instant} meets what a {@code TIMESTAMP} column holds, so that no other class of an application needs to name {@link LocalDateTime}. Everywhere
  * else a time is an {@code Instant}: the entities and the repositories of Spring Data JDBC carry {@code Instant}s, and these converters (registered with Spring Data JDBC by
- * its configuration, {@code userConverters()} of an {@code AbstractJdbcConfiguration} or {@code UtcTimestampConversions}) write and read the column. A {@code TIMESTAMP} column has no time zone; it holds the UTC fields of the instant, to the millisecond
- * ({@link Timestamps}).
+ * its configuration, {@code userConverters()} of an {@code AbstractJdbcConfiguration} or {@code UtcTimestampConversions}) write and read the column. A {@code TIMESTAMP} column has
+ * no time zone; it holds the UTC fields of the instant, cut to the precision of the application's columns ({@link Timestamps}), which the application states: there is no default,
+ * since a precision below that of a column loses digits without a word.
  *
- * <p>Writing gives the driver a {@code LocalDateTime}, which it stores as it is, so the JVM's zone takes no part. Reading takes what Spring Data JDBC reads from the result set:
- * the driver's {@link Timestamp} of the column's fields. Spring Data JDBC asks the driver for a plain object (it has no place to ask for a {@code LocalDateTime}), so the driver builds
- * that {@code Timestamp} from the fields in the JVM's default zone, and {@link Timestamp#toLocalDateTime()} undoes exactly that, except for a wall time that does not exist in that zone
- * (the hour a daylight-saving change skips): the driver moves it before this class sees it, and nothing in a {@code Timestamp} can tell it back. The fields are UTC fields, so the
- * zone in which every stored value exists is UTC. That is the JVM's zone only when the process says so: the {@code -Duser.timezone=UTC} option does, and a process that does
- * not (a run from an IDE, a server started by hand) calls {@link #useUtcAsTheJvmZone()} as the first thing it does. It is not done here: the converters are made when the first
- * repository is used, after the process has opened other databases whose drivers keep the zone they started with, and a zone changed under them reads every time of theirs wrongly. A plain
- * query that reads a row itself asks the driver for the {@code LocalDateTime} directly ({@link #instant}), which no zone touches.
+ * <p>Writing gives the driver a {@code LocalDateTime}, which it stores as it is, so the JVM's zone takes no part. Reading takes what Spring Data JDBC reads from the result set,
+ * which is a plain object (it has no place to ask for a {@code LocalDateTime}). Some drivers hand over a {@code LocalDateTime} (MySQL's for a {@code DATETIME}), which is read as
+ * UTC. Others hand over a {@link Timestamp} built from the fields in the JVM's default zone, and {@link Timestamp#toLocalDateTime()} undoes exactly that, except for a wall time
+ * that does not exist in that zone (the hour a daylight-saving change skips): the driver moves it before this class sees it, and nothing in a {@code Timestamp} can tell it back.
+ * The fields are UTC fields, so the zone in which every stored value exists is UTC. That is the JVM's zone only when the process says so: the {@code -Duser.timezone=UTC} option
+ * does, and a process that does not (a run from an IDE, a server started by hand) calls {@link #useUtcAsTheJvmZone()} as the first thing it does. It is not done here: the
+ * converters are made when the first repository is used, after the process has opened other databases whose drivers keep the zone they started with, and a zone changed under them
+ * reads every time of theirs wrongly. A plain query that reads a row itself asks the driver for the {@code LocalDateTime} directly ({@link #instant}), which no zone touches.
  */
 public class UtcTimestampColumns {
-    private static final Timestamps MILLIS = new Timestamps(ChronoUnit.MILLIS);
+    private final Timestamps timestamps;
 
-    /** Creates a helper component for reading and writing UTC {@code TIMESTAMP} columns. */
-    public UtcTimestampColumns() {
+    /**
+     * Creates a helper for reading and writing UTC {@code TIMESTAMP} columns.
+     *
+     * @param timestamps the precision of the columns
+     */
+    public UtcTimestampColumns(Timestamps timestamps) {
+        this.timestamps = Objects.requireNonNull(timestamps, "timestamps");
     }
 
     /**
      * The conversions Spring Data JDBC needs for {@code Instant} properties and parameters. A list of instances because Spring Data JDBC takes converter objects, not beans:
      * {@code JdbcCustomConversions} is made once, by the configuration of Spring Data JDBC.
      *
-     * @return immutable list containing the UTC writing and reading converters
+     * @param timestamps the precision of the columns
+     * @return immutable list containing the UTC writing converter and the reading converters of a {@code Timestamp} and of a {@code LocalDateTime}
      */
-    public static List<Converter<?, ?>> converters() {
-        return List.of(new ToColumn(), new FromColumn());
+    public static List<Converter<?, ?>> converters(Timestamps timestamps) {
+        return List.of(toColumn(timestamps), new FromTimestamp(), new FromLocalDateTime());
     }
 
     /**
      * The writing conversion alone, for an application that reads with Spring Data JDBC's own conversion of the driver's {@code Timestamp}, which is right where the session of the
      * database is a UTC one.
      *
+     * @param timestamps the precision of the columns
      * @return converter from {@link Instant} to UTC {@link LocalDateTime}
      */
-    public static Converter<Instant, LocalDateTime> toColumn() {
-        return new ToColumn();
+    public static Converter<Instant, LocalDateTime> toColumn(Timestamps timestamps) {
+        return new ToColumn(Objects.requireNonNull(timestamps, "timestamps"));
     }
 
     /**
      * Makes UTC the default zone of the JVM, so that the {@code Timestamp} the driver builds of a stored value has the stored fields whatever the machine's zone is. It is for the
      * first lines of a process, before any driver or database is opened: a driver (or an embedded database) that has read the zone keeps it. It changes what the JVM answers to "the
-     * machine's zone" from then on, as the {@code -Duser.timezone=UTC} option does. Setting the zone that already is the default changes nothing.
+     * machine's zone" from then on, as the {@code -Duser.timezone=UTC} option does, and it sets that property too, so that what reads the property agrees.
      */
     public static void useUtcAsTheJvmZone() {
+        System.setProperty("user.timezone", "UTC");
         TimeZone.setDefault(TimeZone.getTimeZone(ZoneOffset.UTC));
     }
 
@@ -84,30 +93,58 @@ public class UtcTimestampColumns {
     }
 
     /**
+     * The time in a column that is {@code NOT NULL}.
+     *
+     * @param row the JDBC result set positioned on a row
+     * @param column the {@code TIMESTAMP} column label
+     * @return the UTC instant
+     * @throws SQLException if reading the column fails
+     * @throws NullPointerException naming the column when its value is SQL NULL
+     */
+    public Instant presentInstant(ResultSet row, String column) throws SQLException {
+        return Objects.requireNonNull(instant(row, column), column);
+    }
+
+    /**
      * The UTC fields bound to a plain {@code TIMESTAMP} column.
      *
      * @param instant the instant to convert
-     * @return UTC {@link LocalDateTime} truncated to milliseconds
+     * @return UTC {@link LocalDateTime} cut to the precision of the columns
      */
     public LocalDateTime column(Instant instant) {
-        return MILLIS.toTimestamp(instant);
+        return timestamps.toTimestamp(instant);
     }
 
     /** The column value of an instant: its UTC fields. */
     @WritingConverter
     static final class ToColumn implements Converter<Instant, LocalDateTime> {
+        private final Timestamps timestamps;
+
+        ToColumn(Timestamps timestamps) {
+            this.timestamps = timestamps;
+        }
+
         @Override
         public LocalDateTime convert(Instant instant) {
-            return MILLIS.toTimestamp(instant);
+            return timestamps.toTimestamp(instant);
         }
     }
 
     /** The instant of a column value the driver handed over as a {@link Timestamp}. */
     @ReadingConverter
-    static final class FromColumn implements Converter<Timestamp, Instant> {
+    static final class FromTimestamp implements Converter<Timestamp, Instant> {
         @Override
         public Instant convert(Timestamp column) {
             return Timestamps.toInstant(column.toLocalDateTime());
+        }
+    }
+
+    /** The instant of a column value the driver handed over as a {@link LocalDateTime}; without this, Spring Data would read it in the JVM's zone. */
+    @ReadingConverter
+    static final class FromLocalDateTime implements Converter<LocalDateTime, Instant> {
+        @Override
+        public Instant convert(LocalDateTime column) {
+            return Timestamps.toInstant(column);
         }
     }
 }
