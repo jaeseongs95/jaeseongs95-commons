@@ -5,6 +5,7 @@ package io.github.jaeseongs95.commons.files;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 import org.veridger.adapter.junit5.VeridgerKind;
 
@@ -16,7 +17,7 @@ class HostLayoutTest {
     private static final HostLayout.Settings WINDOWS = new HostLayout.Settings("C:/ProgramData/", "/etc");
     private static final HostLayout.Settings POSIX = new HostLayout.Settings("/etc/", "");
 
-    private static HostLayout.Settings of(String programData, String... folders) {
+    private static HostLayout.Settings of(@Nullable String programData, String... folders) {
         try (InMemoryFileSystem files = new InMemoryFileSystem(InMemoryFileSystem.POSIX)) {
             for (String folder : folders) {
                 files.add(files.path(folder), true);

@@ -64,7 +64,7 @@ class GrowingFilesTest {
         assertThat(kept).doesNotExist();
         assertThat(GrowingFiles.keepWhole(new Endless(5), kept, 5)).isFalse();
         assertThat(kept).doesNotExist();
-        assertThatThrownBy(() -> GrowingFiles.keepWhole(new Unreadable(5), kept, 5)).isInstanceOf(IOException.class);
+        assertThatThrownBy(() -> GrowingFiles.keepWhole(new Unreadable(), kept, 5)).isInstanceOf(IOException.class);
         assertThat(kept).doesNotExist();
 
         Path made = Files.writeString(root.resolve("made"), "cache");
@@ -115,8 +115,13 @@ class GrowingFilesTest {
         }
     }
 
-    /** A file of {@code size} bytes that cannot be read. */
-    private record Unreadable(long size) implements SeekableByteChannel {
+    /** A file of five bytes that cannot be read. */
+    private record Unreadable() implements SeekableByteChannel {
+
+        @Override
+        public long size() {
+            return 5;
+        }
 
         @Override
         public int read(ByteBuffer target) throws IOException {

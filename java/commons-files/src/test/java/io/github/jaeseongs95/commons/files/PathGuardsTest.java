@@ -24,6 +24,7 @@ import java.util.stream.IntStream;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.jspecify.annotations.Nullable;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 
@@ -91,14 +92,14 @@ class PathGuardsTest {
     @Test
     @VeridgerCase("CF-TC-UNIT-0289")
     void userPathIsTheOneCheckOfAGivenPath(@TempDir Path temp) {
-        for (String refused : new String[] {null, "", "   ", "a\0b", "\\\\host\\share\\x", "//host/share/x", "\\/host/share",
+        for (String refused : new @Nullable String[] {null, "", "   ", "a\0b", "\\\\host\\share\\x", "//host/share/x", "\\/host/share",
                 "/\\host/share", " \\\\?\\C:\\x", "\\\\.\\pipe\\x", "C:", "c:foo", "x/NUL", "NUL .ndjson", "con.txt",
                 "dir/LPT9   ", "a\\COM1.log", "CONIN$", "out/conout$.txt", "COM¹", "lpt³.log", "NUL:stream",
                 "nul.", "x/AUX . log", "report.txt:hidden", "dir:stream/x", "out/file.ndjson:$DATA", "x/C:y", "COM0", "lpt0.txt",
                 "\\??\\C:\\x", "/??/UNC/host/share", "\\??", "CLOCK$", "x/clock$.txt", "report\u202Etxt.exe", "\u2066a/b",
                 "a\u200F", "\u061Cx", " x", "x\n"}) {
-            assertThrows(InvalidPathException.class, () -> PathGuards.userPath(refused), String.valueOf(refused));
-            assertThrows(InvalidPathException.class, () -> PathGuards.requireSafeText(refused), String.valueOf(refused));
+            assertThrows(InvalidPathException.class, () -> PathGuards.userPath(refused), refused);
+            assertThrows(InvalidPathException.class, () -> PathGuards.requireSafeText(refused), refused);
         }
         // the text of a pattern is no path of every host, and is checked by the same rule
         for (String refused : new String[] {"C:*.xml", "\\/*.xml", "//*.xml", "foo/*.xml:stream", "foo/CON:*.xml", "foo/NUL .*.xml"}) {
@@ -171,7 +172,7 @@ class PathGuardsTest {
 
     @Test
     @VeridgerCase("CF-TC-UNIT-0292")
-    void requirePlainDirectoriesChecksEverySegment() throws IOException {
+    void requirePlainDirectoriesChecksEverySegment() {
         try (InMemoryFileSystem files = new InMemoryFileSystem(InMemoryFileSystem.POSIX)) {
             files.add(files.path("/"), true);
             files.add(files.path("/a"), true);

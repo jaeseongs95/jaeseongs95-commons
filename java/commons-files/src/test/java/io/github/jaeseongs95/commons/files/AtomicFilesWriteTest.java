@@ -5,6 +5,7 @@ package io.github.jaeseongs95.commons.files;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -161,26 +162,28 @@ class AtomicFilesWriteTest {
     @Test
     @VeridgerCase("CF-TC-UNIT-0225")
     void aRefusedReplacementIsTriedAgain() throws IOException {
-        FaultFileSystem files = refusingOneMove();
-        Path target = Files.writeString(work.resolve("target"), "old");
-        Path draft = Files.write(work.resolve("draft"), BYTES);
+        try (FaultFileSystem files = refusingOneMove()) {
+            Path target = Files.writeString(work.resolve("target"), "old");
+            Path draft = Files.write(work.resolve("draft"), BYTES);
 
-        AtomicFiles.replace(files.wrap(draft), files.wrap(target), PATIENT);
+            AtomicFiles.replace(files.wrap(draft), files.wrap(target), PATIENT);
 
-        assertArrayEquals(BYTES, Files.readAllBytes(target));
+            assertArrayEquals(BYTES, Files.readAllBytes(target));
+        }
     }
 
     @Test
     @VeridgerCase("CF-TC-UNIT-0226")
     void aRefusalWithoutATargetIsNotTriedAgain() throws IOException {
-        FaultFileSystem files = refusingOneMove();
-        Path target = work.resolve("target");
-        Path draft = Files.write(work.resolve("draft"), BYTES);
+        try (FaultFileSystem files = refusingOneMove()) {
+            Path target = work.resolve("target");
+            Path draft = Files.write(work.resolve("draft"), BYTES);
 
-        assertThrows(AccessDeniedException.class, () -> AtomicFiles.replace(files.wrap(draft), files.wrap(target), PATIENT));
+            assertThrows(AccessDeniedException.class, () -> AtomicFiles.replace(files.wrap(draft), files.wrap(target), PATIENT));
 
-        assertTrue(Files.notExists(target));
-        assertTrue(Files.notExists(draft));
+            assertTrue(Files.notExists(target));
+            assertTrue(Files.notExists(draft));
+        }
     }
 
     /** A clock that only the pauses move, and the time at which each pause began. */
@@ -273,12 +276,16 @@ class AtomicFilesWriteTest {
     void aRefusedWriteIsTriedAgainAsTheCallerSays() throws IOException {
         Path target = Files.writeString(work.resolve("target"), "old");
 
-        assertThrows(AccessDeniedException.class,
-                () -> write(refusingOneMove().wrap(target), AtomicFiles.Existing.PLAIN_FILE, AtomicFiles.Durability.NONE, AtomicFiles.Retry.NONE));
+        try (FaultFileSystem refusing = refusingOneMove()) {
+            assertThrows(AccessDeniedException.class,
+                    () -> write(refusing.wrap(target), AtomicFiles.Existing.PLAIN_FILE, AtomicFiles.Durability.NONE, AtomicFiles.Retry.NONE));
+        }
         assertEquals("old", Files.readString(target));
 
         FakeWaiting waiting = new FakeWaiting();
-        write(refusingOneMove().wrap(target), AtomicFiles.Existing.PLAIN_FILE, AtomicFiles.Durability.NONE, waiting.retry(Duration.ofSeconds(2)));
+        try (FaultFileSystem refusing = refusingOneMove()) {
+            write(refusing.wrap(target), AtomicFiles.Existing.PLAIN_FILE, AtomicFiles.Durability.NONE, waiting.retry(Duration.ofSeconds(2)));
+        }
 
         assertArrayEquals(BYTES, Files.readAllBytes(target));
         assertEquals(List.of(0L), waiting.pauses);
@@ -291,10 +298,12 @@ class AtomicFilesWriteTest {
         Path target = Files.writeString(work.resolve("target"), "old");
         List<Path> attempts = new ArrayList<>();
         FakeWaiting waiting = new FakeWaiting();
-        Path refused = refusingEveryMove(attempts).wrap(target);
 
-        assertThrows(AccessDeniedException.class,
-                () -> write(refused, AtomicFiles.Existing.PLAIN_FILE, AtomicFiles.Durability.NONE, waiting.retry(Duration.ofMillis(100))));
+        try (FaultFileSystem files = refusingEveryMove(attempts)) {
+            Path refused = files.wrap(target);
+            assertThrows(AccessDeniedException.class,
+                    () -> write(refused, AtomicFiles.Existing.PLAIN_FILE, AtomicFiles.Durability.NONE, waiting.retry(Duration.ofMillis(100))));
+        }
 
         assertEquals(List.of(0L, 5L, 15L, 35L, 75L), waiting.pauses);
         assertEquals(100L, waiting.elapsedMillis());
@@ -311,15 +320,16 @@ class AtomicFilesWriteTest {
         waiting.during = () -> {
             throw new InterruptedException("stop");
         };
-        Path refused = refusingEveryMove(new ArrayList<>()).wrap(target);
-        try {
+        boolean interrupted;
+        try (FaultFileSystem files = refusingEveryMove(new ArrayList<>())) {
+            Path refused = files.wrap(target);
             AccessDeniedException failure = assertThrows(AccessDeniedException.class,
                     () -> write(refused, AtomicFiles.Existing.PLAIN_FILE, AtomicFiles.Durability.NONE, waiting.retry(Duration.ofSeconds(2))));
-            assertTrue(Thread.currentThread().isInterrupted());
             assertEquals(List.of("stop"), java.util.Arrays.stream(failure.getSuppressed()).map(Throwable::getMessage).toList());
         } finally {
-            Thread.interrupted();
+            interrupted = Thread.interrupted();
         }
+        assertTrue(interrupted);
         assertEquals("old", Files.readString(target));
         assertEquals(List.of(target), files());
     }
@@ -407,20 +417,21 @@ class AtomicFilesWriteTest {
         assertEquals(List.of(0L, 5L, 15L, 35L, 75L), waiting.pauses);
         assertEquals(6, tries.size());
 
+        boolean interrupted;
         try {
             Thread.currentThread().interrupt();
             AtomicFiles.Retry real = new AtomicFiles.Retry(Duration.ofMillis(5), Duration.ofMillis(5), Duration.ofHours(1), AtomicFiles.Waiting.SYSTEM);
             AccessDeniedException failure = assertThrows(AccessDeniedException.class, () -> real.whileDenied(refused));
-            assertTrue(Thread.currentThread().isInterrupted());
-            assertTrue(failure.getSuppressed()[0] instanceof InterruptedException);
+            assertInstanceOf(InterruptedException.class, failure.getSuppressed()[0]);
         } finally {
-            Thread.interrupted();
+            interrupted = Thread.interrupted();
         }
+        assertTrue(interrupted);
     }
 
     // TODO-CASE A publication that fails and cannot remove its draft tells both failures.
     @Test
-    void aDraftThatStaysIsToldInTheFailure() throws IOException {
+    void aDraftThatStaysIsToldInTheFailure() {
         FaultFileSystem faults = new FaultFileSystem(FileSystems.getDefault()).failing(FaultFileSystem.Operation.MOVE, _ -> true)
                 .failing(FaultFileSystem.Operation.DELETE, path -> path.toString().endsWith(".tmp"));
         Path target = faults.wrap(work.resolve("target"));

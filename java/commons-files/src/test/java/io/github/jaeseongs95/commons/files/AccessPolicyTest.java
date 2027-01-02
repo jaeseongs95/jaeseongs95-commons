@@ -4,6 +4,7 @@
 package io.github.jaeseongs95.commons.files;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -61,7 +62,7 @@ class AccessPolicyTest {
         assertEquals(AccessPolicy.READ_FOLDER, folder.get(1).permissions());
         assertTrue(AccessPolicy.READ_FOLDER.contains(AclEntryPermission.EXECUTE));
         assertEquals(AccessPolicy.READ_FILE, file.get(1).permissions());
-        assertTrue(!AccessPolicy.READ_FILE.contains(AclEntryPermission.EXECUTE));
+        assertFalse(AccessPolicy.READ_FILE.contains(AclEntryPermission.EXECUTE));
         assertEquals(Set.of(), file.get(1).flags());
         assertEquals(ALONE.entries(true), new AccessPolicy(Set.of(OWNER), Set.of(OWNER), Set.of(), AccessPolicy.OwnerCheck.ONE_OF_OWNERS).entries(true));
     }
