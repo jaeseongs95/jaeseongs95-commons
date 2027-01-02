@@ -9,6 +9,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -67,11 +68,16 @@ public final class AutostartFiles {
      * @param command       the program and the arguments both runs begin with
      * @param startArgument the last argument of the start: letters, digits and {@code _=:,./-}
      * @param stopArgument  the last argument of the stop, likewise
+     * @param startTimeout  how long the start may take before systemd gives it up; whole seconds
      * @return the text
-     * @throws IllegalArgumentException when the command is empty, an argument of start or stop is no such word, a line is not one line or ends in a backslash, or a word holds a
+     * @throws IllegalArgumentException when the time is not positive whole seconds, the command is empty, an argument of start or stop is no such word, a line is not one line or ends in a backslash, or a word holds a
      *     refused character
      */
-    public static String systemdUnit(String headerComment, String description, List<String> command, String startArgument, String stopArgument) {
+    public static String systemdUnit(String headerComment, String description, List<String> command, String startArgument, String stopArgument,
+            Duration startTimeout) {
+        if (!startTimeout.isPositive() || startTimeout.getNano() != 0) {
+            throw new IllegalArgumentException("The time of a start is positive whole seconds: " + startTimeout);
+        }
         requireLine(headerComment);
         requireLine(description);
         requireCommand(command);
@@ -92,7 +98,7 @@ public final class AutostartFiles {
                 + "[Service]\n"
                 + "Type=oneshot\n"
                 + "RemainAfterExit=yes\n"
-                + "TimeoutStartSec=120\n"
+                + "TimeoutStartSec=" + startTimeout.toSeconds() + "\n"
                 + "KillMode=process\n"
                 + "ExecStart=" + words + " " + startArgument + "\n"
                 + "ExecStop=" + words + " " + stopArgument + "\n"

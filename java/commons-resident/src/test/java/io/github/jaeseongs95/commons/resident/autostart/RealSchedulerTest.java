@@ -77,7 +77,7 @@ class RealSchedulerTest {
         try (ChildProcesses started = new ChildProcesses(LONG)) {
             try {
                 if (kind == SchedulerKind.SYSTEMD_USER) {
-                    AutostartFiles.write(definition, AutostartFiles.systemdUnit("A test of the start at sign-in.", "Test program", command, "start", "stop"));
+                    AutostartFiles.write(definition, AutostartFiles.systemdUnit("A test of the start at sign-in.", "Test program", command, "start", "stop", Duration.ofSeconds(120)));
                 } else if (kind == SchedulerKind.LAUNCHD) {
                     AutostartFiles.write(definition, AutostartFiles.launchdPlist(name, start));
                 }

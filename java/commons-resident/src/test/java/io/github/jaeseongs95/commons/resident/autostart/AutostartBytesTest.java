@@ -9,6 +9,7 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -33,7 +34,7 @@ class AutostartBytesTest {
     void theUserUnit() {
         assertThat(AutostartFiles.systemdUnit(
                 "Written by example install: starts the resident program of Example at login. Do not edit: the next run replaces this file.",
-                "Example: resident program", COMMAND, "start", "stop")).isEqualTo("""
+                "Example: resident program", COMMAND, "start", "stop", Duration.ofSeconds(120))).isEqualTo("""
                 # Written by example install: starts the resident program of Example at login. Do not edit: the next run replaces this file.
                 [Unit]
                 Description=Example: resident program

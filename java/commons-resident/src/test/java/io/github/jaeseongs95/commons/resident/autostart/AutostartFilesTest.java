@@ -10,6 +10,7 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.List;
 
 import org.junit.jupiter.api.Test;
@@ -20,6 +21,7 @@ import org.veridger.adapter.junit5.VeridgerKind;
 class AutostartFilesTest {
 
     private static final String LABEL = "org.example.resident";
+    private static final Duration LIMIT = Duration.ofSeconds(90);
 
     @TempDir
     private Path temp;
@@ -29,7 +31,7 @@ class AutostartFilesTest {
     void refusesCharactersThatBreakTheFile() {
         for (String jar : List.of("/opt/a\nb.jar", "/opt/a\u0001b.jar", "/opt/a\u007Fb.jar", "/opt/a\uD800b.jar", "/opt/a\uFFFEb.jar")) {
             List<String> command = List.of("/usr/bin/java", "-jar", jar);
-            assertThatThrownBy(() -> AutostartFiles.systemdUnit("header", "description", command, "start", "stop"))
+            assertThatThrownBy(() -> AutostartFiles.systemdUnit("header", "description", command, "start", "stop", LIMIT))
                     .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("a value of a service file");
             assertThatThrownBy(() -> AutostartFiles.launchdPlist(LABEL, command))
                     .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("a value of a service file");
@@ -40,10 +42,11 @@ class AutostartFilesTest {
     @Test
     void escapesTheWordsOfAUnit() {
         String unit = AutostartFiles.systemdUnit("header", "100% resident",
-                List.of("/opt/100%$java/bin/java", "-jar", "/home/alice/my dir/hook.jar"), "start", "stop");
+                List.of("/opt/100%$java/bin/java", "-jar", "/home/alice/my dir/hook.jar"), "start", "stop", LIMIT);
 
         assertThat(unit)
                 .contains("Description=100%% resident\n")
+                .contains("TimeoutStartSec=90\n")
                 .contains("ExecStart=\"/opt/100%%$$java/bin/java\" \"-jar\" \"/home/alice/my dir/hook.jar\" start\n")
                 .contains("ExecStop=\"/opt/100%%$$java/bin/java\" \"-jar\" \"/home/alice/my dir/hook.jar\" stop\n");
     }
@@ -53,14 +56,17 @@ class AutostartFilesTest {
     void refusesWhatWouldChangeTheShapeOfAUnit() {
         List<String> command = List.of("/usr/bin/java");
         for (String line : List.of("a\nExecStart=/bin/false", "a\\")) {
-            assertThatThrownBy(() -> AutostartFiles.systemdUnit(line, "d", command, "start", "stop")).isInstanceOf(IllegalArgumentException.class);
-            assertThatThrownBy(() -> AutostartFiles.systemdUnit("h", line, command, "start", "stop")).isInstanceOf(IllegalArgumentException.class);
+            assertThatThrownBy(() -> AutostartFiles.systemdUnit(line, "d", command, "start", "stop", LIMIT)).isInstanceOf(IllegalArgumentException.class);
+            assertThatThrownBy(() -> AutostartFiles.systemdUnit("h", line, command, "start", "stop", LIMIT)).isInstanceOf(IllegalArgumentException.class);
         }
         for (String argument : List.of("", "a b", ";", "$HOME", "%h", "\"")) {
-            assertThatThrownBy(() -> AutostartFiles.systemdUnit("h", "d", command, argument, "stop")).isInstanceOf(IllegalArgumentException.class);
-            assertThatThrownBy(() -> AutostartFiles.systemdUnit("h", "d", command, "start", argument)).isInstanceOf(IllegalArgumentException.class);
+            assertThatThrownBy(() -> AutostartFiles.systemdUnit("h", "d", command, argument, "stop", LIMIT)).isInstanceOf(IllegalArgumentException.class);
+            assertThatThrownBy(() -> AutostartFiles.systemdUnit("h", "d", command, "start", argument, LIMIT)).isInstanceOf(IllegalArgumentException.class);
         }
-        assertThatThrownBy(() -> AutostartFiles.systemdUnit("h", "d", List.of(), "start", "stop")).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> AutostartFiles.systemdUnit("h", "d", List.of(), "start", "stop", LIMIT)).isInstanceOf(IllegalArgumentException.class);
+        for (Duration time : List.of(Duration.ZERO, Duration.ofSeconds(-1), Duration.ofMillis(1500))) {
+            assertThatThrownBy(() -> AutostartFiles.systemdUnit("h", "d", command, "start", "stop", time)).isInstanceOf(IllegalArgumentException.class);
+        }
     }
 
     // TODO-CASE the words of a property list are escaped as XML text
