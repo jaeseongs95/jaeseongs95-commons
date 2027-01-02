@@ -5,7 +5,7 @@ CREATE DATABASE commons_test COLLATE Latin1_General_100_BIN2_UTF8;
 GO
 CREATE LOGIN commons_test WITH PASSWORD = '$(MSSQL_PASSWORD)', CHECK_POLICY = ON;
 GO
--- A server permission, granted in master: the tests read who waits for whom (sys.dm_exec_requests, commons-test SessionQueries).
+-- A server permission, granted in master: the tests read who waits for whom (sys.dm_exec_requests, commons-test-database SessionQueries).
 GRANT VIEW SERVER STATE TO commons_test;
 GO
 USE commons_test;

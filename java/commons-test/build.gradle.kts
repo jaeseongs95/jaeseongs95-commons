@@ -5,14 +5,12 @@ plugins {
     id("io.github.jaeseongs95.commons.library")
 }
 
-description = "Test support for JUnit: child JVMs, file system features, links, access denials, Git repositories, TLS stand-ins and real test databases."
+description = "Test support for JUnit: child JVMs, file system features, links, access denials, Git repositories and TLS stand-ins."
 
 dependencies {
     api(project(":commons-base"))
     api(project(":commons-files"))
     api(project(":commons-crypto"))
-    api(project(":commons-database"))
-    api(project(":commons-migration"))
+    implementation(project(":commons-process"))
     api("org.junit.jupiter:junit-jupiter-api")
-    implementation("com.zaxxer:HikariCP")
 }

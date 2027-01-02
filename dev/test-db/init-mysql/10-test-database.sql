@@ -2,5 +2,5 @@
 -- made from its environment before this runs.
 CREATE DATABASE commons_test CHARACTER SET utf8mb4 COLLATE utf8mb4_bin;
 GRANT ALL PRIVILEGES ON `commons\_test`.* TO 'commons_test'@'%';
--- The tests read who waits for whom (commons-test SessionQueries).
+-- The tests read who waits for whom (commons-test-database SessionQueries).
 GRANT SELECT ON performance_schema.* TO 'commons_test'@'%';

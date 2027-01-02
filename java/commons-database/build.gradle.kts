@@ -29,4 +29,5 @@ dependencies {
     // Utf8SizeTest needs a validator behind the validation API.
     testImplementation("org.springframework.boot:spring-boot-starter-validation")
     testImplementation(project(":commons-test"))
+    testImplementation(project(":commons-test-database"))
 }

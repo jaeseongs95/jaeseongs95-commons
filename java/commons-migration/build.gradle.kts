@@ -14,4 +14,5 @@ dependencies {
     testImplementation("com.h2database:h2")
     testImplementation("org.mockito:mockito-core")
     testImplementation(project(":commons-test"))
+    testImplementation(project(":commons-test-database"))
 }

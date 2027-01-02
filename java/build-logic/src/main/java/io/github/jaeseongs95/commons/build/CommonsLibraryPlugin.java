@@ -174,7 +174,7 @@ public final class CommonsLibraryPlugin implements Plugin<Project> {
     }
 
     private static void tests(Project project) {
-        // A test class that needs a real database is tagged database (commons-test DatabaseTest) and runs only in databaseTest, which a run asks for when the test databases are up.
+        // A test class that needs a real database is tagged database (commons-test-database DatabaseTest) and runs only in databaseTest, which a run asks for when the test databases are up.
         project.getTasks().named(JavaPlugin.TEST_TASK_NAME, Test.class).configure(test -> test.useJUnitPlatform(platform -> platform.excludeTags(DATABASE_TAG)));
         databaseTest(project);
     }
@@ -213,7 +213,7 @@ public final class CommonsLibraryPlugin implements Plugin<Project> {
             test.setTestClassesDirs(tests.getOutput().getClassesDirs());
             test.setClasspath(tests.getRuntimeClasspath());
             test.useJUnitPlatform(platform -> platform.includeTags(DATABASE_TAG));
-            // The one pool of the test JVM is made by a JUnit extension of commons-test, found through META-INF/services once autodetection is on.
+            // The one pool of the test JVM is made by a JUnit extension of commons-test-database, found through META-INF/services once autodetection is on.
             test.systemProperty("junit.jupiter.extensions.autodetection.enabled", "true");
             test.systemProperty(DATABASE_PROPERTY + "url", providers.gradleProperty(DATABASE_PROPERTY + "url").getOrElse(server.url()));
             test.systemProperty(DATABASE_PROPERTY + "user", providers.gradleProperty(DATABASE_PROPERTY + "user").getOrElse(server.user()));
