@@ -4,6 +4,7 @@
 package io.github.jaeseongs95.commons.testspring.web;
 
 import java.util.List;
+import java.util.Objects;
 import java.util.concurrent.CopyOnWriteArrayList;
 
 import jakarta.servlet.http.HttpServletRequest;
@@ -43,7 +44,7 @@ class SignInSite {
     @GetMapping("/who")
     String who(HttpServletRequest request) {
         Object context = request.getSession().getAttribute(HttpSessionSecurityContextRepository.SPRING_SECURITY_CONTEXT_KEY);
-        return request.getRemoteAddr() + " " + (context instanceof SecurityContext signedIn ? signedIn.getAuthentication().getName() : "nobody");
+        return request.getRemoteAddr() + " " + (context instanceof SecurityContext signedIn ? Objects.requireNonNull(signedIn.getAuthentication(), "authentication").getName() : "nobody");
     }
 
     @GetMapping("/probe")
