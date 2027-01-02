@@ -72,7 +72,7 @@ final class MemoryDatabases {
     }
 
     private void shutDown(DatabaseConnectionConfig config) throws SQLException {
-        @Untainted String end = DatabaseProduct.H2.dialect().ddl().closeMemoryDatabase().orElseThrow(() -> new IllegalStateException("H2 states no way to end a memory database"));
+        @Untainted String end = DatabaseProduct.H2.ddl().closeMemoryDatabase().orElseThrow(() -> new IllegalStateException("H2 states no way to end a memory database"));
         try (Connection connection = databases.factory().direct(config).getConnection(); Statement statement = connection.createStatement()) {
             statement.execute(end);
         }
