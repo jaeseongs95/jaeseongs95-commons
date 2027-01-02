@@ -32,7 +32,7 @@ import javax.net.ssl.SSLSession;
 
 /**
  * An {@link HttpClient} without a network: it answers every request with what {@code responder} has for its address, on the calling thread. It follows no redirect and has no
- * connection; {@link #sendAsync} is not supported.
+ * connection; the future of {@link #sendAsync} is complete when it is returned, and no server push is ever announced.
  */
 public final class StubHttpClient extends HttpClient {
 
@@ -96,13 +96,17 @@ public final class StubHttpClient extends HttpClient {
 
     @Override
     public <T> CompletableFuture<HttpResponse<T>> sendAsync(HttpRequest request, BodyHandler<T> handler) {
-        throw new UnsupportedOperationException("the stub sends requests on the calling thread only");
+        try {
+            return CompletableFuture.completedFuture(send(request, handler));
+        } catch (IOException | RuntimeException failure) {
+            return CompletableFuture.failedFuture(failure);
+        }
     }
 
     @Override
     public <T> CompletableFuture<HttpResponse<T>> sendAsync(HttpRequest request, BodyHandler<T> handler,
             PushPromiseHandler<T> pushPromiseHandler) {
-        throw new UnsupportedOperationException("the stub sends requests on the calling thread only");
+        return sendAsync(request, handler);
     }
 
     @Override

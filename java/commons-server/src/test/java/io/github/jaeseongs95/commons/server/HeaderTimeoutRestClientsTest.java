@@ -7,11 +7,14 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import java.io.IOException;
+import java.io.OutputStream;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.time.Duration;
 import java.util.List;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 
 import com.sun.net.httpserver.HttpServer;
@@ -67,6 +70,37 @@ class HeaderTimeoutRestClientsTest {
 
             assertEquals(302, client.get().uri(address).retrieve().toBodilessEntity().getStatusCode().value());
             assertEquals(List.of("/first null"), asked);
+        } finally {
+            server.stop(0);
+        }
+    }
+
+    /** The body arrives after the time for the headers has passed. */
+    // TODO-CASE A body that takes longer than the time for the headers is read whole.
+    @Test
+    @Timeout(60)
+    void aBodyThatTakesLongerThanTheHeaderTimeIsReadWhole() throws IOException {
+        Duration headers = Duration.ofSeconds(2);
+        HttpServer server = HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0);
+        server.createContext("/", exchange -> {
+            try (exchange) {
+                exchange.sendResponseHeaders(200, 0);
+                OutputStream body = exchange.getResponseBody();
+                body.write('a');
+                body.flush();
+                // the pause is the thing under test: the rest comes only after the header time
+                new CountDownLatch(1).await(headers.toMillis() + 500, TimeUnit.MILLISECONDS);
+                body.write('b');
+            } catch (InterruptedException stopped) {
+                Thread.currentThread().interrupt();
+            }
+        });
+        server.start();
+        try {
+            String address = UriComponentsBuilder.newInstance().scheme("http").host(server.getAddress().getAddress().getHostAddress()).port(server.getAddress().getPort()).toUriString();
+            RestClient client = HeaderTimeoutRestClients.restClient(RestClient.builder(), HttpRedirects.DONT_FOLLOW, Duration.ofSeconds(30), headers);
+
+            assertEquals("ab", client.get().uri(address).retrieve().body(String.class));
         } finally {
             server.stop(0);
         }

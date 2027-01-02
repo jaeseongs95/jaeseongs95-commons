@@ -10,6 +10,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
 
+import java.io.IOException;
 import java.net.Authenticator;
 import java.net.CookieHandler;
 import java.net.ProxySelector;
@@ -18,12 +19,16 @@ import java.net.http.HttpClient;
 import java.net.http.HttpHeaders;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.net.http.HttpTimeoutException;
 import java.net.http.WebSocket;
 import java.time.Duration;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Executor;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 
@@ -209,6 +214,53 @@ class HeaderTimeoutHttpClientTest {
         return new AtomicReference<T>().get();
     }
 
+    // TODO-CASE A request whose headers do not arrive in time fails with a timeout and its exchange is cancelled.
+    @Test
+    void lateHeadersFailTheRequestAndCancelTheExchange() {
+        AsyncStubClient silent = new AsyncStubClient(null);
+        try (HeaderTimeoutHttpClient client = new HeaderTimeoutHttpClient(silent, Duration.ofMillis(50))) {
+            HttpRequest request = HttpRequest.newBuilder(URI.create("https://example.test/data")).build();
+
+            assertThrows(HttpTimeoutException.class, () -> client.send(request, HttpResponse.BodyHandlers.discarding()));
+            assertTrue(silent.answers.getFirst().isCancelled());
+        }
+    }
+
+    // TODO-CASE An interrupted wait, or a cancelled answer, cancels the exchange.
+    @Test
+    void whoStopsWaitingCancelsTheExchange() {
+        AsyncStubClient silent = new AsyncStubClient(null);
+        try (HeaderTimeoutHttpClient client = new HeaderTimeoutHttpClient(silent, Duration.ofDays(1))) {
+            HttpRequest request = HttpRequest.newBuilder(URI.create("https://example.test/data")).build();
+
+            client.sendAsync(request, HttpResponse.BodyHandlers.discarding()).cancel(true);
+            assertTrue(silent.answers.getFirst().isCancelled());
+
+            Thread.currentThread().interrupt();
+            assertThrows(InterruptedException.class, () -> client.send(request, HttpResponse.BodyHandlers.discarding()));
+            assertTrue(silent.answers.getLast().isCancelled());
+        } finally {
+            // the interrupt is this test's own and does not reach the next one
+            Thread.interrupted();
+        }
+    }
+
+    // TODO-CASE Once the headers have arrived, the time for them no longer ends the exchange, whose body may take longer.
+    @Test
+    void theHeaderTimeDoesNotEndABody() {
+        AsyncStubClient stalling = new AsyncStubClient(null);
+        stalling.headersArrive = true;
+        try (HeaderTimeoutHttpClient client = new HeaderTimeoutHttpClient(stalling, Duration.ofMillis(50))) {
+            HttpRequest request = HttpRequest.newBuilder(URI.create("https://example.test/data")).build();
+            CompletableFuture<HttpResponse<Void>> answer = client.sendAsync(request, HttpResponse.BodyHandlers.discarding());
+
+            assertThrows(TimeoutException.class, () -> answer.get(300, TimeUnit.MILLISECONDS));
+            IOException broken = new IOException("the body broke off");
+            stalling.answers.getFirst().completeExceptionally(broken);
+            assertSame(broken, assertThrows(ExecutionException.class, answer::get).getCause());
+        }
+    }
+
     @Test
     @VeridgerCase("CF-TC-SEC-0172")
     void validatesNullAndNonPositiveArguments() {
@@ -239,7 +291,7 @@ class HeaderTimeoutHttpClientTest {
 
     @Test
     @VeridgerCase("CF-TC-SEC-0014")
-    void stampsHeaderTimeoutAndDelegatesAllHttpClientMethods() throws Exception {
+    void delegatesAllHttpClientMethodsAndPutsNoTimeoutOnARequest() throws Exception {
         Duration headerTimeout = Duration.ofSeconds(7);
         try (StubHttpClient stub = new StubHttpClient()) {
             try (HeaderTimeoutHttpClient client = new HeaderTimeoutHttpClient(stub, headerTimeout)) {
@@ -248,20 +300,20 @@ class HeaderTimeoutHttpClientTest {
                 HttpResponse<Void> syncResponse = client.send(request, HttpResponse.BodyHandlers.discarding());
                 assertEquals(200, syncResponse.statusCode());
                 assertSame(stub.lastRequest.get(), syncResponse.request());
-                assertEquals(Optional.of(headerTimeout), stub.lastRequest.get().timeout());
+                assertEquals(Optional.empty(), stub.lastRequest.get().timeout(), "a request timeout would cover the body too");
                 assertEquals(Optional.of("en"), stub.lastRequest.get().headers().firstValue("Accept-Language"));
 
                 stub.lastRequest.set(null);
                 HttpResponse<Void> asyncResponse = client.sendAsync(request, HttpResponse.BodyHandlers.discarding()).join();
                 assertEquals(200, asyncResponse.statusCode());
                 assertSame(stub.lastRequest.get(), asyncResponse.request());
-                assertEquals(Optional.of(headerTimeout), stub.lastRequest.get().timeout());
+                assertEquals(Optional.empty(), stub.lastRequest.get().timeout());
 
                 stub.lastRequest.set(null);
                 HttpResponse<Void> pushResponse = client.sendAsync(request, HttpResponse.BodyHandlers.discarding(), nullValue()).join();
                 assertEquals(200, pushResponse.statusCode());
                 assertSame(stub.lastRequest.get(), pushResponse.request());
-                assertEquals(Optional.of(headerTimeout), stub.lastRequest.get().timeout());
+                assertEquals(Optional.empty(), stub.lastRequest.get().timeout());
 
                 assertEquals(Optional.empty(), client.cookieHandler());
                 assertEquals(Optional.of(Duration.ofSeconds(3)), client.connectTimeout());
