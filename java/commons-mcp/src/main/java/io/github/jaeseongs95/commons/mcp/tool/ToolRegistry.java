@@ -26,7 +26,7 @@ import org.springframework.aop.support.AopUtils;
  * The tools of a server: one tool for each {@link ToolAdapter}, registered on the server in the order of their names and kept up to date when their definitions
  * change. The definition of a tool is its declared one with the overlay of the application applied at each {@link #publish}. A tool whose input schema alone changed
  * is switched in place ({@link LiveSchema}), so a client that lists the tools meanwhile gets the old or the new definition and never a partial list; a tool that is
- * new to the server, or whose description changed, is added, which the server announces itself.
+ * new to the server, or of which anything else changed, is added, which the server announces itself.
  */
 public final class ToolRegistry {
 
@@ -95,8 +95,8 @@ public final class ToolRegistry {
                 live.switchTo(wanted.inputSchema());
                 added.add(specification(wanted, live, entry.getValue()));
             } else if (!Objects.equals(wanted, registered.get(name))) {
-                if (!Objects.equals(wanted.description(), registered.get(name).description())) {
-                    // the SDK keeps the description in the definition it holds, which cannot be switched in place: the tool is replaced, and announced by the SDK
+                if (!sameBesideItsInput(wanted, registered.get(name))) {
+                    // the SDK keeps the rest in the definition it holds, which cannot be switched in place: the tool is replaced, and announced by the SDK
                     added.add(specification(wanted, live, entry.getValue()));
                 }
                 live.switchTo(wanted.inputSchema());
@@ -113,6 +113,12 @@ public final class ToolRegistry {
                 server.notifyToolsListChanged();
             }
         }
+    }
+
+    private static boolean sameBesideItsInput(Tool one, Tool other) {
+        return Objects.equals(one.description(), other.description()) && Objects.equals(one.title(), other.title())
+                && Objects.equals(one.annotations(), other.annotations()) && Objects.equals(one.outputSchema(), other.outputSchema())
+                && Objects.equals(one.meta(), other.meta()) && Objects.equals(one.icons(), other.icons());
     }
 
     private static SyncToolSpecification specification(Tool definition, LiveSchema schema, Declared tool) {

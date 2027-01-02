@@ -160,6 +160,17 @@ class FileLandingTest {
         assertThat(second).hasContent("installed");
     }
 
+    // TODO-CASE A folder is no target of a landing that replaces any file, which is told before the content is asked for.
+    @Test
+    void aFolderIsNotReplacedByAnyLanding() throws IOException {
+        Path folder = Files.createDirectory(work.resolve("artifact"));
+        NewFile overAny = NewFile.of(PinnedDirectory.NewFileMode.PRIVATE).over(AtomicFiles.Existing.ANY_FILE);
+
+        assertThatThrownBy(() -> FileLanding.open(folder, overAny).close()).isInstanceOf(TargetWriteException.class)
+                .cause().hasMessageContaining("is a folder");
+        assertThat(work).isDirectoryContaining(folder::equals);
+    }
+
     // TODO-CASE A target below a link, also when a parent step follows the link, is refused and nothing is written behind the link.
     @Test
     void aTargetReachedThroughALinkIsRefused() throws IOException {

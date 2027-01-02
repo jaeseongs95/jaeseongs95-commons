@@ -169,6 +169,7 @@ class SegmentStoreFaultTest {
         LinkFixtures.directoryLinkOrSkip(shard, outside);
 
         assertThat(store.list()).isEmpty();
+        Stores.assertFails(UNSAFE, () -> store.exists(blob));
         Stores.assertFails(UNSAFE, () -> store.remove(blob));
         Stores.assertFails(UNSAFE, () -> store.quarantine(blob));
         Stores.assertFails(UNSAFE, () -> store.append(blob, key, 0, 0, SECOND, Stores.sha(SECOND)));

@@ -8,6 +8,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -142,5 +143,22 @@ class ToolRegistryTest {
 
         assertThat(served).singleElement().extracting(Tool::description).isEqualTo("b");
         verify(server, times(2)).addTool(any());
+    }
+
+    // TODO-CASE a changed title replaces the tool once, and the same definition changes nothing at the next publishing
+    @Test
+    void replacesAToolWhoseTitleChangedOnce() {
+        ToolRegistry registry = new ToolRegistry(server);
+        declare(registry, "one", List.of(tool("one", "a", "x")));
+        registry.publish(UnaryOperator.identity());
+        UnaryOperator<Tool> titled = tool -> Tool.builder(tool.name(), tool.inputSchema()).title("One").description(tool.description())
+                .build();
+
+        registry.publish(titled);
+        registry.publish(titled);
+
+        assertThat(served).singleElement().extracting(Tool::title).isEqualTo("One");
+        verify(server, times(2)).addTool(any());
+        verify(server, never()).notifyToolsListChanged();
     }
 }

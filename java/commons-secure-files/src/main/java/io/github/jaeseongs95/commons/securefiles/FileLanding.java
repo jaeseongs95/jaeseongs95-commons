@@ -9,6 +9,7 @@ import java.io.OutputStream;
 import java.nio.file.InvalidPathException;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
+import java.nio.file.attribute.BasicFileAttributes;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.HexFormat;
@@ -234,6 +235,9 @@ public final class FileLanding implements AutoCloseable {
             } else if (existing == AtomicFiles.Existing.PLAIN_FILE && PathGuards.readPlainIfPresent(target).isPresent() && !folder.isRegularFile(name)) {
                 // asked of the pinned folder, which refuses the same files here as when it replaces the target: also one with a second name
                 throw new IOException("the target is a folder or a special file");
+            } else if (existing == AtomicFiles.Existing.ANY_FILE
+                    && PathGuards.attributesIfPresent(target, LinkOption.NOFOLLOW_LINKS).filter(BasicFileAttributes::isDirectory).isPresent()) {
+                throw new IOException("the target is a folder");
             }
         } catch (IOException refused) {
             throw new TargetWriteException("the target may not be replaced", refused);

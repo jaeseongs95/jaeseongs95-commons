@@ -595,9 +595,18 @@ public final class SegmentStore {
      *
      * @param blob the file
      * @return whether a regular file is there
+     * @throws SegmentStoreException {@code UNSAFE} when its folder is a link or a junction, behind which no file is of the store
      */
     public boolean exists(Blob blob) {
-        return guarded(() -> PathGuards.attributesIfPresent(pathOf(blob), LinkOption.NOFOLLOW_LINKS).filter(BasicFileAttributes::isRegularFile).isPresent());
+        return guarded(() -> {
+            Path file = pathOf(blob);
+            try {
+                OwnFiles.requireOwnFolder(file);
+            } catch (NoSuchFileException noFolder) {
+                return false;
+            }
+            return PathGuards.attributesIfPresent(file, LinkOption.NOFOLLOW_LINKS).filter(BasicFileAttributes::isRegularFile).isPresent();
+        });
     }
 
     /**
