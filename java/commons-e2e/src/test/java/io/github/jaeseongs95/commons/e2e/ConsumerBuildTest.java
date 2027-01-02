@@ -128,9 +128,9 @@ class ConsumerBuildTest {
     void publishedArtifactsAcrossAllModulesContainNoProductSpecificMarkers() throws IOException {
         Path repoDir = Path.of(java.net.URI.create(Objects.requireNonNull(System.getProperty("commons.e2e.repository"))));
         String version = Objects.requireNonNull(System.getProperty("commons.e2e.version"));
-        List<String> modules = List.of(
-                "commons-base", "commons-files", "commons-crypto", "commons-process", "commons-json",
-                "commons-database", "commons-migration", "commons-spring", "commons-server", "commons-test", "commons-gradle");
+        String published = Objects.requireNonNull(System.getProperty("commons.e2e.modules"), "commons.e2e.modules is set by the test task");
+        assertThat(published).as("the published modules").isNotBlank();
+        List<String> modules = List.of(published.split(","));
         for (String module : modules) {
             Path artifactDir = repoDir.resolve("io/github/jaeseongs95/commons/" + module + "/" + version);
             assertThat(artifactDir).as("published module dir for %s", module).isDirectory();
