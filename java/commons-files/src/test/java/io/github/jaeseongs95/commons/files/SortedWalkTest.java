@@ -202,8 +202,8 @@ class SortedWalkTest {
         Files.writeString(external.resolve("secret.txt"), "outside", StandardCharsets.UTF_8);
         Files.writeString(root.resolve("a.txt"), "a", StandardCharsets.UTF_8);
 
-        Path extJunction = LinkFixtures.junction(root.resolve("ext-j"), external);
-        Path cycleJunction = LinkFixtures.junction(root.resolve("loop-j"), root);
+        Path extJunction = LinkFixtures.junctionOrSkip(root.resolve("ext-j"), external);
+        Path cycleJunction = LinkFixtures.junctionOrSkip(root.resolve("loop-j"), root);
         try {
             Recording walk = new Recording(root);
             SortedWalk.walk(root, walk);

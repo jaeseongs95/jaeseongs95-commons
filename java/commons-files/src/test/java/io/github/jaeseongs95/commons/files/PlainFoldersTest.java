@@ -53,6 +53,6 @@ class PlainFoldersTest {
     /** The kind the JDK calls a folder: made as a junction also where the account may make symbolic links. */
     @Test
     void aJunctionIsNotAPlainFolder() throws IOException {
-        assertFalse(PlainFolders.isPlainFolder(LinkFixtures.junction(work.resolve("junction"), Files.createDirectory(work.resolve("target")))));
+        assertFalse(PlainFolders.isPlainFolder(LinkFixtures.junctionOrSkip(work.resolve("junction"), Files.createDirectory(work.resolve("target")))));
     }
 }

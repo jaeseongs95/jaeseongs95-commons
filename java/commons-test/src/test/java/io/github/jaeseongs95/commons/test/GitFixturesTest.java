@@ -4,6 +4,8 @@
 package io.github.jaeseongs95.commons.test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -15,6 +17,8 @@ import java.util.List;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 
+import lombok.AccessLevel;
+import lombok.NoArgsConstructor;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.io.TempDir;
@@ -51,6 +55,37 @@ class GitFixturesTest {
     @Test
     void anAuthorIsRequired() {
         assertThrows(NullPointerException.class, () -> new GitFixtures(nullValue()));
+    }
+
+    /** Lays out a repository in the folder it is given. */
+    @NoArgsConstructor(access = AccessLevel.PRIVATE)
+    public static final class Init {
+        static void main(String[] args) throws IOException, InterruptedException {
+            new GitFixtures("Fixture Author").init(Path.of(args[0]));
+        }
+    }
+
+    // TODO-CASE A git directory named in the caller's environment is not written to.
+    @Test
+    void aGitDirectoryOfTheCallerIsNotUsed() throws Exception {
+        Path inner = Files.createDirectory(work.resolve("inner"));
+        Path outer = work.resolve("outer.git");
+
+        ChildJvm.Result result = ChildJvm.running(Init.class).arguments(inner.toString()).environment("GIT_DIR", outer.toString())
+                .environment("GIT_WORK_TREE", work.toString()).run();
+
+        assertEquals(0, result.exitCode(), result.output());
+        assertTrue(Files.isDirectory(inner.resolve(".git")));
+        assertFalse(Files.exists(outer), "the repository named by the caller is untouched");
+    }
+
+    // TODO-CASE A machine without git fails the test instead of skipping it.
+    @Test
+    void aMachineWithoutGitFailsTheTest() throws Exception {
+        ChildJvm.Result result = ChildJvm.running(Init.class).arguments(work.toString()).environment("PATH", work.toString()).run();
+
+        assertNotEquals(0, result.exitCode(), result.output());
+        assertTrue(result.output().contains("AssertionError") && result.output().contains("no git program"), result.output());
     }
 
     private static <T> T nullValue() {

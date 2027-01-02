@@ -37,7 +37,7 @@ import io.github.jaeseongs95.commons.test.LinkFixtures;
  * list), and what exists is read as it is, whatever its access or owner and through a link; only a folder where a file is needed, a file where a folder is needed and an empty secret
  * file are refused. A case that needs permission bits runs where the file store of the test folder has them, and a case that needs an access control list where the file store has one and
  * has no permission bits: the file store is asked, not the name of the operating system, so a file system of either kind is judged the same way wherever it is. A link is made by
- * {@link LinkFixtures}, which ends a case with an explicit assumption on a machine that allows none.
+ * {@link LinkFixtures}, which fails a case on a machine that allows none.
  */
 class LocalPrivateStorageTest {
     private static final String PROBE = ".test-owner-";

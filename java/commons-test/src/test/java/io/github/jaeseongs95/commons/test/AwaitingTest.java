@@ -4,6 +4,7 @@
 package io.github.jaeseongs95.commons.test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -76,6 +77,80 @@ class AwaitingTest {
         assertInstanceOf(InterruptedException.class, assertThrows(InterruptedException.class, () -> Awaiting.answer(() -> {
             throw new InterruptedException("stop");
         }, LONG, "an interrupted look")));
+    }
+
+    // TODO-CASE within answers true at the first look at which the condition holds and looks no more.
+    @Test
+    void withinStopsAtTheFirstLookThatHolds() throws Exception {
+        AtomicInteger looks = new AtomicInteger();
+
+        assertTrue(Awaiting.within(() -> looks.incrementAndGet() == 3, LONG));
+
+        assertEquals(3, looks.get());
+    }
+
+    // TODO-CASE within answers false when the limit passes, after more than one look.
+    @Test
+    void withinGivesUpAtTheLimit() throws Exception {
+        AtomicInteger looks = new AtomicInteger();
+        long start = System.nanoTime();
+
+        assertFalse(Awaiting.within(() -> {
+            looks.incrementAndGet();
+            return false;
+        }, Duration.ofSeconds(1)));
+
+        assertTrue(Duration.ofNanos(System.nanoTime() - start).compareTo(Duration.ofSeconds(1)) >= 0);
+        assertTrue(looks.get() > 2, "looks: " + looks.get());
+    }
+
+    // TODO-CASE A failed until names what was awaited and the limit, and a true condition passes.
+    @Test
+    void aFailureNamesWhatWasAwaitedAndTheLimit() throws Exception {
+        AssertionError failure = assertThrows(AssertionError.class, () -> Awaiting.until(() -> false, Duration.ofMillis(20), "the address file"));
+        assertTrue(failure.getMessage().contains("the address file") && failure.getMessage().contains("20 ms"), failure.getMessage());
+        Awaiting.until(() -> true, Duration.ofMillis(20), "a true condition");
+    }
+
+    // TODO-CASE holdsFor looks during the whole duration and answers true when the condition held at every look.
+    @Test
+    void holdsForLooksDuringTheWholeTime() throws Exception {
+        AtomicInteger looks = new AtomicInteger();
+        long start = System.nanoTime();
+
+        assertTrue(Awaiting.holdsFor(() -> looks.incrementAndGet() > 0, Duration.ofSeconds(1)));
+
+        assertTrue(Duration.ofNanos(System.nanoTime() - start).compareTo(Duration.ofSeconds(1)) >= 0);
+        assertTrue(looks.get() > 2, "looks: " + looks.get());
+    }
+
+    // TODO-CASE holdsFor answers false at the first look at which the condition no longer holds.
+    @Test
+    void holdsForStopsAtTheFirstLookThatFails() throws Exception {
+        AtomicInteger looks = new AtomicInteger();
+
+        assertFalse(Awaiting.holdsFor(() -> looks.incrementAndGet() < 3, LONG));
+
+        assertEquals(3, looks.get());
+    }
+
+    // TODO-CASE What a condition of within throws reaches the test unchanged.
+    @Test
+    void theExceptionOfTheConditionReachesTheTest() {
+        IOException broken = new IOException("unreadable");
+
+        assertSame(broken, assertThrows(IOException.class, () -> Awaiting.within(() -> {
+            throw broken;
+        }, LONG)));
+    }
+
+    // TODO-CASE An interrupted wait or hang ends with InterruptedException.
+    @Test
+    void anInterruptedWaitEnds() {
+        Thread.currentThread().interrupt();
+        assertThrows(InterruptedException.class, () -> Awaiting.within(() -> false, LONG));
+        Thread.currentThread().interrupt();
+        assertThrows(InterruptedException.class, () -> Awaiting.hang(LONG));
     }
 
     @Test
