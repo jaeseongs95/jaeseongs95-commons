@@ -7,6 +7,7 @@ import java.security.SecureRandom;
 import java.sql.Types;
 import java.time.Instant;
 import java.time.LocalDateTime;
+import java.time.temporal.ChronoUnit;
 import java.util.Base64;
 import java.util.HexFormat;
 import java.util.UUID;
@@ -21,6 +22,8 @@ import io.github.jaeseongs95.commons.base.Timestamps;
  * back) and a {@code TIMESTAMP} value inside it; {@link Timestamps} is the only conversion between them and this class only adapts it to JDBC.
  */
 public final class StoredValues {
+    private static final Timestamps MILLIS = new Timestamps(ChronoUnit.MILLIS);
+
     private StoredValues() {
     }
 
@@ -37,7 +40,7 @@ public final class StoredValues {
         for (int i = 0; i < params.length; i++) {
             bound[i] = switch (params[i]) {
                 case Enum<?> name -> new SqlParameterValue(Types.VARCHAR, name.name());
-                case Instant time -> Timestamps.toTimestamp(time); // an instant is always a TIMESTAMP value, never the JVM zone's java.sql.Timestamp
+                case Instant time -> MILLIS.toTimestamp(time); // an instant is always a TIMESTAMP value, never the JVM zone's java.sql.Timestamp
                 case UUID id -> id.toString(); // a UUID column is CHAR(36) holding the text form: the driver would send a UUID typed as uuid, which is PostgreSQL's alone
                 case null, default -> params[i];
             };
@@ -52,7 +55,7 @@ public final class StoredValues {
      * @return the formatted UTC ISO timestamp
      */
     public static String iso(long epochMillis) {
-        return Timestamps.format(Instant.ofEpochMilli(epochMillis));
+        return MILLIS.format(Instant.ofEpochMilli(epochMillis));
     }
 
     /**
@@ -72,7 +75,7 @@ public final class StoredValues {
      * @return the UTC {@link LocalDateTime}, or {@code null}
      */
     public static @Nullable LocalDateTime ts(@Nullable String iso) {
-        return iso == null ? null : Timestamps.toTimestamp(iso);
+        return iso == null ? null : MILLIS.toTimestamp(iso);
     }
 
     /**
@@ -82,7 +85,7 @@ public final class StoredValues {
      * @return the UTC {@link LocalDateTime}
      */
     public static LocalDateTime ts(long epochMillis) {
-        return Timestamps.toTimestamp(Instant.ofEpochMilli(epochMillis));
+        return MILLIS.toTimestamp(Instant.ofEpochMilli(epochMillis));
     }
 
     /**
@@ -92,7 +95,7 @@ public final class StoredValues {
      * @return the UTC {@link LocalDateTime}
      */
     public static LocalDateTime ts(Instant instant) {
-        return Timestamps.toTimestamp(instant);
+        return MILLIS.toTimestamp(instant);
     }
 
     /**
@@ -102,7 +105,7 @@ public final class StoredValues {
      * @return the formatted UTC ISO timestamp, or {@code null}
      */
     public static @Nullable String isoOrNull(@Nullable LocalDateTime value) {
-        return value == null ? null : Timestamps.format(value);
+        return value == null ? null : MILLIS.format(value);
     }
 
     /**
@@ -122,7 +125,7 @@ public final class StoredValues {
      * @return the formatted UTC ISO timestamp, or {@code null}
      */
     public static @Nullable String isoOrNull(@Nullable Instant value) {
-        return value == null ? null : Timestamps.format(value);
+        return value == null ? null : MILLIS.format(value);
     }
 
     /**

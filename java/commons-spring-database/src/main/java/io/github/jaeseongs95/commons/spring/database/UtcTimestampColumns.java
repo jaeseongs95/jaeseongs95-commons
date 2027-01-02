@@ -9,6 +9,7 @@ import java.sql.Timestamp;
 import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
+import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.TimeZone;
 
@@ -35,6 +36,8 @@ import io.github.jaeseongs95.commons.base.Timestamps;
  * query that reads a row itself asks the driver for the {@code LocalDateTime} directly ({@link #instant}), which no zone touches.
  */
 public class UtcTimestampColumns {
+    private static final Timestamps MILLIS = new Timestamps(ChronoUnit.MILLIS);
+
     /** Creates a helper component for reading and writing UTC {@code TIMESTAMP} columns. */
     public UtcTimestampColumns() {
     }
@@ -87,7 +90,7 @@ public class UtcTimestampColumns {
      * @return UTC {@link LocalDateTime} truncated to milliseconds
      */
     public LocalDateTime column(Instant instant) {
-        return Timestamps.toTimestamp(instant);
+        return MILLIS.toTimestamp(instant);
     }
 
     /** The column value of an instant: its UTC fields. */
@@ -95,7 +98,7 @@ public class UtcTimestampColumns {
     static final class ToColumn implements Converter<Instant, LocalDateTime> {
         @Override
         public LocalDateTime convert(Instant instant) {
-            return Timestamps.toTimestamp(instant);
+            return MILLIS.toTimestamp(instant);
         }
     }
 
