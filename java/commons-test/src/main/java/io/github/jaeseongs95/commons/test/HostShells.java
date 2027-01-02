@@ -37,7 +37,7 @@ public final class HostShells {
      */
     public static Optional<Path> cmd() {
         return executableFile(System.getenv("ComSpec")).filter(Path::isAbsolute)
-                .or(() -> underSystemRoot("System32", "cmd.exe").filter(Path::isAbsolute))
+                .or(() -> underSystem32("cmd.exe").filter(Path::isAbsolute))
                 .or(() -> onPath("cmd.exe").filter(Path::isAbsolute));
     }
 
@@ -47,7 +47,7 @@ public final class HostShells {
      * @return the executable, or empty
      */
     public static Optional<Path> powerShell() {
-        return underSystemRoot("System32", "WindowsPowerShell", "v1.0", "powershell.exe").or(() -> onPath("powershell"));
+        return underSystem32("WindowsPowerShell", "v1.0", "powershell.exe").or(() -> onPath("powershell"));
     }
 
     /**
@@ -148,12 +148,12 @@ public final class HostShells {
         return Optional.empty();
     }
 
-    private static Optional<Path> underSystemRoot(String first, String... more) {
+    private static Optional<Path> underSystem32(String... more) {
         String root = System.getenv("SystemRoot");
         if (root == null || root.isBlank()) {
             return Optional.empty();
         }
-        Path file = Path.of(root, first);
+        Path file = Path.of(root, "System32");
         for (String name : more) {
             file = file.resolve(name);
         }
