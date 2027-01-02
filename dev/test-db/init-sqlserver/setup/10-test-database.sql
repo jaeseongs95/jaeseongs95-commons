@@ -8,6 +8,9 @@ GO
 -- A server permission, granted in master: the tests read who waits for whom (sys.dm_exec_requests, commons-test-database SessionQueries).
 GRANT VIEW SERVER STATE TO commons_test;
 GO
+-- A lease may make a database of its own beside the named one.
+ALTER SERVER ROLE dbcreator ADD MEMBER commons_test;
+GO
 USE commons_test;
 GO
 CREATE USER commons_test FOR LOGIN commons_test WITH DEFAULT_SCHEMA = commons_test;

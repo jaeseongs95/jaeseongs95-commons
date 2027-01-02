@@ -76,10 +76,9 @@ class StartupChecksDatabaseTest {
 
     @Test
     @VeridgerCase("CF-TC-INT-0020")
-    void theIdentifierCollationIsExactOrAnsweredAsNotChecked(DatabaseLease lease) throws SQLException {
+    void theIdentifierCollationOfTheTestDatabaseIsExact(DatabaseLease lease) throws SQLException {
         try (Connection connection = TestSql.connect(lease.owner())) {
-            IdentifierCollation.Answer expected = lease.product() == DatabaseProduct.POSTGRESQL ? IdentifierCollation.Answer.EXACT : IdentifierCollation.Answer.NOT_CHECKED;
-            assertEquals(expected, IdentifierCollation.require(new SingleConnectionDataSource(connection, true)));
+            assertEquals(IdentifierCollation.Answer.EXACT, IdentifierCollation.require(new SingleConnectionDataSource(connection, true)));
         }
     }
 

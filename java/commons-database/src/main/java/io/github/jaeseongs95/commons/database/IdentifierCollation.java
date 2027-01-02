@@ -54,7 +54,7 @@ public final class IdentifierCollation {
      * database is answered before it has a table.
      *
      * @param connection the open connection
-     * @return what was found; PostgreSQL's collations are checked
+     * @return what was found; the collations of every product of {@link DatabaseProduct} are checked
      * @throws DatabaseException the mapped failure of a query
      */
     public static Findings inspect(Connection connection) {

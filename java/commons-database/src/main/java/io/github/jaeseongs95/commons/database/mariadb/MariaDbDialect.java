@@ -169,7 +169,7 @@ public class MariaDbDialect extends JdbcMariaDbDialect implements SqlDialect {
     public @Untainted String blockedSessionsQuery(long holder) {
         return "SELECT DISTINCT r.trx_mysql_thread_id FROM information_schema.innodb_lock_waits w "
                 + "JOIN information_schema.innodb_trx r ON r.trx_id = w.requesting_trx_id JOIN information_schema.innodb_trx b ON b.trx_id = w.blocking_trx_id "
-                + "WHERE b.trx_mysql_thread_id = " + holder;
+                + "WHERE b.trx_mysql_thread_id = " + holder + namedLockWaiters(holder);
     }
 
     // MariaDB answers from InnoDB's cache of its transactions and locks, which it fills anew only when it has not been read for 0.1 s (storage/innobase/trx/trx0i_s.cc:
@@ -177,5 +177,27 @@ public class MariaDbDialect extends JdbcMariaDbDialect implements SqlDialect {
     @Override
     public Duration blockedSessionsRest() {
         return Duration.ofMillis(150);
+    }
+
+    @Override
+    public Optional<@Untainted String> trySessionLockQuery(long key) {
+        return Optional.of("SELECT GET_LOCK('session-lock:" + Long.toHexString(key) + "', 0)");
+    }
+
+    /** The sessions that wait for a lock of a name that the holder has: found by the name in the statement of {@link #sessionLockQuery}, which alone shows it. */
+    private static @Untainted String namedLockWaiters(long holder) {
+        return " UNION SELECT id FROM information_schema.processlist WHERE state = 'User lock' AND info LIKE 'SELECT GET!_LOCK(%' ESCAPE '!'"
+                + " AND IS_USED_LOCK(SUBSTRING_INDEX(SUBSTRING_INDEX(info, , 2), , -1)) = " + holder;
+    }
+
+    // https://mariadb.com/kb/en/supported-character-sets-and-collations/ : the names say _ci (case) and _ai (accents) where they do not tell them apart.
+    @Override
+    public Optional<String> inexactDefaultCollationQuery() {
+        return Optional.of("SELECT COUNT(*) FROM information_schema.schemata WHERE schema_name = DATABASE() AND (default_collation_name LIKE '%!_ci' ESCAPE '!' OR default_collation_name LIKE '%!_ai%' ESCAPE '!')");
+    }
+
+    @Override
+    public Optional<String> inexactColumnsQuery() {
+        return Optional.of("SELECT CONCAT(table_name, '.', column_name) FROM information_schema.columns WHERE table_schema = DATABASE() AND (collation_name LIKE '%!_ci' ESCAPE '!' OR collation_name LIKE '%!_ai%' ESCAPE '!') ORDER BY 1");
     }
 }

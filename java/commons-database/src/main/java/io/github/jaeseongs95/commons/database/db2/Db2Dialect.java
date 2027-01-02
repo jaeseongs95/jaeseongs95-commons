@@ -97,4 +97,15 @@ public class Db2Dialect extends JdbcDb2Dialect implements SqlDialect {
     public @Untainted String blockedSessionsQuery(long holder) {
         return "SELECT DISTINCT req_application_handle FROM sysibmadm.mon_lockwaits WHERE hld_application_handle = " + holder;
     }
+
+    // https://www.ibm.com/docs/en/db2/11.5?topic=collation-unicode-algorithm-based-collations : a literal compares with the database collation; _S1 ignores case and accents, _S2 case.
+    @Override
+    public Optional<String> inexactDefaultCollationQuery() {
+        return Optional.of("SELECT COUNT(*) FROM SYSIBM.SYSDUMMY1 WHERE 'name' = 'NAME' OR 'name' = 'n\u00e1me'");
+    }
+
+    @Override
+    public Optional<String> inexactColumnsQuery() {
+        return Optional.of("SELECT RTRIM(tabname) || '.' || colname FROM syscat.columns WHERE tabschema = CURRENT SCHEMA AND (LOCATE('_S1', collationname) > 0 OR LOCATE('_S2', collationname) > 0) ORDER BY 1");
+    }
 }
