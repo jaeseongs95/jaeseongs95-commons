@@ -3,12 +3,15 @@
 
 package io.github.jaeseongs95.commons.base;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.net.URI;
 import java.time.Duration;
+import java.util.List;
+import java.util.Optional;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -85,5 +88,56 @@ class WebAddressTest {
             assertFalse(WebAddress.isLiteral(".".repeat(length)));
             assertFalse(WebAddress.isLiteral("1.".repeat(length / 2)));
         });
+    }
+
+    // TODO-CASE the origin of an allowed address is its scheme in lower case and its authority
+    @Test
+    void theOriginIsSchemeAndAuthority() {
+        assertEquals(Optional.of(URI.create("https://ledger.example.org:8443")), WebAddress.origin(URI.create("https://ledger.example.org:8443/")));
+        assertEquals(Optional.of(URI.create("https://mcp.example.org")), WebAddress.origin(URI.create("HTTPS://mcp.example.org")));
+        assertEquals(Optional.of(URI.create("https://example.test")), WebAddress.origin(URI.create("https://example.test/mcp")));
+        assertEquals(Optional.of(URI.create("http://[::1]:8765")), WebAddress.origin(URI.create("http://[::1]:8765")));
+        assertEquals(Optional.of(URI.create("http://LOCALHOST")), WebAddress.origin(URI.create("HTTP://LOCALHOST")));
+    }
+
+    // TODO-CASE an address that is not allowed or carries user information, a query or a fragment has no origin
+    @ParameterizedTest
+    @ValueSource(strings = {"http://example.test", "http://10.0.0.5:8765", "ftp://example.test", "mcp.example.org", "https:///nohost",
+            "https://user:secret@example.test", "https://example.test?a=b", "https://example.test#fragment", "mailto:a@example.test"})
+    void noOrigin(String address) {
+        assertEquals(Optional.empty(), WebAddress.origin(URI.create(address)), address);
+    }
+
+    // TODO-CASE a path beyond the root is told from none
+    @Test
+    void aPathBeyondTheRootIsTold() {
+        assertTrue(WebAddress.hasPath(URI.create("https://example.test/mcp")));
+        assertTrue(WebAddress.hasPath(URI.create("https://example.test//")));
+        assertFalse(WebAddress.hasPath(URI.create("https://example.test")));
+        assertFalse(WebAddress.hasPath(URI.create("https://example.test/")));
+        assertFalse(WebAddress.hasPath(URI.create("mailto:a@example.test")));
+    }
+
+    // TODO-CASE a host name has labels of letters, digits and inner hyphens within the lengths of RFC 1123
+    @Test
+    void hostNames() {
+        String longest = ("a".repeat(63) + ".").repeat(3) + "a".repeat(61);
+        for (String name : List.of("localhost", "App.Example.COM", "a-1.example", "1.2.3.4", "a".repeat(63), longest)) {
+            assertTrue(WebAddress.isHostName(name), name);
+        }
+        for (String name : List.of("", ".", "a.", ".a", "a..b", "-a.com", "a-.com", "a_b.com", "a b", "a.com:443", "[::1]", "\u212Aexample.test",
+                "한글.example", "a".repeat(64), longest + "a")) {
+            assertFalse(WebAddress.isHostName(name), name);
+        }
+    }
+
+    // TODO-CASE only characters outside ASCII are percent-encoded, without Unicode normalization
+    @Test
+    void charactersOutsideAsciiArePercentEncoded() {
+        assertEquals("/history?q=%ED%95%9C%EA%B8%80+%C3%A9 %C3%A9", WebAddress.asciiEncoded("/history?q=한글+%C3%A9 \u00E9"));
+        assertEquals("/e%CC%81", WebAddress.asciiEncoded("/e\u0301"));
+        assertEquals("/%F0%9F%98%80", WebAddress.asciiEncoded("/\uD83D\uDE00"));
+        assertEquals("/%ED%A0%80", WebAddress.asciiEncoded("/\uD800"));
+        assertEquals("/a b\r\n%zz", WebAddress.asciiEncoded("/a b\r\n%zz"));
     }
 }

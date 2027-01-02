@@ -211,6 +211,8 @@ class RedirectUrisTest {
             assertEquals(Optional.empty(), RedirectUris.validateRedirectHost(refused), refused);
         }
         assertEquals(Optional.empty(), RedirectUris.validateRedirectHost(null));
+        // the Kelvin sign is no letter of a host name, although its lower case is k
+        assertEquals(Optional.empty(), RedirectUris.validateRedirectHost("\u212Aexample.test"));
         assertEquals("app.example.com", RedirectUris.extractRedirectHost("https://App.Example.com:8443/cb"));
         assertEquals("", RedirectUris.extractRedirectHost("https://[::1"));
         assertEquals("", RedirectUris.extractRedirectHost("urn:x"));

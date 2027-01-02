@@ -3,10 +3,13 @@
 
 package io.github.jaeseongs95.commons.base;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.io.Serial;
 import java.security.SecureRandom;
+import java.util.Base64;
 import java.util.concurrent.atomic.AtomicReference;
 
 import org.junit.jupiter.api.Test;
@@ -35,5 +38,59 @@ class RandomTextTest {
 
     private static <T> T nullValue() {
         return new AtomicReference<T>().get();
+    }
+
+    // TODO-CASE a secret text is exactly the asked bytes of the given source, in characters that can be wiped
+    @Test
+    void theCharactersComeFromTheGivenSource() {
+        int[] requested = new int[1];
+        SecureRandom fixed = new SecureRandom() {
+            @Serial
+            private static final long serialVersionUID = 1L;
+
+            @Override
+            public void nextBytes(byte[] bytes) {
+                requested[0] += bytes.length;
+                for (int i = 0; i < bytes.length; i++) {
+                    bytes[i] = (byte) i;
+                }
+            }
+        };
+        byte[] expected = new byte[32];
+        for (int i = 0; i < expected.length; i++) {
+            expected[i] = (byte) i;
+        }
+
+        char[] token = RandomText.base64UrlChars(fixed, 32);
+
+        assertEquals(32, requested[0]);
+        assertEquals(Base64.getUrlEncoder().withoutPadding().encodeToString(expected), String.valueOf(token));
+        assertThrows(IllegalArgumentException.class, () -> RandomText.base64UrlChars(fixed, 0));
+        assertThrows(IllegalArgumentException.class, () -> RandomText.base64UrlChars(nullValue(), 16));
+    }
+
+    // TODO-CASE a code picks each character from the alphabet and stands in groups
+    @Test
+    void aCodeStandsInGroups() {
+        SecureRandom counting = new SecureRandom() {
+            @Serial
+            private static final long serialVersionUID = 1L;
+
+            private int next;
+
+            @Override
+            public int nextInt(int bound) {
+                return next++ % bound;
+            }
+        };
+
+        assertEquals("ABCD-EFGA-BC", RandomText.code(counting, "ABCDEFG", 10, 4, '-'));
+        String code = RandomText.code(new SecureRandom(), "ABCDEFGHJKLMNPQRSTUVWXYZ23456789", 20, 4, '-');
+        assertTrue(code.matches("([A-HJ-NP-Z2-9]{4}-){4}[A-HJ-NP-Z2-9]{4}"), code);
+        assertTrue(RandomText.code(new SecureRandom(), "x", 3, 9, '-').equals("xxx"));
+        assertThrows(IllegalArgumentException.class, () -> RandomText.code(counting, "", 4, 4, '-'));
+        assertThrows(IllegalArgumentException.class, () -> RandomText.code(counting, "a\uD83D\uDE00", 4, 4, '-'));
+        assertThrows(IllegalArgumentException.class, () -> RandomText.code(counting, "ab", 0, 4, '-'));
+        assertThrows(IllegalArgumentException.class, () -> RandomText.code(counting, "ab", 4, 0, '-'));
     }
 }

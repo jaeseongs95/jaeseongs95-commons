@@ -14,6 +14,15 @@ public final class NaturalOrder implements Comparator<String> {
     /** The order, ascending. */
     public static final Comparator<String> ASCENDING = new NaturalOrder();
 
+    /**
+     * The order of identifiers that end in a number behind their last {@code -}, such as {@code APP-ITEM-0012}, where the number is padded with zeros and grows longer past
+     * the padding: by the text up to that {@code -}, then the shorter identifier first, then by the text. A database gives the same order with the same three terms, which
+     * is why this is not {@link #ASCENDING}.
+     */
+    public static final Comparator<String> BY_NUMBER_AFTER_PREFIX = Comparator.comparing((String id) -> id.substring(0, id.lastIndexOf('-') + 1))
+            .thenComparingInt(String::length)
+            .thenComparing(Comparator.naturalOrder());
+
     private NaturalOrder() {
     }
 

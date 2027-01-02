@@ -16,6 +16,8 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Arrays;
+import java.util.List;
+import java.util.Optional;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -77,5 +79,29 @@ class Utf8BoundaryTest {
         byte[] korean = {'o', 'k', ' ', (byte) 0xBF, (byte) 0xCF, (byte) 0xB7, (byte) 0xE1};
 
         assertEquals(new String(korean, Charset.forName(System.getProperty("native.encoding"))), Utf8Boundary.decode(korean));
+    }
+
+    // TODO-CASE strict UTF-8 leaves out a character that a cut ends within and refuses it in a whole text
+    @Test
+    void aCutCharacterIsLeftOutOnlyOfACutText() {
+        byte[] whole = "a\uD83D\uDE00".getBytes(StandardCharsets.UTF_8);
+        assertEquals(Optional.of("a\uD83D\uDE00"), Utf8Boundary.strict(whole, false));
+        assertEquals(Optional.of("a\uD83D\uDE00"), Utf8Boundary.strict(whole, true));
+        for (int missing = 1; missing <= 3; missing++) {
+            byte[] cut = Arrays.copyOf(whole, whole.length - missing);
+            assertEquals(Optional.of("a"), Utf8Boundary.strict(cut, true), "missing " + missing);
+            assertEquals(Optional.empty(), Utf8Boundary.strict(cut, false), "missing " + missing);
+        }
+        assertEquals(Optional.of(""), Utf8Boundary.strict(new byte[0], false));
+    }
+
+    // TODO-CASE strict UTF-8 refuses a wrong byte within the text, cut or not
+    @Test
+    void aWrongByteIsRefused() {
+        for (byte[] wrong : List.of(new byte[] {'a', (byte) 0xFF, 'b'}, new byte[] {(byte) 0xC3, 'a'}, new byte[] {'a', (byte) 0xFF},
+                new byte[] {(byte) 0xED, (byte) 0xA0, (byte) 0x80})) {
+            assertEquals(Optional.empty(), Utf8Boundary.strict(wrong, false), Arrays.toString(wrong));
+            assertEquals(Optional.empty(), Utf8Boundary.strict(wrong, true), Arrays.toString(wrong));
+        }
     }
 }

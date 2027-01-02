@@ -5,7 +5,10 @@ package io.github.jaeseongs95.commons.base;
 
 import java.net.InetAddress;
 import java.net.URI;
+import java.util.HexFormat;
 import java.util.Locale;
+import java.util.Optional;
+import java.util.regex.Pattern;
 
 import org.jspecify.annotations.Nullable;
 
@@ -20,6 +23,11 @@ import org.jspecify.annotations.Nullable;
  * request and a name that a resolver could point at this machine is a remote one.
  */
 public final class WebAddress {
+    private static final int MAX_HOST_NAME_LENGTH = 253;
+    private static final Pattern HOST_LABEL = Pattern.compile("[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?");
+    private static final Pattern DOT = Pattern.compile("\\.");
+    private static final HexFormat PERCENT = HexFormat.of().withPrefix("%").withUpperCase();
+
     private WebAddress() {
     }
 
@@ -39,6 +47,74 @@ public final class WebAddress {
             return false;
         }
         return "https".equals(scheme) || "http".equals(scheme) && isLoopback(host);
+    }
+
+    /**
+     * The origin of an address that a program may connect to: {@code scheme://authority}, the scheme in lower case. The path of the address is left out; a caller that takes
+     * no path asks {@link #hasPath} first.
+     *
+     * @param uri the address
+     * @return the origin, empty when the address is not {@linkplain #isAllowed allowed} or has user information, a query or a fragment
+     * @throws NullPointerException when {@code uri} is {@code null}
+     */
+    public static Optional<URI> origin(URI uri) {
+        if (!isAllowed(uri) || uri.getRawUserInfo() != null || uri.getRawQuery() != null || uri.getRawFragment() != null) {
+            return Optional.empty();
+        }
+        return Optional.of(URI.create(uri.getScheme().toLowerCase(Locale.ROOT) + "://" + uri.getRawAuthority()));
+    }
+
+    /**
+     * Whether the address has a path beyond the root.
+     *
+     * @param uri the address
+     * @return {@code true} if its path is neither empty nor {@code /}
+     * @throws NullPointerException when {@code uri} is {@code null}
+     */
+    public static boolean hasPath(URI uri) {
+        String path = uri.getRawPath();
+        return path != null && !path.isEmpty() && !"/".equals(path);
+    }
+
+    /**
+     * Whether a text is a host name (RFC 1123): labels of ASCII letters, digits and inner hyphens, at most 63 characters each, parted by dots, 253 characters in all. A
+     * name with a trailing dot is none.
+     *
+     * @param host the text
+     * @return {@code true} if it is a host name
+     * @throws NullPointerException when {@code host} is {@code null}
+     */
+    public static boolean isHostName(String host) {
+        if (host.length() > MAX_HOST_NAME_LENGTH) {
+            return false;
+        }
+        for (String label : DOT.split(host, -1)) {
+            if (!HOST_LABEL.matcher(label).matches()) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /**
+     * An address as a response header can carry it: each character outside ASCII as the percent-encoded octets of its UTF-8 form (RFC 3986 section 2.5); everything else,
+     * an existing {@code %XX} and a control character included, stays. Unlike {@link URI#toASCIIString()} the text is not put in Unicode NFC first, which would name
+     * another resource than the one given. Half of a surrogate pair that stands alone takes the bytes of {@link Digests#textBytes} and is not replaced.
+     *
+     * @param address the address
+     * @return the address in ASCII
+     * @throws NullPointerException when {@code address} is {@code null}
+     */
+    public static String asciiEncoded(String address) {
+        StringBuilder ascii = new StringBuilder(address.length());
+        for (byte octet : Digests.textBytes(address)) {
+            if (octet < 0) {
+                PERCENT.formatHex(ascii, new byte[] {octet});
+            } else {
+                ascii.append((char) octet);
+            }
+        }
+        return ascii.toString();
     }
 
     /**
