@@ -12,6 +12,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.SecureRandom;
+import java.util.Arrays;
 import java.util.Map;
 
 import org.jspecify.annotations.NullMarked;
@@ -139,8 +140,10 @@ class SecretStorageRefusalTest {
         }
     }
 
-    private static <T> T nullValue() {
-        return new java.util.concurrent.atomic.AtomicReference<T>().get();
+    /** A null where the signature forbids it: the one slot of a copy that is longer than its empty source. */
+    @SafeVarargs
+    private static <T> T nullValue(T... none) {
+        return Arrays.copyOf(none, 1)[0];
     }
 
     @Test

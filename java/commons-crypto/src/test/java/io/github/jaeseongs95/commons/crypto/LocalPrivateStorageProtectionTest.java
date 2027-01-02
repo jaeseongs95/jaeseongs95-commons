@@ -243,6 +243,18 @@ class LocalPrivateStorageProtectionTest {
     @VeridgerCase("CF-TC-SEC-0067")
     void everyMissingFolderIsMadeCertainAndOneThatCannotBeIsRemoved() throws IOException {
         List<Path> settled = new ArrayList<>();
+        LocalPrivateStorage storage = recordingStorage(settled);
+
+        storage.createFolder(work.resolve("a").resolve("b"));
+        assertEquals(List.of(work.resolve("a"), work.resolve("a").resolve("b")), settled);
+        assertEquals("rwx------", mode(work.resolve("a")));
+
+        assertEquals(SecretStorageFailure.PRIVATE_STORAGE_NOT_OWNED, failure(() -> storage.createFolder(work.resolve("c").resolve("refused").resolve("d"))));
+        assertFalse(Files.exists(work.resolve("c").resolve("refused")));
+    }
+
+    /** A storage that notes every folder it settles and cannot protect one named "refused". */
+    private LocalPrivateStorage recordingStorage(List<Path> settled) {
         PathProtection recording = new Delegating(ownerOnly) {
             @Override
             public Settlement settleNew(Path justMade) throws IOException {
@@ -253,14 +265,7 @@ class LocalPrivateStorageProtectionTest {
                 return super.settleNew(justMade);
             }
         };
-        LocalPrivateStorage storage = new LocalPrivateStorage(recording, REFUSE, MAX_BYTES, PinnedDirectory::fileKey);
-
-        storage.createFolder(work.resolve("a").resolve("b"));
-        assertEquals(List.of(work.resolve("a"), work.resolve("a").resolve("b")), settled);
-        assertEquals("rwx------", mode(work.resolve("a")));
-
-        assertEquals(SecretStorageFailure.PRIVATE_STORAGE_NOT_OWNED, failure(() -> storage.createFolder(work.resolve("c").resolve("refused").resolve("d"))));
-        assertFalse(Files.exists(work.resolve("c").resolve("refused")));
+        return new LocalPrivateStorage(recording, REFUSE, MAX_BYTES, PinnedDirectory::fileKey);
     }
 
     @Test

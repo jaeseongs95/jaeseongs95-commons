@@ -189,8 +189,10 @@ class Ed25519Test {
         }
     }
 
-    private static <T> T nullValue() {
-        return new java.util.concurrent.atomic.AtomicReference<T>().get();
+    /** A null where the signature forbids it: the one slot of a copy that is longer than its empty source. */
+    @SafeVarargs
+    private static <T> T nullValue(T... none) {
+        return Arrays.copyOf(none, 1)[0];
     }
 
     private static EdECPublicKey publicKey(@Nullable NamedParameterSpec params, byte @Nullable [] encoded, EdECPoint point) {
