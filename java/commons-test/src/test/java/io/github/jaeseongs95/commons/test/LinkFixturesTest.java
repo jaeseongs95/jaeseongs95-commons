@@ -15,6 +15,7 @@ import java.lang.reflect.Proxy;
 import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
+import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.util.List;
@@ -137,13 +138,14 @@ class LinkFixturesTest {
         assertFalse(Files.exists(work.resolve("link"), LinkOption.NOFOLLOW_LINKS), "a refused link leaves nothing");
     }
 
-    // TODO-CASE A link where a file already is, is a mistake of the test and is thrown, never skipped.
+    // TODO-CASE A link where a file already is, or in a missing folder, is a mistake of the test and is thrown, never skipped.
     @Test
     void aLinkWhereAFileIsIsAMistakeOfTheTest() throws IOException {
         Path target = Files.createFile(work.resolve("target"));
         // Where the machine refuses symbolic links, the refusal comes before the file that is in the way is looked at.
         LinkFixtures.symbolicLinkOrSkip(work.resolve("probe"), target);
         assertThrows(FileAlreadyExistsException.class, () -> LinkFixtures.symbolicLinkOrSkip(target, target));
+        assertThrows(NoSuchFileException.class, () -> LinkFixtures.symbolicLinkOrSkip(work.resolve("missing").resolve("link"), target));
     }
 
     // TODO-CASE When the junction fails too, the error keeps the refusal of the symbolic link as its cause and what the shell printed.
