@@ -15,7 +15,7 @@ repositories {
     }
 }
 
-description = "General-purpose Gradle plugins: Java conventions, coverage of a module and of the whole build, test suites, the settings of test JVMs, test isolation, a machine-wide heap ledger, mutation testing, checks of compiler warnings, managed versions, third-party notices, trust rules and run time class paths, test time summaries, jar signing and database test lanes."
+description = "General-purpose Gradle plugins: Java conventions, coverage of a module and of the whole build, test suites, the settings of test JVMs, test isolation, a machine-wide heap ledger, mutation testing, checks of compiler warnings, managed versions, third-party notices, trust rules and run time class paths, test time summaries, jar signing, database test lanes and scripts assembled from fragments."
 
 gradlePlugin {
     // Each plugin is registered here with the id io.github.jaeseongs95.commons.<name>.
@@ -75,6 +75,10 @@ gradlePlugin {
         register("requestedPoms") {
             id = "io.github.jaeseongs95.commons.requested-poms"
             implementationClass = "io.github.jaeseongs95.commons.gradle.RequestedPomsPlugin"
+        }
+        register("scriptAssembly") {
+            id = "io.github.jaeseongs95.commons.script-assembly"
+            implementationClass = "io.github.jaeseongs95.commons.gradle.ScriptAssemblyPlugin"
         }
         register("mutationTesting") {
             id = "io.github.jaeseongs95.commons.mutation-testing"
