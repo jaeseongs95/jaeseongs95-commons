@@ -9,7 +9,7 @@
 | 폴더 | 생태계 | 상태 | 안내 |
 |---|---|---|---|
 | [`java/`](java/) | Java 25 / Spring Boot 4.1 (Gradle 9.9.4) | 운영 중 | [java/README.ko.md](java/README.ko.md) |
-| `node/` | TypeScript / Node.js | 예정 | [docs/ADDING_A_LANGUAGE.ko.md](docs/ADDING_A_LANGUAGE.ko.md) |
+| [`node/`](node/) | TypeScript (React 19, Inertia 3), npm 패키지 `@jaeseongs95/commons-web` | 운영 중 | [node/README.ko.md](node/README.ko.md) |
 | `python/` | Python | 예정 | [docs/ADDING_A_LANGUAGE.ko.md](docs/ADDING_A_LANGUAGE.ko.md) |
 
 각 언어 루트가 자기 빌드·시험·발행 설정을 직접 갖습니다. 저장소 루트에는 공통 규칙, 라이선스, 문서, 공용 시험 DB([`dev/test-db/`](dev/test-db/))만 둡니다.
@@ -75,6 +75,10 @@ cd java
 
 시험 실행 시 시험 전용 의존성 `org.veridger:ledger-test-adapter`를 GitHub Packages에서 받으므로 `read:packages` 권한 토큰(사용자 홈 `gradle.properties`의 `githubUser`/`githubToken` 또는 `GitHubPackagesUsername`/`GitHubPackagesPassword`, 혹은 `GITHUB_ACTOR`/`GITHUB_TOKEN` 환경변수)을 설정하거나 `-PveridgerLocalRepository=<dir>` 또는 `--init-script`로 저장소를 지정하세요. 자세한 내용은 [docs/TESTING.ko.md](docs/TESTING.ko.md)를 보세요.
 
+## TypeScript 패키지 (`node/`)
+
+`@jaeseongs95/commons-web`은 React와 Inertia 애플리케이션의 화면 부품을 담습니다. GitHub Packages로 발행하며, GitHub Packages는 공개 패키지에도 로그인을 요구합니다(사용자 `~/.npmrc`의 `read:packages` 토큰). 프로젝트의 `.npmrc`에 `@jaeseongs95:registry=https://npm.pkg.github.com`을 두고 `npm install --save-exact @jaeseongs95/commons-web`을 실행합니다. 진입점과 빌드·시험 명령은 [node/README.ko.md](node/README.ko.md)를 보세요.
+
 ## 지원 데이터베이스
 
 | DBMS | 최소 지원 버전 | 시험 서버 (`dev/test-db/compose.yaml`) |
@@ -135,7 +139,7 @@ commons:
 
 ## 문서
 
-Java 안내([java/README.ko.md](java/README.ko.md)), 시험 방법([docs/TESTING.ko.md](docs/TESTING.ko.md)), 발행 절차([docs/RELEASING.ko.md](docs/RELEASING.ko.md)), 새 언어 추가([docs/ADDING_A_LANGUAGE.ko.md](docs/ADDING_A_LANGUAGE.ko.md))는 [docs/README.ko.md](docs/README.ko.md)를 보세요.
+Java 안내([java/README.ko.md](java/README.ko.md)), TypeScript 패키지([node/README.ko.md](node/README.ko.md)), 시험 방법([docs/TESTING.ko.md](docs/TESTING.ko.md)), 발행 절차([docs/RELEASING.ko.md](docs/RELEASING.ko.md)), 새 언어 추가([docs/ADDING_A_LANGUAGE.ko.md](docs/ADDING_A_LANGUAGE.ko.md))는 [docs/README.ko.md](docs/README.ko.md)를 보세요.
 
 ## 버전
 

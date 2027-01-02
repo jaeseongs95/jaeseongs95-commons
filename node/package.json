@@ -36,8 +36,9 @@
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
     "typecheck": "tsc -p tsconfig.json",
-    "lint": "oxlint -c .oxlintrc.json --type-aware --tsconfig tsconfig.json --deny-warnings src test vitest.config.ts",
-    "test": "vitest run"
+    "lint": "oxlint -c .oxlintrc.json --type-aware --tsconfig tsconfig.json --deny-warnings src test e2e vitest.config.ts",
+    "test": "vitest run",
+    "e2e": "npm run build && vitest run --config e2e/vitest.config.ts"
   },
   "peerDependencies": {
     "@base-ui/react": "^1.10.0",

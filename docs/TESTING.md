@@ -103,6 +103,22 @@ docker compose -f dev/test-db/compose.yaml --profile dbms down -v
 
 This removes the containers, the network and the anonymous volumes of this Compose project, and with them all test data.
 
+## TypeScript package (`node/`)
+
+Node.js 24 or later is needed, and a token with `read:packages` in your user `~/.npmrc` (`//npm.pkg.github.com/:_authToken=<token>`). Run inside `node/`:
+
+```sh
+npm ci
+npm run lint
+npm run typecheck
+npm test
+npm run e2e
+```
+
+`npm test` runs Vitest with files and tests in a random order; the seed is printed, and `COMMONS_TEST_SEED=<seed>` runs that order again. `npm run e2e` builds the package, packs it, installs the archive into the application in `node/e2e/consumer` and builds that application; it installs the other libraries from the public npm registry.
+
 ## Pull request checks
 
 The workflow `.github/workflows/ci.yml` runs for pull requests to `develop` and `main`, and on request. It builds and tests on Ubuntu and Windows, including the browser tests, and runs `databaseTest` on each of the six database products. It keeps the test reports as artifacts.
+
+The workflow `.github/workflows/ci-node.yml` runs for the same events. On Ubuntu and Windows it lints, type checks and tests `node/` and runs `npm run e2e`.

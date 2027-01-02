@@ -2,7 +2,7 @@
 
 [English](RELEASING.md) | **한국어** · [문서 목록](README.ko.md)
 
-이 저장소의 각 언어 루트는 자기 모듈을 **한 버전으로 함께** 발행한다. Java는 `java/gradle.properties`와 `vX.Y.Z` 태그를 쓰며, 향후 추가되는 언어 루트는 각자의 버전 매니페스트, 워크플로(`.github/workflows/publish-<lang>.yml`), 접두사 태그(`<lang>-vX.Y.Z`)를 쓴다. 버전은 [SemVer(Semantic Versioning 2.0.0)](https://semver.org/)를 따른다.
+이 저장소의 각 언어 루트는 자기 모듈을 **한 버전으로 함께** 발행한다. Java는 `java/gradle.properties`와 `vX.Y.Z` 태그를, Node는 `node/package.json`과 `node-vX.Y.Z` 태그를 쓰며, 다른 언어 루트는 각자의 버전 매니페스트, 워크플로(`.github/workflows/publish-<lang>.yml`), 접두사 태그(`<lang>-vX.Y.Z`)를 쓴다. 버전은 [SemVer(Semantic Versioning 2.0.0)](https://semver.org/)를 따른다.
 
 ## 버전 정하기
 
@@ -36,6 +36,14 @@
 올라간 파일은 바꾸지 않는다. 코드를 고쳐야 하면 다음 PATCH 버전으로 낸다. 자기 컴퓨터에서 시험 삼아 받아 보려면 `java/` 안에서 `./gradlew publishToMavenLocal`로 `~/.m2`에만 올린다.
 
 새 언어 루트의 발행 워크플로 추가 절차는 [ADDING_A_LANGUAGE.ko.md](ADDING_A_LANGUAGE.ko.md)를 본다.
+
+## Node 발행
+
+판은 `node/package.json`의 `version`이다(`node/package-lock.json`의 값도 같아야 하며, `node/`에서 `npm version <버전> --no-git-tag-version`이 둘 다 쓴다). 가지 절차는 Java와 같고, `main`의 merge 커밋에 태그 `node-v<버전>`을 달아 그 태그로 GitHub Release를 발행한다. prerelease로 표시하지 않는다. 워크플로 `.github/workflows/publish-node.yml`이 태그와 판을 확인하고, `ci-node.yml`로 태그 커밋을 검증하고, 한 잡에서 패키지를 pack한 뒤, `packages: write`를 가진 유일한 잡인 분리된 잡이 그 압축본을 GitHub Packages에 올린다.
+
+올리다가 멈추면 30일 안에 **실패한 작업만 다시 실행**한다. 같은 바이트로 이미 발행된 판은 그대로 두고, 바이트가 다르면 멈춘다. 발행한 판은 바꾸지 않는다.
+
+발행본을 쓰려면 프로젝트의 `.npmrc`에 `@jaeseongs95:registry=https://npm.pkg.github.com`을, 사용자 `~/.npmrc`에 `read:packages` 토큰을 두고(GitHub Actions에서는 `GITHUB_TOKEN`), 정확한 판을 고정한다.
 
 ## 쓰는 쪽에서 받기
 

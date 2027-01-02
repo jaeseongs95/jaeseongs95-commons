@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright (C) 2027 Jaeseong Song
-// Runs before the first paint, so a page never flashes in the wrong theme (src/lib/theme.ts changes it afterwards).
+// Runs before the first paint, so a page never flashes in the wrong theme (the theme store changes it afterwards). The build
+// plugin themeInit writes the key of the storage in.
 (() => {
   let stored = null;
   try {
-    stored = localStorage.getItem("veridger.theme");
+    stored = localStorage.getItem(__STORAGE_KEY__);
   } catch {
     // a browser that blocks the storage follows the system
   }

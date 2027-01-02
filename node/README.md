@@ -7,7 +7,7 @@ Independent npm root of `jaeseongs95-commons`: one package, `@jaeseongs95/common
 ## Prerequisites
 
 - Node.js 24 or later
-- A GitHub token with `read:packages`: the package and the test-only `@jaeseongs95/veridger-test-adapter` dependency come from GitHub Packages, which asks for a login even for public packages
+- A GitHub token with `read:packages`: the package and the dependency that reports its test results come from GitHub Packages, which asks for a login even for public packages
 
 Keep the token in your user configuration (`~/.npmrc`), never in a file of a repository:
 
@@ -49,6 +49,28 @@ React, Inertia, Base UI, Tailwind CSS and the other libraries that the parts use
 
 `theme.css` imports Tailwind CSS and sets the system font; an application that has its own sets `--font-sans` after it.
 
+## Build plugins
+
+`./vite` takes every value of the application as an argument:
+
+```ts
+import { messages, onDisk, PACKAGE_TEXTS, precompress, themeInit } from "@jaeseongs95/commons-web/vite";
+
+export default defineConfig({
+  plugins: [
+    // virtual:messages/<language>: the texts of the parts, of the pages and of the Java bundles of the server
+    messages({ pageTexts: [PACKAGE_TEXTS, "src/messages"], bundles: ["../resources/messages/errors"], languages: { en: "", ko: "_ko" } }),
+    // theme-init.js at the base; storageKey is the key of the theme store
+    themeInit({ storageKey: "app.theme" }),
+    // .br and .gz beside the chosen files of the build
+    precompress({ files: /^assets\/.+\.(?:js|css|svg)$/, smallestBytes: 1024 }),
+  ],
+  resolve: { alias: { "@": onDisk(fileURLToPath(new URL("./src", import.meta.url))) } },
+});
+```
+
+A page loads the theme script before its style sheets, as a file of its own: `<script src="<base>theme-init.js"></script>`. A key of a text has one place, every language has the same page texts, and a `.properties` file is read as `java.util.Properties` reads it.
+
 ## Building and testing
 
 Run inside `node/`:
@@ -59,6 +81,7 @@ npm run build      # dist/: the entries and what they import
 npm run typecheck  # every source and test
 npm run lint       # accessibility, browser support and the direction of the layers
 npm test           # Vitest in a random order; COMMONS_TEST_SEED=<seed> runs an order again
+npm run e2e        # builds, packs, installs the archive into an application (e2e/consumer) and builds that; needs a public npm registry
 ```
 
 The lint lets the layers import in one direction only: `.` <- `ui` <- `inertia` <- `console`.
