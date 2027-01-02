@@ -18,6 +18,10 @@ import org.springframework.context.NoSuchMessageException;
  */
 public final class NoMessageSource implements MessageSource {
 
+    /** Creates the message source. */
+    public NoMessageSource() {
+    }
+
     @Override
     public @Nullable String getMessage(String code, Object @Nullable [] args, @Nullable String defaultMessage, @Nullable Locale locale) {
         return defaultMessage;

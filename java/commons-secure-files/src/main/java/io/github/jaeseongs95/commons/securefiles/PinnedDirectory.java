@@ -56,6 +56,9 @@ public sealed interface PinnedDirectory extends AutoCloseable
      * Opens and pins an existing plain directory. Rejects {@code null}, missing paths, non-directories, and any
      * symbolic link or reparse point at {@code directory} or among its ancestors.
      *
+     * @param directory the folder
+     * @return the handle that pins it
+     * @throws IOException when the folder cannot be opened or is no plain folder reached without links
      * @throws UnsupportedOperationException when the host supports neither {@link SecureDirectoryStream} nor Win32
      *     {@code kernel32} handle pinning
      */
@@ -88,6 +91,9 @@ public sealed interface PinnedDirectory extends AutoCloseable
      *
      * <p>Where nothing can be pinned (another file system than the one of the host, or a host without the capability) the folders are
      * looked at right before the entry is deleted by its path.
+     *
+     * @param path the entry
+     * @throws IOException when it cannot be deleted or a link stands on the way to it
      */
     static void discard(Path path) throws IOException {
         Path absolute = path.toAbsolutePath();
@@ -133,7 +139,13 @@ public sealed interface PinnedDirectory extends AutoCloseable
         }
     }
 
-    /** {@code path} below the real path of its folder, which goes through no link; the entry itself need not be there. */
+    /**
+     * {@code path} below the real path of its folder, which goes through no link; the entry itself need not be there.
+     *
+     * @param path the entry
+     * @return the entry below the real path of its folder
+     * @throws IOException when the folder has no real path
+     */
     static Path real(Path path) throws IOException {
         Path absolute = path.toAbsolutePath();
         Path folder = absolute.getParent();
@@ -142,8 +154,13 @@ public sealed interface PinnedDirectory extends AutoCloseable
 
     /**
      * What tells the file at {@code file}, which has {@code attributes}, from every other file: the key of the file system, or
-     * where it gives none (Windows) the volume and the index of the file, read without following a link. {@code null} when the
-     * host tells neither. It is a {@link PathGuards.FileKeys} for {@link PathGuards#readPlainFile}.
+     * where it gives none (Windows) the volume and the index of the file, read without following a link. It is a
+     * {@link PathGuards.FileKeys} for {@link PathGuards#readPlainFile}.
+     *
+     * @param file the file
+     * @param attributes the attributes read of it
+     * @return the key, or {@code null} when the host tells neither
+     * @throws IOException when the file cannot be looked at
      */
     static @Nullable Object fileKey(Path file, BasicFileAttributes attributes) throws IOException {
         Object key = attributes.fileKey();
@@ -153,11 +170,17 @@ public sealed interface PinnedDirectory extends AutoCloseable
     /**
      * Returns the absolute path passed when this handle was opened (or resolved from its parent for
      * {@link #openDirectory(String)}).
+     *
+     * @return the path of the folder
      */
     Path path();
 
     /**
      * Opens and pins a direct plain subdirectory of this directory, refusing links, reparse points, and non-directories.
+     *
+     * @param name the folder in this one
+     * @return the handle that pins it
+     * @throws IOException when it is no plain folder or cannot be opened
      */
     PinnedDirectory openDirectory(String name) throws IOException;
 
@@ -166,6 +189,11 @@ public sealed interface PinnedDirectory extends AutoCloseable
      * the end of the file, without following links or reparse points and without holding the file in memory. A file larger than
      * {@code maxBytes} is refused, at the latest when the byte after that many is read: what {@code out} got before a failure is
      * a part of a file and has to be thrown away. A failure of {@code out} is passed on as it is, and {@code out} is not closed.
+     *
+     * @param name the file in this folder
+     * @param maxBytes the most bytes that are taken
+     * @param out where its bytes go
+     * @throws IOException when the entry is no plain file, is larger than that, or cannot be read or written
      */
     void copyTo(String name, long maxBytes, OutputStream out) throws IOException;
 
@@ -184,6 +212,11 @@ public sealed interface PinnedDirectory extends AutoCloseable
      * Reads all bytes of a direct plain regular file inside this directory without following links or reparse points,
      * rejecting files larger than {@code maxBytes} (or than an array can be). For small files: a large one goes through
      * {@link #copyTo}.
+     *
+     * @param name the file in this folder
+     * @param maxBytes the most bytes that are taken
+     * @return the bytes
+     * @throws IOException when the entry is no plain file, is larger than that or cannot be read
      */
     default byte[] readAllBytes(String name, long maxBytes) throws IOException {
         ByteArrayOutputStream content = new ByteArrayOutputStream();
@@ -204,15 +237,33 @@ public sealed interface PinnedDirectory extends AutoCloseable
      * should be, its failure is passed on, the temporary file is deleted and {@code name} stays as it was. A file that took the
      * name of the temporary file meanwhile is left where it is; where the host deletes by name only, a file that takes that name
      * in the very moment of the deletion cannot be told apart.
+     *
+     * @param name the file in this folder
+     * @param file what the file gets and what it may replace
+     * @param content writes what the file holds
+     * @throws IOException when it cannot be written
      */
     void writeAtomic(String name, NewFile file, Content content) throws IOException;
 
-    /** As {@link #writeAtomic(String, NewFile, Content)}, for a file with {@code mode} that replaces a plain file. */
+    /**
+     * As {@link #writeAtomic(String, NewFile, Content)}, for a file with {@code mode} that replaces a plain file.
+     *
+     * @param name the file in this folder
+     * @param mode who may read it
+     * @param content writes what the file holds
+     * @throws IOException when it cannot be written
+     */
     default void writeAtomic(String name, NewFileMode mode, Content content) throws IOException {
         writeAtomic(name, NewFile.of(mode), content);
     }
 
-    /** As {@link #writeAtomic(String, NewFileMode, Content)}, for a small content and a file that is private to its owner. */
+    /**
+     * As {@link #writeAtomic(String, NewFileMode, Content)}, for a small content and a file that is private to its owner.
+     *
+     * @param name the file in this folder
+     * @param content what the file holds
+     * @throws IOException when it cannot be written
+     */
     default void writeAtomic(String name, byte[] content) throws IOException {
         requireChildName(name);
         Objects.requireNonNull(content, "content");
@@ -222,6 +273,12 @@ public sealed interface PinnedDirectory extends AutoCloseable
     /** Writes the content of a new file, piece by piece; the stream ends with this call. */
     @FunctionalInterface
     interface Content {
+        /**
+         * Writes the bytes of the file.
+         *
+         * @param out where they go
+         * @throws IOException when they cannot be written; the file is then not written
+         */
         void writeTo(OutputStream out) throws IOException;
     }
 
@@ -251,6 +308,10 @@ public sealed interface PinnedDirectory extends AutoCloseable
     /**
      * Atomically moves a plain regular file {@code sourceName} to {@code targetName} within this directory, replacing a plain
      * file of that name and refusing symbolic links, reparse points, and directories as either source or existing target.
+     *
+     * @param sourceName the file to move
+     * @param targetName the name it takes
+     * @throws IOException when it cannot be moved
      */
     default void moveWithin(String sourceName, String targetName) throws IOException {
         moveWithin(sourceName, targetName, AtomicFiles.Existing.PLAIN_FILE);
@@ -260,33 +321,56 @@ public sealed interface PinnedDirectory extends AutoCloseable
      * As {@link #moveWithin(String, String)}, in the place of what {@code existing} allows. Where the folder is held by a directory stream, the look at the target and
      * the move are two steps: a file that takes the name in between is replaced, also when {@code existing} allows nothing. Windows renames without the right to
      * replace and has no such gap.
+     *
+     * @param sourceName the file to move
+     * @param targetName the name it takes
+     * @param existing what may be at that name
+     * @throws IOException when it cannot be moved
      */
     void moveWithin(String sourceName, String targetName, AtomicFiles.Existing existing) throws IOException;
 
     /**
      * Deletes a direct plain file or empty plain directory inside this directory if it exists, refusing symbolic links
      * and reparse points without deleting or following them.
+     *
+     * @param name the entry in this folder
+     * @throws IOException when it cannot be deleted or is a link
      */
     void deleteIfExists(String name) throws IOException;
 
     /**
      * Returns {@code true} only when {@code name} exists as a direct regular file that is neither a symbolic link nor a
      * reparse point. A regular file refused for a second name is a {@link FileSystemException}, not {@code false}: it is there.
+     *
+     * @param name the entry in this folder
+     * @return whether it is such a file
+     * @throws IOException when it cannot be looked at
      */
     boolean isRegularFile(String name) throws IOException;
 
     /**
      * Returns {@code true} only when {@code name} exists as a direct directory that is neither a symbolic link nor a
      * reparse point.
+     *
+     * @param name the entry in this folder
+     * @return whether it is such a folder
+     * @throws IOException when it cannot be looked at
      */
     boolean isDirectory(String name) throws IOException;
 
-    /** Returns the sorted direct entry names in this directory without following links. */
+    /**
+     * Returns the sorted direct entry names in this directory without following links.
+     *
+     * @return the names
+     * @throws IOException when the folder cannot be read
+     */
     List<String> listNames() throws IOException;
 
     /**
      * Re-verifies that {@link #path()} still resolves without links to the same pinned directory identity (file key or
-     * volume serial plus file index and final path). Throws {@link FileSystemException} if a swap or link is detected.
+     * volume serial plus file index and final path).
+     *
+     * @throws IOException a {@link FileSystemException} if a swap or link is detected, or when the folder cannot be looked at
      */
     void verifyUnchanged() throws IOException;
 
@@ -294,13 +378,21 @@ public sealed interface PinnedDirectory extends AutoCloseable
     @Override
     void close() throws IOException;
 
-    /** The name of a new temporary file. It starts with two dots: a folder of secrets is read as settings but for such names. */
+    /**
+     * The name of a new temporary file. It starts with two dots: a folder of secrets is read as settings but for such names.
+     *
+     * @return the name
+     */
     static String newTemporaryName() {
         return "..pinned-" + UUID.randomUUID() + ".tmp";
     }
 
     /**
-     * Validates that {@code name} is a single safe child segment inside a pinned directory and returns {@code name}.
+     * Validates that {@code name} is a single safe child segment inside a pinned directory.
+     *
+     * @param name the segment
+     * @return {@code name}
+     * @throws InvalidPathException when it is no safe segment
      */
     static String requireChildName(@Nullable String name) {
         if (name == null || name.isBlank()) {

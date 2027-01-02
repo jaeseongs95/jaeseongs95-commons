@@ -13,6 +13,10 @@ import org.springframework.shell.core.ShellRunner;
 @Configuration(proxyBeanMethods = false)
 public class OwnCallConfiguration {
 
+    /** Creates the configuration, which the context does. */
+    public OwnCallConfiguration() {
+    }
+
     @Bean
     CommandCall ownCall(ConfigurableEnvironment settings, StandardInput input, CliOutput output, CliMessages messages) {
         return CommandCall.ofThisProcess(settings, input.stream(), output, messages);
