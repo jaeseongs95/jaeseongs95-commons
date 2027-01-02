@@ -13,6 +13,7 @@ import java.io.File;
 import java.io.IOException;
 import java.io.PrintStream;
 import java.io.UncheckedIOException;
+import java.nio.charset.Charset;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
@@ -161,6 +162,16 @@ class ChildJvmTest {
         try (var files = Files.list(work)) {
             assertTrue(files.anyMatch(file -> file.getFileName().toString().endsWith(".args")));
         }
+    }
+
+    // TODO-CASE An argument of an argument file keeps its backslashes, double quotes and line breaks.
+    @Test
+    void anArgumentOfAnArgumentFileIsEscaped() throws IOException {
+        List<String> command = ChildJvm.running(Probe.class).jvmOptions("-Da=C:\\a b", "-Db=say \"hi\"\r\nbye").argumentFileIn(work).command();
+
+        List<String> lines = Files.readAllLines(Path.of(command.get(1).substring(1)), Charset.forName(System.getProperty("native.encoding")));
+        assertTrue(lines.contains("\"-Da=C:\\\\a b\""), lines.toString());
+        assertTrue(lines.contains("\"-Db=say \\\"hi\\\"\\r\\nbye\""), lines.toString());
     }
 
     @Test

@@ -3,6 +3,7 @@
 
 package io.github.jaeseongs95.commons.test;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
@@ -91,6 +92,33 @@ class TlsStandInTest {
             assertThrows(SSLHandshakeException.class,
                     () -> client.send(HttpRequest.newBuilder(URI.create(server.base() + "/a")).build(), HttpResponse.BodyHandlers.ofString()));
             assertEquals(List.of(), server.received);
+        }
+    }
+
+    // TODO-CASE The key store opens with the password that the test gave and no other, and a password that keytool does not take is refused before anything is made.
+    @Test
+    void theStoreHasThePasswordThatWasGiven() throws Exception {
+        String password = "stand-in password of one test";
+
+        try (TlsStandIn server = new TlsStandIn(work, List.of("ip:127.0.0.1"), password, _ -> new TlsStandIn.Reply(200, "{}"))) {
+            assertArrayEquals(password.toCharArray(), server.trustStorePassword());
+            KeyStore store = KeyStore.getInstance("PKCS12");
+            try (InputStream in = Files.newInputStream(server.trustStore())) {
+                store.load(in, password.toCharArray());
+            }
+            assertTrue(store.containsAlias("server"));
+            try (InputStream in = Files.newInputStream(server.trustStore())) {
+                KeyStore other = KeyStore.getInstance("PKCS12");
+                assertThrows(IOException.class, () -> other.load(in, "changeit".toCharArray()));
+            }
+        }
+
+        Path untouched = Files.createDirectory(work.resolve("refused"));
+        for (String refused : List.of("short", "비밀번호비밀번호", "line\nbreak", "a\"quoted", "back\\slash")) {
+            assertThrows(IllegalArgumentException.class, () -> new TlsStandIn(untouched, List.of("ip:127.0.0.1"), refused, _ -> new TlsStandIn.Reply(200, "{}")));
+        }
+        try (var files = Files.list(untouched)) {
+            assertEquals(List.of(), files.toList());
         }
     }
 
