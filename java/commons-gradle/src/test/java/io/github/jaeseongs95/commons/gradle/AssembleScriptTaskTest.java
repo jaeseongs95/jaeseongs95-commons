@@ -86,6 +86,15 @@ class AssembleScriptTaskTest {
         assertTrue(refusal.getMessage().contains(reason), refusal.getMessage());
     }
 
+    // TODO-CASE the cmd fragment of the private folder is refused without the path check that it calls
+    @Test
+    void theFolderOfACmdScriptNeedsThePathCheck() {
+        GradleException refusal = assertThrows(GradleException.class,
+                () -> AssembleScriptTask.assembled("rem @include private-stage\n", true, List.of("private-stage"), Map.of()));
+
+        assertTrue(refusal.getMessage().contains("private-stage needs the fragment plain-path"), refusal.getMessage());
+    }
+
     // TODO-CASE the task writes the script of the shell that the name of its output states and assembleScripts runs it
     @Test
     void theTaskWritesTheScriptAndAssembleScriptsRunsIt(@TempDir Path folder) throws IOException {

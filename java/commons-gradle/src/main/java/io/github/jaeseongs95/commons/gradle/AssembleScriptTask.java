@@ -63,8 +63,8 @@ public abstract class AssembleScriptTask extends DefaultTask {
     private static final Pattern VALUE = Pattern.compile("[A-Za-z0-9._-]+");
     private static final Pattern SH_INCLUDE = Pattern.compile("# @include ([a-z0-9-]+)");
     private static final Pattern CMD_INCLUDE = Pattern.compile("rem @include ([a-z0-9-]+)");
-    /** A fragment that calls routines of another one. */
-    private static final Map<String, String> NEEDS = Map.of("release-verify", "release-names");
+    /** A fragment that calls routines of another one, by the shell and its name. */
+    private static final Map<String, String> NEEDS = Map.of("sh/release-verify", "release-names", "cmd/release-verify", "release-names", "cmd/private-stage", "plain-path");
 
     /** Creates the task; instantiated by Gradle. */
     public AssembleScriptTask() {
@@ -151,7 +151,7 @@ public abstract class AssembleScriptTask extends DefaultTask {
     private static Map<String, String> texts(String shell, List<String> fragments) {
         Map<String, String> texts = new LinkedHashMap<>();
         for (String fragment : fragments) {
-            String needed = NEEDS.get(fragment);
+            String needed = NEEDS.get(shell + "/" + fragment);
             if (needed != null && !fragments.contains(needed)) {
                 throw new GradleException("the fragment " + fragment + " needs the fragment " + needed);
             }
