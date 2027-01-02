@@ -3,17 +3,21 @@
 
 package io.github.jaeseongs95.commons.test;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
 import java.util.stream.Stream;
 
 import lombok.AccessLevel;
@@ -43,6 +47,32 @@ class ChildProcessesTest {
         }
     }
 
+    /** Starts {@link TracksItsParent} below itself and ends with its exit code. */
+    @NoArgsConstructor(access = AccessLevel.PRIVATE)
+    public static final class Middle {
+        static void main() throws IOException, InterruptedException {
+            Process leaf = ChildJvm.running(TracksItsParent.class).start();
+            leaf.getInputStream().transferTo(System.out);
+            System.exit(leaf.waitFor());
+        }
+    }
+
+    /** Tracks the process that started it and closes: 0 when the close names that process and leaves it. */
+    @NoArgsConstructor(access = AccessLevel.PRIVATE)
+    public static final class TracksItsParent {
+        static void main() {
+            ProcessHandle parent = ProcessHandle.current().parent().orElseThrow();
+            ChildProcesses children = new ChildProcesses(Duration.ofMinutes(1));
+            children.track(parent);
+            try {
+                children.close();
+                System.exit(2);
+            } catch (AssertionError named) {
+                System.exit(named.getMessage().contains("pid " + parent.pid() + " ") ? 0 : 3);
+            }
+        }
+    }
+
     @Test
     @VeridgerCase("CF-TC-UNIT-0207")
     void closingEndsTheProcessAndWhatItStarted() throws Exception {
@@ -63,12 +93,48 @@ class ChildProcessesTest {
     @VeridgerCase("CF-TC-UNIT-0208")
     void aProcessThatStillRunsIsNamed() {
         ChildProcesses children = new ChildProcesses(Duration.ofMillis(100));
-        children.track(new Endless(Long.MAX_VALUE - 1000));
+        children.track(new FakeHandle(Long.MAX_VALUE - 1000, Behaviour.STAYS));
 
         AssertionError failure = assertThrows(AssertionError.class, children::close);
 
         assertTrue(failure.getMessage().contains("pid " + (Long.MAX_VALUE - 1000) + " the-program"), failure.getMessage());
         assertTrue(failure.getMessage().contains("command line: the-program --flag"), failure.getMessage());
+    }
+
+    // TODO-CASE A tree of which each ended process turns out to have started another is given up, and a process still there is named.
+    @Test
+    void aTreeThatNeverStopsStartingProcessesFailsAndNamesOne() {
+        ChildProcesses children = new ChildProcesses(LONG);
+        children.track(new FakeHandle(Long.MAX_VALUE - 1000, Behaviour.STARTS_ANOTHER));
+
+        AssertionError failure = assertThrows(AssertionError.class, children::close);
+
+        // one process is found in each of the hundred rounds after which the tree is given up
+        assertTrue(failure.getMessage().contains("pid " + (Long.MAX_VALUE - 1100) + " the-program"), failure.getMessage());
+        assertTrue(failure.getMessage().contains("command line: the-program --flag"), failure.getMessage());
+    }
+
+    // TODO-CASE Every process that is tracked, not only the first, is waited for through its own Process.
+    @Test
+    void everyTrackedProcessIsWaitedForThroughItsOwnProcess() {
+        RecordingProcess first = new RecordingProcess(Long.MAX_VALUE - 2000);
+        RecordingProcess second = new RecordingProcess(Long.MAX_VALUE - 3000);
+
+        try (ChildProcesses children = new ChildProcesses(LONG)) {
+            children.track(first);
+            children.track(second);
+        }
+
+        assertTrue(first.awaited, "the first process");
+        assertTrue(second.awaited, "the second process");
+    }
+
+    // TODO-CASE A tracked ancestor of the running JVM is not ended and is named as still running.
+    @Test
+    void anAncestorThatIsTrackedIsNamedAndNotEnded() throws Exception {
+        ChildJvm.Result result = ChildJvm.running(Middle.class).run();
+
+        assertEquals(0, result.exitCode(), result.output());
     }
 
     @Test
@@ -79,17 +145,32 @@ class ChildProcessesTest {
         ChildProcesses children = new ChildProcesses(LONG);
         Process child = children.start(new ProcessBuilder(ChildJvm.running(WaitingJvm.class).argumentFileIn(work).command()).directory(folder.toFile()));
 
-        children.release(folder);
+        Path other = Files.createDirectory(work.resolve("held-too"));
+        Process second = children.start(new ProcessBuilder(ChildJvm.running(WaitingJvm.class).argumentFileIn(work).command()).directory(other.toFile()));
+
+        children.release(folder, other);
 
         assertFalse(child.isAlive());
+        assertFalse(second.isAlive());
         assertFalse(Files.exists(folder));
+        assertFalse(Files.exists(other));
     }
 
-    /** A process that never ends, without a real process of the host. */
-    private record Endless(long pid) implements ProcessHandle {
+    /** How a {@link FakeHandle} behaves. */
+    private enum Behaviour {
+        /** Never ends. */
+        STAYS,
+        /** Has ended, and each listing of it finds another that it started. */
+        STARTS_ANOTHER,
+        /** Has ended and started nothing. */
+        ENDED
+    }
+
+    /** A process without a real process of the host. */
+    private record FakeHandle(long pid, Behaviour behaviour) implements ProcessHandle {
         @Override
         public Stream<ProcessHandle> descendants() {
-            return Stream.empty();
+            return behaviour == Behaviour.STARTS_ANOTHER ? Stream.of(new FakeHandle(pid - 1, behaviour)) : Stream.empty();
         }
 
         @Override
@@ -139,7 +220,7 @@ class ChildProcessesTest {
 
         @Override
         public CompletableFuture<ProcessHandle> onExit() {
-            return new CompletableFuture<>();
+            return behaviour == Behaviour.STAYS ? new CompletableFuture<>() : CompletableFuture.completedFuture(this);
         }
 
         @Override
@@ -159,12 +240,74 @@ class ChildProcessesTest {
 
         @Override
         public boolean isAlive() {
-            return true;
+            return behaviour == Behaviour.STAYS;
         }
 
         @Override
         public int compareTo(ProcessHandle other) {
             return Long.compare(pid, other.pid());
+        }
+    }
+
+    /** A process of which only the waits are of interest. */
+    private static final class RecordingProcess extends Process {
+        private final long id;
+        private boolean awaited;
+
+        RecordingProcess(long id) {
+            this.id = id;
+        }
+
+        @Override
+        public ProcessHandle toHandle() {
+            return new FakeHandle(id, Behaviour.ENDED);
+        }
+
+        @Override
+        public boolean waitFor(long time, TimeUnit unit) {
+            awaited = true;
+            return true;
+        }
+
+        @Override
+        public int waitFor() {
+            awaited = true;
+            return 0;
+        }
+
+        @Override
+        public int exitValue() {
+            return 0;
+        }
+
+        @Override
+        public void destroy() {
+            // it has ended
+        }
+
+        @Override
+        public Process destroyForcibly() {
+            return this;
+        }
+
+        @Override
+        public boolean isAlive() {
+            return false;
+        }
+
+        @Override
+        public OutputStream getOutputStream() {
+            return OutputStream.nullOutputStream();
+        }
+
+        @Override
+        public InputStream getInputStream() {
+            return InputStream.nullInputStream();
+        }
+
+        @Override
+        public InputStream getErrorStream() {
+            return InputStream.nullInputStream();
         }
     }
 }

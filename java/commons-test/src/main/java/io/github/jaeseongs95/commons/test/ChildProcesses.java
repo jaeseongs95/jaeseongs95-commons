@@ -12,19 +12,14 @@ import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.nio.file.attribute.BasicFileAttributes;
 import java.time.Duration;
-import java.util.ArrayList;
 import java.util.HashMap;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
-import java.util.Set;
-import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
-import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.Collectors;
 
@@ -37,17 +32,15 @@ import org.jspecify.annotations.Nullable;
  * deleted.
  *
  * <p>Where the system hands the child of an ended process to another one, such a child can only be found while its parent runs. So the descendants of the tracked processes are
- * read again and again while they run.
+ * read again and again while they run. The processes are ended as {@link ProcessTree} ends them: the current JVM and its ancestors are never ended, and one of them that was
+ * tracked is named as still running.
  */
 public final class ChildProcesses implements AutoCloseable {
     private static final long SAMPLE_MILLIS = 50;
 
     private final Duration limit;
-    private final Object lock = new Object();
-    /** The tree of the processes of the test; made with the first {@link Process}. */
-    private @Nullable ProcessTree tree;
-    /** Every process known of, in the order it was seen. */
-    private final Set<ProcessHandle> handles = new LinkedHashSet<>();
+    /** The tree of the processes of the test; not safe for threads, so every use of it holds its monitor. */
+    private final ProcessTree tree = ProcessTree.empty();
     private final Map<Long, List<String>> commands = new HashMap<>();
     private @Nullable ScheduledExecutorService sampler;
 
@@ -84,7 +77,7 @@ public final class ChildProcesses implements AutoCloseable {
      */
     public Process start(ProcessBuilder builder) throws IOException {
         Process process = builder.start();
-        synchronized (lock) {
+        synchronized (tree) {
             commands.put(process.pid(), List.copyOf(builder.command()));
         }
         return track(process);
@@ -98,13 +91,8 @@ public final class ChildProcesses implements AutoCloseable {
      * @return {@code process}
      */
     public <P extends Process> P track(P process) {
-        synchronized (lock) {
-            if (tree == null) {
-                ProcessTree made = ProcessTree.of(process);
-                handles.forEach(made::add);
-                tree = made;
-            }
-            add(process.toHandle());
+        synchronized (tree) {
+            tree.add(process);
         }
         sample();
         return process;
@@ -116,8 +104,8 @@ public final class ChildProcesses implements AutoCloseable {
      * @param handle the process
      */
     public void track(ProcessHandle handle) {
-        synchronized (lock) {
-            add(handle);
+        synchronized (tree) {
+            tree.add(handle);
         }
         sample();
     }
@@ -131,12 +119,6 @@ public final class ChildProcesses implements AutoCloseable {
         ProcessHandle.of(pid).ifPresent(this::track);
     }
 
-    private void add(ProcessHandle handle) {
-        if (handles.add(handle) && tree != null) {
-            tree.add(handle);
-        }
-    }
-
     /** Starts the readings with the first process; a test may track one from a thread of its own. */
     private synchronized void sample() {
         if (sampler == null) {
@@ -146,12 +128,8 @@ public final class ChildProcesses implements AutoCloseable {
     }
 
     private void look() {
-        synchronized (lock) {
-            for (ProcessHandle handle : List.copyOf(handles)) {
-                if (handle.isAlive()) {
-                    handle.descendants().filter(child -> child.pid() != ProcessHandle.current().pid()).forEach(this::add);
-                }
-            }
+        synchronized (tree) {
+            tree.look();
         }
     }
 
@@ -208,50 +186,17 @@ public final class ChildProcesses implements AutoCloseable {
             sampler = null;
         }
         List<ProcessHandle> left;
-        synchronized (lock) {
-            left = tree == null ? endWithoutTree() : tree.end(Duration.ZERO, limit);
-            tree = null;
-            handles.clear();
+        synchronized (tree) {
+            left = tree.end(Duration.ZERO, limit);
         }
         if (!left.isEmpty()) {
             throw new AssertionError("processes of the test are still running:\n" + left.stream().map(this::describe).collect(Collectors.joining("\n")));
         }
     }
 
-    /** Only handles were tracked, no {@link Process} a tree is made of: kill each with what is below it. */
-    private List<ProcessHandle> endWithoutTree() {
-        List<ProcessHandle> found = new ArrayList<>();
-        for (ProcessHandle handle : handles) {
-            handle.descendants().filter(child -> child.pid() != ProcessHandle.current().pid()).forEach(found::add);
-            found.add(handle);
-        }
-        found.forEach(ProcessHandle::destroyForcibly);
-        long deadline = System.nanoTime() + limit.toNanos();
-        List<ProcessHandle> left = new ArrayList<>();
-        boolean interrupted = false;
-        for (ProcessHandle handle : found) {
-            try {
-                handle.onExit().get(Math.max(0, deadline - System.nanoTime()), TimeUnit.NANOSECONDS);
-            } catch (TimeoutException running) {
-                left.add(handle);
-            } catch (InterruptedException stop) {
-                interrupted = true;
-                if (handle.isAlive()) {
-                    left.add(handle);
-                }
-            } catch (ExecutionException unwatched) {
-                throw new IllegalStateException("the end of a process could not be watched", unwatched);
-            }
-        }
-        if (interrupted) {
-            Thread.currentThread().interrupt();
-        }
-        return left;
-    }
-
     /** The id of the process, its program, its command line where the host tells it, and the command the test started it with. */
     private String describe(ProcessHandle process) {
-        StringBuilder text = new StringBuilder("pid " + process.pid() + " " + process.info().command().orElse("(unknown program)"));
+        StringBuilder text = new StringBuilder(ProcessTree.describe(List.of(process)));
         process.info().commandLine().or(() -> Optional.ofNullable(commandLineOfJvm(process.pid())))
                 .ifPresent(line -> text.append(", command line: ").append(line));
         List<String> command = commands.get(process.pid());

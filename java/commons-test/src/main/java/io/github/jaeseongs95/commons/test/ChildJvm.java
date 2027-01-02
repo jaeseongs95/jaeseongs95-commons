@@ -20,10 +20,12 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
-import java.util.concurrent.TimeUnit;
+import java.util.function.Predicate;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
+import io.github.jaeseongs95.commons.process.ProcessTree;
+import io.github.jaeseongs95.commons.process.ToolProcess;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -35,6 +37,9 @@ import org.jspecify.annotations.Nullable;
  * gives the tests' children (the system property {@code <prefix>.childHeap}) and the class path is the test's own ({@code <prefix>.classpath}, else {@code java.class.path}), where the
  * prefix is the one {@link #running(Class, String)} is given; {@link #running(Class)} reads no property of a build. A property that is not set adds no option, so a child never gets {@code -Xmxnull}. The child prints in UTF-8 whatever the machine's code page is.
  *
+ * <p>{@link Builder#run()} runs the child with {@link ToolProcess}: the deadline holds whatever the child does with its input, and a child that overruns it, or whose wait is
+ * interrupted, is ended with everything it started before the call returns. What a child that ends by itself has started stays.
+ *
  * <p>The child gets none of the variables of {@link ChildEnvironment#JVM_OPTION_VARIABLES}, so that it runs with the options of the test only. A class path too long for a command line
  * goes into an argument file that the {@code java} launcher reads ({@code @file}); {@link Builder#argumentFileIn(Path)} asks for one whatever its length.
  */
@@ -45,6 +50,8 @@ public final class ChildJvm {
     private static final Set<String> JAVA_LAUNCHERS = Set.of("java", "java.exe", "javaw", "javaw.exe");
     /** A class path longer than this goes into an argument file: a command line of Windows holds 32,767 characters, options and arguments included. */
     private static final int LONGEST_INLINE_CLASSPATH = 8_000;
+    /** How long the end of a killed child is waited for. */
+    private static final Duration END_WAIT = Duration.ofSeconds(10);
     /** The paths in the option of the coverage agent: its jar and the file that it appends to. */
     private static final Pattern AGENT_PATHS = Pattern.compile("(?<=^-javaagent:|[=,]destfile=)[^=,]+");
 
@@ -158,9 +165,11 @@ public final class ChildJvm {
      * What a finished child left.
      *
      * @param exitCode process exit code
-     * @param output merged UTF-8 standard output and standard error
+     * @param output UTF-8 standard output, with the standard error in it unless {@link Builder#separateError()} was asked for
+     * @param error UTF-8 standard error of a child with {@link Builder#separateError()}; empty otherwise
+     * @param inputNotTaken whether the input of {@link Builder#input(byte[])} could not be written to the end, which only a child that failed may leave so
      */
-    public record Result(int exitCode, String output) {
+    public record Result(int exitCode, String output, String error, boolean inputNotTaken) {
     }
 
     /** The command and the way to wait for one child. */
@@ -173,6 +182,9 @@ public final class ChildJvm {
         private final Map<String, String> environment = new LinkedHashMap<>();
         private final List<String> removed = new ArrayList<>(ChildEnvironment.JVM_OPTION_VARIABLES);
         private final List<String> jvmOptions = new ArrayList<>();
+        private Predicate<String> unwanted = _ -> false;
+        private byte @Nullable [] input;
+        private boolean separateError;
         private @Nullable Path argumentFolder;
         private @Nullable String agent;
         private @Nullable String heap;
@@ -268,6 +280,40 @@ public final class ChildJvm {
         }
 
         /**
+         * Removes from the environment the child inherits every variable whose name {@code names} takes, besides those that are removed already. The name is given as the
+         * environment writes it. A variable set with {@link #environment(String, String)} is still there.
+         *
+         * @param names takes the names to remove, such as every name with a prefix of a product
+         * @return this builder
+         */
+        public Builder removeEnvironmentMatching(Predicate<String> names) {
+            unwanted = unwanted.or(Objects.requireNonNull(names, "names"));
+            return this;
+        }
+
+        /**
+         * What the child reads from its standard input, followed by the end of it. Without this, a child that {@link #run()} runs sees the end of its input at once. The bytes
+         * go through a pipe and are never written to a file.
+         *
+         * @param bytes the input
+         * @return this builder
+         */
+        public Builder input(byte[] bytes) {
+            this.input = bytes.clone();
+            return this;
+        }
+
+        /**
+         * Keeps the standard error of the child apart from its standard output.
+         *
+         * @return this builder
+         */
+        public Builder separateError() {
+            this.separateError = true;
+            return this;
+        }
+
+        /**
          * Writes the options and the class path into an argument file in {@code folder}, which the test deletes with the folder.
          *
          * @param folder an existing folder of the test
@@ -291,7 +337,7 @@ public final class ChildJvm {
         /**
          * Sets the maximum time {@link #run()} waits before killing the child process.
          *
-         * @param value maximum wait duration
+         * @param value strictly positive maximum wait duration
          * @return this builder
          */
         public Builder timeout(Duration value) {
@@ -362,12 +408,21 @@ public final class ChildJvm {
             List<String> lines = new ArrayList<>();
             options().forEach(option -> lines.add(quoted(option)));
             launch().forEach(part -> lines.add(quoted(part)));
+            Path file = null;
             try {
-                Path file = Files.createTempFile(folder, "jvm", ".args");
+                file = Files.createTempFile(folder, "jvm", ".args");
                 Files.write(file, lines, Charset.forName(System.getProperty("native.encoding")));
                 return file;
             } catch (IOException failure) {
-                throw new UncheckedIOException("the argument file of the child JVM cannot be written", failure);
+                UncheckedIOException refused = new UncheckedIOException("the argument file of the child JVM cannot be written", failure);
+                if (file != null) {
+                    try {
+                        Files.delete(file);
+                    } catch (IOException left) {
+                        refused.addSuppressed(left);
+                    }
+                }
+                throw refused;
             }
         }
 
@@ -376,7 +431,17 @@ public final class ChildJvm {
             if (argumentFolder != null || classpath.length() <= LONGEST_INLINE_CLASSPATH) {
                 return null;
             }
-            return argumentFile(Files.createTempDirectory("child-jvm-args-"));
+            Path folder = Files.createTempDirectory("child-jvm-args-");
+            boolean written = false;
+            try {
+                Path file = argumentFile(folder);
+                written = true;
+                return file;
+            } finally {
+                if (!written) {
+                    Files.delete(folder);
+                }
+            }
         }
 
         private static void discard(@Nullable Path file) {
@@ -391,23 +456,43 @@ public final class ChildJvm {
             }
         }
 
+        /** Takes the names of the inherited variables that the child does not get. */
+        private Predicate<String> dropped() {
+            List<String> names = List.copyOf(removed);
+            return unwanted.or(present -> names.stream().anyMatch(present::equalsIgnoreCase));
+        }
+
         private ProcessBuilder processBuilder(@Nullable Path ownFile) {
-            ProcessBuilder builder = new ProcessBuilder(ownFile == null ? command() : commandWith(ownFile)).redirectErrorStream(true);
+            ProcessBuilder builder = new ProcessBuilder(ownFile == null ? command() : commandWith(ownFile)).redirectErrorStream(!separateError);
             if (workingDirectory != null) {
                 builder.directory(workingDirectory.toFile());
             }
-            ChildEnvironment.remove(builder.environment(), removed);
+            builder.environment().keySet().removeIf(dropped());
             ChildEnvironment.putAll(builder.environment(), environment);
             return builder;
         }
 
+        /** The environment of {@link #processBuilder} for a run: a variable that is set replaces the inherited ones of its name whatever their case. */
+        private ToolProcess.Environment runEnvironment() {
+            Map<String, String> set = new LinkedHashMap<>();
+            ChildEnvironment.putAll(set, environment);
+            return ToolProcess.Environment.inherited()
+                    .removing(dropped().or(present -> set.keySet().stream().anyMatch(present::equalsIgnoreCase)))
+                    .setting(set);
+        }
+
         /**
-         * Starts the child with its standard error merged into its standard output, for a test that reads or ends it itself.
+         * Starts the child with its standard error merged into its standard output (unless {@link #separateError()} was asked for), for a test that reads or ends it itself and
+         * writes its input itself.
          *
          * @return the started child process
          * @throws IOException if starting the process fails
+         * @throws IllegalStateException if {@link #input(byte[])} was given, which only {@link #run()} writes
          */
         public Process start() throws IOException {
+            if (input != null) {
+                throw new IllegalStateException("the input is written by run(); a started child reads what its caller writes");
+            }
             Path file = ownArgumentFile();
             Process process;
             try {
@@ -424,47 +509,57 @@ public final class ChildJvm {
         }
 
         /**
-         * Starts the child, waits for its end for at most the timeout and returns its exit code and its output (standard output and error together). A child that does not end in time,
-         * or whose wait is interrupted, is killed with its descendants; the wait then fails, for a timeout with what the child had printed.
+         * Runs the child to its end, for at most the timeout, and returns its exit code and its output. A child that does not end in time, or whose wait is interrupted, is ended
+         * with everything it started, and is gone when the call returns; the wait then fails, for a timeout with what the child had printed. The output goes to files without a
+         * limit. Where a process that the child left running still holds such a file and the system refuses to delete it, the file is left and a warning says where.
          *
-         * @return the child's exit code and merged output
-         * @throws IOException if starting the process or reading its captured output fails
+         * @return the child's exit code and output
+         * @throws IOException if starting the process or reading its captured output fails, or if the child ended with exit code 0 without taking its input
          * @throws InterruptedException if the current thread is interrupted while waiting for the child
+         * @throws AssertionError if the child does not end in time
          */
         public Result run() throws IOException, InterruptedException {
-            Path output = Files.createTempFile("child-jvm-", ".out");
+            Path folder = Files.createTempDirectory("child-jvm-");
             try {
                 Path file = ownArgumentFile();
                 try {
-                    return ended(processBuilder(file).redirectOutput(output.toFile()).start(), output, timeout);
+                    return run(file, folder.resolve("out"), folder.resolve("err"));
                 } finally {
                     discard(file);
                 }
             } finally {
-                Files.deleteIfExists(output);
+                removeOutputs(folder);
             }
         }
 
-        /** What the process left once it ended; one that does not end in time is killed with its descendants, and the wait fails with what it had printed to the file. */
-        static Result ended(Process process, Path output, Duration timeout) throws IOException, InterruptedException {
+        private Result run(@Nullable Path ownFile, Path out, Path err) throws IOException, InterruptedException {
+            byte[] given = input;
+            ToolProcess.Result ran = ToolProcess.run(new ToolProcess.Command(ownFile == null ? command() : commandWith(ownFile), workingDirectory, runEnvironment(),
+                    given == null ? ToolProcess.Stdin.none() : ToolProcess.Stdin.bytes(given), ToolProcess.Capture.file(out),
+                    separateError ? ToolProcess.Capture.file(err) : ToolProcess.Capture.mergedIntoStdout(), timeout, Duration.ZERO, END_WAIT,
+                    ToolProcess.Leftovers.END_ON_TIMEOUT));
+            String output = printed(out);
+            String error = separateError ? printed(err) : "";
+            if (ran.timedOut()) {
+                throw new AssertionError("the child JVM did not end in " + timeout + "; it printed: " + output
+                        + (separateError ? "\nand on its standard error: " + error : "")
+                        + (ran.survivors().isEmpty() ? "" : "\nstill running: " + ProcessTree.describe(ran.survivors())));
+            }
+            int exitCode = ran.exitCode().orElseThrow();
+            if (exitCode == 0 && !ran.inputDelivered()) {
+                throw new IOException("the child JVM ended well without taking its input; it printed: " + output);
+            }
+            return new Result(exitCode, output, error, !ran.inputDelivered());
+        }
+
+        private static void removeOutputs(Path folder) {
             try {
-                if (!process.waitFor(timeout.toMillis(), TimeUnit.MILLISECONDS)) {
-                    kill(process);
-                    process.waitFor(10, TimeUnit.SECONDS);
-                    throw new AssertionError("the child JVM did not end in " + timeout + "; it printed: " + printed(output));
-                }
-                return new Result(process.exitValue(), printed(output));
-            } finally {
-                // An interrupted wait must not leave the child behind with its ports and connections.
-                if (process.isAlive()) {
-                    kill(process);
-                }
+                Files.deleteIfExists(folder.resolve("out"));
+                Files.deleteIfExists(folder.resolve("err"));
+                Files.delete(folder);
+            } catch (IOException held) {
+                System.getLogger(ChildJvm.class.getName()).log(System.Logger.Level.WARNING, "The output of a child JVM is left in " + folder, held);
             }
-        }
-
-        private static void kill(Process process) {
-            process.descendants().forEach(ProcessHandle::destroyForcibly);
-            process.destroyForcibly();
         }
 
         /** The output as text; a character cut short by the end of a killed child is replaced, not an error. */
