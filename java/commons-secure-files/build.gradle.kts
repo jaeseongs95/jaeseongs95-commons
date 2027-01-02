@@ -13,3 +13,8 @@ dependencies {
     implementation(libs.jna)
     testImplementation(project(":commons-test"))
 }
+
+tasks.withType<Test>().configureEach {
+    // JNA calls the system; a program that uses this module allows it the same way.
+    jvmArgs("--enable-native-access=ALL-UNNAMED")
+}
