@@ -184,6 +184,31 @@ final class WindowsPinnedDirectory implements PinnedDirectory {
         }
     }
 
+    /** Whether the regular file at {@code file} has a second name, asked by a handle of the entry itself. */
+    static boolean hasOtherNames(Path file) throws IOException {
+        return hasOtherNames(kernel(), file);
+    }
+
+    /** {@code false} for anything but a plain file, and for one that is not there or closed to this account. */
+    static boolean hasOtherNames(Kernel32 kernel, Path file) throws IOException {
+        String target = extendedPath(file);
+        try (Memory wideTarget = toWideStringMemory(target)) {
+            Pointer found = kernel.CreateFileW(wideTarget, FILE_READ_ATTRIBUTES, SHARE_ALL, Pointer.NULL, OPEN_EXISTING,
+                    THE_ENTRY_ITSELF, Pointer.NULL);
+            if (found == null || !isValidHandle(found)) {
+                int error = Native.getLastError();
+                if (error == ERROR_FILE_NOT_FOUND || error == ERROR_PATH_NOT_FOUND || error == ERROR_ACCESS_DENIED) {
+                    return false;
+                }
+                throw failure("CreateFileW", error, target);
+            }
+            try (OpenHandle entry = new OpenHandle(kernel, found, target)) {
+                ByHandleFileInformation info = entry.info();
+                return !isReparsePoint(info) && !isDirectory(info) && info.links() > 1;
+            }
+        }
+    }
+
     private static Kernel32 kernel() {
         Kernel32 kernel = Functions.KERNEL32;
         if (kernel == null) {
@@ -243,10 +268,28 @@ final class WindowsPinnedDirectory implements PinnedDirectory {
         try (OpenHandle file = requirePresent(openIfPresent(kernel, target, GENERIC_READ, FILE_SHARE_READ), name)) {
             ByHandleFileInformation info = file.info();
             requirePlainFile(info, target);
+            String tooLarge = "larger than " + maxBytes + " bytes";
             if (info.size() > maxBytes) {
-                throw new FileSystemException(target, null, "larger than " + maxBytes + " bytes");
+                throw new FileSystemException(target, null, tooLarge);
             }
-            copyBounded(file, maxBytes, out);
+            copyBounded(file, maxBytes, out, tooLarge);
+        }
+    }
+
+    @Override
+    public long copySizedTo(String name, OutputStream out) throws IOException {
+        PinnedDirectory.requireChildName(name);
+        Objects.requireNonNull(out, "out");
+        ensureOpen();
+        verifyUnchanged();
+        String target = childPath(name);
+        try (OpenHandle file = requirePresent(openIfPresent(kernel, target, GENERIC_READ, FILE_SHARE_READ), name)) {
+            ByHandleFileInformation info = file.info();
+            requirePlainFile(info, target);
+            if (copyBounded(file, info.size(), out, "the file grew while it was copied") < info.size()) {
+                throw new FileSystemException(target, null, "the file shrank while it was copied");
+            }
+            return info.size();
         }
     }
 
@@ -767,7 +810,8 @@ final class WindowsPinnedDirectory implements PinnedDirectory {
 
     // ------------------------------------------------------------------------------------------------ content and rename
 
-    private void copyBounded(OpenHandle file, long maxBytes, OutputStream out) throws IOException {
+    /** Hands the open file over in pieces, at most {@code maxBytes}, and answers how many bytes that were; a byte more is refused as {@code tooMuch}. */
+    private long copyBounded(OpenHandle file, long maxBytes, OutputStream out, String tooMuch) throws IOException {
         byte[] chunk = new byte[READ_BUFFER_BYTES];
         long total = 0;
         try (Memory buffer = new Memory(READ_BUFFER_BYTES)) {
@@ -781,13 +825,14 @@ final class WindowsPinnedDirectory implements PinnedDirectory {
                     break;
                 }
                 if (count > maxBytes - total) {
-                    throw new FileSystemException(file.target, null, "larger than " + maxBytes + " bytes");
+                    throw new FileSystemException(file.target, null, tooMuch);
                 }
                 buffer.read(0, chunk, 0, count);
                 out.write(chunk, 0, count);
                 total += count;
             }
         }
+        return total;
     }
 
     private void writeAll(OpenHandle file, byte[] content, int from, int length) throws IOException {

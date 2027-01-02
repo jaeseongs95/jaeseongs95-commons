@@ -154,7 +154,10 @@ class OwnerOnlyViewsTest {
     @VeridgerCase("CF-TC-UNIT-0285")
     void aReparsePointIsRefusedAndNothingIsChanged() throws IOException {
         try (InMemoryFileSystem acl = new InMemoryFileSystem(InMemoryFileSystem.ACL);
-                InMemoryFileSystem noView = new InMemoryFileSystem(InMemoryFileSystem.ACL).withoutView("acl")) {
+                InMemoryFileSystem noView = new InMemoryFileSystem(InMemoryFileSystem.ACL).withoutView("acl");
+                InMemoryFileSystem posix = new InMemoryFileSystem(InMemoryFileSystem.POSIX)) {
+            InMemoryFileSystem.Node mounted = node(posix, "/junction", true);
+            mounted.other = true;
             InMemoryFileSystem.Node junction = node(acl, "C:/junction", true);
             junction.other = true;
             node(noView, "C:/plain", true);
@@ -164,6 +167,10 @@ class OwnerOnlyViewsTest {
             assertThrows(PathGuards.LinkException.class, () -> protection.repair(acl.path("C:/junction"), true));
             assertThrows(PathGuards.LinkException.class, () -> protection.settleNew(acl.path("C:/junction")));
             assertEquals(0, junction.aclChanges + junction.ownerChanges);
+            assertThrows(PathGuards.LinkException.class, () -> protection.inspect(posix.path("/junction"), true));
+            assertThrows(PathGuards.LinkException.class, () -> protection.repair(posix.path("/junction"), true));
+            assertThrows(PathGuards.LinkException.class, () -> protection.settleNew(posix.path("/junction")));
+            assertEquals(0, mounted.permissionChanges + mounted.ownerChanges);
             FileSystemException missing = assertThrows(FileSystemException.class, () -> protection.inspect(noView.path("C:/plain"), true));
             assertTrue(missing.getMessage().contains("no ACLs"));
         }

@@ -6,11 +6,14 @@ package io.github.jaeseongs95.commons.securefiles;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.OutputStream;
+import java.nio.file.AccessDeniedException;
 import java.nio.file.DirectoryStream;
 import java.nio.file.FileSystemException;
 import java.nio.file.FileSystems;
 import java.nio.file.Files;
 import java.nio.file.InvalidPathException;
+import java.nio.file.LinkOption;
+import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.nio.file.SecureDirectoryStream;
 import java.nio.file.attribute.BasicFileAttributes;
@@ -104,6 +107,32 @@ public sealed interface PinnedDirectory extends AutoCloseable
         Files.deleteIfExists(path);
     }
 
+    /**
+     * Whether the regular file at {@code path} has another name (a hard link), so that a change of it reaches a file somewhere else: what a
+     * {@code FileSystemException} of a pinned folder says in its text, asked for without one. The link count is read from the handle of the entry where the
+     * Win32 boundary is there, else from the {@code unix} attribute view. {@code false} for anything but a regular file (a folder, a link, nothing there), for a
+     * path that is closed to this account and where the host tells no link count.
+     *
+     * @param path the file
+     * @return whether it has a second name
+     * @throws IOException when the host fails to look at a path that is there and open to this account
+     */
+    static boolean hasOtherNames(Path path) throws IOException {
+        Path absolute = path.toAbsolutePath();
+        if (Objects.equals(absolute.getFileSystem(), FileSystems.getDefault()) && win32Available()) {
+            return WindowsPinnedDirectory.hasOtherNames(absolute);
+        }
+        if (!absolute.getFileSystem().supportedFileAttributeViews().contains("unix")) {
+            return false;
+        }
+        try {
+            return Files.isRegularFile(absolute, LinkOption.NOFOLLOW_LINKS)
+                    && Files.getAttribute(absolute, "unix:nlink", LinkOption.NOFOLLOW_LINKS) instanceof Integer links && links > 1;
+        } catch (NoSuchFileException | AccessDeniedException unseen) {
+            return false;
+        }
+    }
+
     /** {@code path} below the real path of its folder, which goes through no link; the entry itself need not be there. */
     static Path real(Path path) throws IOException {
         Path absolute = path.toAbsolutePath();
@@ -141,6 +170,17 @@ public sealed interface PinnedDirectory extends AutoCloseable
     void copyTo(String name, long maxBytes, OutputStream out) throws IOException;
 
     /**
+     * As {@link #copyTo}, for a file of any size: it copies as many bytes as the file has when it is opened and returns that number. A file that grows or shrinks
+     * while it is copied is refused; what {@code out} got before a failure is a part of a file and has to be thrown away.
+     *
+     * @param name the file in this folder
+     * @param out where its bytes go; it is not closed
+     * @return the number of bytes copied
+     * @throws IOException when the entry is no plain file, changes its size while it is copied, or cannot be read or written
+     */
+    long copySizedTo(String name, OutputStream out) throws IOException;
+
+    /**
      * Reads all bytes of a direct plain regular file inside this directory without following links or reparse points,
      * rejecting files larger than {@code maxBytes} (or than an array can be). For small files: a large one goes through
      * {@link #copyTo}.
@@ -156,8 +196,9 @@ public sealed interface PinnedDirectory extends AutoCloseable
      * {@code name} by it atomically within this directory. The file stays open from its creation until it has the name, and it
      * takes the name only if it is still the file that was written: Windows renames it by that handle; elsewhere its entry has to
      * be the same file before and after the rename. Refuses what {@code file} does not allow to be replaced
-     * ({@link AtomicFiles.Existing}), before or after {@code content} is written. A name that has to be free is looked at right before
-     * the rename; Windows also renames without the right to replace, elsewhere a file that comes in between is replaced.
+     * ({@link AtomicFiles.Existing}), before or after {@code content} is written. A name that has to be free is never taken over from
+     * a file that comes in between: Windows renames without the right to replace, elsewhere the file gets the name as a hard link (where
+     * the file system has none, writers take turns behind a lock file that stays beside the target, {@link AtomicFiles#createNew}).
      *
      * <p>{@code content} is not held in memory. When it fails, for example because it finds that what it copied is not what it
      * should be, its failure is passed on, the temporary file is deleted and {@code name} stays as it was. A file that took the
@@ -215,7 +256,11 @@ public sealed interface PinnedDirectory extends AutoCloseable
         moveWithin(sourceName, targetName, AtomicFiles.Existing.PLAIN_FILE);
     }
 
-    /** As {@link #moveWithin(String, String)}, in the place of what {@code existing} allows. */
+    /**
+     * As {@link #moveWithin(String, String)}, in the place of what {@code existing} allows. Where the folder is held by a directory stream, the look at the target and
+     * the move are two steps: a file that takes the name in between is replaced, also when {@code existing} allows nothing. Windows renames without the right to
+     * replace and has no such gap.
+     */
     void moveWithin(String sourceName, String targetName, AtomicFiles.Existing existing) throws IOException;
 
     /**

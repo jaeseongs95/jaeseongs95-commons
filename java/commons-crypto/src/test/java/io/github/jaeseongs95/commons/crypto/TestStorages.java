@@ -11,6 +11,7 @@ import java.nio.file.Path;
 import lombok.AccessLevel;
 import lombok.NoArgsConstructor;
 
+import io.github.jaeseongs95.commons.securefiles.PinnedDirectory;
 import io.github.jaeseongs95.commons.files.AccessPolicy;
 import io.github.jaeseongs95.commons.files.OwnerOnly;
 
@@ -26,6 +27,6 @@ final class TestStorages {
 
     /** A storage that reads what exists as it is. */
     static LocalPrivateStorage trusting(Path inside) throws IOException {
-        return new LocalPrivateStorage(ownerOnly(inside), NONE, MAX_BYTES);
+        return new LocalPrivateStorage(ownerOnly(inside), NONE, MAX_BYTES, PinnedDirectory::fileKey);
     }
 }

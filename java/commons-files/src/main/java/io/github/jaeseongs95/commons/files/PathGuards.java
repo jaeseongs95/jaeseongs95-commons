@@ -55,7 +55,7 @@ public final class PathGuards {
 
     /**
      * What tells one file from another while both are looked at. The JDK gives none on some volumes (Windows), so the caller supplies what its platform gives; {@code null} means the file
-     * cannot be told from another.
+     * cannot be told from another, and a read that needs the identity refuses it.
      */
     @FunctionalInterface
     public interface FileKeys {
@@ -325,7 +325,8 @@ public final class PathGuards {
     }
 
     /**
-     * Returns whether {@code path} is in {@code folder} or is it, once the links of both are followed ({@link #followed}).
+     * Returns whether {@code path} is in {@code folder} or is it, once the links of both are followed ({@link #followed}). The nearest folder that is there is compared as the file system
+     * compares files ({@link Files#isSameFile}), so another spelling of it on a volume that folds names is the same folder; what is still missing below it is compared by name.
      *
      * @param path the path
      * @param folder the folder
@@ -333,7 +334,23 @@ public final class PathGuards {
      * @throws IOException when a part of a path cannot be looked at, or is a link that leads nowhere
      */
     public static boolean leadsInto(Path path, Path folder) throws IOException {
-        return followed(path).startsWith(followed(folder));
+        Path target = followed(path);
+        Path named = followed(folder);
+        Path there = named;
+        while (there != null && attributesIfPresent(there, LinkOption.NOFOLLOW_LINKS).isEmpty()) {
+            there = there.getParent();
+        }
+        if (there == null) {
+            return target.startsWith(named);
+        }
+        Path missing = there.relativize(named);
+        for (Path above = target; above != null; above = above.getParent()) {
+            if (attributesIfPresent(above, LinkOption.NOFOLLOW_LINKS).isPresent() && Files.isSameFile(there, above)
+                    && (there.equals(named) || above.relativize(target).startsWith(missing))) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /**
@@ -400,16 +417,15 @@ public final class PathGuards {
      * @return the bytes
      * @throws IllegalArgumentException when {@code maxBytes} is negative
      * @throws NoSuchFileException when there is no file
-     * @throws IOException when the file is a link or no regular file, is larger than {@code maxBytes}, changed while it was opened or cannot be read
+     * @throws IOException when the file is a link or no regular file, is larger than {@code maxBytes}, changed while it was opened, has no identity or cannot be read
      */
     public static byte[] readPlainFile(Path path, int maxBytes, FileKeys keys) throws IOException {
         if (maxBytes < 0) {
             throw new IllegalArgumentException("maxBytes must not be negative");
         }
-        Objects.requireNonNull(keys, "keys");
-        Object checked = plainFileKey(path, keys);
+        Object checked = PlainFile.inspect(path, keys).key();
         try (SeekableByteChannel channel = Files.newByteChannel(path, StandardOpenOption.READ, LinkOption.NOFOLLOW_LINKS)) {
-            if (!Objects.equals(checked, plainFileKey(path, keys))) {
+            if (!checked.equals(PlainFile.inspect(path, keys).key())) {
                 throw new FileSystemException(path.toString(), null, "changed while it was opened");
             }
             ByteBuffer buffer = ByteBuffer.allocate(READ_BUFFER);
@@ -426,14 +442,5 @@ public final class PathGuards {
             }
             return out.toByteArray();
         }
-    }
-
-    private static @Nullable Object plainFileKey(Path path, FileKeys keys) throws IOException {
-        requireNoLinkAncestors(path);
-        BasicFileAttributes attributes = requireNotLink(path);
-        if (!attributes.isRegularFile()) {
-            throw new FileSystemException(path.toString(), null, "not a regular file");
-        }
-        return keys.of(path, attributes);
     }
 }

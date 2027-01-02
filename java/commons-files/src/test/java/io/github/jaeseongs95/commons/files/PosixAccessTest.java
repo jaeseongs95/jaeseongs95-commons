@@ -83,6 +83,19 @@ class PosixAccessTest {
         assertEquals(0, changes(node));
     }
 
+    // TODO-CASE give refuses a reparse point and changes nothing
+    @Test
+    void giveRefusesAReparsePoint() {
+        InMemoryFileSystem.Node node = folder("/etc/junction");
+        node.other = true;
+
+        FileSystemException refused = assertThrows(FileSystemException.class,
+                () -> PosixAccess.give(files.path("/etc/junction"), FileModes.PRIVATE_DIRECTORY, SERVICE, SERVICE_GROUP));
+        assertTrue(refused.getMessage().contains("reparse point"));
+        assertThrows(FileSystemException.class, () -> PosixAccess.read(files.path("/etc/junction")));
+        assertEquals(0, changes(node));
+    }
+
     @Test
     @VeridgerCase("CF-TC-UNIT-0298")
     void giveRefusesAMissingPath() {

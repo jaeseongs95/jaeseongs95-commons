@@ -575,6 +575,86 @@ class PinnedDirectoryTest {
         }
     }
 
+    // TODO-CASE a file is copied at the size it has when it is opened
+    @Test
+    void copiesAFileAtItsOwnSize(@TempDir Path temp) throws IOException {
+        byte[] content = new byte[200_003];
+        new Random(11).nextBytes(content);
+        Path root = Files.createDirectory(temp.resolve("pinned"));
+        Files.write(root.resolve("large.bin"), content);
+        Files.createFile(root.resolve("empty.bin"));
+        Files.createDirectory(root.resolve("folder"));
+        try (PinnedDirectory pinned = PinnedDirectory.open(root); ByteArrayOutputStream copy = new ByteArrayOutputStream()) {
+            assertThat(pinned.copySizedTo("large.bin", copy)).isEqualTo(content.length);
+            assertThat(copy.toByteArray()).isEqualTo(content);
+            assertThat(pinned.copySizedTo("empty.bin", copy)).isZero();
+            assertThatThrownBy(() -> pinned.copySizedTo("folder", copy)).isInstanceOf(FileSystemException.class)
+                    .hasMessageContaining("not a regular file");
+            assertThatThrownBy(() -> pinned.copySizedTo("missing.bin", copy)).isInstanceOf(NoSuchFileException.class);
+            assertThatThrownBy(() -> pinned.copySizedTo("../large.bin", copy)).isInstanceOf(InvalidPathException.class);
+        }
+    }
+
+    // TODO-CASE a file that grows or shrinks while it is copied at its size is refused
+    @Test
+    void refusesAFileOfWhichTheSizeChangesWhileItIsCopied() throws IOException {
+        FakeKernel32 fake = new FakeKernel32();
+        fake.addFile("growing.bin", 1);
+        fake.addFile("shrinking.bin", 1);
+        Entry growing = fake.entries.get(STAGED_FINAL + "\\growing.bin");
+        Entry shrinking = fake.entries.get(STAGED_FINAL + "\\shrinking.bin");
+        shrinking.data = new byte[200_000];
+        try (PinnedDirectory pinned = WindowsPinnedDirectory.open(fake, STAGED); OutputStream grows = new OutputStream() {
+            @Override
+            public void write(int value) {
+                growing.data = Arrays.copyOf(growing.data, growing.data.length + 1);
+            }
+        }; OutputStream shrinks = new OutputStream() {
+            @Override
+            public void write(int value) {
+                shrinking.data = new byte[0];
+            }
+        }) {
+            assertThatThrownBy(() -> pinned.copySizedTo("growing.bin", grows)).isInstanceOf(FileSystemException.class)
+                    .hasMessageContaining("grew while it was copied");
+            assertThatThrownBy(() -> pinned.copySizedTo("shrinking.bin", shrinks)).isInstanceOf(FileSystemException.class)
+                    .hasMessageContaining("shrank while it was copied");
+        }
+        assertThat(fake.handles).as("every handle is closed").isEmpty();
+    }
+
+    // TODO-CASE the link count is read from the entry, and a path that is not there or closed counts as having no other name
+    @Test
+    void windowsBoundaryCountsTheNamesOfAFile() throws IOException {
+        FakeKernel32 fake = new FakeKernel32();
+        fake.addFile("plain.bin", 1);
+        fake.addFile("linked.bin", 2);
+        Path linked = Path.of("C:\\staged\\linked.bin");
+
+        assertThat(WindowsPinnedDirectory.hasOtherNames(fake, linked)).isTrue();
+        assertThat(WindowsPinnedDirectory.hasOtherNames(fake, Path.of("C:\\staged\\plain.bin"))).isFalse();
+        assertThat(WindowsPinnedDirectory.hasOtherNames(fake, Path.of("C:\\staged\\missing.bin"))).isFalse();
+        assertThat(WindowsPinnedDirectory.hasOtherNames(fake, STAGED)).as("a folder").isFalse();
+        fake.openError = WindowsPinnedDirectory.ERROR_ACCESS_DENIED;
+        assertThat(WindowsPinnedDirectory.hasOtherNames(fake, linked)).as("closed to this account").isFalse();
+        fake.openError = 32;
+        assertThatThrownBy(() -> WindowsPinnedDirectory.hasOtherNames(fake, linked)).isInstanceOf(IOException.class);
+        assertThat(fake.handles).as("every handle is closed").isEmpty();
+    }
+
+    // TODO-CASE a second name of a file on the host is told
+    @Test
+    void aSecondNameOnTheHostIsTold(@TempDir Path temp) throws IOException {
+        Path file = Files.createFile(temp.resolve("file"));
+        Path folder = Files.createDirectory(temp.resolve("folder"));
+
+        assertThat(PinnedDirectory.hasOtherNames(file)).isFalse();
+        Files.createLink(temp.resolve("second"), file);
+        assertThat(PinnedDirectory.hasOtherNames(file)).isTrue();
+        assertThat(PinnedDirectory.hasOtherNames(folder)).isFalse();
+        assertThat(PinnedDirectory.hasOtherNames(temp.resolve("missing"))).isFalse();
+    }
+
     private static Path onlyNewFile(Path root) throws IOException {
         try (DirectoryStream<Path> entries = Files.newDirectoryStream(root, "..pinned-*")) {
             Iterator<Path> found = entries.iterator();
@@ -1043,6 +1123,8 @@ class PinnedDirectoryTest {
         Predicate<String> failClose = _ -> false;
         @Nullable RuntimeException readFailure;
         @Nullable Runnable beforeRename;
+        /** The error that every open ends with, when it is not zero. */
+        int openError;
         int partialWriteStep = Integer.MAX_VALUE;
         int writeCount;
         int namesOfANewFile = 1;
@@ -1083,6 +1165,10 @@ class PinnedDirectoryTest {
             assertThat(hTemplateFile).as("no template").isNull();
             String path = lpFileName.getWideString(0);
             opened.add(path);
+            if (openError != 0) {
+                Native.setLastError(openError);
+                return Pointer.createConstant(-1L);
+            }
             if ((dwDesiredAccess & WindowsPinnedDirectory.FILE_LIST_DIRECTORY) != 0) {
                 lastDirShareMode = dwShareMode;
                 lastDirFlags = dwFlagsAndAttributes;

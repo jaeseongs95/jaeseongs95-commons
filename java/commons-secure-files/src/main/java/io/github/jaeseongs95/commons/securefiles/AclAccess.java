@@ -73,6 +73,19 @@ public final class AclAccess {
     }
 
     /**
+     * Makes the folder at {@code folder} take nothing from the folders above from now on, and leaves its entries as they are. Only a file system with ACLs hands entries
+     * down, so nothing is done where there is none.
+     *
+     * @param folder the folder
+     * @throws java.nio.file.AccessDeniedException when this account may not change the ACL of the folder
+     * @throws IOException when {@code folder} is a link or no folder, or writing fails
+     */
+    public static void keepOutInherited(Path folder) throws IOException {
+        PathGuards.requirePlainDirectory(folder);
+        keepOutInheritedByTheHost(folder);
+    }
+
+    /**
      * The ACL of {@code path} (reading needs only the right to read the ACL).
      *
      * @param path the folder or file
