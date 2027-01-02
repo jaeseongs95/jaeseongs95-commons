@@ -141,16 +141,6 @@ class CredentialsTest {
         }
 
         @Override
-        public void createFile(Path path) throws IOException {
-            inner.createFile(path);
-        }
-
-        @Override
-        public Path createDraft(Path target) throws IOException {
-            return inner.createDraft(target);
-        }
-
-        @Override
         public void requireSafeFolder(Path path) throws IOException {
             inner.requireSafeFolder(path);
         }

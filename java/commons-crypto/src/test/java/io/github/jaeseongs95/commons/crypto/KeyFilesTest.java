@@ -180,16 +180,6 @@ class KeyFilesTest {
         }
 
         @Override
-        public void createFile(Path file) {
-            throw new AssertionError("should not create a file");
-        }
-
-        @Override
-        public Path createDraft(Path target) {
-            throw new AssertionError("should not create a draft");
-        }
-
-        @Override
         public void requireSafeFolder(Path folder) throws IOException {
             real.requireSafeFolder(folder);
         }

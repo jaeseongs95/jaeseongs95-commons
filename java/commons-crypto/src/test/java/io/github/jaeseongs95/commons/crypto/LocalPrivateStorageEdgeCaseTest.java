@@ -58,6 +58,7 @@ import com.google.common.jimfs.Jimfs;
 
 import io.github.jaeseongs95.commons.securefiles.PinnedDirectory;
 import io.github.jaeseongs95.commons.files.AccessPolicy;
+import io.github.jaeseongs95.commons.files.AtomicFiles;
 import io.github.jaeseongs95.commons.files.Exposure;
 import io.github.jaeseongs95.commons.files.OwnerOnly;
 import org.veridger.adapter.junit5.VeridgerCase;
@@ -87,9 +88,8 @@ class LocalPrivateStorageEdgeCaseTest {
             assertEquals("rwx------", PosixFilePermissions.toString(Files.getPosixFilePermissions(deep.getParent())));
 
             Path file = deep.resolve("secret.bin");
-            storage.createFile(file);
+            storage.writeSecret(file, "token-value".getBytes(StandardCharsets.UTF_8), AtomicFiles.Existing.NOTHING);
             assertEquals("rw-------", PosixFilePermissions.toString(Files.getPosixFilePermissions(file)));
-            Files.writeString(file, "token-value", StandardCharsets.UTF_8);
             assertArrayEquals("token-value".getBytes(StandardCharsets.UTF_8), storage.readSecret(file).revealBytes());
         }
     }
@@ -106,7 +106,7 @@ class LocalPrivateStorageEdgeCaseTest {
             assertEquals(dir.toString(), dirError.path());
 
             Path file = fs.getPath("/only-basic-file");
-            SecretStorageException fileError = assertThrows(SecretStorageException.class, () -> storage.createFile(file));
+            SecretStorageException fileError = assertThrows(SecretStorageException.class, () -> storage.writeSecret(file, new byte[] {1}, AtomicFiles.Existing.NOTHING));
             assertEquals(SecretStorageFailure.PRIVATE_STORAGE_UNSUPPORTED, fileError.failure());
         }
     }
@@ -132,9 +132,12 @@ class LocalPrivateStorageEdgeCaseTest {
             Path secret = deep.resolve("key.bin");
             LocalPrivateStorage storage = TestStorages.trusting(deep);
             storage.createFolder(files.wrap(deep));
-            storage.createFile(files.wrap(secret));
+            storage.writeSecret(files.wrap(secret), new byte[] {1}, AtomicFiles.Existing.PLAIN_FILE);
 
-            assertEquals(Set.of(nested, deep, secret), accessGiven.keySet());
+            // the folders, and the one file that was written beside the secret and then took its name
+            assertEquals(3, accessGiven.size(), accessGiven.toString());
+            assertTrue(accessGiven.keySet().containsAll(Set.of(nested, deep)), accessGiven.toString());
+            assertTrue(accessGiven.keySet().stream().anyMatch(path -> deep.equals(path.getParent())), accessGiven.toString());
             assertNotEquals(Files.getOwner(root), creator);
             for (Map.Entry<Path, Object> given : accessGiven.entrySet()) {
                 AclEntry only = assertInstanceOf(AclEntry.class, assertInstanceOf(List.class, given.getValue()).getFirst(), given.toString());
@@ -353,6 +356,11 @@ class LocalPrivateStorageEdgeCaseTest {
                     return delegate.provider().newByteChannel(target, openExisting);
                 }
                 return delegate.provider().newByteChannel(target, options, attrs);
+            }
+
+            @Override
+            public java.nio.channels.FileChannel newFileChannel(Path path, Set<? extends OpenOption> options, FileAttribute<?>... attrs) throws IOException {
+                return delegate.provider().newFileChannel(unwrap(path), options, attrs);
             }
 
             /** The entries of a folder of the delegate, each in the wrapping of this file system; closing it closes the delegate's stream. */

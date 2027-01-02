@@ -29,24 +29,6 @@ public interface PrivateStorage {
     void createFolder(Path folder) throws IOException;
 
     /**
-     * Creates the empty file, private to its owner from its first instant, failing when it exists.
-     *
-     * @param file the file path to create
-     * @throws IOException when the file already exists or cannot be created
-     */
-    void createFile(Path file) throws IOException;
-
-    /**
-     * Creates an empty draft of {@code target} beside it, under a name no other file has, private to its owner from its first instant: what is written there is then published whole
-     * under the name of {@code target} ({@link AtomicFiles}).
-     *
-     * @param target the target path beside which the draft is created
-     * @return the draft, which the caller publishes or removes
-     * @throws IOException when creating the draft fails
-     */
-    Path createDraft(Path target) throws IOException;
-
-    /**
      * Verifies that {@code folder} is a folder the caller may use.
      *
      * @param folder the folder path to verify

@@ -39,8 +39,9 @@ public final class LocalPrivateStorage implements PrivateStorage {
     /** What is looked at before a secret that exists is used. */
     public enum ReadCheck {
         /**
-         * The path and every folder above it must be no link, and the protection must find no exposure in the path: the file of a secret that is read, the folder that is required and
-         * the folder a secret is written into. What is open to more than allowed is refused with the exposures as the reason, and is left as it is.
+         * The path and every folder above it must be no link, and the protection must find no exposure in the path: the file of a secret that is read and the folder that holds it,
+         * the folder that is required and the folder a secret is written into. What is open to more than allowed is refused with the exposures as the reason, and is left as it is.
+         * Only the folder that holds a secret is looked at: a folder above it that others can write to, through which they rename the whole folder, is not refused.
          */
         REFUSE,
         /**
@@ -100,21 +101,6 @@ public final class LocalPrivateStorage implements PrivateStorage {
     }
 
     @Override
-    public void createFile(Path file) throws IOException {
-        Path absolute = file.toAbsolutePath();
-        Files.createFile(absolute, creation(absolute, false));
-        settle(absolute);
-    }
-
-    @Override
-    public Path createDraft(Path target) throws IOException {
-        Path absolute = target.toAbsolutePath();
-        Path draft = AtomicFiles.createDraft(absolute, creation(absolute, false));
-        settle(draft);
-        return draft;
-    }
-
-    @Override
     public void requireSafeFolder(Path folder) throws IOException {
         Objects.requireNonNull(folder, "folder");
         BasicFileAttributes attributes = check == ReadCheck.REFUSE ? plainAttributes(folder) : Files.readAttributes(folder, BasicFileAttributes.class);
@@ -129,6 +115,9 @@ public final class LocalPrivateStorage implements PrivateStorage {
     @Override
     public SecretValue readSecret(Path file) throws IOException {
         Objects.requireNonNull(file, "file");
+        if (check == ReadCheck.REFUSE) {
+            requireSafeFolder(Objects.requireNonNull(file.toAbsolutePath().getParent(), "folder"));
+        }
         byte[] bytes = check == ReadCheck.REFUSE ? readRefusingExposure(file) : readAsItIs(file);
         try {
             if (bytes.length == 0) {
@@ -192,7 +181,8 @@ public final class LocalPrivateStorage implements PrivateStorage {
             throw refusal(SecretStorageFailure.PRIVATE_STORAGE_TOO_LARGE, file);
         }
         try {
-            // The file is opened without following a link and looked at again, so what took its place after the checks above is not read through.
+            // The folder was found closed to others, so none of them can put another file in this one's place between the checks and the open; the file is opened without following
+            // a link and looked at again all the same.
             return PathGuards.readPlainFile(file, maxBytes, keys);
         } catch (PathGuards.LinkException link) {
             throw new SecretStorageException(SecretStorageFailure.PRIVATE_STORAGE_NOT_PLAIN, file, link);
