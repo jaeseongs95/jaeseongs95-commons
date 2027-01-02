@@ -15,11 +15,13 @@ import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Objects;
 import java.util.jar.JarEntry;
 import java.util.jar.JarFile;
 import java.util.jar.JarOutputStream;
 import java.util.jar.Manifest;
 
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -34,8 +36,8 @@ import org.veridger.adapter.junit5.VeridgerKind;
 class ReleaseJarSignatureRefusalTest {
     @TempDir
     static Path folder;
-    private static SignedReleaseJars release;
-    private static SignedReleaseJars other;
+    private static @Nullable SignedReleaseJars release;
+    private static @Nullable SignedReleaseJars other;
 
     @BeforeAll
     static void keys() throws Exception {
@@ -47,10 +49,20 @@ class ReleaseJarSignatureRefusalTest {
         return assertThrows(JarSignatureException.class, () -> ReleaseJarSignature.signer(jar));
     }
 
+    /** A signer that {@link #keys} made. */
+    private static SignedReleaseJars release() {
+        return Objects.requireNonNull(release, "release");
+    }
+
+    /** A signer that {@link #keys} made. */
+    private static SignedReleaseJars other() {
+        return Objects.requireNonNull(other, "other");
+    }
+
     @Test
     @VeridgerCase("CF-TC-SEC-0218")
     void anEntryWithTwoSignersIsRefused() throws Exception {
-        Path twice = other.signedAs(release.signed("2.1.0"), "SECOND");
+        Path twice = other().signedAs(release().signed("2.1.0"), "SECOND");
 
         JarSignatureException refusal = refused(twice);
 
@@ -61,8 +73,8 @@ class ReleaseJarSignatureRefusalTest {
     @Test
     @VeridgerCase("CF-TC-SEC-0219")
     void entriesSignedByDifferentCertificatesAreRefused(@TempDir Path work) throws Exception {
-        Path first = release.signed("2.1.0");
-        Path second = other.signedAs(renamed(release.unsigned("2.1.0"), work), "SECOND");
+        Path first = release().signed("2.1.0");
+        Path second = other().signedAs(renamed(release().unsigned("2.1.0"), work), "SECOND");
         Path merged = work.resolve("merged.jar");
         try (JarFile one = new JarFile(first.toFile()); JarFile two = new JarFile(second.toFile())) {
             Manifest manifest = new Manifest(one.getManifest());
@@ -85,7 +97,7 @@ class ReleaseJarSignatureRefusalTest {
     @Test
     @VeridgerCase("CF-TC-SEC-0220")
     void anEntryChangedAfterSigningIsRefusedWithTheVerifiersReason(@TempDir Path work) throws Exception {
-        Path jar = release.signed("2.1.0");
+        Path jar = release().signed("2.1.0");
         Path changed = work.resolve("changed.jar");
         try (JarFile source = new JarFile(jar.toFile()); JarOutputStream out = new JarOutputStream(Files.newOutputStream(changed))) {
             for (JarEntry entry : source.stream().toList()) {
@@ -106,7 +118,7 @@ class ReleaseJarSignatureRefusalTest {
     @Test
     @VeridgerCase("CF-TC-SEC-0221")
     void aFolderEntryNeedsNoSignature(@TempDir Path work) throws Exception {
-        Path jar = release.signed("2.1.0");
+        Path jar = release().signed("2.1.0");
         Path withFolder = work.resolve("folder.jar");
         try (JarFile source = new JarFile(jar.toFile()); JarOutputStream out = new JarOutputStream(Files.newOutputStream(withFolder))) {
             for (JarEntry entry : source.stream().toList()) {
@@ -116,7 +128,7 @@ class ReleaseJarSignatureRefusalTest {
             out.closeEntry();
         }
 
-        assertDoesNotThrow(() -> ReleaseJarSignature.verify(withFolder, release.certificate(), "2.1.0"));
+        assertDoesNotThrow(() -> ReleaseJarSignature.verify(withFolder, release().certificate(), "2.1.0"));
     }
 
     @Test
@@ -128,9 +140,9 @@ class ReleaseJarSignatureRefusalTest {
         try (JarOutputStream out = new JarOutputStream(Files.newOutputStream(plain), manifest)) {
             SignedReleaseJars.entry(out, "a.txt", "content");
         }
-        Path jar = release.signedAs(plain, "RELEASE");
+        Path jar = release().signedAs(plain, "RELEASE");
 
-        IOException refusal = assertThrows(IOException.class, () -> ReleaseJarSignature.verify(jar, release.certificate(), "2.1.0"));
+        IOException refusal = assertThrows(IOException.class, () -> ReleaseJarSignature.verify(jar, release().certificate(), "2.1.0"));
 
         assertFalse(refusal instanceof JarSignatureException, "the signature is good; the release is the wrong one");
         assertTrue(refusal.getMessage().contains("2.1.0"), refusal.getMessage());
@@ -154,7 +166,7 @@ class ReleaseJarSignatureRefusalTest {
             "META-INF/manifest.mf"
     })
     void unsignedMetaInfSigAndForgedSignatureMetadataEntriesAreRefused(String injectedEntry, @TempDir Path work) throws Exception {
-        Path jar = release.signed("2.1.0");
+        Path jar = release().signed("2.1.0");
         Path modified = work.resolve("injected-" + injectedEntry.replace('/', '_').replace('!', '_') + ".jar");
         try (JarFile source = new JarFile(jar.toFile()); JarOutputStream out = new JarOutputStream(Files.newOutputStream(modified))) {
             for (JarEntry entry : source.stream().toList()) {
@@ -164,14 +176,14 @@ class ReleaseJarSignatureRefusalTest {
         }
 
         JarSignatureException refusal = assertThrows(JarSignatureException.class,
-                () -> ReleaseJarSignature.verify(modified, release.certificate(), "2.1.0"));
+                () -> ReleaseJarSignature.verify(modified, release().certificate(), "2.1.0"));
         assertEquals(JarSignatureException.Refusal.NOT_SIGNED, refusal.refusal());
     }
 
     @Test
     @VeridgerCase("CF-TC-SEC-0223")
     void forgedSignaturePairAlongsideRealSignatureIsRefused(@TempDir Path work) throws Exception {
-        Path jar = release.signed("2.1.0");
+        Path jar = release().signed("2.1.0");
         Path modified = work.resolve("injected-evil-pair.jar");
         try (JarFile source = new JarFile(jar.toFile()); JarOutputStream out = new JarOutputStream(Files.newOutputStream(modified))) {
             for (JarEntry entry : source.stream().toList()) {
@@ -182,14 +194,14 @@ class ReleaseJarSignatureRefusalTest {
         }
 
         JarSignatureException refusal = assertThrows(JarSignatureException.class,
-                () -> ReleaseJarSignature.verify(modified, release.certificate(), "2.1.0"));
+                () -> ReleaseJarSignature.verify(modified, release().certificate(), "2.1.0"));
         assertEquals(JarSignatureException.Refusal.NOT_SIGNED, refusal.refusal());
     }
 
     @Test
     @VeridgerCase("CF-TC-SEC-0224")
     void aDirectoryEntryContainingDataIsRefused(@TempDir Path work) throws Exception {
-        Path jar = release.signed("2.1.0");
+        Path jar = release().signed("2.1.0");
         Path withNonEmptyDir = work.resolve("non-empty-dir.jar");
         try (JarFile source = new JarFile(jar.toFile()); JarOutputStream out = new JarOutputStream(Files.newOutputStream(withNonEmptyDir))) {
             for (JarEntry entry : source.stream().toList()) {
@@ -201,7 +213,7 @@ class ReleaseJarSignatureRefusalTest {
         }
 
         JarSignatureException refusal = assertThrows(JarSignatureException.class,
-                () -> ReleaseJarSignature.verify(withNonEmptyDir, release.certificate(), "2.1.0"));
+                () -> ReleaseJarSignature.verify(withNonEmptyDir, release().certificate(), "2.1.0"));
         assertEquals(JarSignatureException.Refusal.NOT_SIGNED, refusal.refusal());
         assertTrue(refusal.getMessage().contains("contains data"), refusal.getMessage());
     }
@@ -209,7 +221,7 @@ class ReleaseJarSignatureRefusalTest {
     @Test
     @VeridgerCase("CF-TC-SEC-0225")
     void duplicateZipEntryNamesAreRefused(@TempDir Path work) throws Exception {
-        Path jar = release.signed("2.1.0");
+        Path jar = release().signed("2.1.0");
         Path withTwoDirs = work.resolve("two-dirs.jar");
         try (JarFile source = new JarFile(jar.toFile()); JarOutputStream out = new JarOutputStream(Files.newOutputStream(withTwoDirs))) {
             for (JarEntry entry : source.stream().toList()) {
@@ -243,7 +255,7 @@ class ReleaseJarSignatureRefusalTest {
         Files.write(duplicated, raw);
 
         JarSignatureException refusal = assertThrows(JarSignatureException.class,
-                () -> ReleaseJarSignature.verify(duplicated, release.certificate(), "2.1.0"));
+                () -> ReleaseJarSignature.verify(duplicated, release().certificate(), "2.1.0"));
         assertEquals(JarSignatureException.Refusal.NOT_SIGNED, refusal.refusal());
         assertTrue(refusal.getMessage().contains("duplicate entry"), refusal.getMessage());
     }
