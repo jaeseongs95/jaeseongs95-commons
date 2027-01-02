@@ -60,6 +60,49 @@ public interface SqlDialect extends JdbcDialect {
     }
 
     /**
+     * {@code select} limited to any {@code parameter} of its rows, for work in pieces where it does not matter which rows are taken (deleting old rows): no {@code ORDER BY}
+     * is asked for, and one is added where the product's limit cannot stand without it ({@link #limitNeedsOrder}). A limit whose rows matter is {@link #applyLimit}.
+     *
+     * @param select fixed SQL of a query without a row limit
+     * @param parameter the row limit: {@code ?}, {@code :name} or digits
+     * @return the limited query
+     * @throws IllegalArgumentException if the parameter has another shape
+     */
+    default @Untainted String anyRowsLimit(@Untainted String select, @Untainted String parameter) {
+        RowLimitShape.requireParameter(parameter);
+        @Untainted String query = limitNeedsOrder() && !RowLimitShape.ordered(select) ? select + " ORDER BY (SELECT NULL)" : select;
+        return query + " " + rowLimit(parameter);
+    }
+
+    /**
+     * Whether {@link #rowLimit} is a part of the {@code ORDER BY} clause, so that it cannot follow a query without one.
+     *
+     * @return {@code true} for SQL Server's {@code OFFSET ... FETCH}
+     */
+    default boolean limitNeedsOrder() {
+        return false;
+    }
+
+    /**
+     * Whether {@code LIKE} reads {@code [} as the start of a set of characters, so that a literal one has to be escaped.
+     *
+     * @return {@code true} for SQL Server
+     */
+    default boolean likeReadsBrackets() {
+        return false;
+    }
+
+    /**
+     * A statement that brings the planner's statistics of a table up to date, for use after a large write in the same transaction.
+     *
+     * @param table the table, fixed SQL
+     * @return the statement, or empty where this library knows none that the product runs inside a transaction
+     */
+    default Optional<@Untainted String> statisticsRefresh(@Untainted String table) {
+        return Optional.empty();
+    }
+
+    /**
      * The clause that skips {@code parameter} rows, placed before {@link #rowLimit}. ANSI: {@code OFFSET n ROWS}.
      *
      * @param parameter a JDBC placeholder or integer literal for the row offset

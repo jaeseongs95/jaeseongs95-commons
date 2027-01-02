@@ -27,6 +27,14 @@ public final class MySqlDdl implements DdlSyntax {
     private MySqlDdl() {
     }
 
+    /**
+     * The text of an expression default as it can be run again. The catalog holds it escaped once more than the expression is written: a backslash before every backslash and
+     * quote ({@code _utf8mb4\'a\'}, <a href="https://bugs.mysql.com/bug.php?id=100607">MySQL bug 100607</a>). The two escapes are undone with {@code CHAR} codes, which
+     * every {@code sql_mode} reads alike; an escaped backslash is first set aside as the character 0, which the escaped text cannot hold.
+     */
+    private static final String UNESCAPED_DEFAULT = "REPLACE(REPLACE(REPLACE(COLUMN_DEFAULT, CONCAT(CHAR(92 USING utf8mb4), CHAR(92 USING utf8mb4)), CHAR(0 USING utf8mb4)),"
+            + " CONCAT(CHAR(92 USING utf8mb4), CHAR(39 USING utf8mb4)), CHAR(39 USING utf8mb4)), CHAR(0 USING utf8mb4), CHAR(92 USING utf8mb4))";
+
     @Override
     public boolean needsColumnMetadataForSetNotNull() {
         return true;
@@ -35,14 +43,14 @@ public final class MySqlDdl implements DdlSyntax {
     /**
      * Connector/J gives {@code COLUMN_DEF} as {@code information_schema.COLUMNS.COLUMN_DEFAULT} holds it: a text value without its quotes, so that the text {@code uuid()} and the
      * expression {@code (uuid())} read the same. The column's {@code EXTRA} tells them apart (<a href="https://dev.mysql.com/doc/refman/8.4/en/information-schema-columns-table.html">COLUMNS</a>):
-     * an expression ({@code DEFAULT_GENERATED}) is put in parentheses, which every type takes
+     * an expression ({@code DEFAULT_GENERATED}) has its catalog escapes undone and is put in parentheses, which every type takes
      * (<a href="https://dev.mysql.com/doc/refman/8.4/en/data-type-defaults.html">data type default values</a>); a BIT value is a literal already ({@code b'1'}); any other value is
      * quoted as the session reads text: {@code QUOTE} escapes with backslashes, which {@code NO_BACKSLASH_ESCAPES} reads as letters, so then only the quotes are doubled.
      */
     @Override
     public Optional<@Untainted String> columnDefaultsQuery(@Untainted String schema, @Untainted String table) {
         return Optional.of("SELECT COLUMN_NAME, CASE WHEN COLUMN_DEFAULT IS NULL THEN NULL"
-                + " WHEN EXTRA LIKE '%DEFAULT_GENERATED%' THEN CONCAT('(', COLUMN_DEFAULT, ')')"
+                + " WHEN EXTRA LIKE '%DEFAULT_GENERATED%' THEN CONCAT('(', " + UNESCAPED_DEFAULT + ", ')')"
                 + " WHEN DATA_TYPE = 'bit' THEN COLUMN_DEFAULT"
                 + " WHEN @@SESSION.sql_mode LIKE '%NO_BACKSLASH_ESCAPES%' THEN CONCAT('''', REPLACE(COLUMN_DEFAULT, '''', ''''''), '''')"
                 + " ELSE QUOTE(COLUMN_DEFAULT) END FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = '" + schema + "' AND TABLE_NAME = '" + table + "'");
@@ -51,7 +59,7 @@ public final class MySqlDdl implements DdlSyntax {
     @Override
     public Optional<@Untainted String> columnDefaultsQuery() {
         return Optional.of("SELECT COLUMN_NAME, CASE WHEN COLUMN_DEFAULT IS NULL THEN NULL"
-                + " WHEN EXTRA LIKE '%DEFAULT_GENERATED%' THEN CONCAT('(', COLUMN_DEFAULT, ')')"
+                + " WHEN EXTRA LIKE '%DEFAULT_GENERATED%' THEN CONCAT('(', " + UNESCAPED_DEFAULT + ", ')')"
                 + " WHEN DATA_TYPE = 'bit' THEN COLUMN_DEFAULT"
                 + " WHEN @@SESSION.sql_mode LIKE '%NO_BACKSLASH_ESCAPES%' THEN CONCAT('''', REPLACE(COLUMN_DEFAULT, '''', ''''''), '''')"
                 + " ELSE QUOTE(COLUMN_DEFAULT) END FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = ? AND TABLE_NAME = ?");

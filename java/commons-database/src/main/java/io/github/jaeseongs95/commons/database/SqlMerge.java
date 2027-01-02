@@ -10,6 +10,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.StringJoiner;
 import java.util.function.ToIntFunction;
@@ -19,12 +20,14 @@ import javax.sql.DataSource;
 
 import org.checkerframework.checker.tainting.qual.Untainted;
 import org.jspecify.annotations.Nullable;
+import org.springframework.dao.DataAccessException;
+import org.springframework.dao.DuplicateKeyException;
+import org.springframework.jdbc.UncategorizedSQLException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.jdbc.datasource.DataSourceUtils;
 
 import io.github.jaeseongs95.commons.database.syntax.SqlTarget;
-import io.github.jaeseongs95.commons.database.transaction.SqlErrors;
 
 /**
  * One row written by its key, atomically: inserted when no row has the key, updated (or left as it is) when one has, also when another transaction writes the same key at the
@@ -32,11 +35,22 @@ import io.github.jaeseongs95.commons.database.transaction.SqlErrors;
  * Elsewhere the row is inserted under a savepoint, and when the insert meets a unique key the transaction goes back to the savepoint and updates the row of the key. A conflict
  * on another unique key is thrown as it is. The statements and their parameters are built together, so the order of the placeholders is never written by hand.
  *
- * <p>Both writes need a transaction of Spring's on the data source, whose failures come as {@link DatabaseException}. Where the database chooses this transaction as the victim of
- * a deadlock (MySQL and MariaDB, three or more first writes of one key of which the first rolls back), the call fails with {@code STORE_CONFLICT} and the transaction is run again
- * by its owner.
+ * <p>Every write runs on the caller's {@link JdbcTemplate}, in a transaction of Spring's on its data source, and fails with what the template's exception translator makes of
+ * the failure (a {@code DuplicateKeyException} of Spring's own, or a {@link DatabaseException} with the translator of the store). Where the database chooses this transaction
+ * as the victim of a deadlock (MySQL and MariaDB, three or more first writes of one key of which the first rolls back), the call fails with that conflict and the transaction
+ * is run again by its owner.
  */
 public final class SqlMerge {
+    /** What {@link SqlMerge#insertAllIfAbsent} did with one row. */
+    public enum RowOutcome {
+        /** This call inserted the row. */
+        WRITTEN,
+        /** A row of the key was there. */
+        SKIPPED,
+        /** The driver ran the statement of the row without a count (a JDBC batch may), so one of the two is the case. */
+        UNKNOWN
+    }
+
     private final SqlTarget target;
     private final @Untainted String table;
     private final List<@Untainted String> keyColumns = new ArrayList<>();
@@ -129,17 +143,17 @@ public final class SqlMerge {
      * The row is written: updated when its key exists, inserted when it does not; the changed rows (1 unless the row exists and there is nothing to update). {@code bind} makes the
      * parameters database values (a store converts its enums and times there).
      *
-     * @param dataSource the data source of the caller's transaction
+     * @param template the template of the store, whose data source has the caller's transaction
      * @param bind parameter binder applied to each parameter array
      * @return the number of changed rows
      * @throws IllegalStateException if no key columns have been configured, or there is no transaction
-     * @throws DatabaseException the mapped failure of a statement, {@code STORE_UNIQUE_VIOLATION} for a conflict on another unique key
+     * @throws DataAccessException the failure of a statement as the template translates it, a duplicate key for a conflict on another unique key
      */
-    public int upsert(DataSource dataSource, UnaryOperator<@Nullable Object[]> bind) {
+    public int upsert(JdbcTemplate template, UnaryOperator<@Nullable Object[]> bind) {
         requireKeys();
         List<@Untainted String> replaced = valueColumns;
         boolean updates = !replaced.isEmpty() || !countedColumns.isEmpty();
-        return write(dataSource, bind, replaced, countedColumns, jdbc -> {
+        return write(template, bind, replaced, countedColumns, jdbc -> {
             if (updates && run(jdbc, updateSql(), updateParams(), bind) > 0) {
                 return 1;
             }
@@ -151,26 +165,71 @@ public final class SqlMerge {
     /**
      * The row is inserted when its key does not exist. {@code bind} as in {@link #upsert}.
      *
-     * @param dataSource the data source of the caller's transaction
+     * @param template the template of the store, whose data source has the caller's transaction
      * @param bind parameter binder applied to each parameter array
      * @return {@code true} for the caller that wrote the row, {@code false} when it was there
      * @throws IllegalStateException if no key columns have been configured, or there is no transaction
-     * @throws DatabaseException the mapped failure of a statement, {@code STORE_UNIQUE_VIOLATION} for a conflict on another unique key
+     * @throws DataAccessException as {@link #upsert}
      */
-    public boolean insertIfAbsent(DataSource dataSource, UnaryOperator<@Nullable Object[]> bind) {
+    public boolean insertIfAbsent(JdbcTemplate template, UnaryOperator<@Nullable Object[]> bind) {
         requireKeys();
-        return write(dataSource, bind, List.of(), List.of(), jdbc -> exists(jdbc, bind) ? 0 : -1) > 0;
+        return write(template, bind, List.of(), List.of(), jdbc -> exists(jdbc, bind) ? 0 : -1) > 0;
+    }
+
+    /**
+     * {@link #insertIfAbsent} of many rows of one shape (the same target, table and columns): one JDBC batch where the product has one statement for the write, else one row
+     * after the other, each under its own savepoint.
+     *
+     * @param template the template of the store, whose data source has the caller's transaction
+     * @param rows the rows
+     * @param bind parameter binder applied to each parameter array
+     * @return what was done with each row, in the order of the rows
+     * @throws IllegalArgumentException if the rows differ in shape
+     * @throws IllegalStateException if a row has no key columns, or there is no transaction
+     * @throws DataAccessException as {@link #upsert}
+     */
+    public static List<RowOutcome> insertAllIfAbsent(JdbcTemplate template, List<SqlMerge> rows, UnaryOperator<@Nullable Object[]> bind) {
+        if (rows.isEmpty()) {
+            return List.of();
+        }
+        SqlMerge first = rows.getFirst();
+        first.requireKeys();
+        for (SqlMerge row : rows) {
+            row.requireShapeOf(first);
+        }
+        Optional<@Untainted String> oneStatement = first.target.dialect().insertOnConflict(first.table, first.insertedColumns(), first.keyColumns, List.of(), List.of());
+        if (oneStatement.isEmpty()) {
+            return rows.stream().map(row -> row.insertIfAbsent(template, bind) ? RowOutcome.WRITTEN : RowOutcome.SKIPPED).toList();
+        }
+        Statements.requireTransaction(dataSource(template));
+        List<@Nullable Object[]> parameters = rows.stream().<@Nullable Object[]>map(row -> bind.apply(row.insertParams())).toList();
+        int[] counts = template.batchUpdate(oneStatement.get(), parameters);
+        return Arrays.stream(counts).mapToObj(count -> switch (count) {
+            case 0 -> RowOutcome.SKIPPED;
+            case 1 -> RowOutcome.WRITTEN;
+            default -> RowOutcome.UNKNOWN;
+        }).toList();
+    }
+
+    private void requireShapeOf(SqlMerge first) {
+        if (target.dialect() != first.target.dialect() || !table.equals(first.table) || !keyColumns.equals(first.keyColumns) || !valueColumns.equals(first.valueColumns)
+                || !insertColumns.equals(first.insertColumns) || !countedColumns.equals(first.countedColumns)) {
+            throw new IllegalArgumentException("The rows of one batch name the same table and the same columns.");
+        }
+    }
+
+    private static DataSource dataSource(JdbcTemplate template) {
+        return Objects.requireNonNull(template.getDataSource(), "The template has no data source.");
     }
 
     /**
      * The one statement of the product, or the insert under a savepoint. {@code onDuplicate} answers the changed rows when the insert met a unique key, or -1 when it was not
      * the key's.
      */
-    private int write(DataSource dataSource, UnaryOperator<@Nullable Object[]> bind, List<@Untainted String> replaced, List<@Untainted String> counted,
+    private int write(JdbcTemplate template, UnaryOperator<@Nullable Object[]> bind, List<@Untainted String> replaced, List<@Untainted String> counted,
             ToIntFunction<JdbcClient> onDuplicate) {
+        DataSource dataSource = dataSource(template);
         Statements.requireTransaction(dataSource);
-        JdbcTemplate template = new JdbcTemplate(dataSource);
-        template.setExceptionTranslator(SqlErrors.translator(dataSource));
         JdbcClient jdbc = JdbcClient.create(template);
         Optional<@Untainted String> oneStatement = target.dialect().insertOnConflict(table, insertedColumns(), keyColumns, replaced, counted);
         if (oneStatement.isPresent()) {
@@ -183,8 +242,8 @@ public final class SqlMerge {
                 int inserted = run(jdbc, insertSql(), insertParams(), bind);
                 release(connection, before);
                 return inserted;
-            } catch (DatabaseException duplicate) {
-                if (duplicate.code() != DatabaseFailure.STORE_UNIQUE_VIOLATION) {
+            } catch (DataAccessException duplicate) {
+                if (!isDuplicateKey(duplicate)) {
                     throw duplicate;
                 }
                 try {
@@ -201,10 +260,16 @@ public final class SqlMerge {
                 return changed;
             }
         } catch (SQLException failure) {
-            throw SqlErrors.map(failure, false);
+            DataAccessException translated = template.getExceptionTranslator().translate("savepoint", null, failure);
+            throw translated != null ? translated : new UncategorizedSQLException("savepoint", null, failure);
         } finally {
             DataSourceUtils.releaseConnection(connection, dataSource);
         }
+    }
+
+    /** A unique key was met, as Spring's translators say it or as the store's does. */
+    private static boolean isDuplicateKey(DataAccessException failure) {
+        return failure instanceof DuplicateKeyException || failure instanceof DatabaseException store && store.code() == DatabaseFailure.STORE_UNIQUE_VIOLATION;
     }
 
     private void release(Connection connection, Savepoint savepoint) throws SQLException {
@@ -222,17 +287,6 @@ public final class SqlMerge {
         @Nullable Object[] keys = keyValues.toArray(new @Nullable Object[0]);
         @Untainted String query = target.dialect().lockedSelect(keyColumns.getFirst(), table, "WHERE " + keyCondition());
         return !jdbc.sql(query).params(Arrays.asList(bind.apply(keys))).query((_, _) -> Boolean.TRUE).list().isEmpty();
-    }
-
-    /**
-     * Counts the rows of the key (0 or 1). Its parameters are the key's values.
-     *
-     * @return the {@code SELECT COUNT(*)} SQL statement
-     * @throws IllegalStateException if no key columns have been configured
-     */
-    public @Untainted String existsSql() {
-        requireKeys();
-        return "SELECT COUNT(*) FROM " + table + " WHERE " + keyCondition();
     }
 
     /**

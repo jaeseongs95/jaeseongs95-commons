@@ -48,6 +48,16 @@ public class SqlServerDialect extends JdbcSqlServerDialect implements SqlDialect
         return "OFFSET 0 ROWS FETCH NEXT " + parameter + " ROWS ONLY";
     }
 
+    @Override
+    public boolean limitNeedsOrder() {
+        return true;
+    }
+
+    @Override
+    public boolean likeReadsBrackets() {
+        return true;
+    }
+
     /** The one {@code OFFSET} of the clause is the caller's, so the {@code OFFSET 0} of {@link #rowLimit} is not repeated. */
     @Override
     public @Untainted String rowLimitOffset(@Untainted String limit, @Untainted String offset) {

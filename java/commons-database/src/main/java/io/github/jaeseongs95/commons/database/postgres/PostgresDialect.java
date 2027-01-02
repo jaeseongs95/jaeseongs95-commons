@@ -71,6 +71,12 @@ public class PostgresDialect extends JdbcPostgresDialect implements SqlDialect {
         return Optional.of(sql.append(changes).toString());
     }
 
+    /** <a href="https://www.postgresql.org/docs/current/sql-analyze.html">ANALYZE</a> runs in a transaction and samples the rows it has written itself. */
+    @Override
+    public Optional<@Untainted String> statisticsRefresh(@Untainted String table) {
+        return Optional.of("ANALYZE " + table);
+    }
+
     @Override
     public Optional<@Untainted String> lockTableExclusive(@Untainted String table) {
         return Optional.of("LOCK TABLE " + table + " IN EXCLUSIVE MODE");

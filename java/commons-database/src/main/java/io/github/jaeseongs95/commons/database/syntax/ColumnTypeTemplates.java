@@ -3,6 +3,7 @@
 
 package io.github.jaeseongs95.commons.database.syntax;
 
+import java.math.BigInteger;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
@@ -393,6 +394,10 @@ public final class ColumnTypeTemplates {
             }
             ArgValue precision = parsePrecisionArg(key, first);
             ArgValue scale = parseScaleArg(key, second);
+            if (precision instanceof ArgValue.Digits(var total) && scale instanceof ArgValue.Digits(var fraction)
+                    && new BigInteger(fraction).compareTo(new BigInteger(total)) > 0) {
+                throw invalid(key);
+            }
             return new Args.Pair(precision, scale);
         }
         throw invalid(key);
@@ -462,7 +467,8 @@ public final class ColumnTypeTemplates {
             return;
         }
         if (LENGTH_KEYS.contains(key)) {
-            if (args.hasPrecisionPlaceholder() || args.hasScalePlaceholder()) {
+            // A length type has one argument: a pair would pass here and fail only in the DDL.
+            if (args instanceof Args.Pair || args.hasPrecisionPlaceholder() || args.hasScalePlaceholder()) {
                 throw invalid(key);
             }
             return;

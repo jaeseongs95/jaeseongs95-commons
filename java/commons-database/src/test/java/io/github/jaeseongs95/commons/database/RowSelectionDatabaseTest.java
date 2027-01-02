@@ -80,6 +80,20 @@ class RowSelectionDatabaseTest {
         assertEquals(List.of(2L), ids(limited, 2));
     }
 
+    // TODO-CASE a limit of any rows runs on a query without ORDER BY on every product, and the statistics statement of a product that has one runs in a transaction
+    @Test
+    void aLimitOfAnyRowsNeedsNoOrderAndTheStatisticsCanBeRefreshed() throws SQLException {
+        String any = database.limitedSubquery("SELECT COUNT(*) FROM (", "SELECT id FROM " + QUALIFIED, ") limited");
+        assertEquals(List.of(2L), ids(any, 2));
+        assertEquals(List.of(5L), ids(any, 9));
+
+        connection.setAutoCommit(false);
+        product.dialect().statisticsRefresh(QUALIFIED).ifPresent(sql -> jdbc.sql(sql).update());
+        assertEquals(List.of(5L), ids("SELECT COUNT(*) FROM " + QUALIFIED));
+        connection.commit();
+        connection.setAutoCommit(true);
+    }
+
     @Test
     @VeridgerCase("CF-TC-INT-0091")
     void theOffsetsSkipRowsAlikeInHandWrittenAndDerivedQueries() {

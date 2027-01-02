@@ -13,7 +13,7 @@ import org.jspecify.annotations.Nullable;
 import org.springframework.jdbc.datasource.DataSourceUtils;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
-/** What the statements built here ({@link SqlMerge}, {@link TableLocks}) ask of their names and of their caller. */
+/** What the statements built here ({@link SqlMerge}, {@link TableLocks}, the clauses and probes) ask of their names and of their caller. */
 final class Statements {
     private static final String NAME = "[A-Za-z_][A-Za-z0-9_]*";
     private static final Pattern COLUMN = Pattern.compile(NAME);
@@ -25,6 +25,14 @@ final class Statements {
     static @Untainted String requireColumn(@Nullable @Untainted String column) {
         if (column == null || !COLUMN.matcher(column).matches()) {
             throw new IllegalArgumentException("Not a column name: " + column);
+        }
+        return column;
+    }
+
+    /** A column, alone or after its table or alias. */
+    static @Untainted String requireQualifiedColumn(@Nullable @Untainted String column) {
+        if (column == null || !TABLE.matcher(column).matches()) {
+            throw new IllegalArgumentException("Not a column name, with or without its table: " + column);
         }
         return column;
     }

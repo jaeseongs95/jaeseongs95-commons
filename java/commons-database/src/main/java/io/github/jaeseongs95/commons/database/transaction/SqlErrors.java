@@ -115,7 +115,7 @@ public final class SqlErrors {
         STORE_TIMEOUT("The statement or the transaction ran past its time limit."),
         STORE_RESOURCE_EXHAUSTED("The database has no room or memory left."),
         INVALID_INPUT("A value the database cannot store."),
-        STORE_RESULT_UNKNOWN("The connection was lost while committing; the result is unknown."),
+        STORE_RESULT_UNKNOWN("The commit failed without saying whether it took effect; the result is unknown."),
         STORE_UNREACHABLE("The database cannot be reached."),
         STORE_FAILURE("The database statement failed.");
 
@@ -158,13 +158,15 @@ public final class SqlErrors {
     }
 
     /**
-     * What a failure of COMMIT itself is: a connection lost there leaves the result unknown, every other reason stays.
+     * What a failure of COMMIT itself is. A connection lost there, a time limit that ran out there and a failure that cannot be classed do not say whether the database had
+     * already committed, so the result is unknown. Every other reason (a conflict, a unique key, a full disk) says that nothing was written, and stays.
      *
      * @param failure the exception thrown during commit
-     * @return a {@link DatabaseFailure#STORE_RESULT_UNKNOWN} exception when the connection was lost, otherwise {@code failure}
+     * @return a {@link DatabaseFailure#STORE_RESULT_UNKNOWN} exception when the outcome is not known, otherwise {@code failure}
      */
     public static DatabaseException ofCommit(DatabaseException failure) {
-        if (failure.code() != DatabaseFailure.STORE_UNREACHABLE) {
+        DatabaseFailure code = failure.code();
+        if (code != DatabaseFailure.STORE_UNREACHABLE && code != DatabaseFailure.STORE_TIMEOUT && code != DatabaseFailure.STORE_FAILURE) {
             return failure;
         }
         return new DatabaseException(DatabaseFailure.STORE_RESULT_UNKNOWN, failure.sqlState(), Effect.UNKNOWN, Reason.STORE_RESULT_UNKNOWN.message, failure.getCause());

@@ -8,15 +8,18 @@ import java.lang.reflect.Constructor;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.lang.reflect.RecordComponent;
+import java.math.BigInteger;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.UUID;
 
 import org.jspecify.annotations.Nullable;
 import org.springframework.beans.factory.ObjectProvider;
@@ -37,6 +40,10 @@ import io.github.jaeseongs95.commons.crypto.SecretSealer;
  * <p>The sealer's data for a value is what the annotation names and nothing else: the constant {@code scope} and the values of the bound components under their component names; the sealer's
  * name is the value of the {@link Encrypted#name()} component. That is the data a call written by hand with the same scope, name and bound values would give, so a value stored before the
  * annotation existed opens through it.
+ *
+ * <p>The text of a bound value (and of the sealer's name) has to be the same when the row is read as when it was written, so only values with one fixed text can be bound: a
+ * {@code String}, a {@code UUID}, a whole number, an enum (its {@code name()}) and a record of one such component (that component's text). Any other type, a time for one, is
+ * refused by {@link #check}; so are two components that would be written to one column.
  *
  * <p>The plain value is a {@code String} (UTF-8 bytes when sealed). The sealer is looked up when a value is sealed or opened: an application without one fails there, with the clear
  * value never written in its place. An encrypted column cannot be searched by equality or ordered by its value ({@link Encrypted}).
@@ -186,21 +193,45 @@ public final class EncryptedRecords {
 
     private static String boundText(Shape shape, int index, @Nullable Object[] values) {
         Object value = values[index];
-        if (value == null) {
+        String text = value == null ? null : shape.text(value);
+        if (text == null) {
             throw new IllegalArgumentException("The component " + shape.parts().get(index).name() + " of " + shape.type().getName() + " is null, and an encrypted value is bound to it.");
         }
-        return value.toString();
+        return text;
     }
 
     /** One component of a record: its column and accessor and, when encrypted, the declaration with the indexes of the components it is bound to. */
     record Part(int index, String name, String column, Method accessor, @Nullable Encrypted encrypted, int nameIndex, List<Integer> bindIndexes) {
     }
 
-    /** What is known of a class: its components in order and the canonical constructor (none for a class that is no record). */
-    record Shape(Class<?> type, List<Part> parts, @Nullable Constructor<?> constructor, boolean encrypted) {
+    /**
+     * What is known of a class: its components in order, the canonical constructor (none for a class that is no record) and the accessor of each record type of one component
+     * that a value is bound to.
+     */
+    record Shape(Class<?> type, List<Part> parts, @Nullable Constructor<?> constructor, boolean encrypted, Map<Class<?>, Method> wrapped) {
+        private static final Set<Class<?>> FIXED_TEXT = Set.of(String.class, UUID.class, byte.class, Byte.class, short.class, Short.class, int.class, Integer.class, long.class,
+                Long.class, BigInteger.class);
+
+        /** The text of a bound value of a type that {@link #of} accepted, or {@code null} for a wrapper of nothing. */
+        @Nullable String text(Object value) {
+            if (value instanceof Enum<?> constant) {
+                return constant.name();
+            }
+            Method accessor = wrapped.get(value.getClass());
+            if (accessor == null) {
+                return value.toString();
+            }
+            try {
+                Object inner = accessor.invoke(value);
+                return inner == null ? null : text(inner);
+            } catch (IllegalAccessException | InvocationTargetException cause) {
+                throw new IllegalStateException("A value bound by " + type.getName() + " cannot be read from " + value.getClass().getName() + ".", cause);
+            }
+        }
+
         static Shape of(Class<?> type) {
             if (!type.isRecord()) {
-                return new Shape(type, List.of(), null, false);
+                return new Shape(type, List.of(), null, false, Map.of());
             }
             RecordComponent[] components = type.getRecordComponents();
             Map<String, Integer> indexes = new HashMap<>();
@@ -210,13 +241,16 @@ public final class EncryptedRecords {
                 types[i] = components[i].getType();
             }
             List<Part> parts = new ArrayList<>();
+            Map<Class<?>, Method> wrapped = new HashMap<>();
+            Set<String> columns = new HashSet<>();
             boolean encrypted = false;
             for (int i = 0; i < components.length; i++) {
                 RecordComponent component = components[i];
                 Method accessor = component.getAccessor();
                 Encrypted declared = component.getAnnotation(Encrypted.class);
                 if (declared == null) {
-                    parts.add(new Part(i, component.getName(), JdbcUtils.convertPropertyNameToUnderscoreName(component.getName()), accessor, null, -1, List.of()));
+                    String column = column(type, component, JdbcUtils.convertPropertyNameToUnderscoreName(component.getName()), columns);
+                    parts.add(new Part(i, component.getName(), column, accessor, null, -1, List.of()));
                     continue;
                 }
                 encrypted = true;
@@ -227,15 +261,19 @@ public final class EncryptedRecords {
                     throw refused(type, component, "its scope is blank");
                 }
                 int nameIndex = boundIndex(type, component, components, indexes, declared.name());
+                requireFixedText(type, component, components[nameIndex], wrapped);
                 List<Integer> bindIndexes = new ArrayList<>();
                 Set<String> entries = new HashSet<>(List.of(SCOPE_ENTRY));
                 for (String bound : declared.bind()) {
                     if (!entries.add(bound)) {
                         throw refused(type, component, "the data already has an entry " + bound + " (the scope's own, or a component bound twice)");
                     }
-                    bindIndexes.add(boundIndex(type, component, components, indexes, bound));
+                    int index = boundIndex(type, component, components, indexes, bound);
+                    requireFixedText(type, component, components[index], wrapped);
+                    bindIndexes.add(index);
                 }
-                String column = declared.column().isBlank() ? JdbcUtils.convertPropertyNameToUnderscoreName(component.getName()) : declared.column();
+                String column = column(type, component, declared.column().isBlank() ? JdbcUtils.convertPropertyNameToUnderscoreName(component.getName()) : declared.column(),
+                        columns);
                 parts.add(new Part(i, component.getName(), column, accessor, declared, nameIndex, List.copyOf(bindIndexes)));
             }
             Constructor<?> constructor;
@@ -250,7 +288,36 @@ public final class EncryptedRecords {
                 reachable(type, part.accessor());
             }
             reachable(type, constructor);
-            return new Shape(type, List.copyOf(parts), constructor, encrypted);
+            return new Shape(type, List.copyOf(parts), constructor, encrypted, Map.copyOf(wrapped));
+        }
+
+        /** The column of a component, which no other component of the record is written to (the database reads a name in either case). */
+        private static String column(Class<?> type, RecordComponent component, String column, Set<String> taken) {
+            if (!taken.add(column.toLowerCase(Locale.ROOT))) {
+                throw new IllegalStateException("The record " + type.getName() + " is refused: its component " + component.getName() + " is written to the column " + column
+                        + ", which another component is written to.");
+            }
+            return column;
+        }
+
+        /** Refuses a bound component whose text could differ between a write and a read, and keeps the accessors that a wrapper is read through. */
+        private static void requireFixedText(Class<?> type, RecordComponent encrypted, RecordComponent bound, Map<Class<?>, Method> wrapped) {
+            Class<?> value = bound.getType();
+            Set<Class<?>> seen = new HashSet<>();
+            while (value.isRecord() && value.getRecordComponents().length == 1 && seen.add(value)) {
+                RecordComponent inner = value.getRecordComponents()[0];
+                reachable(value, inner.getAccessor(), wrapped);
+                value = inner.getType();
+            }
+            if (!value.isEnum() && !FIXED_TEXT.contains(value)) {
+                throw refused(type, encrypted, "it is bound to the component " + bound.getName() + " of the type " + bound.getType().getName()
+                        + ", whose text is not fixed (a String, a UUID, a whole number, an enum or a record of one of these can be bound)");
+            }
+        }
+
+        private static void reachable(Class<?> wrapper, Method accessor, Map<Class<?>, Method> wrapped) {
+            reachable(wrapper, accessor);
+            wrapped.put(wrapper, accessor);
         }
 
         private static void reachable(Class<?> type, AccessibleObject member) {

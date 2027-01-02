@@ -198,6 +198,36 @@ class DialectSpellingTest {
         for (String parameter : new String[] {"?", ":limit", ":pageSize_2", "10", "999999999"}) {
             assertEquals("SELECT a FROM t ORDER BY a " + product.dialect().rowLimit(parameter), product.dialect().applyLimit("SELECT a FROM t ORDER BY a", parameter));
         }
+
+    // TODO-CASE a limit of any rows adds an ORDER BY only for the product whose limit needs one, and only where the query has none
+    @ParameterizedTest
+    @EnumSource
+    void aLimitOfAnyRowsIsAddedWithoutAskingForAnOrder(DatabaseProduct product) {
+        SqlDialect dialect = product.dialect();
+        String order = product == DatabaseProduct.SQLSERVER ? " ORDER BY (SELECT NULL)" : "";
+        assertEquals("SELECT a FROM t" + order + " " + dialect.rowLimit("?"), dialect.anyRowsLimit("SELECT a FROM t", "?"));
+        assertEquals("SELECT a FROM (SELECT a FROM t ORDER BY a) s" + order + " " + dialect.rowLimit("?"), dialect.anyRowsLimit("SELECT a FROM (SELECT a FROM t ORDER BY a) s", "?"));
+        assertEquals("SELECT a FROM t ORDER BY a " + dialect.rowLimit(":n"), dialect.anyRowsLimit("SELECT a FROM t ORDER BY a", ":n"));
+        assertThrows(IllegalArgumentException.class, () -> dialect.anyRowsLimit("SELECT a FROM t", "a"));
+    }
+
+    // TODO-CASE an ORDER BY written right against a closing parenthesis is the order of the query
+    @ParameterizedTest
+    @EnumSource
+    void anOrderByRightAfterAParenthesisIsSeen(DatabaseProduct product) {
+        SqlDialect dialect = product.dialect();
+        String query = "SELECT a FROM t WHERE a IN(1)ORDER BY a";
+        assertEquals(query + " " + dialect.rowLimit("1"), dialect.applyLimit(query, "1"));
+        assertEquals(query + " " + dialect.rowLimit("1"), dialect.anyRowsLimit(query, "1"));
+    }
+
+    // TODO-CASE only PostgreSQL has a statement that refreshes a table's statistics
+    @ParameterizedTest
+    @EnumSource
+    void theStatisticsStatementIsPostgresOnly(DatabaseProduct product) {
+        Optional<String> expected = product == DatabaseProduct.POSTGRESQL ? Optional.of("ANALYZE app.item") : Optional.empty();
+        assertEquals(expected, product.dialect().statisticsRefresh("app.item"));
+    }
         for (String parameter : new String[] {"0", "-1", "1000000000", "1; DROP TABLE t", ":", "??", "a"}) {
             assertThrows(IllegalArgumentException.class, () -> product.dialect().applyLimit("SELECT a FROM t ORDER BY a", parameter), parameter);
         }

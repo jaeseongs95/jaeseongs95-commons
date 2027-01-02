@@ -13,6 +13,8 @@ import java.sql.SQLTransientConnectionException;
 
 import javax.sql.DataSource;
 
+import java.util.List;
+
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -179,7 +181,7 @@ class SqlErrorsTest {
     }
 
     @Test
-    void ofCommitTurnsOnlyUnreachableIntoResultUnknown() {
+    void ofCommitTurnsAFailureThatDoesNotSayWhetherItCommittedIntoResultUnknown() {
         DatabaseException unreachable = new DatabaseException(DatabaseFailure.STORE_UNREACHABLE, "08006", DatabaseException.Effect.NONE, "lost", new SQLException("lost", "08006"));
         DatabaseException committed = SqlErrors.ofCommit(unreachable);
         assertEquals(DatabaseFailure.STORE_RESULT_UNKNOWN, committed.code());
@@ -188,6 +190,13 @@ class SqlErrorsTest {
 
         DatabaseException conflict = new DatabaseException(DatabaseFailure.STORE_CONFLICT, "40001", DatabaseException.Effect.NONE, "conflict", null);
         assertSame(conflict, SqlErrors.ofCommit(conflict));
+
+        for (DatabaseException silent : List.of(SqlErrors.map(new SQLException("statement timeout", "57014"), false), SqlErrors.map(new SQLException("x", "42P01"), false))) {
+            DatabaseException unknown = SqlErrors.ofCommit(silent);
+            assertEquals(DatabaseFailure.STORE_RESULT_UNKNOWN, unknown.code(), silent.code().name());
+            assertEquals(DatabaseException.Effect.UNKNOWN, unknown.effect());
+            assertEquals(silent.sqlState(), unknown.sqlState());
+        }
     }
 
     @Test
