@@ -372,7 +372,7 @@ class ProgramCopyTest {
     @DisplayName("the root lock is exclusive and not pruned")
     void theRootLock() throws IOException {
         try (Closeable _ = copies().lock(root(), Duration.ZERO)) {
-            assertThatThrownBy(() -> copies().lock(root(), Duration.ZERO)).isInstanceOf(FileLocks.Busy.class);
+            assertThatThrownBy(() -> copies().lock(root(), Duration.ZERO).close()).isInstanceOf(FileLocks.Busy.class);
             assertThat(copies().pruneOtherBuilds(root(), "keep")).isZero();
             assertThat(root().resolve(ProgramCopy.LOCK_NAME)).exists();
         }

@@ -26,7 +26,7 @@ class ResidentPublicationTest {
     }
 
     private static TestAddress own(long pid) {
-        return new TestAddress(1, pid, 1, "b", TestAddress.SECRET);
+        return new TestAddress(1, pid, 1, "b");
     }
 
     // TODO-CASE Only one program holds a state folder at a time, and the next one holds it once the first has closed.

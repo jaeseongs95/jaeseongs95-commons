@@ -147,7 +147,7 @@ class McpStdioBridgeTest {
         program.createContext(PATH, this::handle);
         program.start();
         processes.add(1);
-        book.address.set(new TestAddress(program.getAddress().getPort(), 1, 1, "b", TestAddress.SECRET));
+        book.address.set(new TestAddress(program.getAddress().getPort(), 1, 1, "b"));
     }
 
     @AfterEach
@@ -193,20 +193,20 @@ class McpStdioBridgeTest {
         return out.toString(StandardCharsets.UTF_8).lines().toList();
     }
 
-    private McpStdioBridge pipe(OutputStream out) throws IOException {
+    private McpStdioBridge pipe(OutputStream out) {
         return pipe(out, System.err, HeapAdmission.ofHeap(256L * 1024 * 1024, 1, MEMORY_WAIT));
     }
 
-    private McpStdioBridge pipe(OutputStream out, PrintStream err, HeapAdmission memory) throws IOException {
+    private McpStdioBridge pipe(OutputStream out, PrintStream err, HeapAdmission memory) {
         return pipe(out, err, memory, CALL_THREADS);
     }
 
-    private McpStdioBridge pipe(OutputStream out, PrintStream err, HeapAdmission memory, int callThreads) throws IOException {
+    private McpStdioBridge pipe(OutputStream out, PrintStream err, HeapAdmission memory, int callThreads) {
         return new McpStdioBridge(transport(), new PrintStream(out, true, StandardCharsets.UTF_8), err, memory, TEXTS,
                 new McpStdioBridge.Limits(MAX_REQUEST, callThreads, Duration.ofSeconds(5), Duration.ofSeconds(30)));
     }
 
-    private McpStdioBridge.Transport transport() throws IOException {
+    private McpStdioBridge.Transport transport() {
         ResidentFinder<TestAddress> finder = new ResidentFinder<>(book, processes, true);
         ResidentSupervisor.Launch launch = new ResidentSupervisor.Launch(home.resolve("none.jar"), home, home.resolve("runtime"), "program.jar", "b",
                 (copy, _) -> List.of(copy.toString()), Map.of(), Set.of(), home, home.resolve("state").resolve("program.log"));

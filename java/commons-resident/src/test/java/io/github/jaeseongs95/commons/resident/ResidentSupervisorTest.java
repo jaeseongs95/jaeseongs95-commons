@@ -16,6 +16,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 
 import org.jspecify.annotations.Nullable;
@@ -54,7 +55,7 @@ class ResidentSupervisorTest {
     private Stopping stopping = Stopping.ENDS;
     /** The clock of the supervisor: the one of the test, or one that a test wraps around it. */
     private Ticker clock = ticker;
-    private final AtomicReference<Path> startedIn = new AtomicReference<>();
+    private final AtomicReference<@Nullable Path> startedIn = new AtomicReference<>();
 
     private enum Stopping {
         ENDS, REFUSES, STAYS
@@ -101,7 +102,7 @@ class ResidentSupervisorTest {
         }
     }
 
-    private ResidentSupervisor<TestAddress> supervisor(boolean ofAnyBuild) throws IOException {
+    private ResidentSupervisor<TestAddress> supervisor() throws IOException {
         Path jar = Files.writeString(home.resolve("source.jar"), "jar");
         ResidentSupervisor.Launch launch = new ResidentSupervisor.Launch(jar, home, copyRoot(), "program.jar", BUILD,
                 (copy, _) -> List.of("java", "-jar", copy.toString()), Map.of("KEPT", "1", "Secret_Token", "2"), Set.of("SECRET_TOKEN"), home,
@@ -115,7 +116,7 @@ class ResidentSupervisorTest {
                 processes.add(pid);
             }
             if (starting == Starting.READY) {
-                book.address.set(new TestAddress(1, pid, 1, BUILD, TestAddress.SECRET));
+                book.address.set(new TestAddress(1, pid, 1, BUILD));
             }
             return new DetachedProcess.Started() {
                 @Override
@@ -153,11 +154,11 @@ class ResidentSupervisorTest {
         };
         return new ResidentSupervisor<>(new ResidentSupervisor.Wording("the program", "the call ran out of its time"), startupLock(),
                 new FileProtection.Unprotected(), launch, new ResidentSupervisor.Timing(WAIT, Duration.ofSeconds(5), Duration.ofMillis(20)),
-                new ResidentFinder<>(book, processes, ofAnyBuild), processes, book, stopper, clock, starter);
+                new ResidentFinder<>(book, processes, false), processes, book, stopper, clock, starter);
     }
 
     private TestAddress running(String build) {
-        TestAddress address = new TestAddress(1, nextPid++, 1, build, TestAddress.SECRET);
+        TestAddress address = new TestAddress(1, nextPid++, 1, build);
         processes.add(address.pid());
         book.address.set(address);
         return address;
@@ -167,7 +168,7 @@ class ResidentSupervisorTest {
     @Test
     @DisplayName("a start runs the copy and gives its address")
     void aStartRunsTheCopy() throws Exception {
-        TestAddress address = supervisor(false).ensureRunning(WAIT);
+        TestAddress address = supervisor().ensureRunning(WAIT);
 
         assertThat(address).isEqualTo(book.address.get());
         Path copy = copyRoot().resolve(BUILD).resolve("program.jar");
@@ -185,7 +186,7 @@ class ResidentSupervisorTest {
     void aRunningProgramIsUsed() throws Exception {
         TestAddress running = running(BUILD);
 
-        assertThat(supervisor(false).ensureRunning(WAIT)).isEqualTo(running);
+        assertThat(supervisor().ensureRunning(WAIT)).isEqualTo(running);
         assertThat(commands).isEmpty();
     }
 
@@ -197,7 +198,7 @@ class ResidentSupervisorTest {
         Files.writeString(old.resolve("program.jar"), "old");
         TestAddress other = running("1-3-old");
 
-        TestAddress address = supervisor(false).ensureRunning(WAIT);
+        TestAddress address = supervisor().ensureRunning(WAIT);
 
         assertThat(stopped).containsExactly(other);
         assertThat(address.build()).isEqualTo(BUILD);
@@ -210,7 +211,7 @@ class ResidentSupervisorTest {
     void aStartBesideAnotherKeepsTheCopies() throws Exception {
         Path old = Files.createDirectories(copyRoot().resolve("1-3-old"));
 
-        supervisor(false).ensureRunningBesideAnother(WAIT);
+        supervisor().ensureRunningBesideAnother(WAIT);
 
         assertThat(old).exists();
     }
@@ -221,7 +222,7 @@ class ResidentSupervisorTest {
     void aProgramThatEndsWhileStarting() throws Exception {
         starting = Starting.ENDS_AT_ONCE;
 
-        assertThatThrownBy(() -> supervisor(false).ensureRunning(WAIT)).isInstanceOf(ResidentException.class)
+        assertThatThrownBy(() -> supervisor().ensureRunning(WAIT)).isInstanceOf(ResidentException.class)
                 .hasMessageContaining("ended while starting (exit code 3)").hasMessageContaining("program.log");
     }
 
@@ -231,7 +232,7 @@ class ResidentSupervisorTest {
     void aProgramThatIsNotReadyGoesOn() throws Exception {
         starting = Starting.NEVER_READY;
 
-        assertThatThrownBy(() -> supervisor(false).ensureRunning(WAIT)).isInstanceOf(ResidentException.class)
+        assertThatThrownBy(() -> supervisor().ensureRunning(WAIT)).isInstanceOf(ResidentException.class)
                 .hasMessageContaining("did not get ready in time");
         assertThat(processes.destroyed).isEmpty();
         assertThat(ticker.nanoTime()).isGreaterThanOrEqualTo(WAIT.toNanos());
@@ -241,7 +242,7 @@ class ResidentSupervisorTest {
     @Test
     @DisplayName("a start by another call is waited for")
     void aStartByAnotherCall() throws Exception {
-        ResidentSupervisor<TestAddress> supervisor = supervisor(false);
+        ResidentSupervisor<TestAddress> supervisor = supervisor();
         supervisor.ensureRunning(WAIT);
         processes.live.clear();
         try (Closeable _ = FileLocks.lock(startupLock(), Duration.ZERO)) {
@@ -257,7 +258,7 @@ class ResidentSupervisorTest {
         TestAddress first = running(BUILD);
         List<Long> asked = new ArrayList<>();
 
-        long answered = supervisor(false).call((address, _) -> {
+        long answered = supervisor().call((address, _) -> {
             asked.add(address.pid());
             if (address.equals(first)) {
                 processes.end(first.pid());
@@ -276,7 +277,7 @@ class ResidentSupervisorTest {
     void aProgramThatStaysIsEnded() throws Exception {
         TestAddress first = running(BUILD);
 
-        supervisor(false).call((address, _) -> {
+        supervisor().call((address, _) -> {
             if (address.equals(first)) {
                 throw new ResidentUnreachableException("refused");
             }
@@ -292,7 +293,7 @@ class ResidentSupervisorTest {
     void aCallOutOfTimeDestroysNothing() throws Exception {
         running(BUILD);
 
-        assertThatThrownBy(() -> supervisor(false).call((_, _) -> {
+        assertThatThrownBy(() -> supervisor().call((_, _) -> {
             throw new ResidentUnreachableException("refused");
         }, TimeBudget.after(Duration.ofSeconds(1), ticker))).isInstanceOf(ResidentException.class).hasMessageStartingWith("the call ran out of its time; ");
         assertThat(processes.destroyed).isEmpty();
@@ -303,20 +304,20 @@ class ResidentSupervisorTest {
     @DisplayName("another failure is not sent again")
     void anotherFailureIsNotSentAgain() throws Exception {
         running(BUILD);
-        List<Integer> asked = new ArrayList<>();
+        AtomicInteger asked = new AtomicInteger();
 
-        assertThatThrownBy(() -> supervisor(false).call((_, _) -> {
-            asked.add(1);
+        assertThatThrownBy(() -> supervisor().call((_, _) -> {
+            asked.incrementAndGet();
             throw new IOException("broke off");
         }, TimeBudget.none())).isInstanceOf(IOException.class);
-        assertThat(asked).hasSize(1);
+        assertThat(asked).hasValue(1);
     }
 
     // TODO-CASE A call whose budget is spent before it finds a program starts none.
     @Test
     @DisplayName("a spent budget starts nothing")
     void aSpentBudgetStartsNothing() throws Exception {
-        assertThatThrownBy(() -> supervisor(false).call((address, _) -> address, TimeBudget.after(Duration.ZERO, ticker)))
+        assertThatThrownBy(() -> supervisor().call((address, _) -> address, TimeBudget.after(Duration.ZERO, ticker)))
                 .isInstanceOf(ResidentException.class).hasMessageStartingWith("the call ran out of its time; ");
         assertThat(commands).isEmpty();
     }
@@ -329,7 +330,7 @@ class ResidentSupervisorTest {
         stopping = how;
         TestAddress other = running("1-3-old");
 
-        TestAddress address = supervisor(false).ensureRunning(Duration.ofSeconds(60));
+        TestAddress address = supervisor().ensureRunning(Duration.ofSeconds(60));
 
         assertThat(processes.destroyed).containsExactly(other.pid());
         assertThat(address.build()).isEqualTo(BUILD);
@@ -344,7 +345,7 @@ class ResidentSupervisorTest {
         stopping = Stopping.STAYS;
         processes.stubborn.add(other.pid());
 
-        assertThatThrownBy(() -> supervisor(false).ensureRunning(Duration.ofSeconds(1))).isInstanceOf(ResidentException.class)
+        assertThatThrownBy(() -> supervisor().ensureRunning(Duration.ofSeconds(1))).isInstanceOf(ResidentException.class)
                 .hasMessageContaining("of another build (pid " + other.pid() + ") did not end in time");
 
         assertThat(commands).isEmpty();
@@ -360,7 +361,7 @@ class ResidentSupervisorTest {
         stopping = Stopping.STAYS;
         processes.stubborn.add(running.pid());
 
-        assertThatThrownBy(() -> supervisor(false).stop(WAIT)).isInstanceOf(ResidentException.class)
+        assertThatThrownBy(() -> supervisor().stop(WAIT)).isInstanceOf(ResidentException.class)
                 .hasMessageContaining("did not exit after stop and forced termination");
         assertThat(book.address.get()).isEqualTo(running);
     }
@@ -390,7 +391,7 @@ class ResidentSupervisorTest {
             }
         };
 
-        assertThat(supervisor(false).ensureRunning(WAIT)).isEqualTo(book.address.get());
+        assertThat(supervisor().ensureRunning(WAIT)).isEqualTo(book.address.get());
         assertThat(commands).isEmpty();
     }
 
@@ -417,7 +418,7 @@ class ResidentSupervisorTest {
         };
 
         try {
-            assertThatThrownBy(() -> supervisor(false).ensureRunning(WAIT)).isInstanceOf(ResidentException.class)
+            assertThatThrownBy(() -> supervisor().ensureRunning(WAIT)).isInstanceOf(ResidentException.class)
                     .hasMessageContaining("interrupted while waiting");
             assertThat(Thread.currentThread().isInterrupted()).isTrue();
         } finally {
@@ -432,7 +433,7 @@ class ResidentSupervisorTest {
     void aFolderThatCannotBeMade() throws Exception {
         Files.writeString(home.resolve(".state"), "not a folder");
 
-        assertThatThrownBy(() -> supervisor(false).ensureRunning(WAIT)).isInstanceOf(ResidentException.class)
+        assertThatThrownBy(() -> supervisor().ensureRunning(WAIT)).isInstanceOf(ResidentException.class)
                 .hasMessageStartingWith("the program cannot be started: ");
         assertThat(commands).isEmpty();
     }
@@ -445,7 +446,7 @@ class ResidentSupervisorTest {
         Path open = Files.createDirectory(home.resolve(".state"));
         ForeignAccess.grantReadWrite(open);
 
-        assertThatThrownBy(() -> supervisor(false).ensureRunning(WAIT)).isInstanceOf(ResidentException.class)
+        assertThatThrownBy(() -> supervisor().ensureRunning(WAIT)).isInstanceOf(ResidentException.class)
                 .hasMessageContaining(open.toString()).hasMessageContaining("another account can change it");
         assertThat(commands).isEmpty();
     }
@@ -456,7 +457,7 @@ class ResidentSupervisorTest {
     void stopRemovesTheAddressUnderTheLock() throws Exception {
         TestAddress running = running("1-3-old");
 
-        supervisor(false).stop(WAIT);
+        supervisor().stop(WAIT);
 
         assertThat(stopped).containsExactly(running);
         assertThat(stoppedUnderTheLock).isTrue();
@@ -469,9 +470,9 @@ class ResidentSupervisorTest {
     @DisplayName("stop leaves the address of a newer program")
     void stopLeavesTheAddressOfANewerProgram() throws Exception {
         running(BUILD);
-        publishedWhileStopping = new TestAddress(2, 999, 1, BUILD, TestAddress.SECRET);
+        publishedWhileStopping = new TestAddress(2, 999, 1, BUILD);
 
-        supervisor(false).stop(WAIT);
+        supervisor().stop(WAIT);
 
         assertThat(book.address.get()).isEqualTo(publishedWhileStopping);
     }
@@ -481,7 +482,7 @@ class ResidentSupervisorTest {
     @DisplayName("stop waits for the startup lock")
     void stopWaitsForTheStartupLock() throws Exception {
         TestAddress running = running(BUILD);
-        ResidentSupervisor<TestAddress> supervisor = supervisor(false);
+        ResidentSupervisor<TestAddress> supervisor = supervisor();
         Files.createDirectories(state());
         Files.createFile(startupLock());
 
@@ -497,7 +498,7 @@ class ResidentSupervisorTest {
     @Test
     @DisplayName("stop without a program")
     void stopWithoutAProgram() throws Exception {
-        supervisor(false).stop(WAIT);
+        supervisor().stop(WAIT);
 
         assertThat(state()).doesNotExist();
     }

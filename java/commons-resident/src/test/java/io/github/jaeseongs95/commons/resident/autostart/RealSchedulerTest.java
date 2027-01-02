@@ -71,7 +71,7 @@ class RealSchedulerTest {
         Path definition = switch (kind) {
             case SYSTEMD_USER -> AutostartFiles.systemdUnitPath(configFolderOfTheUserManager(), name);
             case LAUNCHD -> folder.resolve(name + ".plist");
-            case SCHTASKS, NONE -> null;
+            default -> null;
         };
         Path mark = folder.resolve("start");
         try (ChildProcesses started = new ChildProcesses(LONG)) {
