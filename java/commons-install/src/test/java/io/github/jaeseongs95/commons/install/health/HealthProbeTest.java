@@ -104,7 +104,7 @@ class HealthProbeTest {
     }
 
     private static CompletableFuture<HttpResponse<InputStream>> anyExchange(HttpClient client) {
-        return client.sendAsync(any(HttpRequest.class), ArgumentMatchers.<HttpResponse.BodyHandler<InputStream>>any());
+        return client.sendAsync(any(HttpRequest.class), ArgumentMatchers.any());
     }
 
     private static CompletableFuture<HttpResponse<InputStream>> answer(int status, String body) {
@@ -122,7 +122,7 @@ class HealthProbeTest {
         }
 
         ArgumentCaptor<HttpRequest> sent = ArgumentCaptor.forClass(HttpRequest.class);
-        verify(client).sendAsync(sent.capture(), ArgumentMatchers.<HttpResponse.BodyHandler<InputStream>>any());
+        verify(client).sendAsync(sent.capture(), ArgumentMatchers.any());
         assertThat(sent.getValue().uri()).isEqualTo(URI.create("http://127.0.0.1:8765/healthz"));
     }
 
@@ -165,9 +165,9 @@ class HealthProbeTest {
             assertThatThrownBy(() -> HealthProbe.over(redirecting, "/healthz", Duration.ofSeconds(2), MAX_BODY))
                     .isInstanceOf(IllegalArgumentException.class).hasMessage("httpClient must use Redirect.NEVER");
         }
-        assertThatThrownBy(() -> HealthProbe.loopback("healthz", LIMIT, MAX_BODY)).isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> HealthProbe.loopback("/healthz", Duration.ZERO, MAX_BODY)).isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> HealthProbe.loopback("/healthz", LIMIT, 0)).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> HealthProbe.loopback("healthz", LIMIT, MAX_BODY).close()).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> HealthProbe.loopback("/healthz", Duration.ZERO, MAX_BODY).close()).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> HealthProbe.loopback("/healthz", LIMIT, 0).close()).isInstanceOf(IllegalArgumentException.class);
     }
 
     // TODO-CASE an interrupted health question ends as an interruption with the mark cleared

@@ -449,8 +449,8 @@ class JarSigningTest {
         assertLocalePinningAndEnvironmentSanitization();
     }
 
-    private void assertLocalePinningAndEnvironmentSanitization() {
-        List<String> signCommand = new ArrayList<>();
+    /** An environment with locale options of the host and passwords left by an earlier run, in spellings that differ in case only. */
+    private static Map<String, Object> staleSigningEnvironment() {
         Map<String, Object> signEnv = new LinkedHashMap<>();
         signEnv.put("JAVA_TOOL_OPTIONS", "-Duser.language=lt");
         signEnv.put("_java_options", "-Duser.language=lt -Duser.country=LT");
@@ -460,6 +460,12 @@ class JarSigningTest {
         signEnv.put("commons_jarsigner_storepass", "STALE_LOWER");
         signEnv.put("commons_jarsigner_keypass", "STALE_LOWER_KEY");
         signEnv.put("COMMONS_JARSIGNER_KEYPASS", "STALE_UPPER");
+        return signEnv;
+    }
+
+    private void assertLocalePinningAndEnvironmentSanitization() {
+        List<String> signCommand = new ArrayList<>();
+        Map<String, Object> signEnv = staleSigningEnvironment();
         ExecOperations signOps = recordingExecOperations(signCommand, signEnv);
         SignJarTask recordingSign = project.getTasks().register("recordingSign", RecordingSignJarTask.class, signOps).get();
         recordingSign.getUnsignedJar().set(unsigned.toFile());

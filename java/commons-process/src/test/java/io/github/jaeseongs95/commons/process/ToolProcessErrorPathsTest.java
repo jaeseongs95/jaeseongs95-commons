@@ -3,6 +3,7 @@
 
 package io.github.jaeseongs95.commons.process;
 
+import static io.github.jaeseongs95.commons.process.Nulls.nullValue;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -19,7 +20,6 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
-import java.util.concurrent.atomic.AtomicReference;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -45,10 +45,6 @@ class ToolProcessErrorPathsTest {
 
     private ToolProcess.Command session(List<String> command) {
         return ToolProcess.Command.of(command, LONG, GRACE, WAIT).inDirectory(temporary);
-    }
-
-    private static <T> T nullValue() {
-        return new AtomicReference<T>().get();
     }
 
     /** A variable of this process that neither the JVM nor the OS loader needs. */

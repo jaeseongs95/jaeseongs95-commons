@@ -3,12 +3,12 @@
 
 package io.github.jaeseongs95.commons.database;
 
+import static io.github.jaeseongs95.commons.database.Nulls.nullValue;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import java.util.Locale;
 import java.util.UUID;
-import java.util.concurrent.atomic.AtomicReference;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -82,9 +82,5 @@ class SqlStatementTest {
         assertThrows(IllegalArgumentException.class, () -> database.query("SELECT * FROM t WHERE 1 = 1").and(nullValue()));
         assertThrows(IllegalArgumentException.class, () -> database.query("SELECT * FROM t").orderBy(nullValue()));
         assertThrows(IllegalArgumentException.class, () -> database.query("SELECT * FROM t").limit(nullValue()));
-    }
-
-    private static <T> T nullValue() {
-        return new AtomicReference<T>().get();
     }
 }

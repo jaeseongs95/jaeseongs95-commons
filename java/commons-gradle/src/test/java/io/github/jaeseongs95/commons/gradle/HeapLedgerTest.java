@@ -261,12 +261,14 @@ class HeapLedgerTest {
     @VeridgerCase("CF-TC-INT-0134")
     void anInterruptedCallerIsNotAdmittedAndAReleaseKeepsItsInterrupt() throws Exception {
         HeapLedger ledger = ledger(Duration.ofSeconds(5));
+        boolean interruptLeft;
         Thread.currentThread().interrupt();
         try {
             assertThrows(InterruptedException.class, () -> request(ledger, "interrupted", 64).close());
         } finally {
-            Thread.interrupted();
+            interruptLeft = Thread.interrupted();
         }
+        assertFalse(interruptLeft, "the exception takes the place of the interrupt");
 
         HeapLedger.BuildReservation build = request(ledger, "build", 64);
         boolean interruptKept;

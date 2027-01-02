@@ -38,7 +38,7 @@ class ManagedFilesTest {
 
     private final ManagedFiles files = new ManagedFiles(text -> text.contains(MARK), SUFFIX, 1024);
     private final List<ManagedFiles.Backup> how = new ArrayList<>();
-    private final BiConsumer<Path, ManagedFiles.Backup> backups = (backup, made) -> how.add(made);
+    private final BiConsumer<Path, ManagedFiles.Backup> backups = (_, made) -> how.add(made);
 
     @TempDir
     Path tmp;
@@ -104,7 +104,7 @@ class ManagedFilesTest {
     void theTargetStaysUntilItIsReplaced() throws IOException {
         Path unit = Files.writeString(tmp.resolve("x.service"), FOREIGN);
 
-        assertThatThrownBy(() -> files.write(unit, bytes(OURS), NEW_FILE, ManagedFiles.Links.FOLLOW_ONCE, (backup, made) -> {
+        assertThatThrownBy(() -> files.write(unit, bytes(OURS), NEW_FILE, ManagedFiles.Links.FOLLOW_ONCE, (_, _) -> {
             throw new UncheckedIOException(new IOException("stopped"));
         })).isInstanceOf(UncheckedIOException.class);
 
@@ -171,7 +171,7 @@ class ManagedFilesTest {
         Path source = Files.writeString(tmp.resolve("new.jar"), "new-bytes");
         Path target = Files.writeString(tmp.resolve("app.jar"), "old");
 
-        assertThatThrownBy(() -> files.copy(source, target, NEW_FILE, ManagedFiles.Links.REFUSE, folder -> 8))
+        assertThatThrownBy(() -> files.copy(source, target, NEW_FILE, ManagedFiles.Links.REFUSE, _ -> 8))
                 .isInstanceOf(FileSystemException.class).hasMessageContaining("needs 9");
 
         assertThat(target).hasContent("old");

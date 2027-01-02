@@ -19,6 +19,7 @@ import java.util.Map;
 
 import io.modelcontextprotocol.client.McpSyncClient;
 import io.modelcontextprotocol.spec.McpSchema;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.veridger.adapter.junit5.VeridgerKind;
@@ -28,7 +29,7 @@ class McpClientsTest {
 
     private static final Duration TIMEOUT = Duration.ofSeconds(60);
 
-    private static McpSchema.ListToolsResult page(String tool, String next) {
+    private static McpSchema.ListToolsResult page(String tool, @Nullable String next) {
         return McpSchema.ListToolsResult.builder(List.of(McpSchema.Tool.builder(tool, Map.of("type", "object")).build()))
                 .nextCursor(next).build();
     }
@@ -36,21 +37,23 @@ class McpClientsTest {
     // TODO-CASE the tool names are read page by page until there is no cursor
     @Test
     void readsEveryPageOfTheToolList() {
-        McpSyncClient client = mock(McpSyncClient.class);
-        when(client.listTools((String) null)).thenReturn(page("one", "a"));
-        when(client.listTools("a")).thenReturn(page("two", null));
+        try (McpSyncClient client = mock(McpSyncClient.class)) {
+            when(client.listTools(null)).thenReturn(page("one", "a"));
+            when(client.listTools("a")).thenReturn(page("two", null));
 
-        assertThat(McpClients.listToolNames(client)).containsExactly("one", "two");
+            assertThat(McpClients.listToolNames(client)).containsExactly("one", "two");
+        }
     }
 
     // TODO-CASE a server that repeats a cursor fails the listing instead of never ending it
     @Test
     void failsWhenACursorRepeats() {
-        McpSyncClient client = mock(McpSyncClient.class);
-        when(client.listTools((String) null)).thenReturn(page("one", "a"));
-        when(client.listTools("a")).thenReturn(page("two", "a"));
+        try (McpSyncClient client = mock(McpSyncClient.class)) {
+            when(client.listTools(null)).thenReturn(page("one", "a"));
+            when(client.listTools("a")).thenReturn(page("two", "a"));
 
-        assertThatThrownBy(() -> McpClients.listToolNames(client)).isInstanceOf(IllegalStateException.class).hasMessageContaining("cursor");
+            assertThatThrownBy(() -> McpClients.listToolNames(client)).isInstanceOf(IllegalStateException.class).hasMessageContaining("cursor");
+        }
     }
 
     // TODO-CASE a broken connection is told by the types of the cause chain, anything else is other
@@ -64,12 +67,12 @@ class McpClientsTest {
     // TODO-CASE a client opened with the token of the server lists its tools, and a wrong token is an authorization failure
     @Test
     void opensAClientAndTellsAWrongTokenApart(@TempDir Path base) throws Exception {
-        try (McpTestServer server = McpTestServer.start(base, "right-token", List.of("alpha", "beta"))) {
-            try (McpSyncClient client = McpClients.open(URI.create(server.url()), "right-token", TIMEOUT, _ -> { })) {
+        try (McpTestServer server = McpTestServer.start(base, List.of("alpha", "beta"))) {
+            try (McpSyncClient client = McpClients.open(URI.create(server.url()), McpTestServer.BEARER, TIMEOUT, _ -> { })) {
                 assertThat(McpClients.listToolNames(client)).containsExactlyInAnyOrder("alpha", "beta");
             }
 
-            Throwable refused = catchThrowable(() -> McpClients.open(URI.create(server.url()), "wrong-token", TIMEOUT, _ -> { }));
+            Throwable refused = catchThrowable(() -> McpClients.open(URI.create(server.url()), "wrong-token", TIMEOUT, _ -> { }).close());
 
             assertThat(McpClients.classify(refused)).isEqualTo(McpClients.Failure.AUTH);
         }

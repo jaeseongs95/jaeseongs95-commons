@@ -12,6 +12,8 @@ import java.sql.SQLFeatureNotSupportedException;
 import java.util.Properties;
 import java.util.logging.Logger;
 
+import org.jspecify.annotations.Nullable;
+
 /**
  * A JDBC driver of no database, which {@link JdbcDriversTest} packs into a jar of its own to show how the product finds the user's driver: it is a {@link Driver} for the URL form
  * {@code jdbc:fake:}, and it takes no connection (it is never asked for one). It names nothing but the JDK, because the jar it is packed in is read by a class loader whose parent
@@ -41,13 +43,13 @@ public final class FakeJdbcDriver implements Driver {
     }
 
     @Override
-    public Connection connect(String url, Properties info) {
+    public @Nullable Connection connect(String url, Properties info) {
         return null; // the JDBC contract for a URL the driver does not take; this driver takes no connection at all
     }
 
     @Override
     public boolean acceptsURL(String url) {
-        return url != null && url.startsWith(URL_PREFIX);
+        return url.startsWith(URL_PREFIX);
     }
 
     @Override

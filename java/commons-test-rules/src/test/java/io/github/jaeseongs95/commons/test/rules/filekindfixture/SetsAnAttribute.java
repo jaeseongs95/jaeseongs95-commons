@@ -13,6 +13,7 @@ public final class SetsAnAttribute implements DirectoryStream.Filter<Path> {
 
     @Override
     public boolean accept(Path path) throws IOException {
-        return Files.setAttribute(path, "dos:hidden", Boolean.TRUE) != null;
+        Files.setAttribute(path, "dos:hidden", Boolean.TRUE);
+        return true;
     }
 }

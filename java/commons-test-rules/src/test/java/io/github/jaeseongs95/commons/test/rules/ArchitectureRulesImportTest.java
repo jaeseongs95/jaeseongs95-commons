@@ -58,7 +58,7 @@ class ArchitectureRulesImportTest {
     void anImportOfNoClassFails(@TempDir Path folder) {
         assertThatThrownBy(() -> ArchitectureRules.productionClasses("no.such.pkg")).isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(() -> ArchitectureRules.classesWithTests("no.such.pkg")).isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> ArchitectureRules.classesOf()).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(ArchitectureRules::classesOf).isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(() -> ArchitectureRules.compiledClasses(List.of(folder))).isInstanceOf(IllegalArgumentException.class);
     }
 

@@ -15,6 +15,7 @@ import java.util.Optional;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Supplier;
 
+import org.checkerframework.checker.tainting.qual.Untainted;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -36,7 +37,7 @@ import io.github.jaeseongs95.commons.test.database.Overlap;
 class ReceiptRowsDatabaseTest {
     private static final String H2_DUPLICATE_KEY = "H2 retries a duplicate of an uncommitted key of a unique index without waiting on its transaction, so the wait cannot be observed";
     private StoreDatabase db;
-    private String table;
+    private @Untainted String table;
     private ReceiptRows receipts;
 
     @BeforeEach
@@ -64,8 +65,8 @@ class ReceiptRowsDatabaseTest {
         return receipts.reserve(call(author, key, operation));
     }
 
-    private Optional<String> storedCall(String author, String key) {
-        return receipts.find(author, key).map(receipt -> receipt.call().operation());
+    private Optional<String> storedCall(String key) {
+        return receipts.find("ann", key).map(receipt -> receipt.call().operation());
     }
 
     // TODO-CASE a key is reserved once by its author, and the transaction goes on after a refused reservation
@@ -75,9 +76,9 @@ class ReceiptRowsDatabaseTest {
             assertTrue(reserve("ann", "k", "first"));
             assertFalse(reserve("ann", "k", "second"));
             assertTrue(reserve("bob", "k", "other"));
-            assertEquals(Optional.of("first"), storedCall("ann", "k"));
+            assertEquals(Optional.of("first"), storedCall("k"));
         });
-        assertEquals(Optional.empty(), db.tx(() -> storedCall("ann", "none")));
+        assertEquals(Optional.empty(), db.tx(() -> storedCall("none")));
         assertEquals(Optional.of(new ReceiptStore.Receipt(call("ann", "k", "first"), null)), db.tx(() -> receipts.find("ann", "k")));
         assertEquals(2, db.committed().sql("SELECT COUNT(*) FROM " + table + " WHERE rc_at = ?").param(db.at(StoreDatabase.BASE)).query(Integer.class).single());
     }
@@ -89,7 +90,7 @@ class ReceiptRowsDatabaseTest {
         Overlap<Boolean, Optional<String>> outcome = Overlap.of(db.lease.lockWaits(), db.manager(), db.lease.owner(), StoreDatabase.LIMIT,
                 () -> reserve("ann", "k", "first"), () -> db.tx(() -> {
                     assertFalse(reserve("ann", "k", "second"));
-                    return storedCall("ann", "k");
+                    return storedCall("k");
                 }));
 
         assertTrue(outcome.first());

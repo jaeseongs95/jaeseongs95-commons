@@ -3,6 +3,7 @@
 
 package io.github.jaeseongs95.commons.server;
 
+import static io.github.jaeseongs95.commons.server.Nulls.nullValue;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -15,13 +16,14 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 import java.util.Set;
-import java.util.function.Predicate;
 
 import jakarta.servlet.ServletException;
 import jakarta.servlet.ServletInputStream;
 import jakarta.servlet.http.HttpServletRequest;
 
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
@@ -72,10 +74,15 @@ class BodyGuardFilterTest {
     }
 
     /** The request that reached the rest of the chain, or null. */
-    private HttpServletRequest passed(HttpServletRequest request, MockHttpServletResponse response) throws ServletException, IOException {
+    private @Nullable HttpServletRequest passed(HttpServletRequest request, MockHttpServletResponse response) throws ServletException, IOException {
         MockFilterChain chain = new MockFilterChain();
         filter.doFilter(request, response, chain);
         return (HttpServletRequest) chain.getRequest();
+    }
+
+    /** What the chain got of a request that is to pass. */
+    private HttpServletRequest forwarded(HttpServletRequest request, MockHttpServletResponse response) throws ServletException, IOException {
+        return Objects.requireNonNull(passed(request, response));
     }
 
     @ParameterizedTest
@@ -117,7 +124,7 @@ class BodyGuardFilterTest {
         // The mock declares no length for it, so the filter reads it to see that there is no body.
         MockHttpServletRequest request = new MockHttpServletRequest("GET", "/api");
 
-        HttpServletRequest forwarded = passed(request, new MockHttpServletResponse());
+        HttpServletRequest forwarded = forwarded(request, new MockHttpServletResponse());
 
         assertEquals(0, forwarded.getContentLengthLong());
         assertEquals(-1, forwarded.getInputStream().read());
@@ -140,7 +147,7 @@ class BodyGuardFilterTest {
     void anAcceptedChunkedBodyIsReadOnceAndGivenOnWithItsLength() throws ServletException, IOException {
         byte[] body = "\"한\"".getBytes(StandardCharsets.UTF_8);
 
-        HttpServletRequest forwarded = passed(chunked(body), new MockHttpServletResponse());
+        HttpServletRequest forwarded = forwarded(chunked(body), new MockHttpServletResponse());
 
         assertEquals(body.length, forwarded.getContentLength());
         assertEquals(body.length, forwarded.getContentLengthLong());
@@ -157,7 +164,7 @@ class BodyGuardFilterTest {
         assertSame(stream, forwarded.getInputStream(), "getInputStream() returns the same single instance");
 
         // Separate chunked request verified via getReader() advances to EOF and forbids getInputStream().
-        HttpServletRequest readerForwarded = passed(chunked(body), new MockHttpServletResponse());
+        HttpServletRequest readerForwarded = forwarded(chunked(body), new MockHttpServletResponse());
         var reader = readerForwarded.getReader();
         assertSame(reader, readerForwarded.getReader(), "getReader() returns the same single instance");
         assertThrows(IllegalStateException.class, readerForwarded::getInputStream, "getInputStream() after getReader() must throw IllegalStateException");
@@ -167,19 +174,19 @@ class BodyGuardFilterTest {
         // Invalid or blank character encoding throws checked UnsupportedEncodingException per Servlet 6.1.
         MockHttpServletRequest badEncoding = chunked(body);
         badEncoding.setCharacterEncoding("no-such-charset");
-        HttpServletRequest badEncodingForwarded = passed(badEncoding, new MockHttpServletResponse());
+        HttpServletRequest badEncodingForwarded = forwarded(badEncoding, new MockHttpServletResponse());
         assertThrows(java.io.UnsupportedEncodingException.class, badEncodingForwarded::getReader);
 
         MockHttpServletRequest blankEncoding = chunked(body);
         blankEncoding.setCharacterEncoding("   ");
-        HttpServletRequest blankEncodingForwarded = passed(blankEncoding, new MockHttpServletResponse());
+        HttpServletRequest blankEncodingForwarded = forwarded(blankEncoding, new MockHttpServletResponse());
         assertThrows(java.io.UnsupportedEncodingException.class, blankEncodingForwarded::getReader);
     }
 
     @Test
     @VeridgerCase("CF-TC-UNIT-0581")
     void aChunkedBodyOfExactlyTheLimitPasses() throws ServletException, IOException {
-        HttpServletRequest forwarded = passed(chunked(new byte[LIMIT]), new MockHttpServletResponse());
+        HttpServletRequest forwarded = forwarded(chunked(new byte[LIMIT]), new MockHttpServletResponse());
 
         assertEquals(LIMIT, forwarded.getContentLengthLong());
         assertTrue(reasons.isEmpty());
@@ -189,8 +196,8 @@ class BodyGuardFilterTest {
     @VeridgerCase("CF-TC-UNIT-0582")
     void configuredMediaTypeSetAndPredicateControlAcceptedContentTypes() throws ServletException, IOException {
         assertThrows(IllegalArgumentException.class, () -> BodyGuardFilter.ContentTypes.of(Set.of()));
-        assertThrows(NullPointerException.class, () -> BodyGuardFilter.ContentTypes.of(BodyGuardFilterTest.<Set<MediaType>>nullValue()));
-        assertThrows(NullPointerException.class, () -> BodyGuardFilter.ContentTypes.matching(BodyGuardFilterTest.<Predicate<MediaType>>nullValue()));
+        assertThrows(NullPointerException.class, () -> BodyGuardFilter.ContentTypes.of(nullValue()));
+        assertThrows(NullPointerException.class, () -> BodyGuardFilter.ContentTypes.matching(nullValue()));
 
         List<BodyGuardFilter.Reason> setReasons = new ArrayList<>();
         MediaType latin1Text = new MediaType("text", "plain", StandardCharsets.ISO_8859_1);
@@ -261,9 +268,5 @@ class BodyGuardFilterTest {
         });
         assertThrows(IllegalArgumentException.class, () -> throwingPredicate.doFilter(
                 post("/api", "application/json", new byte[] {'{'}), new MockHttpServletResponse(), new MockFilterChain()));
-    }
-
-    private static <T> T nullValue() {
-        return new java.util.concurrent.atomic.AtomicReference<T>().get();
     }
 }

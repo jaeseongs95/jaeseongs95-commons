@@ -29,7 +29,7 @@ class BatchesTest {
         }));
         assertEquals(List.of(3, 3, 3), asked);
         assertEquals(new Batches.Run(2, true), Batches.drain(3, 2, size -> size));
-        assertEquals(new Batches.Run(1, false), Batches.drain(3, 2, size -> 0));
+        assertEquals(new Batches.Run(1, false), Batches.drain(3, 2, _ -> 0));
     }
 
     // TODO-CASE a failing batch ends the run with its own failure, and bounds below one or a negative count are refused
@@ -44,8 +44,8 @@ class BatchesTest {
             return size;
         })));
         assertEquals(2, calls[0]);
-        assertThrows(IllegalArgumentException.class, () -> Batches.drain(0, 1, size -> 0));
-        assertThrows(IllegalArgumentException.class, () -> Batches.drain(1, 0, size -> 0));
-        assertThrows(IllegalStateException.class, () -> Batches.drain(1, 1, size -> -1));
+        assertThrows(IllegalArgumentException.class, () -> Batches.drain(0, 1, _ -> 0));
+        assertThrows(IllegalArgumentException.class, () -> Batches.drain(1, 0, _ -> 0));
+        assertThrows(IllegalStateException.class, () -> Batches.drain(1, 1, _ -> -1));
     }
 }

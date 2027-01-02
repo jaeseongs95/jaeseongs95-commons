@@ -13,7 +13,6 @@ import java.io.File;
 import java.io.IOException;
 import java.io.PrintStream;
 import java.io.UncheckedIOException;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
@@ -23,6 +22,7 @@ import java.util.concurrent.atomic.AtomicReference;
 
 import lombok.AccessLevel;
 import lombok.NoArgsConstructor;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.veridger.adapter.junit5.VeridgerCase;
@@ -176,9 +176,9 @@ class ChildJvmTest {
     @VeridgerCase("CF-TC-INT-0010")
     void anInterruptedRunKillsTheChild() throws Exception {
         Path pidFile = work.resolve("pid");
-        AtomicReference<Throwable> ended = new AtomicReference<>();
-        AtomicReference<ProcessHandle> known = new AtomicReference<>();
-        AtomicReference<Boolean> aliveWhenTheRunEnded = new AtomicReference<>();
+        AtomicReference<@Nullable Throwable> ended = new AtomicReference<>();
+        AtomicReference<@Nullable ProcessHandle> known = new AtomicReference<>();
+        AtomicReference<@Nullable Boolean> aliveWhenTheRunEnded = new AtomicReference<>();
         Thread runner = Thread.ofPlatform().start(() -> {
             try {
                 ChildJvm.running(Staying.class).arguments(pidFile.toString()).run();

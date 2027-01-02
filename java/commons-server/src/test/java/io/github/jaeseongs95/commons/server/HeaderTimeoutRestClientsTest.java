@@ -3,6 +3,7 @@
 
 package io.github.jaeseongs95.commons.server;
 
+import static io.github.jaeseongs95.commons.server.Nulls.nullValue;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
@@ -12,10 +13,7 @@ import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.time.Duration;
 import java.util.List;
-import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.CopyOnWriteArrayList;
-import java.util.concurrent.TimeUnit;
-import java.util.concurrent.atomic.AtomicReference;
 
 import com.sun.net.httpserver.HttpServer;
 import org.junit.jupiter.api.Test;
@@ -89,7 +87,7 @@ class HeaderTimeoutRestClientsTest {
                 body.write('a');
                 body.flush();
                 // the pause is the thing under test: the rest comes only after the header time
-                new CountDownLatch(1).await(headers.toMillis() + 500, TimeUnit.MILLISECONDS);
+                Thread.sleep(headers.plusMillis(500));
                 body.write('b');
             } catch (InterruptedException stopped) {
                 Thread.currentThread().interrupt();
@@ -104,10 +102,6 @@ class HeaderTimeoutRestClientsTest {
         } finally {
             server.stop(0);
         }
-    }
-
-    private static <T> T nullValue() {
-        return new AtomicReference<T>().get();
     }
 
     // TODO-CASE A null argument or a time that is not positive is refused.

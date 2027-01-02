@@ -6,7 +6,6 @@ package io.github.jaeseongs95.commons.spring.database;
 import java.time.Duration;
 import java.util.Objects;
 
-import jakarta.validation.constraints.Min;
 import org.jspecify.annotations.Nullable;
 import org.springframework.boot.context.properties.bind.ConstructorBinding;
 
@@ -21,7 +20,7 @@ import org.springframework.boot.context.properties.bind.ConstructorBinding;
  * @param transactionManagerBeanName optional bean name of the transaction manager governing the guarded resource; blank values are normalized to {@code null} (meaning
  *     auto-resolve a unique {@code PlatformTransactionManager}, falling back to {@code "transactionManager"})
  */
-public record GuardedWriteProperties(@Min(1) int permits, Duration maxWait, @Nullable String transactionManagerBeanName) {
+public record GuardedWriteProperties(int permits, Duration maxWait, @Nullable String transactionManagerBeanName) {
     /**
      * Validates the settings and normalizes a blank transaction manager bean name to {@code null}.
      *

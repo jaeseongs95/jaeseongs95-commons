@@ -45,7 +45,8 @@ import java.util.concurrent.CopyOnWriteArrayList;
 
 import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
-import org.jspecify.annotations.NonNull;
+
+import org.jspecify.annotations.Nullable;
 
 /**
  * A file system with moments a test can use, over a real one: production code runs against the files of that one, and nothing changes but what a test asks for.
@@ -86,21 +87,25 @@ public final class ObservedFileSystem {
     }
 
     public Path wrap(Path path) {
-        return path == null ? null : (Path) Proxy.newProxyInstance(Path.class.getClassLoader(), new Class<?>[] {Path.class}, new PathHandler(path));
+        return (Path) Proxy.newProxyInstance(Path.class.getClassLoader(), new Class<?>[] {Path.class}, new PathHandler(path));
     }
 
     private static Path unwrap(Path path) {
-        if (path != null && Proxy.isProxyClass(path.getClass()) && Proxy.getInvocationHandler(path) instanceof PathHandler handler) {
+        if (Proxy.isProxyClass(path.getClass()) && Proxy.getInvocationHandler(path) instanceof PathHandler handler) {
             return handler.real;
         }
         return path;
     }
 
+    /** Whether the file system of a file has POSIX permissions; where it has none {@link Files#getFileAttributeView} gives null. */
+    private static boolean posix(Path file) {
+        return unwrap(file).getFileSystem().supportedFileAttributeViews().contains("posix");
+    }
+
     /** Whether exactly the file's owner, and nobody else, has an allow entry on it. */
     static boolean ownerOnly(Path file) throws IOException {
-        PosixFileAttributeView posix = Files.getFileAttributeView(file, PosixFileAttributeView.class);
-        if (posix != null) {
-            return posix.readAttributes().permissions().equals(PosixFilePermissions.fromString("rw-------"));
+        if (posix(file)) {
+            return Files.getFileAttributeView(file, PosixFileAttributeView.class).readAttributes().permissions().equals(PosixFilePermissions.fromString("rw-------"));
         }
         // The access list names the owner that the file system gives to a file this process creates beside it.
         UserPrincipal owner = io.github.jaeseongs95.commons.files.OwnerOnly.ownerOfNewFiles(unwrap(file), ".test-owner-");
@@ -109,9 +114,8 @@ public final class ObservedFileSystem {
     }
 
     static String describeAccess(Path file) throws IOException {
-        PosixFileAttributeView posix = Files.getFileAttributeView(file, PosixFileAttributeView.class);
-        if (posix != null) {
-            return PosixFilePermissions.toString(posix.readAttributes().permissions());
+        if (posix(file)) {
+            return PosixFilePermissions.toString(Files.getFileAttributeView(file, PosixFileAttributeView.class).readAttributes().permissions());
         }
         List<String> principals = new ArrayList<>();
         for (AclEntry entry : Files.getFileAttributeView(file, AclFileAttributeView.class).getAcl()) {
@@ -129,11 +133,12 @@ public final class ObservedFileSystem {
         final Path real;
 
         @Override
-        public Object invoke(Object proxy, java.lang.reflect.Method method, Object[] arguments) throws Throwable {
+        public Object invoke(Object proxy, java.lang.reflect.Method method, Object @Nullable [] arguments) throws Throwable {
             if (method.getName().equals("getFileSystem") && method.getParameterCount() == 0) {
                 return wrapper;
             }
-            if (method.getName().equals("equals") && method.getParameterCount() == 1) {
+            // the arguments are null only for a method without parameters
+            if (arguments != null && method.getName().equals("equals") && method.getParameterCount() == 1) {
                 return arguments[0] instanceof Path other && real.equals(unwrap(other));
             }
             Object[] plain = arguments == null ? null : arguments.clone();
@@ -195,7 +200,7 @@ public final class ObservedFileSystem {
         }
 
         @Override
-        public @NonNull Path getPath(@NonNull String first, String @NonNull ... more) {
+        public Path getPath(String first, String... more) {
             return wrap(real.getPath(first, more));
         }
 
@@ -236,7 +241,7 @@ public final class ObservedFileSystem {
         }
 
         @Override
-        public @NonNull Path getPath(@NonNull URI uri) {
+        public Path getPath(URI uri) {
             return wrap(delegate().getPath(uri));
         }
 
@@ -416,7 +421,7 @@ public final class ObservedFileSystem {
             private final DirectoryStream<Path> entries;
 
             @Override
-            public java.util.@NonNull Iterator<Path> iterator() {
+            public java.util.Iterator<Path> iterator() {
                 java.util.Iterator<Path> inner = entries.iterator();
                 return new java.util.Iterator<>() {
                     @Override

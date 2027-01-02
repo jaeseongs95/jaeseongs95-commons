@@ -57,7 +57,7 @@ public final class H2Ddl implements DdlSyntax {
     }
 
     @Override
-    public Optional<@Untainted String> identityRestart(@Untainted String table, @Untainted String column, long next) {
+    public Optional<@Untainted String> identityRestart(@Untainted String table, @Untainted String column, @Untainted long next) {
         return Optional.of("ALTER TABLE " + table + " ALTER COLUMN " + column + " RESTART WITH " + next);
     }
 

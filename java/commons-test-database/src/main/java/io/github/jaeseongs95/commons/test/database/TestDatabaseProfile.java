@@ -9,6 +9,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.OptionalInt;
 
+import org.checkerframework.checker.tainting.qual.Untainted;
 import org.springframework.transaction.annotation.Isolation;
 
 import io.github.jaeseongs95.commons.database.jdbc.ConfiguredDataSources;
@@ -43,7 +44,7 @@ public interface TestDatabaseProfile {
      *
      * @return lower-case managed schema name
      */
-    String schema();
+    @Untainted String schema();
 
     /**
      * A new set of the JDBC drivers the user gives; the {@link TestDatabases} that asks for it closes it.

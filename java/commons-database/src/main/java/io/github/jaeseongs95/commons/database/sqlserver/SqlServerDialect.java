@@ -94,7 +94,7 @@ public class SqlServerDialect extends JdbcSqlServerDialect implements SqlDialect
      * {@code 4000} for non-{@code MAX} {@code NVARCHAR}).
      */
     @Override
-    public @Untainted String castVarcharType(int length) {
+    public @Untainted String castVarcharType(@Untainted int length) {
         if (length < 1) {
             throw new IllegalArgumentException("length must be at least 1.");
         }
@@ -153,7 +153,7 @@ public class SqlServerDialect extends JdbcSqlServerDialect implements SqlDialect
     }
 
     @Override
-    public String encodingProbe() {
+    public @Untainted String encodingProbe() {
         return "SELECT LEN(CAST(? AS VARCHAR(40))), CAST(? AS VARCHAR(40))";
     }
 
@@ -191,35 +191,35 @@ public class SqlServerDialect extends JdbcSqlServerDialect implements SqlDialect
 
     // https://learn.microsoft.com/en-us/sql/relational-databases/system-dynamic-management-views/sys-dm-exec-requests-transact-sql
     @Override
-    public @Untainted String blockedSessionsQuery(long holder) {
+    public @Untainted String blockedSessionsQuery(@Untainted long holder) {
         return "SELECT session_id FROM sys.dm_exec_requests WHERE blocking_session_id = " + holder;
     }
 
     // https://learn.microsoft.com/en-us/sql/relational-databases/system-stored-procedures/sp-getapplock-transact-sql : a lock of the Session owner needs no transaction,
     // any account may take one (public), it is the current database's, and it ends when the session is logged out. A result of 0 or more is the lock.
     @Override
-    public Optional<@Untainted String> sessionLockQuery(long key) {
+    public Optional<@Untainted String> sessionLockQuery(@Untainted long key) {
         return Optional.of(applicationLock(key, -1));
     }
 
     @Override
-    public Optional<@Untainted String> trySessionLockQuery(long key) {
+    public Optional<@Untainted String> trySessionLockQuery(@Untainted long key) {
         return Optional.of(applicationLock(key, 0));
     }
 
-    private static @Untainted String applicationLock(long key, int timeoutMillis) {
+    private static @Untainted String applicationLock(@Untainted long key, @Untainted int timeoutMillis) {
         return "SET NOCOUNT ON; DECLARE @result int; EXEC @result = sys.sp_getapplock @Resource = N'session-lock:" + Long.toHexString(key)
                 + "', @LockMode = 'Exclusive', @LockOwner = 'Session', @LockTimeout = " + timeoutMillis + "; SELECT CASE WHEN @result >= 0 THEN 1 ELSE 0 END";
     }
 
     // https://learn.microsoft.com/en-us/sql/relational-databases/collations/collation-and-unicode-support : _CI ignores case and _AI accents; a binary collation has neither.
     @Override
-    public Optional<String> inexactDefaultCollationQuery() {
+    public Optional<@Untainted String> inexactDefaultCollationQuery() {
         return Optional.of("SELECT COUNT(*) FROM sys.databases WHERE name = DB_NAME() AND (collation_name LIKE '%!_CI%' ESCAPE '!' OR collation_name LIKE '%!_AI%' ESCAPE '!')");
     }
 
     @Override
-    public Optional<String> inexactColumnsQuery() {
+    public Optional<@Untainted String> inexactColumnsQuery() {
         return Optional.of("SELECT t.name + '.' + c.name FROM sys.columns c JOIN sys.tables t ON t.object_id = c.object_id WHERE t.schema_id = SCHEMA_ID() AND (c.collation_name LIKE '%!_CI%' ESCAPE '!' OR c.collation_name LIKE '%!_AI%' ESCAPE '!') ORDER BY 1");
     }
 }

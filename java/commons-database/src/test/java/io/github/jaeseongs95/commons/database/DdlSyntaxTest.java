@@ -3,6 +3,7 @@
 
 package io.github.jaeseongs95.commons.database;
 
+import static io.github.jaeseongs95.commons.database.Nulls.nullValue;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -10,10 +11,10 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.List;
 import java.util.Optional;
-import java.util.concurrent.atomic.AtomicReference;
 
 import org.checkerframework.checker.tainting.qual.Untainted;
 import org.jspecify.annotations.NullMarked;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
@@ -254,7 +255,7 @@ class DdlSyntaxTest {
             "SQLSERVER,",
             "MARIADB,",
             "MYSQL,"})
-    void restartsAnIdentity(DatabaseProduct product, String statement) {
+    void restartsAnIdentity(DatabaseProduct product, @Nullable String statement) {
         assertEquals(Optional.ofNullable(statement), product.ddl().identityRestart("t", "id", 5));
     }
 
@@ -556,10 +557,6 @@ class DdlSyntaxTest {
     private static io.github.jaeseongs95.commons.database.syntax.SqlFragmentSink appendFragment(StringBuilder buffer, String fragment) {
         buffer.append(fragment);
         return next -> appendFragment(buffer, next);
-    }
-
-    private static <T> T nullValue() {
-        return new AtomicReference<T>().get();
     }
 
     @NullMarked

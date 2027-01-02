@@ -46,7 +46,6 @@ import org.veridger.adapter.junit5.VeridgerKind;
 import io.github.jaeseongs95.commons.files.PosixAccess;
 import io.github.jaeseongs95.commons.securefiles.PinnedDirectory.NewFileMode;
 import io.github.jaeseongs95.commons.test.InMemoryFileSystem;
-import io.github.jaeseongs95.commons.test.InMemoryFileSystem.Account;
 
 /** The failures of the directory stream boundary, with a stream that fails where a test asks for it, so on every host. */
 @VeridgerKind("UNIT")
@@ -400,12 +399,8 @@ class SecureDirectoryStreamPinnedDirectoryTest {
             Path folder = files.path("/pinned");
             BasicFileAttributes itself = attributes(folder);
             KeyedStream entries = new KeyedStream(itself, temp.resolve("content"));
-            NewFile file = NewFile.of(NewFileMode.PRIVATE).protectedBy(new FilesFixtures.TestProtection() {
-                @Override
-                public void settle(Path created) {
-                    entries.swapNewFile();
-                }
-            });
+            FilesFixtures.TestProtection swapping = _ -> entries.swapNewFile();
+            NewFile file = NewFile.of(NewFileMode.PRIVATE).protectedBy(swapping);
             try (PinnedDirectory pinned = SecureDirectoryStreamPinnedDirectory.create(folder, itself, entries.stream())) {
                 assertThatThrownBy(() -> pinned.writeAtomic("target.txt", file, out -> out.write(1)))
                         .isInstanceOf(FileSystemException.class).hasMessageContaining("changed while it was written");
@@ -441,20 +436,16 @@ class SecureDirectoryStreamPinnedDirectoryTest {
         return (PathStream) Proxy.newProxyInstance(PathStream.class.getClassLoader(), new Class<?>[] {PathStream.class},
                 (_, method, args) -> {
                     String called = method.getName();
-                    if ("getFileAttributeView".equals(called)) {
-                        return new View(args.length == 1 ? folder : opened.get() ? after : before);
-                    }
-                    if ("newByteChannel".equals(called)) {
-                        opened.set(true);
-                        return Files.newByteChannel(child);
-                    }
-                    return onlyClosed(called);
+                    return switch (called) {
+                        case "getFileAttributeView" -> new View(args.length == 1 ? folder : opened.get() ? after : before);
+                        case "newByteChannel" -> {
+                            opened.set(true);
+                            yield Files.newByteChannel(child);
+                        }
+                        case "close" -> null;
+                        default -> throw new AssertionError("no other operation is asked for: " + called);
+                    };
                 });
-    }
-
-    private static @Nullable Object onlyClosed(String called) {
-        assertThat(called).as("no other operation is asked for").isEqualTo("close");
-        return null;
     }
 
     @Test

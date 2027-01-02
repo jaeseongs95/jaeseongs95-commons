@@ -48,7 +48,7 @@ class PlainBearerEntryPointTest {
     // TODO-CASE A value with a quote, a backslash, a control character or non-ASCII text is left out, so the header cannot be forged.
     @Test
     void aValueThatWouldBreakTheHeaderIsLeftOut() {
-        for (String description : new String[] {"say \"no\"", "a\\b", "line\r\nbreak", "caf\u00e9"}) {
+        for (String description : new String[] {"say \"no\"", "a\\b", "line\r\nbreak", "café"}) {
             MockHttpServletResponse response = challenge(new OAuth2AuthenticationException(new OAuth2Error("invalid_token", description, " ")));
 
             assertThat(response.getStatus()).isEqualTo(401);

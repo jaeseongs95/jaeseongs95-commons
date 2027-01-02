@@ -83,7 +83,7 @@ class FileLandingTest {
     @Test
     void aContentThatBreaksOffLeavesNothing() throws IOException {
         IOException broken = new IOException("connection reset");
-        InputStream breaking = new InputStream() {
+        try (InputStream breaking = new InputStream() {
             private boolean first = true;
 
             @Override
@@ -94,15 +94,16 @@ class FileLandingTest {
                 first = false;
                 return 1;
             }
-        };
-        Path target = work.resolve("artifact");
+        }) {
+            Path target = work.resolve("artifact");
 
-        assertThatThrownBy(() -> land(target, breaking)).isSameAs(broken);
-        assertThat(entries()).isEmpty();
-        Files.writeString(target, "keep");
-        assertThatThrownBy(() -> land(target, breaking)).isSameAs(broken);
-        assertThat(target).hasContent("keep");
-        assertThat(entries()).containsExactly("artifact");
+            assertThatThrownBy(() -> land(target, breaking)).isSameAs(broken);
+            assertThat(entries()).isEmpty();
+            Files.writeString(target, "keep");
+            assertThatThrownBy(() -> land(target, breaking)).isSameAs(broken);
+            assertThat(target).hasContent("keep");
+            assertThat(entries()).containsExactly("artifact");
+        }
     }
 
     // TODO-CASE A verified content is kept only with the declared size and digest.

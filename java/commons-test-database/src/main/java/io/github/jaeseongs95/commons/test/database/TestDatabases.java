@@ -11,7 +11,6 @@ import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Objects;
-import java.util.OptionalInt;
 import java.util.ServiceLoader;
 import java.util.Set;
 import java.util.concurrent.CountDownLatch;
@@ -97,7 +96,7 @@ public final class TestDatabases implements AutoCloseable {
         return new ConfiguredDataSources(drivers, new TestPrivateStorage(), profile.dataSources(isolation), profile.driverProperties());
     }
 
-    private static @Untainted String requireName(String name) {
+    private static @Untainted String requireName(@Untainted String name) {
         if (!NAME.matcher(name).matches()) {
             throw new IllegalStateException("A schema name of the test database profile has lower-case letters, digits and underscores, not: " + name);
         }
@@ -128,13 +127,32 @@ public final class TestDatabases implements AutoCloseable {
         return Shared.DATABASES;
     }
 
+    /** The product of the database of {@link #shared()}. */
+    static DatabaseProduct sharedProduct() {
+        return DatabaseProduct.ofJdbcUrl(Shared.DATABASES.settings.url());
+    }
+
+    /** A lease of {@link #shared()}, whose databases stay open until the JVM ends. */
+    static DatabaseLease newSharedDatabase() {
+        return Shared.DATABASES.newDatabase();
+    }
+
+    /** Applies the product's migrations to the database of {@code config}: all of them, or up to {@code upTo}. */
+    void migrate(DatabaseConnectionConfig config, @Nullable Integer upTo) throws SQLException {
+        if (upTo == null) {
+            profile.migrate(factory, config);
+        } else {
+            profile.migrate(factory, config, upTo);
+        }
+    }
+
     /**
      * A database with all migrations of the product applied.
      *
      * @return the lease; close it to give the database back
      */
     public DatabaseLease newDatabase() {
-        return lease(copies -> make(copies, false, OptionalInt.empty()));
+        return lease(copies -> make(copies, false, null));
     }
 
     /**
@@ -150,7 +168,7 @@ public final class TestDatabases implements AutoCloseable {
         if (version < 1 || version >= newest) {
             throw new IllegalArgumentException("a version between 1 and " + (newest - 1) + " can be asked for: " + version);
         }
-        return lease(copies -> make(copies, false, OptionalInt.of(version)));
+        return lease(copies -> make(copies, false, version));
     }
 
     /**
@@ -159,7 +177,7 @@ public final class TestDatabases implements AutoCloseable {
      * @return the lease
      */
     public DatabaseLease newEmptyDatabase() {
-        return lease(copies -> make(copies, true, OptionalInt.empty()));
+        return lease(copies -> make(copies, true, null));
     }
 
     /**
@@ -229,7 +247,7 @@ public final class TestDatabases implements AutoCloseable {
         Lease copy() throws SQLException;
     }
 
-    private Lease make(@Nullable PostgresClones copies, boolean empty, OptionalInt upTo) throws SQLException {
+    private Lease make(@Nullable PostgresClones copies, boolean empty, @Nullable Integer upTo) throws SQLException {
         if (copies != null) {
             return reserved(() -> copies.lease(empty, upTo));
         }
@@ -361,13 +379,16 @@ public final class TestDatabases implements AutoCloseable {
     public List<String> sweep() {
         begin();
         try {
-            PostgresClones copies = prepare();
-            return copies == null ? List.of() : copies.sweep();
+            return sweep(prepare());
         } catch (SQLException failure) {
             throw new IllegalStateException("the test databases of earlier runs could not be swept: " + target(settings.url(), false) + ": " + failure.getMessage(), failure);
         } finally {
             end();
         }
+    }
+
+    private static List<String> sweep(@Nullable PostgresClones copies) throws SQLException {
+        return copies == null ? List.of() : copies.sweep();
     }
 
     /**

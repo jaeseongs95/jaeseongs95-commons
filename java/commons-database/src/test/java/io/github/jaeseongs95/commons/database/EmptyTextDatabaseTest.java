@@ -10,8 +10,10 @@ import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 
 import org.checkerframework.checker.tainting.qual.Untainted;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -51,25 +53,22 @@ class EmptyTextDatabaseTest {
 
     @AfterEach
     void dropTable() throws SQLException {
-        if (connection == null) {
-            return;
-        }
         try (Connection closed = connection) {
             TestTables.drop(closed, TABLE);
         }
     }
 
-    private List<List<String>> rows() {
+    private List<List<@Nullable String>> rows() {
         return jdbc.sql("SELECT short_text, long_text FROM " + QUALIFIED + " ORDER BY id").query((row, _) -> {
-            List<String> values = new ArrayList<>();
+            List<@Nullable String> values = new ArrayList<>();
             values.add(row.getString(1));
             values.add(row.getString(2));
             return values;
         }).list();
     }
 
-    private static List<String> both(String value) {
-        List<String> values = new ArrayList<>();
+    private static List<@Nullable String> both(@Nullable String value) {
+        List<@Nullable String> values = new ArrayList<>();
         values.add(value);
         values.add(value);
         return values;
@@ -110,6 +109,6 @@ class EmptyTextDatabaseTest {
     }
 
     private List<Integer> matching(@Untainted String condition) {
-        return jdbc.sql("SELECT id FROM " + QUALIFIED + " WHERE " + condition).query(Integer.class).list();
+        return jdbc.sql("SELECT id FROM " + QUALIFIED + " WHERE " + condition).query(Integer.class).stream().map(Objects::<Integer>requireNonNull).toList();
     }
 }

@@ -109,7 +109,7 @@ class WindowsServicesTest {
         assertThat(host.arguments().subList(7, 11)).containsExactly(
                 List.of("qc", "acme"), List.of("config", "acme", "start=", "auto"),
                 List.of("qc", "acme-admin"), List.of("config", "acme-admin", "start=", "delayed-auto"));
-        assertThat(host.ran.subList(11, 13)).extracting(command -> command.command())
+        assertThat(host.ran.subList(11, 13)).extracting(ToolProcess.Command::command)
                 .containsExactlyInAnyOrder(List.of(mcp, "start"), List.of(lib.resolve("acme-admin.exe").toString(), "start"));
         for (ToolProcess.Command command : host.ran) {
             String verb = command.command().get(1);

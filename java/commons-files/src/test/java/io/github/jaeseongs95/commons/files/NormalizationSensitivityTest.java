@@ -26,6 +26,7 @@ import java.util.stream.Stream;
 import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.jspecify.annotations.Nullable;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 
@@ -44,7 +45,7 @@ class NormalizationSensitivityTest {
      * The answer found without the code under test: make a file by the composed name and ask for it by the decomposed one. Null when this platform cannot spell the name at all (a C locale
      * on Linux): there the probe has nothing to ask either.
      */
-    private Verdict oracle(Path directory) throws IOException {
+    private @Nullable Verdict oracle(Path directory) throws IOException {
         Path made;
         try {
             made = Files.createFile(directory.resolve("oracle-" + COMPOSED));

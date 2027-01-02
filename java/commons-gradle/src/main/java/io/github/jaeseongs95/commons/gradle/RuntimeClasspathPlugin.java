@@ -29,8 +29,8 @@ public abstract class RuntimeClasspathPlugin implements Plugin<Project> {
             task.getForbidden().addAll(settings.list("runtimeClasspath.forbidden", List.of()));
             task.getAllowed().addAll(settings.list("runtimeClasspath.allowed", List.of()));
             task.getForbiddenProjects().addAll(settings.list("runtimeClasspath.forbiddenProjects", List.of()));
-            task.getRuntimeProjects().addAll(RuntimeComponents.projects(project, JavaPlugin.RUNTIME_CLASSPATH_CONFIGURATION_NAME));
-            task.getRuntimeArtifacts().addAll(RuntimeComponents.external(project, JavaPlugin.RUNTIME_CLASSPATH_CONFIGURATION_NAME)
+            task.getRuntimeProjects().addAll(RuntimeComponents.projects(project));
+            task.getRuntimeArtifacts().addAll(RuntimeComponents.external(project)
                     .map(ids -> ids.stream().map(id -> id.getGroup() + ":" + id.getModule() + ":" + id.getVersion()).toList()));
         });
         project.getTasks().named("check", task -> task.dependsOn(verify));

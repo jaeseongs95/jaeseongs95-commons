@@ -3,6 +3,7 @@
 
 package io.github.jaeseongs95.commons.crypto;
 
+import static io.github.jaeseongs95.commons.crypto.Nulls.nullValue;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -137,10 +138,6 @@ class SecretStorageRefusalTest {
         public void writeSecret(Path file, byte[] content, AtomicFiles.Existing existing) throws IOException {
             real.writeSecret(file, content, existing);
         }
-    }
-
-    private static <T> T nullValue() {
-        return new java.util.concurrent.atomic.AtomicReference<T>().get();
     }
 
     @Test

@@ -146,7 +146,7 @@ public final class CanonicalText {
                 if (depth == 0 && options.excludedTopLevel().contains(name)) {
                     continue;
                 }
-                @Nullable Object value = view.apply(entry.getValue());
+                Object value = view.apply(entry.getValue());
                 if (options.omitNullMembers() && value == null) {
                     continue;
                 }

@@ -422,7 +422,7 @@ public final class PkceLogin<C> {
                     registration(clientId, redirectUri, authorization), new OAuth2AuthorizationExchange(request, response));
             RestClientAuthorizationCodeTokenResponseClient tokens = new RestClientAuthorizationCodeTokenResponseClient();
             tokens.setRestClient(tokenClient());
-            tokens.addParametersConverter(ignored -> resourceParameter(protectedResource.resource()));
+            tokens.addParametersConverter(_ -> resourceParameter(protectedResource.resource()));
             return entry(names, clientId, redirectUri, authorization.tokenEndpoint(), tokens.getTokenResponse(grant), null);
         }
     }
@@ -435,7 +435,7 @@ public final class PkceLogin<C> {
                 new OAuth2RefreshToken(refreshToken, null));
         RestClientRefreshTokenTokenResponseClient tokens = new RestClientRefreshTokenTokenResponseClient();
         tokens.setRestClient(tokenClient());
-        tokens.addParametersConverter(ignored -> resourceParameter(resource));
+        tokens.addParametersConverter(_ -> resourceParameter(resource));
         return entry(new Names(cached.requestedResource(), cached.resource(), issuer), cached.clientId(), cached.redirectUri(), authorization.tokenEndpoint(),
                 tokens.getTokenResponse(grant), refreshToken);
     }
@@ -571,11 +571,15 @@ public final class PkceLogin<C> {
             }
             throw failure;
         }
-        @Nullable T document = Json.MAPPER.readerFor(type).readValue(body);
+        return Optional.of(metadata(Json.MAPPER.readerFor(type).readValue(body)));
+    }
+
+    /** The JSON text null is read as no document at all, which is metadata that cannot be used. */
+    private static <T> T metadata(@Nullable T document) {
         if (document == null) {
             throw metadataFailed();
         }
-        return Optional.of(document);
+        return document;
     }
 
     /** Registers the program as a client and returns the client id that the server gave it. */
@@ -591,7 +595,7 @@ public final class PkceLogin<C> {
                 .POST(HttpRequest.BodyPublishers.ofString(Json.MAPPER.writeValueAsString(body))).build();
         Deadline deadline = Deadline.after(limits.requestTime());
         HttpResponse<InputStream> response = connections.get().send(request, HttpResponse.BodyHandlers.ofInputStream());
-        @Nullable RegistrationDocument registration;
+        String clientId;
         try (InputStream answer = deadline.guard(response.body())) {
             if (response.statusCode() < 200 || response.statusCode() >= 300) {
                 throw failed();
@@ -600,14 +604,17 @@ public final class PkceLogin<C> {
             if (bytes.length > limits.maxResponseBytes()) {
                 throw new IOException("the body is longer than " + limits.maxResponseBytes() + " bytes");
             }
-            registration = Json.MAPPER.readerFor(RegistrationDocument.class).readValue(bytes);
+            clientId = clientIdOf(Json.MAPPER.readerFor(RegistrationDocument.class).readValue(bytes));
         }
-        // the JSON text null is a well-formed answer without a registration
-        String clientId = registration == null ? null : registration.clientId();
         if (clientId == null || clientId.isBlank()) {
             throw failed();
         }
         return clientId;
+    }
+
+    /** The JSON text null is a well-formed answer without a registration. */
+    private static @Nullable String clientIdOf(@Nullable RegistrationDocument registration) {
+        return registration == null ? null : registration.clientId();
     }
 
     private boolean allowed(URI uri, boolean requireHttps) {

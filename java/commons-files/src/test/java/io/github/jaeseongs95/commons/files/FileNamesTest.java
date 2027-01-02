@@ -3,6 +3,7 @@
 
 package io.github.jaeseongs95.commons.files;
 
+import static io.github.jaeseongs95.commons.files.Nulls.nullValue;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -81,7 +82,7 @@ class FileNamesTest {
     @Test
     @VeridgerCase("CF-TC-UNIT-0033")
     void acceptedByFileSystemRejectsNullFileSystem() {
-        assertThrows(NullPointerException.class, () -> FileNames.acceptedByFileSystem(new java.util.concurrent.atomic.AtomicReference<FileSystem>().get(), "plain"));
+        assertThrows(NullPointerException.class, () -> FileNames.acceptedByFileSystem(nullValue(), "plain"));
     }
 
     @Test
@@ -169,7 +170,7 @@ class FileNamesTest {
     // TODO-CASE A name with the dotless i (U+0131) where a device name has an I is an ordinary name.
     @Test
     void theDotlessIIsNotTheLetterOfADeviceName() {
-        for (String name : List.of("con\u0131n$", "CON\u0131N$")) {
+        for (String name : List.of("conın$", "CONıN$")) {
             assertFalse(FileNames.isReservedDeviceName(name), name);
             assertFalse(FileNames.isReservedSegment(name + ".txt"), name);
         }

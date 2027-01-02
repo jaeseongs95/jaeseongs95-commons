@@ -20,8 +20,8 @@ class FreeSpaceTest {
     // TODO-CASE a copy that needs one byte more than is free is refused with both numbers, and one that just fits passes
     @Test
     void whatDoesNotFitIsRefused(@TempDir Path folder) {
-        assertThatCode(() -> FreeSpace.require(folder, 10, asked -> 10)).doesNotThrowAnyException();
-        assertThatThrownBy(() -> FreeSpace.require(folder, 11, asked -> 10)).isInstanceOf(FileSystemException.class)
+        assertThatCode(() -> FreeSpace.require(folder, 10, _ -> 10)).doesNotThrowAnyException();
+        assertThatThrownBy(() -> FreeSpace.require(folder, 11, _ -> 10)).isInstanceOf(FileSystemException.class)
                 .hasMessageContaining("10 bytes free").hasMessageContaining("needs 11").hasMessageContaining(folder.toString());
         assertThatCode(() -> FreeSpace.require(folder, 0, FreeSpace.OF_THE_VOLUME)).doesNotThrowAnyException();
     }

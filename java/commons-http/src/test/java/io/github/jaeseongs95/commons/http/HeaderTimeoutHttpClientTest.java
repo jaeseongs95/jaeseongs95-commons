@@ -3,6 +3,7 @@
 
 package io.github.jaeseongs95.commons.http;
 
+import static io.github.jaeseongs95.commons.http.Nulls.nullValue;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertSame;
@@ -23,6 +24,7 @@ import java.net.http.HttpTimeoutException;
 import java.net.http.WebSocket;
 import java.time.Duration;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
@@ -36,6 +38,7 @@ import javax.net.ssl.SSLContext;
 import javax.net.ssl.SSLParameters;
 import javax.net.ssl.SSLSession;
 
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 
 import org.veridger.adapter.junit5.VeridgerCase;
@@ -44,14 +47,19 @@ import org.veridger.adapter.junit5.VeridgerKind;
 @VeridgerKind("SEC")
 class HeaderTimeoutHttpClientTest {
     private static final class StubHttpClient extends HttpClient {
-        final AtomicReference<HttpRequest> lastRequest = new AtomicReference<>();
+        final AtomicReference<@Nullable HttpRequest> lastRequest = new AtomicReference<>();
         final AtomicBoolean shutdownCalled = new AtomicBoolean();
         final AtomicBoolean shutdownNowCalled = new AtomicBoolean();
         final AtomicBoolean closeCalled = new AtomicBoolean();
-        final AtomicReference<Duration> awaitedDuration = new AtomicReference<>();
+        final AtomicReference<@Nullable Duration> awaitedDuration = new AtomicReference<>();
         final AtomicBoolean webSocketRequested = new AtomicBoolean();
         boolean terminated;
         final SSLParameters sslParameters = new SSLParameters();
+
+        /** The request that reached this client. */
+        HttpRequest sent() {
+            return Objects.requireNonNull(lastRequest.get(), "no request was sent");
+        }
 
         @Override
         public Optional<CookieHandler> cookieHandler() {
@@ -210,10 +218,6 @@ class HeaderTimeoutHttpClientTest {
         }
     }
 
-    private static <T> T nullValue() {
-        return new AtomicReference<T>().get();
-    }
-
     // TODO-CASE A request whose headers do not arrive in time fails with a timeout and its exchange is cancelled.
     @Test
     void lateHeadersFailTheRequestAndCancelTheExchange() {
@@ -240,8 +244,8 @@ class HeaderTimeoutHttpClientTest {
             assertThrows(InterruptedException.class, () -> client.send(request, HttpResponse.BodyHandlers.discarding()));
             assertTrue(silent.answers.getLast().isCancelled());
         } finally {
-            // the interrupt is this test's own and does not reach the next one
-            Thread.interrupted();
+            // the interrupted send consumed the flag, so none reaches the next test
+            assertFalse(Thread.interrupted());
         }
     }
 
@@ -299,21 +303,21 @@ class HeaderTimeoutHttpClientTest {
 
                 HttpResponse<Void> syncResponse = client.send(request, HttpResponse.BodyHandlers.discarding());
                 assertEquals(200, syncResponse.statusCode());
-                assertSame(stub.lastRequest.get(), syncResponse.request());
-                assertEquals(Optional.empty(), stub.lastRequest.get().timeout(), "a request timeout would cover the body too");
-                assertEquals(Optional.of("en"), stub.lastRequest.get().headers().firstValue("Accept-Language"));
+                assertSame(stub.sent(), syncResponse.request());
+                assertEquals(Optional.empty(), stub.sent().timeout(), "a request timeout would cover the body too");
+                assertEquals(Optional.of("en"), stub.sent().headers().firstValue("Accept-Language"));
 
                 stub.lastRequest.set(null);
                 HttpResponse<Void> asyncResponse = client.sendAsync(request, HttpResponse.BodyHandlers.discarding()).join();
                 assertEquals(200, asyncResponse.statusCode());
-                assertSame(stub.lastRequest.get(), asyncResponse.request());
-                assertEquals(Optional.empty(), stub.lastRequest.get().timeout());
+                assertSame(stub.sent(), asyncResponse.request());
+                assertEquals(Optional.empty(), stub.sent().timeout());
 
                 stub.lastRequest.set(null);
                 HttpResponse<Void> pushResponse = client.sendAsync(request, HttpResponse.BodyHandlers.discarding(), nullValue()).join();
                 assertEquals(200, pushResponse.statusCode());
-                assertSame(stub.lastRequest.get(), pushResponse.request());
-                assertEquals(Optional.empty(), stub.lastRequest.get().timeout());
+                assertSame(stub.sent(), pushResponse.request());
+                assertEquals(Optional.empty(), stub.sent().timeout());
 
                 assertEquals(Optional.empty(), client.cookieHandler());
                 assertEquals(Optional.of(Duration.ofSeconds(3)), client.connectTimeout());

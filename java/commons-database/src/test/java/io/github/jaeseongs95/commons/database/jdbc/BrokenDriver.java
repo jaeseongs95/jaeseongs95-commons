@@ -11,6 +11,8 @@ import java.sql.SQLFeatureNotSupportedException;
 import java.util.Properties;
 import java.util.logging.Logger;
 
+import org.jspecify.annotations.Nullable;
+
 /**
  * Drivers that {@link JdbcDrivers} cannot use, which {@link PinnedJdbcDriverTest} packs into a jar. Like {@link FakeJdbcDriver} they name nothing but the JDK, because the class
  * loader of the jar sees nothing else.
@@ -18,7 +20,7 @@ import java.util.logging.Logger;
 public abstract class BrokenDriver implements Driver {
     /** A driver without a public constructor without parameters. */
     public static final class NoConstructor extends BrokenDriver {
-        public NoConstructor(String name) {
+        private NoConstructor() {
         }
     }
 
@@ -38,7 +40,7 @@ public abstract class BrokenDriver implements Driver {
     }
 
     @Override
-    public Connection connect(String url, Properties info) {
+    public @Nullable Connection connect(String url, Properties info) {
         return null;
     }
 

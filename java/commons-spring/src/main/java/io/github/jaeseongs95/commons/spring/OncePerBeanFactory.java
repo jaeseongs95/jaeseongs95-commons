@@ -24,6 +24,14 @@ import org.springframework.beans.factory.support.DefaultSingletonBeanRegistry;
  */
 public final class OncePerBeanFactory<T extends AutoCloseable> {
     private record Outcome(@Nullable AutoCloseable made, @Nullable RuntimeException failure) implements DisposableBean {
+        boolean succeeded() {
+            return made != null;
+        }
+
+        boolean fits(Class<?> type) {
+            return made == null || type.isInstance(made);
+        }
+
         @Override
         public void destroy() throws Exception {
             if (made != null) {
@@ -74,7 +82,7 @@ public final class OncePerBeanFactory<T extends AutoCloseable> {
             registry.registerDisposableBean(name, attempt);
             kept = attempt;
         }
-        if (!(kept instanceof Outcome outcome) || outcome.made() != null && !type.isInstance(outcome.made())) {
+        if (!(kept instanceof Outcome outcome) || !outcome.fits(type)) {
             throw new IllegalStateException("the bean factory holds something else under the name " + name);
         }
         return new OncePerBeanFactory<>(outcome, type);
@@ -86,7 +94,7 @@ public final class OncePerBeanFactory<T extends AutoCloseable> {
      * @return {@code false} when the attempt failed
      */
     public boolean made() {
-        return outcome.made() != null;
+        return outcome.succeeded();
     }
 
     /**

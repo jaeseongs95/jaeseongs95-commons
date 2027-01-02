@@ -3,6 +3,7 @@
 
 package io.github.jaeseongs95.commons.crypto;
 
+import static io.github.jaeseongs95.commons.crypto.Nulls.nullValue;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -187,10 +188,6 @@ class Ed25519Test {
                 publicKey(NamedParameterSpec.ED25519, x25519.getEncoded(), real.getPoint())}) {
             assertThrows(InvalidKeyException.class, () -> Ed25519.jwkX(other));
         }
-    }
-
-    private static <T> T nullValue() {
-        return new java.util.concurrent.atomic.AtomicReference<T>().get();
     }
 
     private static EdECPublicKey publicKey(@Nullable NamedParameterSpec params, byte @Nullable [] encoded, EdECPoint point) {

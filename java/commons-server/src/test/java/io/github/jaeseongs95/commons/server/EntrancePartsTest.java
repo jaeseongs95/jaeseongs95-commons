@@ -3,6 +3,7 @@
 
 package io.github.jaeseongs95.commons.server;
 
+import static io.github.jaeseongs95.commons.server.Nulls.nullValue;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
@@ -27,7 +28,6 @@ import java.util.HashSet;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Set;
-import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.LongSupplier;
 import java.util.function.Predicate;
 
@@ -90,10 +90,6 @@ class EntrancePartsTest {
         assertTrue(challenges.consume(text, "token", _ -> true).isEmpty(), "the end itself is past the challenge");
     }
 
-    private static <T> T nullValue() {
-        return new AtomicReference<T>().get();
-    }
-
     @Test
     @VeridgerCase("CF-TC-SEC-0124")
     void challengesRejectsNullAndNegativeArguments() {
@@ -116,7 +112,10 @@ class EntrancePartsTest {
         String text = challenges.issue("token");
         Set<String> used = new HashSet<>();
         List<String> asked = new ArrayList<>();
-        Predicate<Challenges.Challenge> firstUse = challenge -> asked.add(challenge.nonceHash()) && used.add(challenge.nonceHash());
+        Predicate<Challenges.Challenge> firstUse = challenge -> {
+            asked.add(challenge.nonceHash());
+            return used.add(challenge.nonceHash());
+        };
 
         assertTrue(challenges.consume(text, "enroll", firstUse).isEmpty());
         assertTrue(asked.isEmpty(), "what is not valid is not spent");

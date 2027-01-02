@@ -11,6 +11,7 @@ import java.util.regex.Pattern;
 
 import com.sun.net.httpserver.HttpServer;
 import io.github.jaeseongs95.commons.test.browser.Browsers;
+import org.jspecify.annotations.Nullable;
 
 /** The planted pages of a test on a server of its own, and the settings that they are written to. */
 final class Site implements AutoCloseable {
@@ -60,7 +61,7 @@ final class Site implements AutoCloseable {
     }
 
     /** The rules of the walks of the tests. */
-    static WalkRules rules(Map<String, Boolean> listedPaths, String navigationScreen) {
+    static WalkRules rules(Map<String, Boolean> listedPaths, @Nullable String navigationScreen) {
         return new WalkRules("[role=dialog], [role=alertdialog], [role=menu]",
                 "button, [role=tab], [role=menuitem]:not(a), [role=menuitemcheckbox], [role=menuitemradio], [role=option], "
                         + "input[type=checkbox], input[type=radio]",

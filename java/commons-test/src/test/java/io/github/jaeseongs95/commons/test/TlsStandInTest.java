@@ -25,6 +25,7 @@ import java.security.cert.CertificateFactory;
 import java.time.Duration;
 import java.util.List;
 
+import java.util.concurrent.atomic.AtomicInteger;
 import javax.net.ssl.SSLContext;
 import javax.net.ssl.SSLHandshakeException;
 import javax.net.ssl.TrustManagerFactory;
@@ -96,7 +97,7 @@ class TlsStandInTest {
     // TODO-CASE The key is made in a folder whose name the code page of the machine cannot spell.
     @Test
     void theKeyIsMadeInAFolderWithLettersOutsideTheCodePage() throws Exception {
-        String name = "\uD83D\uDD11-\u2603";
+        String name = "🔑-☃";
         MakeableNames.assumeMakeable(name);
         Path folder = Files.createDirectory(work.resolve(name));
 
@@ -123,18 +124,20 @@ class TlsStandInTest {
 
     @Test
     @VeridgerCase("CF-TC-UNIT-0257")
-    void anAnswerThatFailsIsAServerErrorAndFailsTheTestOnClose() throws Exception {
+    void anAnswerThatFailsIsAServerErrorAndFailsTheTestOnClose() {
         AssertionError told = new AssertionError("unexpected request");
-        TlsStandIn server = new TlsStandIn(work, _ -> {
-            throw told;
+        AtomicInteger status = new AtomicInteger();
+
+        AssertionError failure = assertThrows(AssertionError.class, () -> {
+            try (TlsStandIn server = new TlsStandIn(work, _ -> {
+                throw told;
+            }); HttpClient client = HttpClient.newBuilder().sslContext(server.trustingClient()).build()) {
+                HttpRequest request = HttpRequest.newBuilder(URI.create(server.base() + "/a")).build();
+                status.set(client.send(request, HttpResponse.BodyHandlers.ofString()).statusCode());
+            }
         });
-        AssertionError failure;
-        try (HttpClient client = HttpClient.newBuilder().sslContext(server.trustingClient()).build()) {
-            HttpResponse<String> answer = client.send(HttpRequest.newBuilder(URI.create(server.base() + "/a")).build(), HttpResponse.BodyHandlers.ofString());
-            assertEquals(500, answer.statusCode());
-        } finally {
-            failure = assertThrows(AssertionError.class, server::close);
-        }
+
+        assertEquals(500, status.get());
         assertSame(told, failure.getCause());
     }
 

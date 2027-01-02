@@ -111,7 +111,7 @@ public final class PosixAccess {
     }
 
     private static PosixFileAttributeView requireView(Path path) throws IOException {
-        PosixFileAttributeView view = Files.getFileAttributeView(path, PosixFileAttributeView.class, LinkOption.NOFOLLOW_LINKS);
+        PosixFileAttributeView view = PathViews.noFollow(path, PosixFileAttributeView.class);
         if (view == null) {
             throw new IOException("the owner, group and mode of the path cannot be accessed: the file system has no POSIX permissions");
         }

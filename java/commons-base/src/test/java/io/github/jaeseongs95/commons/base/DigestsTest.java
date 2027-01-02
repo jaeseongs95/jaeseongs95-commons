@@ -131,34 +131,34 @@ class DigestsTest {
 
     // TODO-CASE a failure of the target is told from a failure of the source, also when the source hides it
     @Test
-    void aFailureToWriteIsNoFailureToRead() {
+    void aFailureToWriteIsNoFailureToRead() throws IOException {
         IOException full = new IOException("no space");
-        OutputStream target = new OutputStream() {
-            @Override
-            public void write(int value) throws IOException {
-                throw full;
-            }
-        };
-
-        assertSame(full, assertThrows(Digests.TargetWriteException.class, () -> Digests.copy(out -> out.write(1), target)).getCause());
-        assertSame(full, assertThrows(Digests.TargetWriteException.class, () -> Digests.copy(out -> {
-            try {
-                out.write(1);
-            } catch (IOException swallowed) {
-                assertSame(full, swallowed.getCause());
-            }
-        }, target)).getCause());
-        IllegalStateException wrapped = new IllegalStateException("read failed");
-        Digests.TargetWriteException told = assertThrows(Digests.TargetWriteException.class, () -> Digests.copy(out -> {
-            try {
-                out.write(1);
-            } catch (IOException failure) {
-                throw wrapped;
-            }
-        }, target));
-        assertSame(wrapped, told.getSuppressed()[0]);
+        try (OutputStream target = new OutputStream() {
+                @Override
+                public void write(int value) throws IOException {
+                    throw full;
+                }
+        }) {
+            assertSame(full, assertThrows(Digests.TargetWriteException.class, () -> Digests.copy(out -> out.write(1), target)).getCause());
+            assertSame(full, assertThrows(Digests.TargetWriteException.class, () -> Digests.copy(out -> {
+                try {
+                    out.write(1);
+                } catch (IOException swallowed) {
+                    assertSame(full, swallowed.getCause());
+                }
+            }, target)).getCause());
+            IllegalStateException wrapped = new IllegalStateException("read failed");
+            Digests.TargetWriteException told = assertThrows(Digests.TargetWriteException.class, () -> Digests.copy(out -> {
+                try {
+                    out.write(1);
+                } catch (IOException failure) {
+                    throw wrapped;
+                }
+            }, target));
+            assertSame(wrapped, told.getSuppressed()[0]);
+        }
         IOException unreadable = new IOException("unreadable");
-        assertSame(unreadable, assertThrows(IOException.class, () -> Digests.copy(out -> {
+        assertSame(unreadable, assertThrows(IOException.class, () -> Digests.copy(_ -> {
             throw unreadable;
         }, OutputStream.nullOutputStream())));
     }

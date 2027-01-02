@@ -27,7 +27,7 @@ import io.github.jaeseongs95.commons.securefiles.PinnedDirectory.NewFileMode;
 class FileSnapshotTest {
 
     private static final String PREFIX = "install-backup-";
-    private static final FileSnapshot.Copier COPY = (source, target, file) -> Files.copy(source, target, StandardCopyOption.REPLACE_EXISTING);
+    private static final FileSnapshot.Copier COPY = (source, target, _) -> Files.copy(source, target, StandardCopyOption.REPLACE_EXISTING);
 
     @TempDir
     Path tmp;
@@ -101,10 +101,10 @@ class FileSnapshotTest {
             COPY.copy(source, target, file);
         };
 
-        assertThatThrownBy(() -> FileSnapshot.capture(List.of(first, second), tmp, PREFIX, failing)).hasMessage("broken");
-        assertThatThrownBy(() -> FileSnapshot.capture(List.of(first, second), tmp, PREFIX, COPY, folder -> 10))
+        assertThatThrownBy(() -> FileSnapshot.capture(List.of(first, second), tmp, PREFIX, failing).close()).hasMessage("broken");
+        assertThatThrownBy(() -> FileSnapshot.capture(List.of(first, second), tmp, PREFIX, COPY, _ -> 10).close())
                 .isInstanceOf(FileSystemException.class).hasMessageContaining("needs 11");
-        assertThatThrownBy(() -> FileSnapshot.capture(List.of(Files.createDirectory(tmp.resolve("folder"))), tmp, PREFIX, COPY))
+        assertThatThrownBy(() -> FileSnapshot.capture(List.of(Files.createDirectory(tmp.resolve("folder"))), tmp, PREFIX, COPY).close())
                 .isInstanceOf(FileSystemException.class);
 
         assertThat(backups()).isEmpty();
@@ -159,7 +159,7 @@ class FileSnapshotTest {
         try (PinnedDirectory folder = PinnedDirectory.open(lib)) {
             assertThatThrownBy(() -> FileSnapshot.capture(folder, backup, missing)).isInstanceOf(NoSuchFileException.class);
             assertThatThrownBy(() -> FileSnapshot.capture(folder, tmp.resolve("backup"), app)).isInstanceOf(IllegalArgumentException.class);
-            assertThatThrownBy(() -> FileSnapshot.capture(folder, backup, app, asked -> 2)).isInstanceOf(FileSystemException.class)
+            assertThatThrownBy(() -> FileSnapshot.capture(folder, backup, app, _ -> 2)).isInstanceOf(FileSystemException.class)
                     .hasMessageContaining("needs 3");
         }
         assertThat(backup).isEmptyDirectory();

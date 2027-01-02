@@ -3,6 +3,7 @@
 
 package io.github.jaeseongs95.commons.json;
 
+import java.io.Serial;
 import java.util.Calendar;
 import java.util.Date;
 import java.util.Objects;
@@ -92,6 +93,7 @@ public final class StrictJson {
 
     /** Puts every deserializer of a date or time behind {@link TextOnly}. */
     private static final class TextOnlyTimes extends ValueDeserializerModifier {
+        @Serial
         private static final long serialVersionUID = 1L;
 
         @Override

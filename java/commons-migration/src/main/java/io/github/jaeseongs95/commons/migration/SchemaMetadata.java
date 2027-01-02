@@ -51,7 +51,7 @@ public final class SchemaMetadata {
      * @throws IllegalArgumentException if {@code name} is not a valid unquoted SQL identifier
      */
     public SchemaMetadata(Connection connection, String name) throws SQLException {
-        this(connection, (DdlSyntax) null, storedAs(connection.getMetaData(), requireIdentifier(name, "schema")));
+        this(connection, null, storedAs(connection.getMetaData(), requireIdentifier(name, "schema")));
     }
 
     /**
@@ -160,7 +160,7 @@ public final class SchemaMetadata {
      */
     public static SchemaMetadata forCurrentSchema(Connection connection) throws SQLException {
         Objects.requireNonNull(connection, "connection");
-        return new SchemaMetadata(connection, (DdlSyntax) null, currentSchemaName(connection));
+        return new SchemaMetadata(connection, null, currentSchemaName(connection));
     }
 
     /**

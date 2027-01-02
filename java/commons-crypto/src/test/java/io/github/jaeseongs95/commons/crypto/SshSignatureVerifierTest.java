@@ -169,7 +169,7 @@ class SshSignatureVerifierTest {
 
     // TODO-CASE Every refusal of a signature says which one it is by a reason, so a caller can word it its own way.
     @Test
-    void everyRefusalHasItsReason() throws IOException {
+    void everyRefusalHasItsReason() {
         KeyPair key = TestSshSignatures.newKey();
         SshSignatureVerifier verifier = verifier(TestSshSignatures.authorizedKey(key));
         byte[] message = "manifest".getBytes(StandardCharsets.US_ASCII);

@@ -121,8 +121,8 @@ class ExternalJwtVerifierTest {
                 SignedTokens.input(RS_HEADER, "{bad") + ".AAAA", SignedTokens.input("{\"alg\":\"RS256\",\"kid\":7}", good()) + ".AAAA",
                 SignedTokens.input("{\"alg\":\"RS256\",\"alg\":\"RS256\"}", good()) + ".AAAA",
                 SignedTokens.input(RS_HEADER, "{\"sub\":\"a\",\"sub\":\"b\"}") + ".AAAA", SignedTokens.input(RS_HEADER, good() + "{}") + ".AAAA",
-                latin1("{\"alg\":\"RS256\",\"kid\":\"\u00e9\"}") + "." + SignedTokens.URL.encodeToString("{}".getBytes(StandardCharsets.UTF_8)) + ".AAAA",
-                SignedTokens.URL.encodeToString(RS_HEADER.getBytes(StandardCharsets.UTF_8)) + "." + latin1("{\"sub\":\"\u00e9\"}") + ".AAAA",
+                latin1("{\"alg\":\"RS256\",\"kid\":\"é\"}") + "." + SignedTokens.URL.encodeToString("{}".getBytes(StandardCharsets.UTF_8)) + ".AAAA",
+                SignedTokens.URL.encodeToString(RS_HEADER.getBytes(StandardCharsets.UTF_8)) + "." + latin1("{\"sub\":\"é\"}") + ".AAAA",
                 valid + "=");
         for (String token : refused) {
             assertThat(verifier.parse(token)).as(token.length() > 200 ? token.substring(0, 200) : token).isEmpty();

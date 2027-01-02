@@ -12,15 +12,15 @@ import java.sql.Statement;
 import java.util.ArrayList;
 import java.util.HexFormat;
 import java.util.List;
+import java.util.Optional;
 import java.util.OptionalInt;
 import java.util.concurrent.TimeUnit;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
+import lombok.extern.slf4j.Slf4j;
 import org.checkerframework.checker.tainting.qual.Untainted;
 import org.jspecify.annotations.Nullable;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 
 import io.github.jaeseongs95.commons.database.jdbc.DatabaseConnectionConfig;
 
@@ -32,8 +32,8 @@ import io.github.jaeseongs95.commons.database.jdbc.DatabaseConnectionConfig;
  * <p>Whose a database is, is judged by locks and never by age: a lease holds an advisory lock on its database's name for as long as it lives, and a template is copied under a
  * shared lock. The sweep drops only what it can lock exclusively at once. Advisory locks belong to one database, here the named one, which every user of these names shares.
  */
+@Slf4j
 final class PostgresClones implements AutoCloseable {
-    private static final Logger LOG = LoggerFactory.getLogger(PostgresClones.class);
     private static final int RANDOM_BYTES = 8;
     private static final int INSTANCE_BYTES = 6;
     /** PostgreSQL cuts a longer identifier short without a word. */
@@ -76,7 +76,7 @@ final class PostgresClones implements AutoCloseable {
     }
 
     /** A lease on a copy of the template up to {@code upTo}, or on an empty database. */
-    Lease lease(boolean empty, OptionalInt upTo) throws SQLException {
+    Lease lease(boolean empty, @Nullable Integer upTo) throws SQLException {
         return leased((connection, name) -> {
             if (empty) {
                 createEmpty(connection, name);
@@ -141,21 +141,25 @@ final class PostgresClones implements AutoCloseable {
     }
 
     /** The name of the template up to {@code upTo}. */
-    private String templateName(OptionalInt upTo) {
-        String version = upTo.isPresent() ? "v" + upTo.getAsInt() : "l";
-        String name = databases.profile().schemaFingerprint(upTo)
+    private String templateName(@Nullable Integer upTo) {
+        String version = upTo == null ? "l" : "v" + upTo;
+        String name = fingerprint(upTo)
                 .map(fingerprint -> base + "_tp" + version + "_" + HexFormat.of().formatHex(SessionLock.sha256(fingerprint), 0, 6))
-                .orElseGet(() -> base + "_tpr_" + instance + (upTo.isPresent() ? "v" + upTo.getAsInt() : ""));
+                .orElseGet(() -> base + "_tpr_" + instance + (upTo == null ? "" : "v" + upTo));
         if (name.length() > MAX_IDENTIFIER) {
             throw new IllegalStateException("the name of the template is longer than " + MAX_IDENTIFIER + " characters: " + name);
         }
         return name;
     }
 
-    private void copy(Connection connection, String name, OptionalInt upTo) throws SQLException {
+    private Optional<String> fingerprint(@Nullable Integer upTo) {
+        return databases.profile().schemaFingerprint(upTo == null ? OptionalInt.empty() : OptionalInt.of(upTo));
+    }
+
+    private void copy(Connection connection, String name, @Nullable Integer upTo) throws SQLException {
         String template = templateName(upTo);
         long key = SessionLock.keyOf(template);
-        if (databases.profile().schemaFingerprint(upTo).isEmpty()) {
+        if (fingerprint(upTo).isEmpty()) {
             keep(template, key, upTo);
         }
         while (true) {
@@ -180,7 +184,7 @@ final class PostgresClones implements AutoCloseable {
     }
 
     /** A template that no later run can use is held by this JVM for as long as it lives, so that no sweep takes it between two leases. */
-    private synchronized void keep(String template, long key, OptionalInt upTo) throws SQLException {
+    private synchronized void keep(String template, long key, @Nullable Integer upTo) throws SQLException {
         Connection connection = keeper;
         if (connection == null) {
             connection = named();
@@ -196,17 +200,13 @@ final class PostgresClones implements AutoCloseable {
     }
 
     /** Builds under another name and renames, so that a template that exists is a complete one. */
-    private void build(Connection connection, String template, OptionalInt upTo) throws SQLException {
+    private void build(Connection connection, String template, @Nullable Integer upTo) throws SQLException {
         String building = template.replace("_tpl_", "_tpb_").replace("_tpr_", "_tpq_").replaceFirst("_tpv(\\d+)_", "_tpw$1_");
         drop(connection, building);
         long start = System.nanoTime();
         createEmpty(connection, building);
         DatabaseConnectionConfig config = databases.config(databases.settings().urlOf(building), databases.profile().poolSize());
-        if (upTo.isPresent()) {
-            databases.profile().migrate(databases.factory(), config, upTo.getAsInt());
-        } else {
-            databases.profile().migrate(databases.factory(), config);
-        }
+        databases.migrate(config, upTo);
         execute(connection, "ALTER DATABASE " + quoted(building) + " RENAME TO " + quoted(template));
         LOG.info("built the test database template {} in {} ms", template, TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - start));
     }
@@ -281,7 +281,7 @@ final class PostgresClones implements AutoCloseable {
     List<String> sweep() throws SQLException {
         Pattern owned = Pattern.compile(Pattern.quote(base) + SWEPT);
         List<String> current = new ArrayList<>();
-        current.add(templateName(OptionalInt.empty()));
+        current.add(templateName(null));
         List<String> dropped = new ArrayList<>();
         try (Connection connection = named()) {
             List<String> names = new ArrayList<>();
@@ -325,7 +325,7 @@ final class PostgresClones implements AutoCloseable {
 
     /** A version above the newest is a template of other code: the profile is not asked for its fingerprint. */
     private boolean isCurrent(String name, int version) {
-        return version >= 1 && version <= databases.profile().newestVersion().orElse(0) && name.equals(templateName(OptionalInt.of(version)));
+        return version >= 1 && version <= databases.profile().newestVersion().orElse(0) && name.equals(templateName(version));
     }
 
     private static boolean exists(Connection connection, String name) throws SQLException {

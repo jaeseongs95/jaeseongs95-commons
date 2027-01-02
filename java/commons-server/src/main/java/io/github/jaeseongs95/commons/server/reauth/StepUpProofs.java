@@ -82,12 +82,11 @@ public final class StepUpProofs {
      */
     public Optional<Instant> fresh(@Nullable HttpSession session, String method) {
         Objects.requireNonNull(method, "method");
-        if (session == null || !(session.getAttribute(proofAttribute) instanceof Proof proof)) {
+        if (session == null || !(session.getAttribute(proofAttribute) instanceof Proof(var provedWith, var verifiedAt))) {
             return Optional.empty();
         }
         Instant now = clock.instant();
-        return method.equals(proof.method()) && !proof.verifiedAt().isAfter(now) && now.isBefore(proof.verifiedAt().plus(ttl))
-                ? Optional.of(proof.verifiedAt()) : Optional.empty();
+        return method.equals(provedWith) && !verifiedAt.isAfter(now) && now.isBefore(verifiedAt.plus(ttl)) ? Optional.of(verifiedAt) : Optional.empty();
     }
 
     /**

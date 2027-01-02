@@ -3,6 +3,7 @@
 
 package io.github.jaeseongs95.commons.gradle;
 
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
@@ -72,7 +73,7 @@ class BuildChecksBuildTest {
 
         build.write("THIRD_PARTY_NOTICES.md", "Example-1.0\norg.example\n");
         var complete = build.succeeds("checkThirdPartyNotices");
-        assertTrue(GradleFixture.outcome(complete, ":checkThirdPartyNotices") == TaskOutcome.SUCCESS, complete.getOutput());
+        assertSame(TaskOutcome.SUCCESS, GradleFixture.outcome(complete, ":checkThirdPartyNotices"), complete.getOutput());
     }
 
     @Test

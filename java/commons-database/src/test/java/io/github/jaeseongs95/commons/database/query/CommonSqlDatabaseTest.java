@@ -24,6 +24,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 
@@ -58,13 +59,12 @@ class CommonSqlDatabaseTest {
     private static final String UTF8_SAMPLE = "한글😀";
 
     private DatabaseProduct product;
-    private ColumnTypes types;
     private Connection connection;
 
     @BeforeEach
     void createTable(DatabaseLease lease) throws SQLException {
         product = lease.product();
-        types = product.columnTypes();
+        ColumnTypes types = product.columnTypes();
         connection = TestSql.connect(lease.owner());
         ensureSchema(connection);
         drop(connection);
@@ -81,9 +81,6 @@ class CommonSqlDatabaseTest {
 
     @AfterEach
     void dropTable() throws SQLException {
-        if (connection == null) {
-            return;
-        }
         try (Connection closed = connection) {
             drop(closed);
         }
@@ -309,7 +306,9 @@ class CommonSqlDatabaseTest {
             // Non-UTF-8 column collations must still return exact UTF-8 byte lengths and code-point indexing.
             String collTable = SCHEMA + ".common_sql_coll_test";
             try (Statement stmt = connection.createStatement()) {
+                //language=TSQL
                 stmt.execute("IF OBJECT_ID(N'" + collTable + "', 'U') IS NOT NULL DROP TABLE " + collTable);
+                //language=TSQL
                 stmt.execute("CREATE TABLE " + collTable + " ("
                         + "id BIGINT NOT NULL PRIMARY KEY, "
                         + "ko VARCHAR(40) COLLATE Korean_Wansung_CI_AS, "
@@ -326,6 +325,7 @@ class CommonSqlDatabaseTest {
                                 rs -> List.of(rs.getLong(1), rs.getLong(2), rs.getString(3), rs.getLong(4))));
             } finally {
                 try (Statement stmt = connection.createStatement()) {
+                    //language=TSQL
                     stmt.execute("IF OBJECT_ID(N'" + collTable + "', 'U') IS NOT NULL DROP TABLE " + collTable);
                 }
             }
@@ -410,7 +410,7 @@ class CommonSqlDatabaseTest {
     }
 
     @FunctionalInterface
-    private interface RowReader<T> {
+    private interface RowReader<T extends @Nullable Object> {
         T read(ResultSet row) throws SQLException;
     }
 
@@ -426,7 +426,7 @@ class CommonSqlDatabaseTest {
         return queryColumn(compiled, values, rs -> rs.getLong(1));
     }
 
-    private <T> List<T> queryColumn(CompiledQuery compiled, Map<String, @Nullable Object> values, RowReader<T> reader) throws SQLException {
+    private <T extends @Nullable Object> List<T> queryColumn(CompiledQuery compiled, Map<String, @Nullable Object> values, RowReader<T> reader) throws SQLException {
         @Nullable Object[] bound = compiled.bind(values);
         List<T> rows = new ArrayList<>();
         try (PreparedStatement statement = connection.prepareStatement(compiled.sql())) {
@@ -460,7 +460,7 @@ class CommonSqlDatabaseTest {
     private static Map<String, @Nullable Object> params(@Nullable Object... keyValues) {
         Map<String, @Nullable Object> map = new HashMap<>();
         for (int i = 0; i < keyValues.length; i += 2) {
-            map.put((String) keyValues[i], keyValues[i + 1]);
+            map.put((String) Objects.requireNonNull(keyValues[i]), keyValues[i + 1]);
         }
         return map;
     }

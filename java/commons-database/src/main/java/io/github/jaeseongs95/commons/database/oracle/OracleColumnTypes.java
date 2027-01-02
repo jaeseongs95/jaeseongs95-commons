@@ -69,19 +69,19 @@ public final class OracleColumnTypes implements ColumnTypes {
     }
 
     @Override
-    public @Untainted String decimalType(int precision, int scale) {
+    public @Untainted String decimalType(@Untainted int precision, @Untainted int scale) {
         ColumnTypes.requireDecimalPrecisionAndScale(precision, scale);
         return "NUMBER(" + precision + ", " + scale + ")";
     }
 
     @Override
-    public @Untainted String charType(int length) {
+    public @Untainted String charType(@Untainted int length) {
         ColumnTypes.requirePositiveLength(length);
         return "CHAR(" + length + " CHAR)";
     }
 
     @Override
-    public @Untainted String varcharType(int length) {
+    public @Untainted String varcharType(@Untainted int length) {
         ColumnTypes.requirePositiveLength(length);
         return "VARCHAR2(" + length + " CHAR)";
     }
@@ -97,7 +97,7 @@ public final class OracleColumnTypes implements ColumnTypes {
     }
 
     @Override
-    public @Untainted String varbinaryType(int length) {
+    public @Untainted String varbinaryType(@Untainted int length) {
         ColumnTypes.requirePositiveLength(length);
         return "RAW(" + length + ")";
     }

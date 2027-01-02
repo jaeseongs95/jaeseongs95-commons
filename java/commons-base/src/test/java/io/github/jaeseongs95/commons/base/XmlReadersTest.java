@@ -78,7 +78,7 @@ class XmlReadersTest {
         private Probe() {
         }
 
-        public static void main(String[] arguments) {
+        static void main() {
             System.out.println(XmlReaders.newFactory().getClass().getName());
         }
     }

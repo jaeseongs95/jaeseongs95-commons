@@ -67,11 +67,10 @@ final class DownloadingProbe implements HealthProbe {
                 body.set(in.readNBytes(maxBodyBytes));
             });
         } catch (IOException failure) {
-            // a read that an interrupt ended fails like any other and leaves the mark set
-            boolean interrupted = Thread.currentThread().isInterrupted()
+            // a read that an interrupt ended fails like any other and leaves the mark set, which the exception thrown here takes over
+            boolean interrupted = Thread.interrupted()
                     || failure instanceof DownloadException refused && refused.reason() == DownloadException.Reason.INTERRUPTED;
             if (interrupted) {
-                Thread.interrupted();
                 InterruptedException stopped = new InterruptedException();
                 stopped.initCause(failure);
                 throw stopped;

@@ -21,7 +21,7 @@ public record Part(int index, int count) {
      * @throws IllegalArgumentException when there is no such part
      */
     public Part {
-        if (count < 1 || index < 1 || index > count) {
+        if (index < 1 || index > count) {
             throw new IllegalArgumentException("no part " + index + "/" + count);
         }
     }

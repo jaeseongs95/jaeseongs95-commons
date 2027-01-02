@@ -117,7 +117,7 @@ public final class Reorder {
      * @param numbers the stored number of each key; a key without one counts as changed
      * @param moved the key of the entry that is moved
      * @param to where it goes
-     * @return the number of each key that changes, in the new order; empty when nothing changes
+     * @return the keys that change, each with its new number, in the new order; empty when nothing changes
      * @throws NullPointerException when an argument or a key is {@code null}
      * @throws IllegalArgumentException when {@code current} has a key twice, when {@code moved} or the anchor of {@code to} is not in it, or when the anchor is the moved
      *     entry itself

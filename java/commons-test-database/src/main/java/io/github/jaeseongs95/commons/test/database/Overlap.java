@@ -3,8 +3,8 @@
 
 package io.github.jaeseongs95.commons.test.database;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.sql.Connection;
 import java.sql.ResultSet;
@@ -120,7 +120,7 @@ public record Overlap<A, B>(A first, @Nullable B second, @Nullable Throwable fai
                 if (waiting == null) {
                     throw endedWithoutWaiting(calls, "first", firstRun, hint);
                 }
-                assertTrue(waiting.size() == 1, () -> "one waiter was expected behind the gate, the database lists " + waiting);
+                assertEquals(1, waiting.size(), () -> "one waiter was expected behind the gate, the database lists " + waiting);
                 secondRun = calls.start(second);
                 Future<A> holder = firstRun;
                 Future<B> behind = secondRun;

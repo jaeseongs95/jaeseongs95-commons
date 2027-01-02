@@ -71,12 +71,10 @@ public final class Parallel {
      */
     public static <T> List<Outcome<T>> all(List<Callable<T>> tasks, int threads, Duration limit) throws InterruptedException {
         CountDownLatch start = new CountDownLatch(1);
-        // No try-with-resources: close() would wait for a stuck task without limit.
-        ExecutorService executor = Executors.newFixedThreadPool(threads, Thread.ofPlatform().daemon().name("parallel-", 0).factory());
-        try {
+        try (Pool pool = new Pool(Executors.newFixedThreadPool(threads, Thread.ofPlatform().daemon().name("parallel-", 0).factory()))) {
             List<Future<T>> futures = new ArrayList<>();
             for (Callable<T> task : tasks) {
-                futures.add(executor.submit(() -> {
+                futures.add(pool.executor().submit(() -> {
                     start.await();
                     return task.call();
                 }));
@@ -94,7 +92,13 @@ public final class Parallel {
                 }
             }
             return outcomes;
-        } finally {
+        }
+    }
+
+    /** The threads of one run. Closing stops them without waiting: {@link ExecutorService#close()} would wait for a stuck task without limit. */
+    private record Pool(ExecutorService executor) implements AutoCloseable {
+        @Override
+        public void close() {
             executor.shutdownNow();
         }
     }

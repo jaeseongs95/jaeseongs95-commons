@@ -8,11 +8,9 @@ public interface SwitchOverEnum {
 
     /** The sign of a side. */
     default int sign(Side side) {
-        switch (side) {
-            case LEFT:
-                return -1;
-            default:
-                return 1;
-        }
+        return switch (side) {
+            case LEFT -> -1;
+            case RIGHT -> 1;
+        };
     }
 }

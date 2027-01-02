@@ -57,9 +57,6 @@ class DdlDatabaseTest {
 
     @AfterEach
     void dropTable() throws SQLException {
-        if (connection == null) {
-            return;
-        }
         try (Connection closed = connection) {
             TestTables.drop(closed, TABLE);
         }
@@ -244,7 +241,7 @@ class DdlDatabaseTest {
         run(ddl.setNotNull(QUALIFIED, "note", List.of(new DdlSyntax.Column("note", type + " DEFAULT " + Objects.requireNonNull(text), type)), List.of()));
         jdbc.sql("INSERT INTO " + QUALIFIED + " (id) VALUES (2)").update();
 
-        List<String> notes = jdbc.sql("SELECT note FROM " + QUALIFIED + " ORDER BY id").query(String.class).list();
+        List<String> notes = jdbc.sql("SELECT note FROM " + QUALIFIED + " ORDER BY id").query(String.class).stream().map(Objects::<String>requireNonNull).toList();
         assertEquals(List.of("it's a\\b \"q\" \n", "it's a\\b \"q\" \n"), notes);
     }
 

@@ -121,7 +121,8 @@ class Ed25519JwsTest {
         assertNotEquals(first, verified(HEADER, otherPayload));
         assertNotEquals(first, verified(otherHeader, PAYLOAD));
         assertNotEquals(first, swapped);
-        assertNotEquals(first, new Object());
+        Object otherType = new Object();
+        assertNotEquals(first, otherType);
         assertNotEquals(first.hashCode(), swapped.hashCode());
         assertNotEquals(first.hashCode(), verified(HEADER, otherPayload).hashCode());
     }

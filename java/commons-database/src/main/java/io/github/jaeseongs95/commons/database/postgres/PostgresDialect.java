@@ -43,7 +43,7 @@ public class PostgresDialect extends JdbcPostgresDialect implements SqlDialect {
     }
 
     @Override
-    public String encodingProbe() {
+    public @Untainted String encodingProbe() {
         return "SELECT CHAR_LENGTH(CAST(? AS VARCHAR(40))), CAST(? AS VARCHAR(40))";
     }
 
@@ -84,12 +84,12 @@ public class PostgresDialect extends JdbcPostgresDialect implements SqlDialect {
     }
 
     @Override
-    public Optional<String> inexactDefaultCollationQuery() {
-        return Optional.of("SELECT COUNT(*) FROM pg_database WHERE datname = current_database() AND ('name' = 'NAME' OR 'name' = 'n\u00e1me')");
+    public Optional<@Untainted String> inexactDefaultCollationQuery() {
+        return Optional.of("SELECT COUNT(*) FROM pg_database WHERE datname = current_database() AND ('name' = 'NAME' OR 'name' = 'náme')");
     }
 
     @Override
-    public Optional<String> inexactColumnsQuery() {
+    public Optional<@Untainted String> inexactColumnsQuery() {
         return Optional.of("SELECT c.relname || '.' || a.attname FROM pg_attribute a JOIN pg_class c ON c.oid = a.attrelid JOIN pg_collation co ON co.oid = a.attcollation "
                 + "WHERE c.relnamespace = (SELECT n.oid FROM pg_namespace n WHERE n.nspname = current_schema()) "
                 + "AND c.relkind IN ('r', 'p') AND a.attnum > 0 AND NOT a.attisdropped AND NOT co.collisdeterministic ORDER BY 1");
@@ -108,13 +108,13 @@ public class PostgresDialect extends JdbcPostgresDialect implements SqlDialect {
 
     // https://www.postgresql.org/docs/18/functions-info.html : pg_blocking_pids
     @Override
-    public @Untainted String blockedSessionsQuery(long holder) {
+    public @Untainted String blockedSessionsQuery(@Untainted long holder) {
         return "SELECT pid FROM pg_stat_activity WHERE datname = current_database() AND " + holder + " = ANY(pg_blocking_pids(pid))";
     }
 
     // https://www.postgresql.org/docs/current/explicit-locking.html#ADVISORY-LOCKS
     @Override
-    public Optional<@Untainted String> sessionLockQuery(long key) {
+    public Optional<@Untainted String> sessionLockQuery(@Untainted long key) {
         return Optional.of("SELECT 1 FROM (SELECT pg_advisory_lock(" + key + ")) AS held");
     }
 

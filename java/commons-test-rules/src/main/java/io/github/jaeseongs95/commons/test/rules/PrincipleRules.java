@@ -106,7 +106,7 @@ public final class PrincipleRules {
      */
     public static List<Finding> handMadeWaits(Path... roots) {
         List<Finding> found = new ArrayList<>();
-        for (JavaTrees.Source source : JavaTrees.parse(SourceFiles.requiredUnder(roots, ".java"))) {
+        for (JavaTrees.Source source : JavaTrees.parse(SourceFiles.requiredJavaUnder(roots))) {
             new Waiting(source, found).check();
         }
         return found;
@@ -330,7 +330,7 @@ public final class PrincipleRules {
      */
     public static List<Finding> variableEquals(Path... roots) {
         Map<Path, Finding> found = new LinkedHashMap<>();
-        for (Path file : SourceFiles.requiredUnder(roots, ".java")) {
+        for (Path file : SourceFiles.requiredJavaUnder(roots)) {
             String text = CodingScan.blank(SourceFiles.read(file), true);
             Matcher matcher = EQUALS_CALL.matcher(text);
             while (matcher.find()) {

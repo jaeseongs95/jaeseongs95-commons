@@ -28,6 +28,7 @@ import javax.sql.DataSource;
 
 import com.zaxxer.hikari.HikariDataSource;
 import com.zaxxer.hikari.HikariPoolMXBean;
+import org.jspecify.annotations.NullUnmarked;
 import org.junit.jupiter.api.Test;
 
 import io.github.jaeseongs95.commons.crypto.SealedValue;
@@ -76,15 +77,21 @@ class DatabaseSupportUnitTest {
 
         Map<String, String> nulKey = Map.of("bad\u0000key", "v");
         Map<String, String> nulValue = Map.of("k", "bad\u0000val");
-        Map<String, String> nullKey = new HashMap<>();
-        nullKey.put(null, "v");
-        Map<String, String> nullValue = new HashMap<>();
-        nullValue.put("k", null);
+        Map<String, String> nullKey = unchecked(null, "v");
+        Map<String, String> nullValue = unchecked("k", null);
 
         for (Map<String, String> invalid : List.of(nulKey, nulValue, nullKey, nullValue)) {
             assertThrows(IllegalArgumentException.class, () -> writer.seal(name, plaintext, invalid));
             assertThrows(IllegalArgumentException.class, () -> reader.open(sealed, name, invalid));
         }
+    }
+
+    /** A map as a caller whose code is not checked for null can hand it over. */
+    @NullUnmarked
+    private static Map<String, String> unchecked(String key, String value) {
+        Map<String, String> map = new HashMap<>();
+        map.put(key, value);
+        return map;
     }
 
     @Test
@@ -102,14 +109,12 @@ class DatabaseSupportUnitTest {
         AtomicBoolean firstClosed = new AtomicBoolean();
         AtomicInteger borrows = new AtomicInteger();
 
-        Connection first = fakeConnection(() -> {
-            firstClosed.set(true);
-            throw closeBoom;
-        }, () -> { }, _ -> { });
-
         DataSource failingSource = fakeDataSource(() -> {
             if (borrows.incrementAndGet() == 1) {
-                return first;
+                return fakeConnection(() -> {
+                    firstClosed.set(true);
+                    throw closeBoom;
+                }, () -> { }, _ -> { });
             }
             throw borrowBoom;
         });
@@ -189,11 +194,6 @@ class DatabaseSupportUnitTest {
         AtomicBoolean closed = new AtomicBoolean();
         AtomicInteger borrows = new AtomicInteger();
 
-        Connection first = fakeConnection(() -> {
-            closed.set(true);
-            throw closeBoom;
-        }, () -> { }, _ -> { });
-
         HikariPoolMXBean mxBean = (HikariPoolMXBean) Proxy.newProxyInstance(HikariPoolMXBean.class.getClassLoader(), new Class<?>[] {HikariPoolMXBean.class}, (proxy, method, args) -> switch (method.getName()) {
             case "equals" -> proxy == args[0];
             case "hashCode" -> System.identityHashCode(proxy);
@@ -216,7 +216,10 @@ class DatabaseSupportUnitTest {
             @Override
             public Connection getConnection() {
                 if (borrows.incrementAndGet() == 1) {
-                    return first;
+                    return fakeConnection(() -> {
+                        closed.set(true);
+                        throw closeBoom;
+                    }, () -> { }, _ -> { });
                 }
                 throw borrowBoom;
             }

@@ -24,6 +24,8 @@ import org.veridger.adapter.junit5.VeridgerKind;
 /** One line is read and no further, its limit counts the text only, and what held it is cleared. */
 @VeridgerKind("UNIT")
 class LineInputTest {
+    /** U+FEC0: its first byte in UTF-8 is that of the byte order mark, and it goes on differently. */
+    private static final String SAME_FIRST_BYTE_AS_THE_MARK = Character.toString(0xFEC0);
 
     private static InputStream stream(String text) {
         return new ByteArrayInputStream(text.getBytes(StandardCharsets.UTF_8));
@@ -70,9 +72,8 @@ class LineInputTest {
         assertThrows(LineInput.LineTooLongException.class, () -> line("\uFEFFab\n", 4, LineInput.Bom.KEEP));
         assertEquals("ab", line("\uFEFFab\n", 2, LineInput.Bom.SKIP));
         assertEquals("", line("\uFEFF", 0, LineInput.Bom.SKIP));
-        // U+FEC0 begins with the first byte of the mark and goes on differently
-        assertEquals("\uFEC0", line("\uFEC0\n", 3, LineInput.Bom.SKIP));
-        assertThrows(LineInput.LineTooLongException.class, () -> line("\uFEC0\n", 2, LineInput.Bom.SKIP));
+        assertEquals(SAME_FIRST_BYTE_AS_THE_MARK, line(SAME_FIRST_BYTE_AS_THE_MARK + "\n", 3, LineInput.Bom.SKIP));
+        assertThrows(LineInput.LineTooLongException.class, () -> line(SAME_FIRST_BYTE_AS_THE_MARK + "\n", 2, LineInput.Bom.SKIP));
     }
 
     // TODO-CASE A line longer than the first buffer arrives whole, and a limit out of range is refused before anything is read.
@@ -80,10 +81,11 @@ class LineInputTest {
     void longLinesGrowAndTheLimitIsChecked() throws IOException {
         String text = "0123456789".repeat(100);
         assertEquals(text, line(text + "\n", Integer.MAX_VALUE - 9, LineInput.Bom.KEEP));
-        InputStream in = stream("a\n");
-        assertThrows(IllegalArgumentException.class, () -> LineInput.readLine(in, -1, LineInput.Bom.KEEP));
-        assertThrows(IllegalArgumentException.class, () -> LineInput.readLine(in, Integer.MAX_VALUE - 8, LineInput.Bom.KEEP));
-        assertEquals(2, in.available());
+        try (InputStream in = stream("a\n")) {
+            assertThrows(IllegalArgumentException.class, () -> LineInput.readLine(in, -1, LineInput.Bom.KEEP));
+            assertThrows(IllegalArgumentException.class, () -> LineInput.readLine(in, Integer.MAX_VALUE - 8, LineInput.Bom.KEEP));
+            assertEquals(2, in.available());
+        }
     }
 
     // TODO-CASE The characters of a line are strict UTF-8, a cut character is refused, and the bytes given are cleared either way.

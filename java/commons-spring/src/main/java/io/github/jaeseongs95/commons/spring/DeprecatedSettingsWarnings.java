@@ -6,21 +6,19 @@ package io.github.jaeseongs95.commons.spring;
 import java.util.List;
 import java.util.Objects;
 
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.core.env.Environment;
 
 import io.github.jaeseongs95.commons.base.Deprecation;
 import io.github.jaeseongs95.commons.base.Deprecations;
+import lombok.extern.slf4j.Slf4j;
 
 /**
  * The log of the deprecated settings: when it is made, which an application does when it starts, each deprecated setting that the configuration sets is logged at WARN once,
  * with the release that deprecated it, the major version that removes it and the setting that replaces it. The setting keeps working until then; the log is how an operator
  * learns about it before the upgrade that removes it. An application makes one bean of it with its {@link Deprecations}.
  */
+@Slf4j
 public final class DeprecatedSettingsWarnings {
-
-    private static final Logger LOG = LoggerFactory.getLogger(DeprecatedSettingsWarnings.class);
 
     private final List<String> warnings;
 

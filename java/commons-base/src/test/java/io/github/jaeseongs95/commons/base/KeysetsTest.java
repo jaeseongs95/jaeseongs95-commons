@@ -3,6 +3,7 @@
 
 package io.github.jaeseongs95.commons.base;
 
+import static io.github.jaeseongs95.commons.base.Nulls.nullValue;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
@@ -20,17 +21,17 @@ class KeysetsTest {
     // TODO-CASE the next page starts after the row of the cursor, counted among the shown rows, also when that row is no longer shown
     @Test
     void theRowsAfterARowThatLeftTheListAreNotLost() {
-        assertEquals(2, Keysets.startAfter(ORDERED, row -> true, Function.identity(), "b"));
+        assertEquals(2, Keysets.startAfter(ORDERED, _ -> true, Function.identity(), "b"));
         assertEquals(1, Keysets.startAfter(ORDERED, row -> !row.equals("b"), Function.identity(), "b"));
         assertEquals(0, Keysets.startAfter(ORDERED, row -> row.equals("d"), Function.identity(), "b"));
-        assertEquals(4, Keysets.startAfter(ORDERED, row -> true, Function.identity(), "d"));
+        assertEquals(4, Keysets.startAfter(ORDERED, _ -> true, Function.identity(), "d"));
     }
 
     // TODO-CASE a key that no row has is told apart from the end of the list
     @Test
     void aKeyThatNoRowHasIsNotTheEnd() {
-        assertEquals(-1, Keysets.startAfter(ORDERED, row -> true, Function.identity(), "z"));
-        assertEquals(-1, Keysets.startAfter(List.<String>of(), row -> true, Function.identity(), "a"));
-        assertThrows(NullPointerException.class, () -> Keysets.startAfter(ORDERED, row -> true, Function.identity(), null));
+        assertEquals(-1, Keysets.startAfter(ORDERED, _ -> true, Function.identity(), "z"));
+        assertEquals(-1, Keysets.startAfter(List.of(), _ -> true, Function.identity(), "a"));
+        assertThrows(NullPointerException.class, () -> Keysets.startAfter(ORDERED, _ -> true, Function.identity(), nullValue()));
     }
 }

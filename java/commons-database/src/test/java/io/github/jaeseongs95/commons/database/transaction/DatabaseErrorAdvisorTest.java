@@ -35,29 +35,24 @@ import io.github.jaeseongs95.commons.database.DatabaseFailure;
 @VeridgerKind("UNIT")
 class DatabaseErrorAdvisorTest {
     @Repository
-    static class SampleRepository {
-        public void save() {
-        }
+    abstract static class SampleRepository {
+        public abstract void save();
 
-        void helper() {
-        }
+        abstract void helper();
     }
 
     @Service
-    static class SampleService {
-        public void run() {
-        }
+    abstract static class SampleService {
+        public abstract void run();
 
-        void internal() {
-        }
+        abstract void internal();
 
         private void hidden() {
         }
     }
 
-    static class PlainClass {
-        public void run() {
-        }
+    abstract static class PlainClass {
+        public abstract void run();
     }
 
     @Test

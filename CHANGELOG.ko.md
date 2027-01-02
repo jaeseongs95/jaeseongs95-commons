@@ -11,7 +11,7 @@
 ### 추가
 
 - Java 모듈 15개. 발행하는 모듈은 26개입니다.
-  - `commons-secure-files`: 소유자 전용 파일과 폴더, 고정한 폴더, 접근 목록, 비공개 임시 폴더, `OwnFiles`, `FileLanding`, `PrivateRecordFolder`.
+  - `commons-secure-files`: 소유자 전용 파일과 폴더, 고정한 폴더, 접근 목록, 비공개 임시 폴더, `OwnFiles`, `FileLanding`, `PrivateRecordFolder`, `AclSnapshot`, `AclAccess.keepOutInherited`.
   - `commons-http`: 교환 하나의 기한과 무응답 제한, 상한이 있는 내려받기, 주소를 고정한 GET, 공개 주소 확인, `CallerNetwork`, `GitHubLatestRelease`(이 타입에만 Jackson이 필요). `PinnedHttpGet`에는 직접 선언한 `httpclient5`가 필요합니다.
   - `commons-spring-database`: 데이터베이스가 필요한 Spring·Spring Data 부분(전에는 `commons-spring`에 있었음), `AggregateUpdates`, `ValueConverters`, `ValidatingBeforeConvert`, `UsedKeys`를 비롯해 애플리케이션이 이름을 주는 표에 대한 조건 문장(`store`), 멱등 호출과 배경 호출(`work`).
   - `commons-test-database`: 시험마다 자기 데이터베이스를 주는 데이터베이스 시험 지원, H2 임대, `HeldTransaction`, `HeldWork`, `DefaultTestDatabaseProfile`, `@EnabledOnDatabase`, `@DisabledOnDatabase`.
@@ -29,16 +29,16 @@
   - `commons-secure-files`, `commons-segment-store`, `commons-oauth`, `commons-resident`, `commons-install`을 쓰는 프로그램은 `--enable-native-access=ALL-UNNAMED`로 실행합니다.
 - `commons-base`: `CanonicalText`, `VisibleText`, `VisibleLines`, `NaturalOrder`, `WebAddress`, `LocalAddress`, `RedirectUris`, `XmlReaders`, `TimeBudget`, `DurationText`, `TextEdits`, `RepositorySlug`, `LineInput`, `Utf8Lines`, `SecretInput`, `SideBySide`, `NameValues`, `KeyValueLine`, `Patch`, `Token`, `FilterValues`, `WholeNumbers`, `CursorCodec`, `Page`, `PhraseCatalog`, `Deprecation`, `Keysets`, `FramedText`, `Fingerprints`, `Reorder`, `Batches`, `CalendarRange`, `RevisionedSnapshot`, `UniqueCodes`, `RandomText`, 검증 제약과 `PropertyPaths`, `Digests.stream`·`copy`·`textBytes`, `FrozenValues.shallowList`·`shallowMap`.
 - `commons-json`: `CanonicalJson.of(JsonNode, CanonicalText.Options)`, `StrictJson.Strictness`, `FieldSelection`, `NullMeansAbsent`.
-- `commons-files`: `AccessPolicy`, `PathProtection`, `Exposure`, `FileKind`, `PathGuards`, `FolderRemoval`, `FileModes`, `PosixAccess`, 시간 제한이 있는 `FileLocks.lock`, `AtomicFiles.write`, `Retry.whileDenied`, 쓰는 중인 파일의 복사, 보호를 지키는 복사, 폴더 이동, `ChecksumManifest`, `ReportSources`, `JarManifests`, `PathForms`, `Reconciler`.
+- `commons-files`: `AccessPolicy`, `PathProtection`, `Exposure`, `FileKind`, `PathGuards`, `FolderRemoval`, `FileModes`, `PosixAccess`, 시간 제한이 있는 `FileLocks.lock`, `AtomicFiles.write`, `Retry.whileDenied`, 쓰는 중인 파일의 복사, 보호를 지키는 복사, 폴더 이동, `ChecksumManifest`, `ReportSources`, `JarManifests`, `PathForms`, `PlainFile`, `Reconciler`.
 - `commons-crypto`: `Ed25519`, `Ed25519Jws`, `SshSignatureVerifier`, `KeyFiles`, `LocalPrivateStorage.writeSecret`과 `repair`.
 - `commons-process`: `ToolRunner`, `ShellWords`, `WindowsPrograms`, `WindowsCommandLine`, `ProcStat`, `ProcessAccount`, `Environment.removingPrefixes`, `ProcessIdentity.of`와 `running`, `ProgramLocator.onPath`·`allOnPath`·`currentJava`.
-- `commons-database`: H2 메모리 데이터베이스, `InLists`, `TableLocks`, `IdentifierCollation`, keyset 쪽 나누기, `LIKE` 패턴과 낱말 검색, `ReadProbes`, `ConnectionSettings`(스키마 설정은 MySQL, MariaDB, SQL Server에서 거절), `UrlCheck`, SHA-256으로 고정하는 드라이버, `SqlMerge.increment`와 `insertAllIfAbsent`.
+- `commons-database`: H2 메모리 데이터베이스, `InLists`, `TableLocks`, `IdentifierCollation`, keyset 쪽 나누기, `LIKE` 패턴과 낱말 검색, `ReadProbes`, `ConnectionSettings`(스키마 설정은 MySQL, MariaDB, SQL Server에서 거절), `UrlCheck`, SHA-256으로 고정하는 드라이버, `SqlMerge.increment`와 `insertAllIfAbsent`, `AllowList`, `ConstantParameters`, `SqlClauses`, `BatchCounts`, `SqlDialect.anyRowsLimit`와 `statisticsRefresh`.
 - `commons-migration`: `HistoryMigrator.prepare`, `readHistory`, `verify`, 받아들인 다이제스트, 타입이 있는 이력, 시도마다 실행하는 `AttemptBody`, `UpgradeFloor`, `ScriptCatalog`, `GrantScript`.
 - `commons-spring`: 읽을 수 있는 기동 실패를 알려 주는 설정 파일 로더(애플리케이션이 등록), 비밀 옵션 이름, 지원 중단 설정 경고, 입력받는 계정, 격리한 환경, 그리고 `web`과 `web.inertia`의 브라우저 화면 서버 쪽. Spring Web MVC와 servlet API는 선택 의존 그대로입니다.
 - `commons-server`: CSRF 규칙(`csrf`), OAuth 2와 OpenID Connect 부품(`oauth2`), 재인증(`reauth`), 패스키 relying party 설정(`webauthn`), `DelayBudget`, `DelayedSignInFilter`, `SuccessLimiter`, `LoopbackListener`, `SealedTickets` 등.
 - `commons-test`: 메모리 파일 시스템과 결함을 넣는 파일 시스템, 모의 OIDC 제공자, 소프트웨어 패스키, HTTP 대역, `LogCapture`(시험에 Logback 필요), `MutableClock`, `Parallel`, `ChildProcesses`, `ChildJvm`의 입력과 분리한 오류 출력 등.
-- `commons-gradle`: 플러그인 `test-conventions`, `test-isolation`, `compiler-checks`, `coverage`, `coverage-aggregate`(모든 모듈의 `jacocoAggregateReport`), `test-time-summary`, `third-party-notices`, `trusted-artifacts`, `runtime-classpath`. 시험 묶음과 태그 분할(`testSuites.suite`와 `split`, `-P<prefix>.test.forks`). `database-tests`에 `maxParallelForks`, `maxParallelTasks`, `-P<prefix>.test.database.connections`. `mutation-testing`에 `mutationTesting` 확장.
-- npm 패키지 `@jaeseongs95/commons-web`(`node/`). 태그 `node-vX.Y.Z`로 릴리스합니다.
+- `commons-gradle`: 플러그인 `test-conventions`, `test-isolation`, `compiler-checks`, `coverage`, `coverage-aggregate`(모든 모듈의 `jacocoAggregateReport`), `test-time-summary`, `third-party-notices`, `trusted-artifacts`, `runtime-classpath`. 시험 묶음과 태그 분할(`testSuites.suite`와 `split`, `-P<prefix>.test.forks`). `database-tests`에 `maxParallelForks`, `maxParallelTasks`, `-P<prefix>.test.database.connections`. `mutation-testing`에 `mutationTesting` 확장. `script-assembly` 플러그인의 `AssembleScriptTask`는 틀과 공용 조각으로 sh·cmd 설치 스크립트를 조립합니다: 릴리스 서명과 digest 검사, HTTPS로만 릴리스 파일 내려받기(`release-fetch`), 끝나면 지우는 소유자 전용 임시 폴더(`private-stage`), 링크 없는 경로, `JAVA_OPTS` 낱말, 루프백 상태 확인.
+- npm 패키지 `@jaeseongs95/commons-web`(`node/`). 태그 `node-vX.Y.Z`로 릴리스합니다. 진입점: `.`(화면 부품이 없는 함수), `./ui`(링크와 기기, 애플리케이션의 글을 `UiProvider`와 인자로 받는 화면 부품), `./inertia`(보관한 쪽, 폼, 확인 질문, 재확인, 쪽 불러오기. `startConsole`로 시작), `./console`과 `./console/phone`, `tablet`, `desktop`(목록, 필터, 표, 검색, 애플리케이션이 준 `Frame`으로 그리는 쪽의 틀. 검색은 전에 고른 기록을 애플리케이션이 정한 수까지만 보관), `./vite`(JSON 파일과 Java `.properties` 번들의 문구, 첫 그리기 전 테마 스크립트, 미리 압축한 빌드 파일, 디스크의 경로 대소문자), `./testing`(jsdom 채움 `prepareDom`, Inertia 쪽 하네스, IndexedDB 대역, 색과 view 검사, `walkRules`. vitest, `@testing-library/react`, `@testing-library/user-event`가 필요).
 - 저장소 도구인 Python 패키지 `jaeseongs95-commons-repo`(`python/`), 셸 스크립트(`shell/`), composite action, 재사용 워크플로 `build-then-publish.yml`: 커밋 위생, 릴리스 노트 링크, SonarQube 기준과 배지.
 - 풀 리퀘스트를 Linux와 Windows에서 빌드하고, 데이터베이스 시험을 서버 제품 여섯 개와 H2에서 돌립니다.
 
@@ -64,12 +64,14 @@
   - 실행기는 자기 트랜잭션을 만들며, 트랜잭션 안에서 부르면 거절합니다.
   - DDL이 바로 커밋되는 데이터베이스에서는 실행이 두 번째 연결로 `<표>_lock` 표를 잠급니다. 데이터 소스는 연결 둘을 동시에 주어야 하고, 마이그레이션 표 이름은 51자 이하입니다.
   - 스크립트 폴더와 하위 폴더의 모든 파일 이름은 `V<번호>__<이름>.sql`이어야 하고 번호를 함께 쓰며, 비었거나 없는 폴더는 실패합니다. 0.5.2는 다른 이름의 파일을 지나쳤습니다.
-  - 파일이 없는데 실패 기록만 있는 판, 성공 뒤에 실패가 있는 판은 거절합니다.
+  - 파일이 없는데 실패 기록만 있는 판, 성공 뒤에 실패가 있는 판은 거절합니다. 0.5.2로 돌린 DDL 즉시 커밋 데이터베이스에만 `SUCCEEDED` 뒤의 `FAILED` 시도가 있을 수 있습니다. `SELECT version, attempt, outcome FROM <표> ORDER BY version, attempt`로 확인하고, 스크립트가 만드는 것이 스키마에 있는지 본 뒤 번호가 높은 시도의 `FAILED` 행을 지웁니다.
   - 새 이력 표의 기본 키 이름은 `pk_<표>`입니다. 기존 이력 표는 그대로 읽습니다.
+- `minimumIdle` 0인 새 풀은 처음 연 연결을 idle timeout까지 가집니다.
+- Gradle: 올바른 숫자가 아닌 `<접두사>.test.cpus`와 힙 장부 값은 속성 이름을 말하며 거절합니다.
 - `CatalogMessageSource`는 번역할 수 있는 인자를 번역하고, 겹친 키, 글자가 아닌 값, 빈 파일을 거절합니다.
 - `BodyGuardFilter`는 길이 없는 폼 `POST`에 `tomcat-embed-core`가 필요합니다.
 - 거절 방식의 `LocalPrivateStorage`는 남이 쓸 수 있는 폴더의 비밀을 읽지 않습니다.
-- `commons-test` 시험 지원: `LinkFixtures`의 링크 메서드는 건너뛰지 않고 실패합니다(건너뛰려면 `...OrSkip`). `GitFixtures`는 git이 없으면 실패하고 `GIT_*` 변수를 넘기지 않습니다. `ChildJvm`은 자식에게서 `CLASSPATH`, `JAVA_TOOL_OPTIONS`, `_JAVA_OPTIONS`, `JDK_JAVA_OPTIONS`를 지우고, 양수의 timeout이 필요하며, 입력 없이 `run()`하면 자식의 입력이 바로 끝납니다. `TlsStandIn.close()`는 응답이 실패했으면 `AssertionError`를 던집니다.
+- `commons-test` 시험 지원: `LinkFixtures`의 링크 메서드는 건너뛰지 않고 실패합니다(건너뛰려면 `...OrSkip`). `GitFixtures`는 git이 없으면 실패하고 `GIT_*` 변수를 넘기지 않습니다. `ChildJvm`은 자식에게서 `CLASSPATH`, `JAVA_TOOL_OPTIONS`, `_JAVA_OPTIONS`, `JDK_JAVA_OPTIONS`를 지우고, 양수의 timeout이 필요하며, 입력 없이 `run()`하면 자식의 입력이 바로 끝납니다. `TlsStandIn.close()`는 응답이 실패했으면 `AssertionError`를 던집니다. `TestSealer`(이제 `commons-test-database`)는 `null` 인수에 `IllegalArgumentException`이 아니라 `NullPointerException`을 던집니다.
 - Gradle: 시험은 무작위 차례(씨앗 `-P<prefix>.test.seed`)로, UTC와 UTF-8에서 돌며, 파이프라인 토큰을 받지 않습니다. 시간대는 `<prefix>.test.timeZone`으로 바꾸고, `<prefix>.test.withheldEnvironment`는 시험이 받지 않을 이름을 더합니다.
 - Gradle: `-P<prefix>.coverage`, `.test.failFast`, `.test.parts` 같은 켜고 끄는 속성은 `true`나 `false`여야 하고, 크기가 아닌 힙 속성은 구성에서 실패합니다.
 - Gradle: `SignJarTask`는 부를 때마다 실행합니다. 상대 드라이버 경로는 루트 폴더 기준으로 읽습니다.

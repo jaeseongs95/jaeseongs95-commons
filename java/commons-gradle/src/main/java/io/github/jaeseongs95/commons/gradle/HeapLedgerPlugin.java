@@ -4,6 +4,7 @@
 package io.github.jaeseongs95.commons.gradle;
 
 import java.io.File;
+import java.io.Serial;
 import java.io.Serializable;
 import java.util.ArrayList;
 import java.util.List;
@@ -84,6 +85,7 @@ public abstract class HeapLedgerPlugin implements Plugin<Project> {
 
     /** The claim of one task, made by whoever asks first: the reserving action keeps the object, so a claim stated after the ledger was applied still reaches it. */
     private static final class ClaimHolder implements Serializable {
+        @Serial
         private static final long serialVersionUID = 1L;
 
         private @Nullable HeapClaim claim;

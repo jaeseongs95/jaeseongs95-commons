@@ -105,7 +105,7 @@ final class SqlLexer {
 
     private final @Untainted String sql;
     private final int length;
-    private int pos;
+    private @Untainted int pos;
 
     private SqlLexer(@Untainted String sql) {
         this.sql = sql;
@@ -214,7 +214,7 @@ final class SqlLexer {
     }
 
     private SqlToken scanWordOrTemporal() {
-        int start = pos;
+        @Untainted int start = pos;
         do {
             pos++;
         } while (pos < length && isIdentPart(sql.charAt(pos)));
@@ -248,7 +248,7 @@ final class SqlLexer {
         if (pos >= length || !isIdentStart(sql.charAt(pos))) {
             throw new IllegalArgumentException("Invalid named parameter at offset " + start + ".");
         }
-        int nameStart = pos;
+        @Untainted int nameStart = pos;
         do {
             pos++;
         } while (pos < length && isIdentPart(sql.charAt(pos)));
@@ -257,7 +257,7 @@ final class SqlLexer {
     }
 
     private SqlToken scanNumber() {
-        int start = pos;
+        @Untainted int start = pos;
         while (pos < length && isAsciiDigit(sql.charAt(pos))) {
             pos++;
         }

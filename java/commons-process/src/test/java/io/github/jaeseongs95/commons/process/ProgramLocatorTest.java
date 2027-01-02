@@ -117,9 +117,9 @@ class ProgramLocatorTest {
     void theJavaOfThisProcessIsItsCommandOrTheLauncherOfItsHome(@TempDir Path launchers) throws IOException {
         Path launcher = Files.createFile(launchers.resolve("java"));
 
-        assertEquals(Optional.of(Path.of("given")), ProgramLocator.javaOf(Optional.of("given"), launchers));
-        assertEquals(Optional.of(launcher), ProgramLocator.javaOf(Optional.empty(), launchers));
-        assertEquals(Optional.empty(), ProgramLocator.javaOf(Optional.empty(), launchers.resolve("missing")));
+        assertEquals(Optional.of(Path.of("given")), ProgramLocator.javaOf("given", launchers));
+        assertEquals(Optional.of(launcher), ProgramLocator.javaOf(null, launchers));
+        assertEquals(Optional.empty(), ProgramLocator.javaOf(null, launchers.resolve("missing")));
         assertTrue(Files.isRegularFile(ProgramLocator.currentJava().orElseThrow()));
     }
 

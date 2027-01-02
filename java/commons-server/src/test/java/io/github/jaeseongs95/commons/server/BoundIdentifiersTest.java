@@ -65,7 +65,7 @@ class BoundIdentifiersTest {
     // TODO-CASE an ID that is not printable ASCII and a text longer than the limit are neither issued nor accepted
     @Test
     void theTextIsPrintableAndBounded() {
-        for (String id : new String[] {"", "a b", "a\nb", "\u00e9"}) {
+        for (String id : new String[] {"", "a b", "a\nb", "é"}) {
             assertThatThrownBy(() -> identifiers().issue(id, "p")).as("%s", id).isInstanceOf(IllegalArgumentException.class);
         }
         BoundIdentifiers exact = new BoundIdentifiers(key(), 16, ISSUED.length());

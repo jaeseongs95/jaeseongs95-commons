@@ -5,13 +5,18 @@
 // are opened on the way. A button that sends a form is left out; one that is off is listed as such and is not pressed. The rows
 // of one list are alike, so their controls have one key for all rows that are in the same state; what stands in the navigation
 // is alike on every page, and its key starts with "nav:". No name or key is shortened.
-const { rules } = args;
-const overlays = () => [...document.querySelectorAll(rules.popups)]
-    .filter((one) => one.checkVisibility({ visibilityProperty: true }) && !one.hasAttribute("data-ending-style"));
-const plain = (text) => (text ?? "").trim().replace(/\s+/g, " ").replace(/\d+/g, "#");
-const openers = () => {
+function overlays(rules) {
+  return [...document.querySelectorAll(rules.popups)]
+      .filter((one) => one.checkVisibility({ visibilityProperty: true }) && !one.hasAttribute("data-ending-style"));
+}
+
+function plain(text) {
+  return (text ?? "").trim().replace(/\s+/g, " ").replace(/\d+/g, "#");
+}
+
+function openers(rules) {
   for (const fold of document.querySelectorAll(rules.folds)) fold.open = true;
-  const top = overlays().at(-1);
+  const top = overlays(rules).at(-1);
   const within = top ? top.getAttribute("role") + " "
       + plain(top.getAttribute("aria-label") ?? document.getElementById(top.getAttribute("aria-labelledby"))?.textContent) + "/" : "";
   const found = [];
@@ -41,4 +46,4 @@ const openers = () => {
     found.push({ el, press: shown, key: within + key, name, declares: tab || popup !== "", off });
   }
   return found;
-};
+}

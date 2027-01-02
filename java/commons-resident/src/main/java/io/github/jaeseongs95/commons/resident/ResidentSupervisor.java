@@ -8,7 +8,6 @@ import java.io.IOException;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.HashMap;
-import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -268,15 +267,15 @@ public final class ResidentSupervisor<A extends ProgramAddress> {
 
     private @Nullable A present() throws IOException {
         ResidentFinder.Lookup<A> found = finder.find(launch.build());
-        if (found instanceof ResidentFinder.Lookup.Usable<A> usable) {
-            return usable.address();
+        if (found instanceof ResidentFinder.Lookup.Usable<A>(A address)) {
+            return address;
         }
-        return found instanceof ResidentFinder.Lookup.OtherBuild<A> other ? other.address() : null;
+        return found instanceof ResidentFinder.Lookup.OtherBuild<A>(A address) ? address : null;
     }
 
     private A running(TimeBudget budget) throws ResidentException, IOException {
-        if (finder.find(launch.build()) instanceof ResidentFinder.Lookup.Usable<A> usable) {
-            return usable.address();
+        if (finder.find(launch.build()) instanceof ResidentFinder.Lookup.Usable<A>(A address)) {
+            return address;
         }
         return ensureRunning(startWait(budget));
     }
@@ -309,8 +308,8 @@ public final class ResidentSupervisor<A extends ProgramAddress> {
             OwnerFolders.createBelow(launch.home(), stateFolder(), protection);
             // the lock file is made private to its owner here; the lock is taken on it by the wait below
             OwnerFolders.createIfMissing(startupLock, protection);
-            if (finder.find(launch.build()) instanceof ResidentFinder.Lookup.Usable<A> usable) {
-                return usable.address();
+            if (finder.find(launch.build()) instanceof ResidentFinder.Lookup.Usable<A>(A address)) {
+                return address;
             }
             // another call that is starting the program lets go of the lock once its program is ready (or failed to start): the wait sleeps until then, and the start below
             // finds that program before it starts one
@@ -334,11 +333,11 @@ public final class ResidentSupervisor<A extends ProgramAddress> {
 
     private A startUnderLock(TimeBudget end, boolean alone) throws IOException, ResidentException {
         ResidentFinder.Lookup<A> found = finder.find(launch.build());
-        if (found instanceof ResidentFinder.Lookup.Usable<A> usable) {
-            return usable.address();
+        if (found instanceof ResidentFinder.Lookup.Usable<A>(A address)) {
+            return address;
         }
-        if (found instanceof ResidentFinder.Lookup.OtherBuild<A> other) {
-            retire(other.address(), end);
+        if (found instanceof ResidentFinder.Lookup.OtherBuild<A>(A address)) {
+            retire(address, end);
         }
         ProgramCopy copies = new ProgramCopy(launch.home(), protection, ticker);
         Closeable rootLock;
@@ -361,8 +360,8 @@ public final class ResidentSupervisor<A extends ProgramAddress> {
         List<String> command = launch.command().of(copy, DetachedProcess.startsSessionOfItsOwn());
         try (DetachedProcess.Started started = starter.start(command, environment(), launch.workingDirectory(), launch.logFile())) {
             while (!end.passed()) {
-                if (finder.find(launch.build()) instanceof ResidentFinder.Lookup.Usable<A> usable) {
-                    return usable.address();
+                if (finder.find(launch.build()) instanceof ResidentFinder.Lookup.Usable<A>(A address)) {
+                    return address;
                 }
                 if (!started.isAlive()) {
                     throw new ResidentException(wording.program() + " ended while starting (exit code " + started.exitValue() + "); its log is " + launch.logFile());
@@ -375,11 +374,7 @@ public final class ResidentSupervisor<A extends ProgramAddress> {
 
     private Map<String, String> environment() {
         Map<String, String> environment = new HashMap<>(launch.environment());
-        for (Iterator<String> names = environment.keySet().iterator(); names.hasNext();) {
-            if (isRemoved(names.next())) {
-                names.remove();
-            }
-        }
+        environment.keySet().removeIf(this::isRemoved);
         return environment;
     }
 

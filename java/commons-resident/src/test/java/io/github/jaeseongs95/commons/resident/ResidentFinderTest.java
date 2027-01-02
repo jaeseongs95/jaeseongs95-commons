@@ -17,7 +17,7 @@ class ResidentFinderTest {
 
     private final MemoryBook book = new MemoryBook();
     private final FakeProcesses processes = new FakeProcesses();
-    private final TestAddress other = new TestAddress(5555, 11, 7, "another-build", TestAddress.SECRET);
+    private final TestAddress other = new TestAddress(5555, 11, 7, "another-build");
 
     // TODO-CASE A live program of another build is one to replace for a client that replaces, and the one to use for a client that replaces none.
     @Test
@@ -43,6 +43,6 @@ class ResidentFinderTest {
 
         processes.add(11);
         assertThat(finder.isAt(other)).isTrue();
-        assertThat(finder.isAt(new TestAddress(5556, 11, 7, "another-build", TestAddress.SECRET))).isFalse();
+        assertThat(finder.isAt(new TestAddress(5556, 11, 7, "another-build"))).isFalse();
     }
 }

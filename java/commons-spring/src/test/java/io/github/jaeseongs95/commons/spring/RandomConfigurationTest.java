@@ -10,6 +10,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 
 import java.security.SecureRandom;
+import java.util.Objects;
 import java.util.UUID;
 
 import org.junit.jupiter.api.Test;
@@ -160,7 +161,7 @@ class RandomConfigurationTest {
         new ApplicationContextRunner()
                 .withUserConfiguration(RandomConfiguration.class, TwoCustomRandomsConfig.class)
                 .withBean(NeedsRandom.class)
-                .run(context -> assertInstanceOf(NoUniqueBeanDefinitionException.class, NestedExceptionUtils.getMostSpecificCause(context.getStartupFailure())));
+                .run(context -> assertInstanceOf(NoUniqueBeanDefinitionException.class, NestedExceptionUtils.getMostSpecificCause(Objects.requireNonNull(context.getStartupFailure()))));
     }
 
     @Test

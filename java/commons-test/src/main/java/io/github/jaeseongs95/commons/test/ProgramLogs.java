@@ -3,6 +3,7 @@
 
 package io.github.jaeseongs95.commons.test;
 
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
@@ -41,7 +42,7 @@ public final class ProgramLogs {
         try (Stream<Path> files = Files.walk(folder)) {
             logs = files.filter(Files::isRegularFile).filter(file -> file.toString().endsWith(".log") || file.toString().endsWith(".out")).sorted().toList();
         }
-        assertTrue(!logs.isEmpty(), () -> "there is no log below " + folder);
+        assertFalse(logs.isEmpty(), () -> "there is no log below " + folder);
         List<String> withSecret = new ArrayList<>();
         List<String> withTrace = new ArrayList<>();
         for (Path log : logs) {

@@ -8,6 +8,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 
+import org.jspecify.annotations.Nullable;
 import org.springframework.core.env.StandardEnvironment;
 import org.springframework.shell.core.command.CommandContext;
 
@@ -21,12 +22,14 @@ final class TestPrograms {
 
     /** The commands of a program whose usage text lists them in this order. */
     enum Name implements CommandName {
-        KEEP("keep"), OTHER("other");
+        KEEP("keep", "usage.keep"), OTHER("other", "usage.other");
 
         private final String word;
+        private final String usageKey;
 
-        Name(String word) {
+        Name(String word, String usageKey) {
             this.word = word;
+            this.usageKey = usageKey;
         }
 
         @Override
@@ -36,7 +39,7 @@ final class TestPrograms {
 
         @Override
         public String usageKey() {
-            return "usage." + word;
+            return usageKey;
         }
     }
 
@@ -55,7 +58,7 @@ final class TestPrograms {
         final List<String> operands = new ArrayList<>();
         final List<String> notes = new ArrayList<>();
         int runs;
-        RuntimeException refusal;
+        @Nullable RuntimeException refusal;
         private final CommandName name;
 
         Keeping(CommandName name) {

@@ -630,7 +630,7 @@ public final class ScriptTranslator {
             if (end < 0) {
                 break;
             }
-            @Untainted String value = values.get(script.substring(at + 2, end));
+            String value = values.get(script.substring(at + 2, end));
             if (value != null) {
                 result.append(script, done, at).append(value);
                 done = end + 1;

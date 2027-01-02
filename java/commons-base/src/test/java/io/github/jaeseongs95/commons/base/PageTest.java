@@ -33,7 +33,7 @@ class PageTest {
         assertTrue(more.truncated());
         assertEquals("2", more.nextCursor());
 
-        Page<Integer> none = Page.fromLookahead(List.<Integer>of(), 2, Object::toString);
+        Page<Integer> none = Page.fromLookahead(List.of(), 2, Object::toString);
         assertEquals(List.of(), none.items());
         assertFalse(none.truncated());
         assertThrows(IllegalArgumentException.class, () -> Page.fromLookahead(List.of(1), 0, Object::toString));
@@ -55,7 +55,7 @@ class PageTest {
         assertEquals("a2", first.nextCursor());
         assertNull(first.previousCursor());
 
-        Page<Integer> none = Page.fromLookbehind(List.<Integer>of(), 2, row -> "b" + row, row -> "a" + row);
+        Page<Integer> none = Page.fromLookbehind(List.of(), 2, row -> "b" + row, row -> "a" + row);
         assertEquals(List.of(), none.items());
         assertFalse(none.truncated());
         assertNull(none.nextCursor());
@@ -82,7 +82,7 @@ class PageTest {
             int from = cursor == null ? 0 : Integer.parseInt(cursor) + 1;
             return Page.fromLookahead(rows.subList(from, Math.min(rows.size(), from + 4)), 3, Object::toString);
         }));
-        assertThrows(IllegalStateException.class, () -> Page.all(cursor -> Page.of(List.of(1), true, null)));
+        assertThrows(IllegalStateException.class, () -> Page.all(_ -> Page.of(List.of(1), true, null)));
     }
 
     // TODO-CASE a page keeps its own copy of the items

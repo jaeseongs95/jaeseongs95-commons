@@ -12,6 +12,7 @@ import java.util.List;
 import java.util.Set;
 
 import org.checkerframework.checker.tainting.qual.Untainted;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.NullAndEmptySource;
@@ -57,7 +58,7 @@ class GrantScriptTest {
         "-- only a comment\n",
         ""
     })
-    void aStatementThatIsNoPlainGrantIsRefused(String text) {
+    void aStatementThatIsNoPlainGrantIsRefused(@Untainted String text) {
         assertThrows(IllegalArgumentException.class, () -> GrantScript.parse(text, PLACEHOLDER, RIGHTS));
     }
 
@@ -82,7 +83,7 @@ class GrantScriptTest {
     @NullAndEmptySource
     @ValueSource(strings = {"a'b", "a b", "a;b", "a-b", "a.b", "1abc", "a\"b", "a\nb", "ünicode", "abcdefghijklmnopqrstuvwxyz01234", "public", "PUBLIC", "Public",
             "current_user", "CURRENT_USER", "Session_User", "session_user", "current_role", "CURRENT_ROLE"})
-    void anythingElseIsNoAccountName(String name) {
+    void anythingElseIsNoAccountName(@Nullable @Untainted String name) {
         assertFalse(GrantScript.isAccountName(name));
         if (name != null) {
             GrantScript script = parse("GRANT SELECT ON a_table TO ${account};");

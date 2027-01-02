@@ -3,6 +3,7 @@
 
 package io.github.jaeseongs95.commons.json;
 
+import static io.github.jaeseongs95.commons.json.Nulls.nullValue;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
@@ -23,10 +24,6 @@ import tools.jackson.databind.json.JsonMapper;
 @VeridgerKind("UNIT")
 class PrettyJsonTest {
     private static final String EXPECTED = "{\n  \"a\": 1,\n  \"b\": [\n    true,\n    null\n  ],\n  \"c\": {},\n  \"d\": []\n}\n";
-
-    private static <T> T nullValue() {
-        return new java.util.concurrent.atomic.AtomicReference<T>().get();
-    }
 
     @Test
     @VeridgerCase("CF-TC-UNIT-0527")

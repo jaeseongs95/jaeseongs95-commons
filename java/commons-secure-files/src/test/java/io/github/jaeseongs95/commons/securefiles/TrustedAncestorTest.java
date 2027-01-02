@@ -37,7 +37,7 @@ class TrustedAncestorTest {
     private static final Account ADMINISTRATORS = new Account("Administrators");
     private static final Account OTHER = new Account("PC\\other");
     private static final Account USERS = new Account("Users");
-    private static final Predicate<java.nio.file.attribute.UserPrincipal> ADMINISTRATIVE = Set.of(SYSTEM, ADMINISTRATORS)::contains;
+    private static final Predicate<java.nio.file.attribute.UserPrincipal> ADMINISTRATIVE = Set.<java.nio.file.attribute.UserPrincipal>of(SYSTEM, ADMINISTRATORS)::contains;
 
     private static Node folder(InMemoryFileSystem files, Account owner, AclEntry... acl) {
         Node node = files.add(files.path("/home"), true);

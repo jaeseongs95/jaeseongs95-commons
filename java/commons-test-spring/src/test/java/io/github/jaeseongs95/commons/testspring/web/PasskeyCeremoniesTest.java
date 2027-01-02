@@ -43,7 +43,7 @@ class PasskeyCeremoniesTest {
         CEREMONIES.register(browser, passkey, "the \"first\" one");
         assertSame(browser, CEREMONIES.signIn(browser, passkey));
 
-        JsonNode registered = JSON.readTree(site.posted.get(0)).path("publicKey");
+        JsonNode registered = JSON.readTree(site.posted.getFirst()).path("publicKey");
         assertEquals("the \"first\" one", registered.path("label").asString());
         assertEquals(passkey.credentialId(), registered.path("credential").path("rawId").asString());
         assertEquals(SoftwarePasskey.clientData("webauthn.create", "c2FsdA", "https://example.test"), clientData(registered.path("credential").path("response")));

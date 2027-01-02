@@ -64,6 +64,7 @@ import org.springframework.mock.web.MockAsyncContext;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.web.servlet.function.HandlerFunction;
+import org.springframework.web.servlet.function.RouterFunction;
 import org.springframework.web.servlet.function.ServerRequest;
 import org.springframework.web.servlet.function.ServerResponse;
 import org.veridger.adapter.junit5.VeridgerKind;
@@ -93,7 +94,8 @@ class StreamableHttpTransportEdgeTest {
     void constructorWiresTheSettings() {
         Clock clock = Clock.fixed(Instant.parse("2026-12-01T00:00:00Z"), ZoneOffset.UTC);
         StreamableHttpTransport transport = fixture.create(true, null, Duration.ofMinutes(10), clock);
-        assertThat(transport.getRouterFunction()).isSameAs(transport.getRouterFunction());
+        RouterFunction<ServerResponse> first = transport.getRouterFunction();
+        assertThat(transport.getRouterFunction()).isSameAs(first);
         assertThat(transport.activeSessionCount()).isZero();
         assertThatThrownBy(() -> new StreamableHttpTransport.Settings("/mcp", false, Duration.ZERO))
                 .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("keep-alive");

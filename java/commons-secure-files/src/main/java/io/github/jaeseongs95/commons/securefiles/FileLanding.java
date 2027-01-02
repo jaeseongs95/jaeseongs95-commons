@@ -168,7 +168,7 @@ public final class FileLanding implements AutoCloseable {
                     throw new TargetWriteException("the file could not be written", writeFailure);
                 }
             }
-            if (sha256 != null && digest != null) {
+            if (digest != null) {
                 if (total != size) {
                     throw remembered(new ChecksumMismatchException("size mismatch for " + name));
                 }

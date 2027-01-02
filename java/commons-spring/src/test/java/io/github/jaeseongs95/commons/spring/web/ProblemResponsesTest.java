@@ -21,7 +21,7 @@ class ProblemResponsesTest {
     @Test
     void onlyTheAllowedHeadersStay() {
         ProblemDetail problem = ProblemDetail.forStatus(HttpStatus.METHOD_NOT_ALLOWED);
-        ResponseEntity<Object> made = ResponseEntity.status(HttpStatus.METHOD_NOT_ALLOWED).header("Allow", "GET").header("X-Other", "1")
+        ResponseEntity<Object> made = ResponseEntity.status(HttpStatus.METHOD_NOT_ALLOWED).header("Allow", "GET").header("Retry-After", "1")
                 .contentType(MediaType.TEXT_HTML).body(problem);
 
         ResponseEntity<Object> kept = ProblemResponses.keepHeaders(made, Set.of("allow", "Accept"));
@@ -29,7 +29,7 @@ class ProblemResponsesTest {
         assertThat(kept.getStatusCode()).isEqualTo(HttpStatus.METHOD_NOT_ALLOWED);
         assertThat(kept.getBody()).isSameAs(problem);
         assertThat(kept.getHeaders().getOrEmpty("Allow")).containsExactly("GET");
-        assertThat(kept.getHeaders().getOrEmpty("X-Other")).isEmpty();
+        assertThat(kept.getHeaders().getOrEmpty("Retry-After")).isEmpty();
         assertThat(kept.getHeaders().getContentType()).isEqualTo(MediaType.APPLICATION_PROBLEM_JSON);
         assertThat(kept.getHeaders().headerNames()).hasSize(2);
     }

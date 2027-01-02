@@ -3,6 +3,7 @@
 
 package io.github.jaeseongs95.commons.process;
 
+import static io.github.jaeseongs95.commons.process.Nulls.nullValue;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -30,7 +31,6 @@ import java.util.concurrent.ThreadFactory;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicInteger;
-import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.UnaryOperator;
 
 import org.junit.jupiter.api.Assumptions;
@@ -136,10 +136,6 @@ class ToolProcessTest {
         captured.bytes()[0] = 'Z';
         assertArrayEquals(same, input.content());
         assertArrayEquals(same, captured.bytes());
-    }
-
-    private static <T> T nullValue() {
-        return new AtomicReference<T>().get();
     }
 
     @Test

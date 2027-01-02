@@ -73,7 +73,7 @@ public final class CodingScan {
     private static List<String> scanCatches(Set<String> broadAllowedFiles, BiPredicate<Path, Caught> sqlAllowed, String sqlAdvice,
             Path... roots) {
         List<String> problems = new ArrayList<>();
-        for (JavaTrees.Source source : JavaTrees.parse(SourceFiles.requiredUnder(roots, ".java"))) {
+        for (JavaTrees.Source source : JavaTrees.parse(SourceFiles.requiredJavaUnder(roots))) {
             Path file = source.file();
             boolean broadAllowed = broadAllowedFiles.contains(file.getFileName().toString());
             for (Caught caught : CaughtFailures.in(source)) {
@@ -107,7 +107,7 @@ public final class CodingScan {
      */
     public static List<String> stringProblems(Path... roots) {
         List<String> problems = new ArrayList<>();
-        for (JavaTrees.Source source : JavaTrees.parse(SourceFiles.requiredUnder(roots, ".java"))) {
+        for (JavaTrees.Source source : JavaTrees.parse(SourceFiles.requiredJavaUnder(roots))) {
             new TreeScanner<@Nullable Void, @Nullable Void>() {
                 @Override
                 public @Nullable Void visitMethodInvocation(MethodInvocationTree call, @Nullable Void unused) {

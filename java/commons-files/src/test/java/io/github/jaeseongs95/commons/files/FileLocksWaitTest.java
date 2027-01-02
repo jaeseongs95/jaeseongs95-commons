@@ -5,6 +5,7 @@ package io.github.jaeseongs95.commons.files;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -134,7 +135,7 @@ class FileLocksWaitTest {
         try (FileChannel other = FileChannel.open(real, StandardOpenOption.WRITE); FileLock outside = other.lock()) {
             assertTrue(outside.isValid());
             FileLocks.Busy busy = assertThrows(FileLocks.Busy.class, lockAndClose(file, Duration.ofMillis(200)));
-            assertTrue(busy.getCause() instanceof OverlappingFileLockException);
+            assertInstanceOf(OverlappingFileLockException.class, busy.getCause());
         }
         assertEquals(1, files.asynchronousChannels().size());
         assertTrue(files.asynchronousChannels().stream().noneMatch(AsynchronousFileChannel::isOpen));
@@ -165,7 +166,7 @@ class FileLocksWaitTest {
         Path file = Files.createFile(dir.resolve("interrupted.lck"));
         FutureTask<Boolean> interrupted = new FutureTask<>(() -> {
             IOException failure = assertThrows(IOException.class, lockAndClose(file, Duration.ofSeconds(STUCK_SECONDS)));
-            assertTrue(failure.getCause() instanceof InterruptedException);
+            assertInstanceOf(InterruptedException.class, failure.getCause());
             return Thread.currentThread().isInterrupted();
         });
         try (FileChannel other = FileChannel.open(file, StandardOpenOption.WRITE); FileLock outside = other.lock()) {

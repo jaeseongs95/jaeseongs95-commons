@@ -14,7 +14,6 @@ import java.time.ZoneOffset;
 import java.time.temporal.ChronoUnit;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.atomic.AtomicBoolean;
-import java.util.function.Supplier;
 
 import javax.sql.DataSource;
 
@@ -98,7 +97,7 @@ final class Migrators {
     }
 
     /** What another server does at this moment: on a thread of its own, which is in no transaction of this one. */
-    static <T> T elsewhere(Supplier<T> action) {
-        return CompletableFuture.supplyAsync(action).join();
+    static void elsewhere(Runnable action) {
+        CompletableFuture.runAsync(action).join();
     }
 }

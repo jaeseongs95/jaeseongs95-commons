@@ -270,7 +270,7 @@ class JUnitXmlReaderTest {
 
     // TODO-CASE bytes that are no UTF-8 are refused as such, a refusal of a lower stream passes as it is, and a failing stream is broken XML
     @Test
-    void whatTheStreamDoesIsToldApart() {
+    void whatTheStreamDoesIsToldApart() throws IOException {
         byte[] badUtf8 = {'<', 't', 'e', 's', 't', 's', 'u', 'i', 't', 'e', '>', (byte) 0xFF, (byte) 0xFE};
         assertThat(refusal(new ByteArrayInputStream(badUtf8)).problem()).isEqualTo(Problem.BAD_ENCODING);
 
@@ -282,13 +282,14 @@ class JUnitXmlReaderTest {
         };
         assertThat(refusal(bounded).problem()).isEqualTo(Problem.EXPANDS_TOO_MUCH);
 
-        InputStream failing = new InputStream() {
+        try (InputStream failing = new InputStream() {
             @Override
             public int read() throws IOException {
                 throw new IOException("simulated read failure");
             }
-        };
-        assertThatThrownBy(() -> JUnitXmlReader.read(failing, options(), _ -> { })).isInstanceOfSatisfying(ReportFormatException.class,
-                e -> assertThat(e.problem()).isEqualTo(Problem.MALFORMED_XML));
+        }) {
+            assertThatThrownBy(() -> JUnitXmlReader.read(failing, options(), _ -> { })).isInstanceOfSatisfying(ReportFormatException.class,
+                    e -> assertThat(e.problem()).isEqualTo(Problem.MALFORMED_XML));
+        }
     }
 }

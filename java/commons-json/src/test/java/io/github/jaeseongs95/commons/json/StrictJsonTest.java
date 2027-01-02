@@ -3,6 +3,7 @@
 
 package io.github.jaeseongs95.commons.json;
 
+import static io.github.jaeseongs95.commons.json.Nulls.nullValue;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -16,6 +17,7 @@ import java.util.Arrays;
 import java.util.Date;
 import java.util.List;
 
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
@@ -56,10 +58,6 @@ class StrictJsonTest {
         "{\"items\":\"a\"}", "{\"items\":[5]}", "{\"items\":[1.5]}", "{\"items\":[true]}", "{\"kind\":0}"})
     void aValueOfAnotherTypeIsNotConverted(String json) {
         assertThrows(JacksonException.class, () -> STRICT.readValue(json, Input.class));
-    }
-
-    private static <T> T nullValue() {
-        return new java.util.concurrent.atomic.AtomicReference<T>().get();
     }
 
     @Test
@@ -112,7 +110,7 @@ class StrictJsonTest {
         }
     }
 
-    private record Times(Instant instant, OffsetDateTime offset, LocalDate day, Duration duration, Month month, Date date, List<Instant> instants) {
+    private record Times(Instant instant, OffsetDateTime offset, LocalDate day, Duration duration, Month month, Date date, List<@Nullable Instant> instants) {
     }
 
     // TODO-CASE a date or time is read from a JSON text alone, never from a number, an array, an object or a boolean

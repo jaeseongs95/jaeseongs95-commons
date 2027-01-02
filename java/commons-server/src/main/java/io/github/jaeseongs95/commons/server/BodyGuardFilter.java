@@ -260,7 +260,7 @@ public class BodyGuardFilter extends OncePerRequestFilter {
         }
         long declared = request.getContentLengthLong();
         if (declared >= 0) {
-            if (declared > 0 && !anyType && !typeAccepted(request, response)) {
+            if (declared > 0 && !anyType && typeRefused(request, response)) {
                 return;
             }
             if (declared > maxBytes() && declared > checkedLimit(request)) {
@@ -276,7 +276,7 @@ public class BodyGuardFilter extends OncePerRequestFilter {
         byte[] body = new byte[0];
         Map<String, List<String>> form = null;
         if (first != -1) {
-            if (!anyType && !typeAccepted(request, response)) {
+            if (!anyType && typeRefused(request, response)) {
                 return;
             }
             MediaType type = mediaType(request);
@@ -358,12 +358,12 @@ public class BodyGuardFilter extends OncePerRequestFilter {
         return encoding == null || charsetOf(request, response, encoding) != null;
     }
 
-    /** Whether the media type of a body is one that is accepted; refuses the request when it is not. */
-    private boolean typeAccepted(HttpServletRequest request, HttpServletResponse response) {
+    /** Whether the media type of a body is not one that is accepted; the request is then refused. */
+    private boolean typeRefused(HttpServletRequest request, HttpServletResponse response) {
         String contentType = request.getContentType();
         if (contentType == null) {
             reject(request, response, HttpStatus.UNSUPPORTED_MEDIA_TYPE, Reason.CONTENT_TYPE_NOT_ACCEPTED, null);
-            return false;
+            return true;
         }
         MediaType media;
         try {
@@ -372,14 +372,14 @@ public class BodyGuardFilter extends OncePerRequestFilter {
             // The header is the client's input and Spring has no parse that reports a malformed one as a value.
             LOG.debug("The Content-Type header is not a usable media type", invalid);
             reject(request, response, HttpStatus.UNSUPPORTED_MEDIA_TYPE, Reason.CONTENT_TYPE_UNREADABLE, invalid.getMessage());
-            return false;
+            return true;
         }
         // Outside the try: an exception of the caller's predicate is its bug and not a refusal.
         if (!Objects.requireNonNull(settings.accepted().accepted).test(media)) {
             reject(request, response, HttpStatus.UNSUPPORTED_MEDIA_TYPE, Reason.CONTENT_TYPE_NOT_ACCEPTED, null);
-            return false;
+            return true;
         }
-        return true;
+        return false;
     }
 
     /** The media type of a header that has already been found readable; null without one. */

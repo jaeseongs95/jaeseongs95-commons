@@ -5,7 +5,7 @@ package io.github.jaeseongs95.commons.database.transaction;
 
 import java.io.Serial;
 
-import org.jspecify.annotations.NonNull;
+import org.jspecify.annotations.Nullable;
 import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.AbstractPlatformTransactionManager;
 import org.springframework.transaction.support.DefaultTransactionStatus;
@@ -17,38 +17,38 @@ public final class ThreadTransactions extends AbstractPlatformTransactionManager
     private transient boolean open;
 
     @Override
-    protected @NonNull Object doGetTransaction() {
+    protected Object doGetTransaction() {
         return new Object();
     }
 
     @Override
-    protected boolean isExistingTransaction(@NonNull Object transaction) {
+    protected boolean isExistingTransaction(Object transaction) {
         return open;
     }
 
     @Override
-    protected void doBegin(@NonNull Object transaction, @NonNull TransactionDefinition definition) {
+    protected void doBegin(Object transaction, TransactionDefinition definition) {
         open = true;
     }
 
     @Override
-    protected @NonNull Object doSuspend(@NonNull Object transaction) {
+    protected Object doSuspend(Object transaction) {
         open = false;
         return true;
     }
 
     @Override
-    protected void doResume(Object transaction, @NonNull Object suspended) {
+    protected void doResume(@Nullable Object transaction, Object suspended) {
         open = true;
     }
 
     @Override
-    protected void doCommit(@NonNull DefaultTransactionStatus status) {
+    protected void doCommit(DefaultTransactionStatus status) {
         open = false;
     }
 
     @Override
-    protected void doRollback(@NonNull DefaultTransactionStatus status) {
+    protected void doRollback(DefaultTransactionStatus status) {
         open = false;
     }
 }

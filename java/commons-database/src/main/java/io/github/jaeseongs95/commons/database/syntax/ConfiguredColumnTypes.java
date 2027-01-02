@@ -99,7 +99,7 @@ public final class ConfiguredColumnTypes implements ColumnTypes {
     }
 
     @Override
-    public @Untainted String decimalType(int precision, int scale) {
+    public @Untainted String decimalType(@Untainted int precision, @Untainted int scale) {
         ColumnTypes.requireDecimalPrecisionAndScale(precision, scale);
         return decimalTemplate != null
                 ? decimalTemplate.render(null, precision, scale)
@@ -107,7 +107,7 @@ public final class ConfiguredColumnTypes implements ColumnTypes {
     }
 
     @Override
-    public @Untainted String charType(int length) {
+    public @Untainted String charType(@Untainted int length) {
         ColumnTypes.requirePositiveLength(length);
         return charTemplate != null
                 ? charTemplate.render(length, null, null)
@@ -115,7 +115,7 @@ public final class ConfiguredColumnTypes implements ColumnTypes {
     }
 
     @Override
-    public @Untainted String varcharType(int length) {
+    public @Untainted String varcharType(@Untainted int length) {
         ColumnTypes.requirePositiveLength(length);
         return varcharTemplate != null
                 ? varcharTemplate.render(length, null, null)
@@ -123,7 +123,7 @@ public final class ConfiguredColumnTypes implements ColumnTypes {
     }
 
     @Override
-    public @Untainted String nvarcharType(int length) {
+    public @Untainted String nvarcharType(@Untainted int length) {
         ColumnTypes.requirePositiveLength(length);
         return nvarcharTemplate != null
                 ? nvarcharTemplate.render(length, null, null)
@@ -146,7 +146,7 @@ public final class ConfiguredColumnTypes implements ColumnTypes {
     }
 
     @Override
-    public @Untainted String varbinaryType(int length) {
+    public @Untainted String varbinaryType(@Untainted int length) {
         ColumnTypes.requirePositiveLength(length);
         return varbinaryTemplate != null
                 ? varbinaryTemplate.render(length, null, null)

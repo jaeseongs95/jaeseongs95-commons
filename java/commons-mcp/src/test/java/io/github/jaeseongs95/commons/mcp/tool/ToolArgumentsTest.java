@@ -26,6 +26,7 @@ import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
@@ -442,7 +443,7 @@ class ToolArgumentsTest {
                 Map.of("kind", "gamma_class", "note", "plain-class"),
                 Map.of("kind", "beta", "size", 2)));
         validMixed.put("singleVariant", Map.of("kind", "alpha", "name", "single-a"));
-        List<?> mixed = (List<?>) extended.call(validMixed);
+        List<?> mixed = (List<?>) Objects.requireNonNull(extended.call(validMixed));
         assertThat(mixed.get(0)).isEqualTo(new NestedListChoice(Arrays.asList(null, "RED"), null));
         List<?> variants = (List<?>) mixed.get(1);
         assertThat(variants).hasSize(3);
@@ -453,10 +454,10 @@ class ToolArgumentsTest {
         assertThat(mixed.get(2)).isEqualTo(new VariantA("single-a"));
 
         // Empty nested list and empty variants list, plus non-record singleVariant
-        List<?> empty = (List<?>) extended.call(Map.of(
+        List<?> empty = (List<?>) Objects.requireNonNull(extended.call(Map.of(
                 "nestedList", Map.of("tags", List.of(), "primary", "GREEN"),
                 "variants", List.of(),
-                "singleVariant", Map.of("kind", "gamma_class", "note", "non-record")));
+                "singleVariant", Map.of("kind", "gamma_class", "note", "non-record"))));
         assertThat(empty.get(0)).isEqualTo(new NestedListChoice(List.of(), "GREEN"));
         assertThat(empty.get(1)).isEqualTo(List.of());
         assertThat(empty.get(2)).isInstanceOfSatisfying(NonRecordVariant.class,

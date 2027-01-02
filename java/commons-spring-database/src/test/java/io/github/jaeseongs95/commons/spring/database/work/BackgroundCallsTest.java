@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
+import java.io.Serial;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -24,11 +25,13 @@ import org.veridger.adapter.junit5.VeridgerKind;
 class BackgroundCallsTest {
     /** A failure that may pass. */
     private static final class Unreachable extends RuntimeException {
+        @Serial
         private static final long serialVersionUID = 1L;
     }
 
     /** A refusal of the application. */
     private static final class Denied extends RuntimeException {
+        @Serial
         private static final long serialVersionUID = 1L;
     }
 

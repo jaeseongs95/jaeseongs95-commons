@@ -108,7 +108,7 @@ class ToolRegistryTest {
         assertThatThrownBy(() -> registry.publish(UnaryOperator.identity())).isInstanceOf(IllegalStateException.class);
         addFails.set(false);
 
-        registry.publish(declared -> tool("one", "a", "second"));
+        registry.publish(_ -> tool("one", "a", "second"));
 
         assertThat(served).singleElement().satisfies(tool ->
                 assertThat(tool.inputSchema().get("properties").toString()).contains("second").doesNotContain("first"));
@@ -122,8 +122,8 @@ class ToolRegistryTest {
         registry.publish(UnaryOperator.identity());
         Tool registered = served.getFirst();
 
-        registry.publish(declared -> tool("one", "a", "second"));
-        registry.publish(declared -> tool("one", "a", "second"));
+        registry.publish(_ -> tool("one", "a", "second"));
+        registry.publish(_ -> tool("one", "a", "second"));
 
         assertThat(served.getFirst()).isSameAs(registered);
         assertThat(registered.inputSchema().get("properties").toString()).contains("second");
@@ -138,7 +138,7 @@ class ToolRegistryTest {
         declare(registry, "one", List.of(tool("one", "a", "x")));
         registry.publish(UnaryOperator.identity());
 
-        registry.publish(declared -> tool("one", "b", "x"));
+        registry.publish(_ -> tool("one", "b", "x"));
 
         assertThat(served).singleElement().extracting(Tool::description).isEqualTo("b");
         verify(server, times(2)).addTool(any());

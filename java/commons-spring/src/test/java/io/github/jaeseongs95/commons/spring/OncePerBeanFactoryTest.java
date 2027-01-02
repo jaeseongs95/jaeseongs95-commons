@@ -9,6 +9,7 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.io.Serial;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Supplier;
 
@@ -30,6 +31,7 @@ class OncePerBeanFactoryTest {
     }
 
     private static final class Refused extends RuntimeException {
+        @Serial
         private static final long serialVersionUID = 1L;
     }
 

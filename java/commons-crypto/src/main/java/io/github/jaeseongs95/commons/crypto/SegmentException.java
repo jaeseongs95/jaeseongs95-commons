@@ -42,10 +42,6 @@ public final class SegmentException extends RuntimeException {
         return reason;
     }
 
-    static SegmentException corrupted(String reason) {
-        return corrupted(reason, null);
-    }
-
     static SegmentException corrupted(String reason, @Nullable Throwable cause) {
         return new SegmentException(SegmentFailure.CORRUPTED, reason, cause);
     }

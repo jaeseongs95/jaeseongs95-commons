@@ -17,8 +17,11 @@ import lombok.NoArgsConstructor;
 @NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class ShellWords {
     private static final Pattern POSIX_SAFE_WORD = Pattern.compile("^[A-Za-z0-9_@%+=:,./-]+$");
-    /** PowerShell ends a single-quoted literal at each of these characters; a doubled one stands for itself. */
-    private static final Pattern POWERSHELL_QUOTE = Pattern.compile("['\u2018\u2019\u201a\u201b]");
+    /**
+     * PowerShell ends a single-quoted literal at each of these characters; a doubled one stands for itself. Beside the apostrophe they are the typographic single quotes
+     * U+2018 to U+201B.
+     */
+    private static final Pattern POWERSHELL_QUOTE = Pattern.compile("['\\x{2018}-\\x{201B}]");
 
     /**
      * A word for a POSIX shell: as it is when it holds only characters the shell takes literally, in single quotes otherwise.

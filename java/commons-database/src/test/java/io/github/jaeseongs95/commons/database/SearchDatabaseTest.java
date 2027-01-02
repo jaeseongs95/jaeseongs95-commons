@@ -8,6 +8,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import java.sql.Connection;
 import java.sql.SQLException;
 import java.util.List;
+import java.util.Objects;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -47,9 +48,6 @@ class SearchDatabaseTest {
 
     @AfterEach
     void dropTable() throws SQLException {
-        if (connection == null) {
-            return;
-        }
         try (Connection closed = connection) {
             TestTables.drop(closed, TABLE);
         }
@@ -57,7 +55,7 @@ class SearchDatabaseTest {
 
     private List<Integer> matching(String pattern) {
         return jdbc.sql("SELECT id FROM " + QUALIFIED + " WHERE title LIKE :pattern " + LikePattern.ESCAPE_CLAUSE + " ORDER BY id").param("pattern", pattern)
-                .query(Integer.class).list();
+                .query(Integer.class).stream().map(Objects::<Integer>requireNonNull).toList();
     }
 
     // TODO-CASE a keyword with %, _, !, a backslash or a bracket finds only the rows that hold it, on every product
@@ -72,7 +70,7 @@ class SearchDatabaseTest {
 
     private List<Integer> found(KeywordSearch.Match match, String... keywords) {
         KeywordSearch.Condition condition = new KeywordSearch(List.of("title", "note"), match).condition(product, List.of(keywords));
-        return jdbc.sql("SELECT id FROM " + QUALIFIED + " WHERE " + condition.sql() + " ORDER BY id").params(condition.parameters()).query(Integer.class).list();
+        return jdbc.sql("SELECT id FROM " + QUALIFIED + " WHERE " + condition.sql() + " ORDER BY id").params(condition.parameters()).query(Integer.class).stream().map(Objects::<Integer>requireNonNull).toList();
     }
 
     // TODO-CASE a keyword search ignores case across columns and takes any or all of the keywords

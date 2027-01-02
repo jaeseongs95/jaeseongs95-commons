@@ -62,7 +62,10 @@ class SuppressionRulesTest {
         Files.writeString(root.resolve(".githooks/commit-msg"), "#  type:" + "ignore\n");
         Files.writeString(root.resolve("sonar.properties"), "sonar." + "exclusions=**\n");
         Files.writeString(root.resolve("build.gradle.kts"), "options.compilerArgs.add(\"-Xlint:" + "none\")\n");
-        Files.writeString(root.resolve("notes.md"), "Forbidden: `NO" + "SONAR` and sonar." + "skip.\n`a` NO" + "SONAR\n");
+        Files.writeString(root.resolve("notes.md"), """
+                Forbidden: `NO%1$s` and sonar.%2$s.
+                `a` NO%1$s
+                """.formatted("SONAR", "skip"));
         Files.writeString(root.resolve("image.png"), "NO" + "SONAR");
         Files.createDirectories(root.resolve("build"));
         Files.writeString(root.resolve("build/out.java"), "// NO" + "SONAR\n");

@@ -3,6 +3,7 @@
 
 package io.github.jaeseongs95.commons.database;
 
+import static io.github.jaeseongs95.commons.database.Nulls.nullValue;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -14,7 +15,6 @@ import java.sql.SQLException;
 import java.sql.Statement;
 import java.util.List;
 import java.util.Optional;
-import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.UnaryOperator;
 import java.util.stream.IntStream;
 
@@ -43,10 +43,6 @@ class SqlMergeUnitTest {
         assertThrows(IllegalArgumentException.class, () -> SqlMerge.into(DatabaseProduct.H2, "app.t").set("", "v"));
         assertThrows(IllegalArgumentException.class, () -> SqlMerge.into(DatabaseProduct.H2, "app.t").insertOnly(nullValue(), "v"));
         assertThrows(IllegalArgumentException.class, () -> SqlMerge.into(DatabaseProduct.H2, "app.t").insertOnly(" ", "v"));
-    }
-
-    private static <T> T nullValue() {
-        return new AtomicReference<T>().get();
     }
 
     @Test
@@ -131,8 +127,8 @@ class SqlMergeUnitTest {
     void acceptsNullableValuesInSetAndInsertOnly() {
         SqlMerge merge = SqlMerge.into(DatabaseProduct.H2, "app.t").key("id", "k1").set("note", null).insertOnly("extra", null);
         assertEquals("UPDATE app.t SET note = ? WHERE id = ?", merge.updateSql());
-        assertArrayEquals(new Object[] {null, "k1"}, merge.updateParams());
+        assertArrayEquals(new @Nullable Object[] {null, "k1"}, merge.updateParams());
         assertEquals("INSERT INTO app.t (id, note, extra) VALUES (?, ?, ?)", merge.insertSql());
-        assertArrayEquals(new Object[] {"k1", null, null}, merge.insertParams());
+        assertArrayEquals(new @Nullable Object[] {"k1", null, null}, merge.insertParams());
     }
 }

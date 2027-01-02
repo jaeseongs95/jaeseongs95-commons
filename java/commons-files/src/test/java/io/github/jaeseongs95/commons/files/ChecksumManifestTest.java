@@ -28,7 +28,7 @@ class ChecksumManifestTest {
     private static final String DIGEST = "0a".repeat(32);
 
     /** Lines that are accepted together, after an entry for {@code app-cli.jar}. */
-    static final List<String> VALID_LINES = List.of("", "  ", "\t", "#", "# one # two", " \t# \"a\" & b | c > d % e ! \u00e9",
+    static final List<String> VALID_LINES = List.of("", "  ", "\t", "#", "# one # two", " \t# \"a\" & b | c > d % e ! é",
             DIGEST + "  other.jar", DIGEST.toUpperCase(Locale.ROOT) + " *starred.jar", " " + DIGEST + "\ttabs.jar\t",
             DIGEST + "  .con", DIGEST + "  a..b", DIGEST + "  console.jar", DIGEST + "  com10.jar");
 
@@ -37,7 +37,7 @@ class ChecksumManifestTest {
             DIGEST + "  a b", DIGEST + "  * a", DIGEST + "  **a", DIGEST + "  a*b", DIGEST + "*a", DIGEST + "0  a",
             DIGEST.substring(1) + "  a", DIGEST.substring(1) + "g  a", DIGEST + "  ../evil", DIGEST + "  a/b", DIGEST + "  a\\b",
             DIGEST + "  C:a", DIGEST + "  .", DIGEST + "  ..", DIGEST + "  name.", DIGEST + "  CON", DIGEST + "  nul.tar.gz",
-            DIGEST + "  Com1.jar", DIGEST + "  *lpt0", DIGEST + "  \u00e9.jar", DIGEST + "  a&b", DIGEST + "  %PATH%",
+            DIGEST + "  Com1.jar", DIGEST + "  *lpt0", DIGEST + "  é.jar", DIGEST + "  a&b", DIGEST + "  %PATH%",
             DIGEST + "  \"a\"", DIGEST + "  a\u202Eb", DIGEST + "  a\u007Fb", DIGEST + "\u000Ba", DIGEST + "  a\r" + DIGEST + "  b",
             DIGEST + "  app-cli.jar", DIGEST + "  APP-CLI.JAR", DIGEST + "  a\n" + DIGEST + "  a", DIGEST + "  a\n" + DIGEST + "  *A");
 

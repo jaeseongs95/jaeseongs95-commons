@@ -5,19 +5,18 @@ package io.github.jaeseongs95.commons.spring.web;
 
 import jakarta.servlet.http.HttpServletRequest;
 
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
-
 import org.springframework.http.InvalidMediaTypeException;
 import org.springframework.http.MediaType;
 import org.springframework.http.server.ServletServerHttpRequest;
+
+import lombok.extern.slf4j.Slf4j;
 
 /**
  * The one answer to whether a request is a browser that navigates, and so gets a page or a redirect, or a client that gets a problem. A security chain and the error pages
  * of an application both ask here, so that they cannot disagree. Needs spring-web and the servlet API on the class path.
  */
+@Slf4j
 public final class BrowserNavigation {
-    private static final Logger LOG = LoggerFactory.getLogger(BrowserNavigation.class);
 
     private BrowserNavigation() {
     }

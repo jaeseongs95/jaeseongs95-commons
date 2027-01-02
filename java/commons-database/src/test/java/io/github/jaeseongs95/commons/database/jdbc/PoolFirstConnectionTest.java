@@ -86,7 +86,7 @@ class PoolFirstConnectionTest {
     @VeridgerCase("CF-TC-INT-0112")
     void theFirstBorrowOfANewPoolGetsAConnectionHoweverLongOpeningOneTakes(DatabaseLease lease) throws Exception {
         AtomicInteger opened = new AtomicInteger();
-        try (HikariDataSource pool = DataSourceFactory.pool("first-connection", slowToOpen(lease, opened), 1, Isolation.READ_COMMITTED, BORROW_WAIT, FIRST_CONNECTION.toMillis(), lease.product() == DatabaseProduct.ORACLE)) {
+        try (HikariDataSource pool = DataSourceFactory.pool("first-connection", slowToOpen(lease, opened), 1, Isolation.READ_COMMITTED, BORROW_WAIT, FIRST_CONNECTION.toMillis(), lease.product() == DatabaseProduct.ORACLE, DataSourceFactory.PoolOptions.defaults())) {
             int held = pool.getHikariPoolMXBean().getTotalConnections();
             try (Connection first = pool.getConnection()) {
                 assertTrue(first.isValid(5));
@@ -115,7 +115,7 @@ class PoolFirstConnectionTest {
     @VeridgerCase("CF-TC-INT-0113")
     void aFirstConnectionThatIsLostWhileItIsSetUpIsOpenedAgain(DatabaseLease lease) throws Exception {
         AtomicInteger opened = new AtomicInteger();
-        try (HikariDataSource pool = DataSourceFactory.pool("lost-once", losingTheFirst(lease, 1, opened), 1, Isolation.READ_COMMITTED, BORROW_WAIT, FIRST_CONNECTION.toMillis(), lease.product() == DatabaseProduct.ORACLE);
+        try (HikariDataSource pool = DataSourceFactory.pool("lost-once", losingTheFirst(lease, 1, opened), 1, Isolation.READ_COMMITTED, BORROW_WAIT, FIRST_CONNECTION.toMillis(), lease.product() == DatabaseProduct.ORACLE, DataSourceFactory.PoolOptions.defaults());
                 Connection borrowed = pool.getConnection()) {
             assertTrue(borrowed.isValid(5));
             assertEquals(2, opened.get(), "the lost connection and the one that took its place");
@@ -127,7 +127,7 @@ class PoolFirstConnectionTest {
     void aPoolWhoseConnectionsAreAlwaysLostIsUnreachableAfterAFewAttempts(DatabaseLease lease) {
         AtomicInteger opened = new AtomicInteger();
         DatabaseException failure = assertThrows(DatabaseException.class,
-                () -> DataSourceFactory.pool("always-lost", losingTheFirst(lease, Integer.MAX_VALUE, opened), 1, Isolation.READ_COMMITTED, BORROW_WAIT, FIRST_CONNECTION.toMillis(), lease.product() == DatabaseProduct.ORACLE).close());
+                () -> DataSourceFactory.pool("always-lost", losingTheFirst(lease, Integer.MAX_VALUE, opened), 1, Isolation.READ_COMMITTED, BORROW_WAIT, FIRST_CONNECTION.toMillis(), lease.product() == DatabaseProduct.ORACLE, DataSourceFactory.PoolOptions.defaults()).close());
         assertEquals(DatabaseFailure.STORE_UNREACHABLE, failure.code(), failure.toString());
         assertEquals(3, opened.get(), "the attempts are bounded");
     }
@@ -143,7 +143,7 @@ class PoolFirstConnectionTest {
             }
         };
         DatabaseException failure = assertThrows(DatabaseException.class,
-                () -> DataSourceFactory.pool("unreachable", refusing, 2, Isolation.READ_COMMITTED, BORROW_WAIT, 1_500, lease.product() == DatabaseProduct.ORACLE).close());
+                () -> DataSourceFactory.pool("unreachable", refusing, 2, Isolation.READ_COMMITTED, BORROW_WAIT, 1_500, lease.product() == DatabaseProduct.ORACLE, DataSourceFactory.PoolOptions.defaults()).close());
         assertEquals(DatabaseFailure.STORE_UNREACHABLE, failure.code(), failure.toString());
     }
 

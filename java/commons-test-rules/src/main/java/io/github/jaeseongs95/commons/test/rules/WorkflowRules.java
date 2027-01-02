@@ -93,7 +93,7 @@ public final class WorkflowRules {
                 }
                 int first = at;
                 StringBuilder command = new StringBuilder(lines.get(at).stripTrailing());
-                while (command.length() > 0 && command.charAt(command.length() - 1) == '\\' && at + 1 < lines.size()) {
+                while (!command.isEmpty() && command.charAt(command.length() - 1) == '\\' && at + 1 < lines.size()) {
                     command.setLength(command.length() - 1);
                     command.append(' ').append(lines.get(++at).strip());
                 }

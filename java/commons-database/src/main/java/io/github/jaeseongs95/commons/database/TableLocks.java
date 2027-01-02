@@ -5,6 +5,7 @@ package io.github.jaeseongs95.commons.database;
 
 import java.sql.Connection;
 import java.sql.SQLException;
+import java.util.Optional;
 
 import javax.sql.DataSource;
 
@@ -32,11 +33,13 @@ public final class TableLocks {
         Statements.requireTable(table);
         Statements.requireTransaction(dataSource);
         DatabaseProduct product = productOf(dataSource);
-        String lock = product.dialect().lockTableExclusive(table).orElseThrow(() -> new DatabaseException(DatabaseFailure.UNSUPPORTED_DATABASE_PRODUCT,
-                product + " has no table lock that lasts for a transaction."));
+        Optional<@Untainted String> lock = product.dialect().lockTableExclusive(table);
+        if (lock.isEmpty()) {
+            throw new DatabaseException(DatabaseFailure.UNSUPPORTED_DATABASE_PRODUCT, product + " has no table lock that lasts for a transaction.");
+        }
         JdbcTemplate template = new JdbcTemplate(dataSource);
         template.setExceptionTranslator(SqlErrors.translator(dataSource));
-        template.execute(lock);
+        template.execute(lock.get());
     }
 
     private static DatabaseProduct productOf(DataSource dataSource) {

@@ -3,12 +3,12 @@
 
 package io.github.jaeseongs95.commons.files;
 
+import static io.github.jaeseongs95.commons.files.Nulls.nullValue;
 import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
-
 
 import java.nio.file.FileSystems;
 import java.nio.file.Path;
@@ -25,6 +25,11 @@ import org.veridger.adapter.junit5.VeridgerKind;
 
 @VeridgerKind("UNIT")
 class PortableGlobTest {
+    // Signs that look like other letters, so they are named instead of written.
+    private static final String KELVIN = Character.toString(0x212A);
+    private static final String ANGSTROM = Character.toString(0x212B);
+    private static final String OHM = Character.toString(0x2126);
+
     private static boolean matches(String glob, String path) {
         return PortableGlob.compile(glob).matches(path);
     }
@@ -241,7 +246,7 @@ class PortableGlobTest {
     @Test
     @VeridgerCase("CF-TC-UNIT-0720")
     void belowRejectsNullInvalidPrefixesAndMatchesNestedPaths() {
-        assertThrows(NullPointerException.class, () -> PortableGlob.below(null));
+        assertThrows(NullPointerException.class, () -> PortableGlob.below(nullValue()));
         for (String bad : List.of("", ".", "..", "/src", "src/", "src//main", "./src", "src/.", "src/../other",
                 "\\.", "\\.\\.", "\\/src", "src\\/", "src/\\/", "{,src}", "{.,src}", "{..,src}", "a/{.,b}", "a/{,b}",
                 "[.]", "[.-.]", "[.][.]", "a/[.][.]", "a/{[.],b}", "a/{[.],b}[.]", "a{,b}", "{a,}", "a{/,b}/c",
@@ -257,7 +262,8 @@ class PortableGlobTest {
         assertTrue(below.matches("src/App.java"));
         assertTrue(below.matches("src/a/b/App.java"));
         assertFalse(below.matches("other/App.java"));
-        assertFalse(below.equals(null));
+        boolean equalsNothing = below.equals(nullValue());
+        assertFalse(equalsNothing);
 
         // Expanding these alternatives one combination at a time would never end: that the calls return is the judgment.
         assertTrue(PortableGlob.below("{a,b}".repeat(100)).matches("a".repeat(100) + "/x"));
@@ -274,16 +280,16 @@ class PortableGlobTest {
         assertTrue(PortableGlob.compile("[😀-😁]").matches("😀"));
         assertFalse(PortableGlob.compile("[😀]").matches("a"));
 
-        assertTrue(PortableGlob.compile("[\u03C2]", true).matches("\u03C3"));
-        assertTrue(PortableGlob.compile("[\u212A]", true).matches("k"));
-        assertTrue(PortableGlob.compile("[K]", true).matches("\u212A"));
-        assertTrue(PortableGlob.compile("[J-L]", true).matches("\u212A"));
-        assertTrue(PortableGlob.compile("[A-Z]", true).matches("\u212A"));
-        assertTrue(PortableGlob.compile("[\u00DF]", true).matches("\u1E9E"));
-        assertTrue(PortableGlob.compile("[\u00DE-\u00E0]", true).matches("\u1E9E"));
-        assertTrue(PortableGlob.compile("[\u03B1-\u03B3]", true).matches("\u03D0"));
-        assertTrue(PortableGlob.compile("[\u00E4-\u00E6]", true).matches("\u212B"));
-        assertTrue(PortableGlob.compile("[\u03C8-\u03CA]", true).matches("\u2126"));
+        assertTrue(PortableGlob.compile("[ς]", true).matches("σ"));
+        assertTrue(PortableGlob.compile("[" + KELVIN + "]", true).matches("k"));
+        assertTrue(PortableGlob.compile("[K]", true).matches(KELVIN));
+        assertTrue(PortableGlob.compile("[J-L]", true).matches(KELVIN));
+        assertTrue(PortableGlob.compile("[A-Z]", true).matches(KELVIN));
+        assertTrue(PortableGlob.compile("[ß]", true).matches("ẞ"));
+        assertTrue(PortableGlob.compile("[Þ-à]", true).matches("ẞ"));
+        assertTrue(PortableGlob.compile("[α-γ]", true).matches("ϐ"));
+        assertTrue(PortableGlob.compile("[ä-æ]", true).matches(ANGSTROM));
+        assertTrue(PortableGlob.compile("[ψ-ϊ]", true).matches(OHM));
         assertTrue(PortableGlob.compile("[\\0-\\0]".replace("\\0", "\0")).matches("\0"));
 
         // Monotonicity across Unicode case-folding equivalence classes: [x] matches y implies [x-(x+1)] matches y.

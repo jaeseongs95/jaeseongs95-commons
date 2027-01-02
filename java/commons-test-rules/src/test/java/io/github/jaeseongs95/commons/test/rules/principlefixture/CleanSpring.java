@@ -24,7 +24,7 @@ public final class CleanSpring {
 
     /** A bean that makes itself in a factory method. */
     @Component
-    public static class SampleBean {
+    public static class SampleBean implements Port {
         public static SampleBean of() {
             return new SampleBean();
         }
@@ -49,7 +49,7 @@ public final class CleanSpring {
 
         @Override
         public Accumulator get() {
-            executor.execute(() -> beans.getObject());
+            executor.execute(beans::getObject);
             return new Accumulator(1);
         }
     }
@@ -101,7 +101,8 @@ public final class CleanSpring {
     public static class Early implements Condition {
         @Override
         public boolean matches(ConditionContext context, AnnotatedTypeMetadata metadata) {
-            return new SampleBean() != null;
+            new SampleBean();
+            return true;
         }
     }
 

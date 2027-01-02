@@ -3,6 +3,7 @@
 
 package io.github.jaeseongs95.commons.base;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -10,7 +11,9 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 import org.veridger.adapter.junit5.VeridgerKind;
 
@@ -33,10 +36,10 @@ class FramedTextTest {
     // TODO-CASE a list keeps commas, colons, semicolons, line ends and absent items without loss
     @Test
     void aListIsReadBackWithoutLoss() {
-        List<String> special = Arrays.asList("ms,1", "ms;2:3", "ms\n4", null, "plain");
-        assertEquals(special, FramedText.decode(FramedText.encode(special)));
-        assertEquals(List.of(), FramedText.decode(FramedText.encode(List.of())));
-        assertThrows(UnsupportedOperationException.class, () -> FramedText.decode("1:1:a;").add("b"));
+        List<@Nullable String> special = Arrays.asList("ms,1", "ms;2:3", "ms\n4", null, "plain");
+        assertEquals(special, FramedText.decode(Objects.requireNonNull(FramedText.encode(special))));
+        assertEquals(List.of(), FramedText.decode(Objects.requireNonNull(FramedText.encode(List.of()))));
+        assertThat(FramedText.decode("1:1:a;")).isUnmodifiable();
     }
 
     // TODO-CASE a damaged list is refused with what is wrong, and a huge item count takes no memory

@@ -90,8 +90,11 @@ class StartupChecksDatabaseTest {
             connection.setAutoCommit(false);
             try (Statement statement = connection.createStatement()) {
                 statement.execute("CREATE SCHEMA collation_probe");
+                //language=PostgreSQL
                 statement.execute("SET LOCAL search_path TO collation_probe");
+                //language=PostgreSQL
                 statement.execute("CREATE COLLATION ignoring_case (provider = icu, locale = 'und-u-ks-level2', deterministic = false)");
+                //language=PostgreSQL
                 statement.execute("CREATE TABLE account (name VARCHAR(32) COLLATE ignoring_case)");
 
                 DatabaseException refused = assertThrows(DatabaseException.class, () -> IdentifierCollation.require(new SingleConnectionDataSource(connection, true)));
@@ -110,10 +113,12 @@ class StartupChecksDatabaseTest {
     void theOracleClockDoesNotDependOnTheZoneOfTheSession(DatabaseLease lease) throws SQLException {
         try (Connection connection = TestSql.connect(lease.owner()); Statement statement = connection.createStatement()) {
             connection.setAutoCommit(true);
+            //language=Oracle
             statement.execute("ALTER SESSION SET TIME_ZONE = '+09:00'");
             try {
                 assertDoesNotThrow(() -> DatabaseClock.requireUtc(new SingleConnectionDataSource(connection, true), Clock.systemUTC()));
             } finally {
+                //language=Oracle
                 statement.execute("ALTER SESSION SET TIME_ZONE = '+00:00'");
             }
         }

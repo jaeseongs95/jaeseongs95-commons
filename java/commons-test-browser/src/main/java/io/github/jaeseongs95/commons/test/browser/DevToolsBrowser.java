@@ -79,7 +79,7 @@ public final class DevToolsBrowser implements AutoCloseable {
             """;
 
     private final Running browser;
-    /** How long one thing of the browser is waited for ({@link BrowserSettings#stuck}). */
+    /** How long one thing of the browser is waited for ({@link BrowserSettings#stuck()}). */
     private final Duration stuck;
     private final Channel channel;
     /** The id of the cookies, storage and cache that the page has for itself; null for the first page of the browser. */

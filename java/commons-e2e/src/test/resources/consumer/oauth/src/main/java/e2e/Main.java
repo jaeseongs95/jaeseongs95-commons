@@ -33,9 +33,9 @@ public final class Main {
         String token = signed + "." + BASE64.encodeToString(signature.sign());
 
         EdDsaAccessTokens tokens = new EdDsaAccessTokens("at+jwt", 32, 4096, Duration.ofSeconds(5));
-        System.out.println("e2e.token.key=" + tokens.verify(token, "issuer", "audience", now, kid -> Optional.of(pair.getPublic()))
+        System.out.println("e2e.token.key=" + tokens.verify(token, "issuer", "audience", now, _ -> Optional.of(pair.getPublic()))
                 .map(EdDsaAccessTokens.Verified::keyId).orElse("refused"));
-        System.out.println("e2e.token.other=" + tokens.verify(token, "issuer", "other", now, kid -> Optional.of(pair.getPublic())).isPresent());
+        System.out.println("e2e.token.other=" + tokens.verify(token, "issuer", "other", now, _ -> Optional.of(pair.getPublic())).isPresent());
     }
 
     private static String encode(String json) {

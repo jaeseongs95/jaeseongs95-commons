@@ -152,7 +152,7 @@ class OwnerOnlyViewsTest {
 
     @Test
     @VeridgerCase("CF-TC-UNIT-0285")
-    void aReparsePointIsRefusedAndNothingIsChanged() throws IOException {
+    void aReparsePointIsRefusedAndNothingIsChanged() {
         try (InMemoryFileSystem acl = new InMemoryFileSystem(InMemoryFileSystem.ACL);
                 InMemoryFileSystem noView = new InMemoryFileSystem(InMemoryFileSystem.ACL).withoutView("acl");
                 InMemoryFileSystem posix = new InMemoryFileSystem(InMemoryFileSystem.POSIX)) {

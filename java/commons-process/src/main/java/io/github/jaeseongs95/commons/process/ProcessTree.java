@@ -240,7 +240,7 @@ public final class ProcessTree {
     /** Adds what the running processes of the tree have started by now, and starts watching for the ends of all of them. */
     public void look() {
         handles().forEach(this::watch);
-        Optional<ProcessHandle> spare = spared.get();
+        ProcessHandle spare = spared.get().orElse(null);
         Set<ProcessHandle> seen = new HashSet<>();
         List<ProcessHandle> members = new ArrayList<>(handles());
         for (ProcessHandle member : members) {
@@ -256,12 +256,12 @@ public final class ProcessTree {
      */
     public void requestKill() {
         look();
-        Optional<ProcessHandle> spare = spared.get();
+        ProcessHandle spare = spared.get().orElse(null);
         handles().stream().filter(member -> !isSpared(member, spare)).forEach(this::destroyForcibly);
     }
 
     /** Adds the descendants of {@code owner} that are its own, and notes every listed one in {@code seen}. */
-    private List<ProcessHandle> adopt(ProcessHandle owner, @Nullable Instant ended, Optional<ProcessHandle> spare, Set<ProcessHandle> seen) {
+    private List<ProcessHandle> adopt(ProcessHandle owner, @Nullable Instant ended, @Nullable ProcessHandle spare, Set<ProcessHandle> seen) {
         Optional<Instant> ownerStart = starts.containsKey(owner) ? starts.get(owner) : owner.info().startInstant();
         Instant since;
         if (ownerStart != null && ownerStart.isPresent()) {
@@ -275,7 +275,7 @@ public final class ProcessTree {
         // the id may be given again while the descendants are listed, so its holder is asked for before and after
         Optional<Instant> before = startOfAnother(owner.pid(), since);
         List<ProcessHandle> listed = owner.descendants().toList();
-        Optional<Instant> newer = Stream.concat(before.stream(), startOfAnother(owner.pid(), since).stream()).min(Instant::compareTo);
+        Instant newer = Stream.concat(before.stream(), startOfAnother(owner.pid(), since).stream()).min(Instant::compareTo).orElse(null);
         List<ProcessHandle> added = new ArrayList<>();
         listed.forEach(child -> {
             seen.add(child);
@@ -303,14 +303,14 @@ public final class ProcessTree {
      * Whether {@code candidate} is neither protected nor spared, started within {@code [ownerStart, ownerEnd]} (or at or after {@code ownerStart} when {@code ownerEnd} is null)
      * and before {@code newer}, and has no live ancestor below the owner that is protected, spared or older than the owner.
      */
-    private boolean isOwn(ProcessHandle owner, Instant ownerStart, @Nullable Instant ownerEnd, Optional<Instant> newer, Optional<ProcessHandle> spare, ProcessHandle candidate) {
+    private boolean isOwn(ProcessHandle owner, Instant ownerStart, @Nullable Instant ownerEnd, @Nullable Instant newer, @Nullable ProcessHandle spare, ProcessHandle candidate) {
         if (protectedPids.contains(candidate.pid()) || isSpared(candidate, spare)) {
             return false;
         }
         Optional<Instant> start = candidate.info().startInstant();
         if (start.isEmpty() || start.orElseThrow().isBefore(ownerStart)
                 || ownerEnd != null && start.orElseThrow().isAfter(ownerEnd)
-                || newer.isPresent() && !start.orElseThrow().isBefore(newer.orElseThrow())) {
+                || newer != null && !start.orElseThrow().isBefore(newer)) {
             return false;
         }
         Set<Long> seen = new HashSet<>();
@@ -333,8 +333,8 @@ public final class ProcessTree {
         return true;
     }
 
-    private static boolean isSpared(ProcessHandle process, Optional<ProcessHandle> spare) {
-        return spare.filter(process::equals).isPresent();
+    private static boolean isSpared(ProcessHandle process, @Nullable ProcessHandle spare) {
+        return process.equals(spare);
     }
 
     /**
@@ -384,7 +384,7 @@ public final class ProcessTree {
     }
 
     private void ask() {
-        Optional<ProcessHandle> spare = spared.get();
+        ProcessHandle spare = spared.get().orElse(null);
         for (ProcessHandle member : handles()) {
             if (!isSpared(member, spare)) {
                 Process process = started.get(member);
@@ -400,7 +400,7 @@ public final class ProcessTree {
     /** Waits, at most {@code grace}, until the asked processes have ended; an interrupt ends the wait and stays set. */
     private void awaitAsked(Duration grace) {
         long deadline = System.nanoTime() + TimeUnit.NANOSECONDS.convert(grace);
-        Optional<ProcessHandle> spare = spared.get();
+        ProcessHandle spare = spared.get().orElse(null);
         try {
             for (ProcessHandle member : handles()) {
                 if (isSpared(member, spare)) {
@@ -449,7 +449,7 @@ public final class ProcessTree {
         // a round in which the processes of the round before are only waited for, not killed again
         boolean waitOnly = false;
         for (int round = 0; !found.isEmpty(); round++) {
-            Optional<ProcessHandle> spare = spared.get();
+            ProcessHandle spare = spared.get().orElse(null);
             List<ProcessHandle> doomed = found.stream().filter(member -> !isSpared(member, spare)).toList();
             if (doomed.isEmpty()) {
                 break;

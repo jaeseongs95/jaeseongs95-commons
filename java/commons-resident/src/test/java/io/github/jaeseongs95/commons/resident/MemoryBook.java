@@ -15,7 +15,7 @@ class MemoryBook implements AddressBook<TestAddress> {
     final AtomicReference<@Nullable TestAddress> address = new AtomicReference<>();
 
     @Override
-    public Optional<TestAddress> read() throws IOException {
+    public Optional<TestAddress> read() {
         return Optional.ofNullable(address.get());
     }
 

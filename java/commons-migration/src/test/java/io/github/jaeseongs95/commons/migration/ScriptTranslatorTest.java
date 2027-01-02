@@ -3,6 +3,7 @@
 
 package io.github.jaeseongs95.commons.migration;
 
+import static io.github.jaeseongs95.commons.migration.Nulls.nullValue;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
@@ -243,10 +244,6 @@ class ScriptTranslatorTest {
         assertThrows(IllegalArgumentException.class, () -> pg.translate("CREATE TABLE t (a VARCHAR(0));"));
         assertEquals("CREATE TABLE c (pid BIGINT REFERENCES p(id) on   delete   cascade);",
                 pg.translate("CREATE TABLE c (pid BIGINT REFERENCES p(id) on   delete   cascade);"));
-    }
-
-    private static <T> T nullValue() {
-        return new java.util.concurrent.atomic.AtomicReference<T>().get();
     }
 
     @Test

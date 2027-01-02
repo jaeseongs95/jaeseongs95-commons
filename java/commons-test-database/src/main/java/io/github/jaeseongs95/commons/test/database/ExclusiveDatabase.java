@@ -9,13 +9,12 @@ import java.sql.SQLException;
 import java.sql.Statement;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.OptionalInt;
+import java.util.Optional;
 import java.util.concurrent.Semaphore;
 
+import lombok.extern.slf4j.Slf4j;
 import org.checkerframework.checker.tainting.qual.Untainted;
 import org.jspecify.annotations.Nullable;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 
 import io.github.jaeseongs95.commons.database.DatabaseProduct;
 import io.github.jaeseongs95.commons.database.jdbc.DatabaseConnectionConfig;
@@ -33,8 +32,8 @@ import io.github.jaeseongs95.commons.migration.SchemaMetadata;
  * <a href="https://docs.oracle.com/en/database/oracle/oracle-database/19/arpls/DBMS_LOCK.html">Oracle</a>). Db2 has no such lock: an exclusive lock on a table made for it,
  * held by an open transaction until it commits or rolls back (<a href="https://www.ibm.com/docs/en/db2/11.5?topic=statements-lock-table">LOCK TABLE</a>).
  */
+@Slf4j
 final class ExclusiveDatabase {
-    private static final Logger LOG = LoggerFactory.getLogger(ExclusiveDatabase.class);
     /** A waiter for a dropped table comes again; only a lock that cannot be taken at all reaches this. */
     private static final int LOCK_ATTEMPTS = 100;
 
@@ -57,7 +56,7 @@ final class ExclusiveDatabase {
     }
 
     /** The database first, in this JVM and then across JVMs, and the connections after it: a test that waits holds none. */
-    Lease lease(boolean empty, OptionalInt upTo) throws SQLException {
+    Lease lease(boolean empty, @Nullable Integer upTo) throws SQLException {
         if (holder == Thread.currentThread()) {
             throw new IllegalStateException("this database cannot be copied, so a test holds one lease of it at a time");
         }
@@ -130,15 +129,17 @@ final class ExclusiveDatabase {
      */
     private static void lockTable(Connection connection, DatabaseProduct product, @Untainted String schema) throws SQLException {
         @Untainted String table = schema + "." + SchemaTables.LEASE_TABLE;
-        String lock = product.dialect().lockTableExclusive(table)
-                .orElseThrow(() -> new IllegalStateException("no lock for an exclusive lease on " + product));
+        Optional<@Untainted String> exclusive = product.dialect().lockTableExclusive(table);
+        if (exclusive.isEmpty()) {
+            throw new IllegalStateException("no lock for an exclusive lease on " + product);
+        }
         SchemaTables.createSchemaIfMissing(connection, product, schema);
         for (int attempt = 1; ; attempt++) {
             try {
                 makeLeaseTable(connection, schema, table);
                 connection.setAutoCommit(false);
                 try (Statement statement = connection.createStatement()) {
-                    statement.execute(lock);
+                    statement.execute(exclusive.orElseThrow());
                 }
                 return;
             } catch (SQLException failure) {
@@ -168,7 +169,7 @@ final class ExclusiveDatabase {
         }
     }
 
-    private void emptyAndMigrate(DatabaseProduct product, boolean empty, OptionalInt upTo) throws SQLException {
+    private void emptyAndMigrate(DatabaseProduct product, boolean empty, @Nullable Integer upTo) throws SQLException {
         DatabaseConnectionConfig config = databases.config(databases.settings().url(), databases.profile().poolSize());
         try (Connection connection = databases.factory().direct(config).getConnection()) {
             // A product that drops a schema with its contents drops the managed schemas; the others empty the one schema of the profile.
@@ -179,13 +180,8 @@ final class ExclusiveDatabase {
                 SchemaTables.dropTables(connection, product, databases.schema());
             }
         }
-        if (empty) {
-            return;
-        }
-        if (upTo.isPresent()) {
-            databases.profile().migrate(databases.factory(), config, upTo.getAsInt());
-        } else {
-            databases.profile().migrate(databases.factory(), config);
+        if (!empty) {
+            databases.migrate(config, upTo);
         }
     }
 

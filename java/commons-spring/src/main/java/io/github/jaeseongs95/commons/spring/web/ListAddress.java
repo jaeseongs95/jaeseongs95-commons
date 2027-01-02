@@ -79,7 +79,7 @@ public final class ListAddress {
                 return Optional.empty();
             }
             if (StringUtils.hasText(value)) {
-                parameters.computeIfAbsent(name, ignored -> new ArrayList<>()).add(value);
+                parameters.computeIfAbsent(name, _ -> new ArrayList<>()).add(value);
             }
         }
         return Optional.of(new Query(parameters));

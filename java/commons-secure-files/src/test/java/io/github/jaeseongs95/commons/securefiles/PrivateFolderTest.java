@@ -13,6 +13,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.AclEntry;
 import java.nio.file.attribute.AclEntryPermission;
+import java.nio.file.attribute.AclEntryType;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.nio.file.attribute.UserPrincipal;
 import java.util.EnumSet;
@@ -56,8 +57,8 @@ class PrivateFolderTest {
         return new FileProtection.Restricted(new AccessPolicy(new LinkedHashSet<>(List.of(owners)), Set.of(), Set.of(), AccessPolicy.OwnerCheck.ONE_OF_OWNERS), OwnerOnly.AdministratorEntries.KEEP_EXISTING);
     }
 
-    private static List<AclEntry> entries(UserPrincipal owner) {
-        return AccessPolicy.ownedBy(owner, AccessPolicy.OwnerCheck.ONE_OF_OWNERS).entries(true);
+    private static List<AclEntry> accountEntries() {
+        return AccessPolicy.ownedBy(ACCOUNT, AccessPolicy.OwnerCheck.ONE_OF_OWNERS).entries(true);
     }
 
     @Test
@@ -89,9 +90,9 @@ class PrivateFolderTest {
             PrivateFolder.ensure(made, protection(ACCOUNT));
             PrivateFolder.ensure(existing, protection(ACCOUNT));
 
-            assertThat(Objects.requireNonNull(files.node(made)).acl).isEqualTo(entries(ACCOUNT));
+            assertThat(Objects.requireNonNull(files.node(made)).acl).isEqualTo(accountEntries());
             assertThat(Objects.requireNonNull(files.node(made)).directory).isTrue();
-            assertThat(node.acl).isEqualTo(entries(ACCOUNT));
+            assertThat(node.acl).isEqualTo(accountEntries());
         }
     }
 
@@ -133,7 +134,7 @@ class PrivateFolderTest {
                 PrivateFolder.ensure(folder, protection);
 
                 assertThat(node.owner).isEqualTo(owner);
-                assertThat(node.acl).isEqualTo(entries(ACCOUNT));
+                assertThat(node.acl).isEqualTo(accountEntries());
             }
         }
     }
@@ -151,10 +152,10 @@ class PrivateFolderTest {
             Path existing = files.path("/e");
             Node node = files.add(existing, true);
             node.acl.add(FilesFixtures.allow(FilesFixtures.OTHER, AccessPolicy.HARMLESS));
-            node.acl.add(FilesFixtures.deny(FilesFixtures.OTHER, AclEntryPermission.WRITE_DATA));
+            node.acl.add(AclEntry.newBuilder().setType(AclEntryType.DENY).setPrincipal(FilesFixtures.OTHER).setPermissions(AclEntryPermission.WRITE_DATA).build());
             node.acl.add(FilesFixtures.allow(ACCOUNT, EnumSet.allOf(AclEntryPermission.class)));
             PrivateFolder.ensure(existing, protection(ACCOUNT));
-            assertThat(node.acl).isEqualTo(entries(ACCOUNT));
+            assertThat(node.acl).isEqualTo(accountEntries());
         }
     }
 
@@ -253,12 +254,9 @@ class PrivateFolderTest {
     void aNewFolderIsNotDeletedThroughALink() {
         try (InMemoryFileSystem files = new InMemoryFileSystem(InMemoryFileSystem.ACL)) {
             Node above = files.add(files.path("/above"), true);
-            PathProtection whileTheFolderIsSwapped = new FilesFixtures.TestProtection() {
-                @Override
-                public void settle(Path created) throws IOException {
-                    above.link = true;
-                    throw new ExposedPathException(created, List.of(new Exposure.EmptyAcl()));
-                }
+            FilesFixtures.TestProtection whileTheFolderIsSwapped = created -> {
+                above.link = true;
+                throw new ExposedPathException(created, List.of(new Exposure.EmptyAcl()));
             };
 
             assertThatThrownBy(() -> PrivateFolder.ensure(files.path("/above/new"), whileTheFolderIsSwapped))
@@ -306,14 +304,11 @@ class PrivateFolderTest {
     void aNewFolderIsGoneAgainAfterEveryFailure() {
         for (Throwable failure : List.of(new IllegalStateException("unchecked"), new AssertionError("error"))) {
             try (InMemoryFileSystem files = new InMemoryFileSystem(InMemoryFileSystem.ACL)) {
-                PathProtection failing = new FilesFixtures.TestProtection() {
-                    @Override
-                    public void settle(Path created) {
-                        if (failure instanceof RuntimeException unchecked) {
-                            throw unchecked;
-                        }
-                        throw (Error) failure;
+                FilesFixtures.TestProtection failing = _ -> {
+                    if (failure instanceof RuntimeException unchecked) {
+                        throw unchecked;
                     }
+                    throw (Error) failure;
                 };
 
                 assertThatThrownBy(() -> PrivateFolder.ensure(files.path("/new"), failing)).isSameAs(failure);

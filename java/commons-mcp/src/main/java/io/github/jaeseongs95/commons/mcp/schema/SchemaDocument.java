@@ -112,7 +112,7 @@ public final class SchemaDocument {
      */
     public void addResponseOptions(ResultEnvelope envelope, String fieldsDescription, String structuredDescription) {
         Map<String, Object> properties = Objects.requireNonNull(
-                map(root.computeIfAbsent(PROPERTIES, ignored -> new SchemaNode())));
+                map(root.computeIfAbsent(PROPERTIES, _ -> new SchemaNode())));
         properties.put(envelope.fieldsArgument(), copy(Map.of("type", "array", "minItems", 1,
                 "items", Map.of("type", "string"), DESCRIPTION, fieldsDescription)));
         properties.put(envelope.structuredOnlyArgument(), copy(Map.of("type", "boolean", DESCRIPTION, structuredDescription)));

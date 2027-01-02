@@ -3,6 +3,8 @@
 
 package io.github.jaeseongs95.commons.crypto;
 
+import org.jspecify.annotations.Nullable;
+
 /**
  * The stored form of a sealed value, text only so it fits a text column. The format is the sealer's own.
  *
@@ -16,8 +18,13 @@ public record SealedValue(String text) {
      * @throws IllegalArgumentException when {@code text} is {@code null} or empty
      */
     public SealedValue {
-        if (text == null || text.isEmpty()) {
+        if (lacksText(text)) {
             throw new IllegalArgumentException("A sealed value is not empty");
         }
+    }
+
+    /** A caller without null checks can still pass null, which the contract refuses like an empty text. */
+    private static boolean lacksText(@Nullable String text) {
+        return text == null || text.isEmpty();
     }
 }

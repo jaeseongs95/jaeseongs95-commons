@@ -3,6 +3,7 @@
 
 package io.github.jaeseongs95.commons.base;
 
+import static io.github.jaeseongs95.commons.base.Nulls.nullValue;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -10,7 +11,6 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.io.Serial;
 import java.security.SecureRandom;
 import java.util.Base64;
-import java.util.concurrent.atomic.AtomicReference;
 
 import org.junit.jupiter.api.Test;
 import org.veridger.adapter.junit5.VeridgerCase;
@@ -34,10 +34,6 @@ class RandomTextTest {
         assertThrows(IllegalArgumentException.class, () -> RandomText.base64Url(random, 0));
         assertThrows(IllegalArgumentException.class, () -> RandomText.base64Url(random, -1));
         assertThrows(IllegalArgumentException.class, () -> RandomText.base64Url(nullValue(), 16));
-    }
-
-    private static <T> T nullValue() {
-        return new AtomicReference<T>().get();
     }
 
     // TODO-CASE a secret text is exactly the asked bytes of the given source, in characters that can be wiped
@@ -87,7 +83,7 @@ class RandomTextTest {
         assertEquals("ABCD-EFGA-BC", RandomText.code(counting, "ABCDEFG", 10, 4, '-'));
         String code = RandomText.code(new SecureRandom(), "ABCDEFGHJKLMNPQRSTUVWXYZ23456789", 20, 4, '-');
         assertTrue(code.matches("([A-HJ-NP-Z2-9]{4}-){4}[A-HJ-NP-Z2-9]{4}"), code);
-        assertTrue(RandomText.code(new SecureRandom(), "x", 3, 9, '-').equals("xxx"));
+        assertEquals("xxx", RandomText.code(new SecureRandom(), "x", 3, 9, '-'));
         assertThrows(IllegalArgumentException.class, () -> RandomText.code(counting, "", 4, 4, '-'));
         assertThrows(IllegalArgumentException.class, () -> RandomText.code(counting, "a\uD83D\uDE00", 4, 4, '-'));
         assertThrows(IllegalArgumentException.class, () -> RandomText.code(counting, "ab", 0, 4, '-'));

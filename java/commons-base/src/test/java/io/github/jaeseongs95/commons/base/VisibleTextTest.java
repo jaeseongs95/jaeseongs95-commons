@@ -10,6 +10,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.List;
+import java.util.stream.Collectors;
 
 import org.junit.jupiter.api.Test;
 import org.veridger.adapter.junit5.VeridgerCase;
@@ -18,6 +19,15 @@ import org.veridger.adapter.junit5.VeridgerKind;
 /** What a reader sees in a text, and what a text may not hold. */
 @VeridgerKind("UNIT")
 class VisibleTextTest {
+    private static final String FI_LIGATURE = Character.toString(0xFB01);
+    private static final String HANGUL_FILLER = Character.toString(0x3164);
+    private static final String CYRILLIC_A = Character.toString(0x0430);
+
+    /** The full-width forms of printable ASCII characters, which stand 0xFEE0 after them. */
+    private static String fullWidth(String ascii) {
+        return ascii.codePoints().mapToObj(code -> Character.toString(code + 0xFEE0)).collect(Collectors.joining());
+    }
+
     @Test
     @VeridgerCase("CF-TC-UNIT-0148")
     void oneLineRefusesTheDisallowedCharacters() {
@@ -93,7 +103,7 @@ class VisibleTextTest {
     @Test
     void cleanKeepsTheVisibleTextAndCutsNothing() {
         assertNull(VisibleText.clean(null, false));
-        assertNull(VisibleText.clean("\u200B \u00A0" + Character.toString(0x3164), false));
+        assertNull(VisibleText.clean("\u200B \u00A0" + HANGUL_FILLER, false));
         assertEquals("abcdef", VisibleText.clean(" ".repeat(9) + "abcdef", false));
         assertEquals("abc", VisibleText.clean("\u0007".repeat(9) + "abc", false));
         assertEquals("abcd efg", VisibleText.clean("abcd efg", false));
@@ -116,12 +126,12 @@ class VisibleTextTest {
     // TODO-CASE names that differ only in case, white space or compatibility forms have one key, names of other letters do not
     @Test
     void aNameKeyIgnoresCaseSpaceAndCompatibilityForms() {
-        assertEquals("abc def", VisibleText.nameKey(" \uFF21\uFF42\uFF43\u3000\u00A0\uFF24\uFF25\uFF26 "));
-        assertEquals("file 1", VisibleText.nameKey("\uFB01le\t\uFF11"));
-        assertEquals("a b", VisibleText.nameKey("a\u3164b"));
+        assertEquals("abc def", VisibleText.nameKey(" " + fullWidth("Abc") + "\u3000\u00A0" + fullWidth("DEF") + " "));
+        assertEquals("file 1", VisibleText.nameKey(FI_LIGATURE + "le\t" + fullWidth("1")));
+        assertEquals("a b", VisibleText.nameKey("a" + HANGUL_FILLER + "b"));
         assertEquals("", VisibleText.nameKey(null));
-        assertEquals("", VisibleText.nameKey("\u00A0\u3164"));
+        assertEquals("", VisibleText.nameKey("\u00A0" + HANGUL_FILLER));
         assertEquals("", VisibleText.nameKey("\u0301"));
-        assertNotEquals(VisibleText.nameKey("a"), VisibleText.nameKey("\u0430"));
+        assertNotEquals(VisibleText.nameKey("a"), VisibleText.nameKey(CYRILLIC_A));
     }
 }

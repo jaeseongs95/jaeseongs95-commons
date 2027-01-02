@@ -12,6 +12,7 @@ import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Objects;
 
 import org.checkerframework.checker.tainting.qual.Untainted;
 import org.jspecify.annotations.Nullable;
@@ -61,9 +62,6 @@ class KeysetDatabaseTest {
 
     @AfterEach
     void dropTable() throws SQLException {
-        if (connection == null) {
-            return;
-        }
         try (Connection closed = connection) {
             TestTables.drop(closed, TABLE);
         }
@@ -78,7 +76,7 @@ class KeysetDatabaseTest {
                 statement = statement.param("dateAfter", LocalDateTime.ofInstant(seek.at(), ZoneOffset.UTC));
             }
         }
-        return statement.query(Item.class).list();
+        return statement.query(Item.class).stream().map(Objects::<Item>requireNonNull).toList();
     }
 
     private static List<Item> page(List<Item> readAhead) {
@@ -97,8 +95,8 @@ class KeysetDatabaseTest {
         @Untainted String filter = nullableTime ? " WHERE 1 = 1" : " WHERE made_at IS NOT NULL";
         List<Item> all = read(order, filter, null, false);
 
-        Comparator<LocalDateTime> times = ascending ? Comparator.<LocalDateTime>naturalOrder() : Comparator.<LocalDateTime>reverseOrder();
-        Comparator<String> ids = ascending ? Comparator.<String>naturalOrder() : Comparator.<String>reverseOrder();
+        Comparator<LocalDateTime> times = ascending ? Comparator.naturalOrder() : Comparator.reverseOrder();
+        Comparator<String> ids = ascending ? Comparator.naturalOrder() : Comparator.reverseOrder();
         List<Item> expected = new ArrayList<>(all);
         expected.sort(Comparator.comparing(Item::madeAt, Comparator.nullsLast(times)).thenComparing(Item::id, ids));
         assertEquals(expected, all);

@@ -202,7 +202,7 @@ public final class SqlMerge {
             return rows.stream().map(row -> row.insertIfAbsent(template, bind) ? RowOutcome.WRITTEN : RowOutcome.SKIPPED).toList();
         }
         Statements.requireTransaction(dataSource(template));
-        List<@Nullable Object[]> parameters = rows.stream().<@Nullable Object[]>map(row -> bind.apply(row.insertParams())).toList();
+        List<@Nullable Object[]> parameters = rows.stream().map(row -> bind.apply(row.insertParams())).toList();
         int[] counts = template.batchUpdate(oneStatement.get(), parameters);
         return Arrays.stream(counts).mapToObj(count -> switch (count) {
             case 0 -> RowOutcome.SKIPPED;
@@ -285,7 +285,7 @@ public final class SqlMerge {
     /** A locking read: it sees a row another transaction has just committed, also where a plain read of this transaction would not (InnoDB, repeatable read). */
     private boolean exists(JdbcClient jdbc, UnaryOperator<@Nullable Object[]> bind) {
         @Nullable Object[] keys = keyValues.toArray(new @Nullable Object[0]);
-        @Untainted String query = target.dialect().lockedSelect(keyColumns.getFirst(), table, "WHERE " + keyCondition());
+        @Untainted String query = target.dialect().lockedSelect(joined(keyColumns), table, "WHERE " + keyCondition());
         return !jdbc.sql(query).params(Arrays.asList(bind.apply(keys))).query((_, _) -> Boolean.TRUE).list().isEmpty();
     }
 
@@ -331,7 +331,7 @@ public final class SqlMerge {
     public @Untainted String insertSql() {
         requireKeys();
         List<@Untainted String> columns = insertedColumns();
-        return "INSERT INTO " + table + " (" + String.join(", ", columns) + ") VALUES (" + String.join(", ", Collections.nCopies(columns.size(), "?")) + ")";
+        return "INSERT INTO " + table + " (" + joined(columns) + ") VALUES (" + String.join(", ", Collections.nCopies(columns.size(), "?")) + ")";
     }
 
     /**
@@ -355,6 +355,14 @@ public final class SqlMerge {
         columns.addAll(insertColumns);
         columns.addAll(countedColumns);
         return columns;
+    }
+
+    private static @Untainted String joined(List<@Untainted String> columns) {
+        StringJoiner list = new StringJoiner(", ");
+        for (@Untainted String column : columns) {
+            list.add(column);
+        }
+        return list.toString();
     }
 
     private @Untainted String newColumn(@Nullable @Untainted String column) {

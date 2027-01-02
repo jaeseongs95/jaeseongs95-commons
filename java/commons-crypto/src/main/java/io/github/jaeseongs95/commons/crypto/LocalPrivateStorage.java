@@ -86,10 +86,10 @@ public final class LocalPrivateStorage implements PrivateStorage {
         if (missing.isEmpty()) {
             return;
         }
-        creation(absolute, true); // a volume that cannot be protected is refused under the name of the folder asked for
+        creation(absolute); // a volume that cannot be protected is refused under the name of the folder asked for
         for (Path level : missing) {
             try {
-                Files.createDirectory(level, creation(level, true));
+                Files.createDirectory(level, creation(level));
             } catch (FileAlreadyExistsException taken) {
                 if (Files.isDirectory(level)) {
                     continue; // another creator made it: it is a folder that exists
@@ -221,9 +221,10 @@ public final class LocalPrivateStorage implements PrivateStorage {
         }
     }
 
-    private FileAttribute<?>[] creation(Path path, boolean directory) throws IOException {
+    /** The attributes a folder of this storage is created with. */
+    private FileAttribute<?>[] creation(Path path) throws IOException {
         try {
-            return protection.creation(path, directory);
+            return protection.creation(path, true);
         } catch (ExposedPathException exposed) {
             throw refusal(path, exposed);
         }

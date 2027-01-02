@@ -25,7 +25,7 @@ public final class Main {
                 + "<testcase name='fails' classname='sample.SampleTest'><failure message='no'/></testcase></testsuite>";
         List<String> outcomes = new ArrayList<>();
         JUnitXmlReader.read(new ByteArrayInputStream(junit.getBytes(StandardCharsets.UTF_8)),
-                new JUnitOptions("caseId", id -> true, message -> message, limits), each -> outcomes.add(each.outcome().token()));
+                new JUnitOptions("caseId", _ -> true, message -> message, limits), each -> outcomes.add(each.outcome().token()));
         System.out.println("e2e.junit=" + outcomes);
 
         CoverageReports coverage = new CoverageReports();

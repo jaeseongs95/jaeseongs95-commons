@@ -6,11 +6,14 @@ package io.github.jaeseongs95.commons.install;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import io.github.jaeseongs95.commons.test.FaultFileSystem;
 import java.io.IOException;
+import java.nio.file.FileSystems;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.concurrent.atomic.AtomicReference;
 
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.veridger.adapter.junit5.VeridgerKind;
@@ -27,26 +30,42 @@ class SecretHandoffFileTest {
     // TODO-CASE the action reads the secret as one line from a file of the caller alone, which is gone afterwards
     @Test
     void theActionReadsTheLine() throws Exception {
-        char[] secret = "p\u00e4ss word".toCharArray();
-        AtomicReference<String> read = new AtomicReference<>();
+        char[] secret = "päss word".toCharArray();
+        AtomicReference<@Nullable String> read = new AtomicReference<>();
 
         SecretHandoffFile.use(tmp, ".stdin-", secret, file -> {
             read.set(Files.readString(file));
             assertThat(ForeignAccess.isOwnerOnly(file)).isTrue();
         });
 
-        assertThat(read).hasValue("p\u00e4ss word\n");
-        assertThat(secret).containsExactly("p\u00e4ss word".toCharArray());
+        assertThat(read).hasValue("päss word\n");
+        assertThat(secret).containsExactly("päss word".toCharArray());
         assertThat(tmp).isEmptyDirectory();
+    }
+
+    // TODO-CASE the secret is written whole, and zeros over all of it, where one write takes only a part
+    @Test
+    void aWriteThatTakesOnlyAPartIsRepeated() throws Exception {
+        AtomicReference<@Nullable String> read = new AtomicReference<>();
+        AtomicReference<byte @Nullable []> left = new AtomicReference<>();
+        try (FaultFileSystem faults = new FaultFileSystem(FileSystems.getDefault()).shortWrites()) {
+            SecretHandoffFile.use(faults.wrap(tmp), ".stdin-", "secret".toCharArray(), file -> {
+                read.set(Files.readString(file));
+                faults.before(FaultFileSystem.Operation.DELETE, real -> left.set(Files.readAllBytes(real)));
+            });
+        }
+
+        assertThat(read).hasValue("secret\n");
+        assertThat(left.get()).containsExactly(new byte[7]);
     }
 
     // TODO-CASE the file and its folder are removed also when the action fails or is interrupted
     @Test
     void aFailedActionLeavesNoFile() {
-        assertThatThrownBy(() -> SecretHandoffFile.use(tmp, ".stdin-", new char[] {'x'}, file -> {
+        assertThatThrownBy(() -> SecretHandoffFile.use(tmp, ".stdin-", new char[] {'x'}, _ -> {
             throw new IOException("command failed");
         })).hasMessage("command failed");
-        assertThatThrownBy(() -> SecretHandoffFile.use(tmp, ".stdin-", new char[] {'x'}, file -> {
+        assertThatThrownBy(() -> SecretHandoffFile.use(tmp, ".stdin-", new char[] {'x'}, _ -> {
             throw new InterruptedException("stop");
         })).isInstanceOf(InterruptedException.class);
 

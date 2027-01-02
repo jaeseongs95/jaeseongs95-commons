@@ -50,7 +50,7 @@ import java.util.Set;
 
 import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
-import org.jspecify.annotations.NonNull;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 
 import com.google.common.jimfs.Configuration;
@@ -241,14 +241,14 @@ class LocalPrivateStorageEdgeCaseTest {
         }
 
         Path wrap(Path path) {
-            return path == null ? null : (Path) Proxy.newProxyInstance(
+            return (Path) Proxy.newProxyInstance(
                     Path.class.getClassLoader(),
                     new Class<?>[] {Path.class},
                     new PathHandler(path));
         }
 
         static Path unwrap(Path path) {
-            if (path != null && Proxy.isProxyClass(path.getClass())
+            if (Proxy.isProxyClass(path.getClass())
                     && Proxy.getInvocationHandler(path) instanceof PathHandler handler) {
                 return handler.real;
             }
@@ -290,7 +290,7 @@ class LocalPrivateStorageEdgeCaseTest {
                 return stores;
             }
             @Override public Set<String> supportedFileAttributeViews() { return delegate.supportedFileAttributeViews(); }
-            @Override public @NonNull Path getPath(@NonNull String first, String @NonNull ... more) { return wrap(delegate.getPath(first, more)); }
+            @Override public Path getPath(String first, String... more) { return wrap(delegate.getPath(first, more)); }
             @Override public PathMatcher getPathMatcher(String syntaxAndPattern) { return delegate.getPathMatcher(syntaxAndPattern); }
             @Override public UserPrincipalLookupService getUserPrincipalLookupService() { return delegate.getUserPrincipalLookupService(); }
             @Override public WatchService newWatchService() throws IOException { return delegate.newWatchService(); }
@@ -301,11 +301,12 @@ class LocalPrivateStorageEdgeCaseTest {
             final Path real;
 
             @Override
-            public Object invoke(Object proxy, Method method, Object[] args) throws Throwable {
+            public Object invoke(Object proxy, Method method, Object @Nullable [] args) throws Throwable {
                 if (method.getName().equals("getFileSystem") && method.getParameterCount() == 0) {
                     return wrapper;
                 }
-                if (method.getName().equals("equals") && method.getParameterCount() == 1) {
+                // the arguments are null only for a method without parameters
+                if (args != null && method.getName().equals("equals") && method.getParameterCount() == 1) {
                     return args[0] instanceof Path other && real.equals(unwrap(other));
                 }
                 Object[] plain = args == null ? null : args.clone();
@@ -342,7 +343,7 @@ class LocalPrivateStorageEdgeCaseTest {
             }
 
             @Override
-            public @NonNull Path getPath(@NonNull URI uri) {
+            public Path getPath(URI uri) {
                 return wrap(delegate.provider().getPath(uri));
             }
 
@@ -369,7 +370,7 @@ class LocalPrivateStorageEdgeCaseTest {
                 private final DirectoryStream<Path> entries;
 
                 @Override
-                public java.util.@NonNull Iterator<Path> iterator() {
+                public java.util.Iterator<Path> iterator() {
                     java.util.Iterator<Path> inner = entries.iterator();
                     return new java.util.Iterator<>() {
                         @Override

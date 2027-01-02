@@ -20,7 +20,7 @@ class PathFormsTest {
 
     // TODO-CASE an absolute path of letters, marks, digits and the plain signs is plain, however long
     @ParameterizedTest
-    @ValueSource(strings = {"veridger", "data-1", "a.b_c+d", "Program(x86)", "\uD55C\uAE00", "cafe\u0301", "..."})
+    @ValueSource(strings = {"veridger", "data-1", "a.b_c+d", "Program(x86)", "한글", "cafe\u0301", "..."})
     void plainNames(String name) {
         assertTrue(PathForms.isPlainAbsolute(ROOT.resolve("opt").resolve(name)));
     }

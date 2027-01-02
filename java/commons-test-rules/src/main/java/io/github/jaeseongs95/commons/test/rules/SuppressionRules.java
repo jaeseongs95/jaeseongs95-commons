@@ -40,13 +40,13 @@ public final class SuppressionRules {
     private static final Pattern NAMED_TEXT_FILE =
             Pattern.compile("(?:.*/)?(?:Dockerfile|Containerfile)(?:\\.[^/]+)?|\\.githooks/.+");
     /** A space in a marker stands for any number of blanks, none included, as the tools read them. */
-    private static final Map<String, Pattern> MARKERS = markers("NOSONAR", "noinspection", "@SuppressFBWarnings",
+    private static final Map<String, Pattern> MARKERS = markers(List.of("NOSONAR", "noinspection", "@SuppressFBWarnings",
             "CHECKSTYLE:OFF", "spotless:off", "# noqa", "# nosec", "# pylint: disable", "# type: ignore", "# pragma: no cover",
             "# pyright: ignore", "eslint-disable", "istanbul ignore", "c8 ignore", "v8 ignore", "@ts-ignore", "@ts-expect-error",
             "@ts-nocheck", "node:coverage", "// nolint", "#[allow", "#![allow", "NOLINT", "shellcheck disable", "hadolint ignore",
             "hadolint global ignore", "check=skip", "#pragma warning disable", "#pragma warning(disable",
             "#pragma GCC diagnostic ignored", "#pragma clang diagnostic ignored", "SuppressMessage", "yamllint disable",
-            "zizmor: ignore", "stylelint-disable", "markdownlint-disable");
+            "zizmor: ignore", "stylelint-disable", "markdownlint-disable"));
     private static final List<String> ANALYSIS_SWITCHES = List.of("sonar.exclusions", "sonar.global.exclusions",
             "sonar.coverage.exclusions", "sonar.cpd.exclusions", "sonar.test.exclusions", "sonar.issue.ignore",
             "sonar.issue.enforce", "sonar.skip");
@@ -140,7 +140,7 @@ public final class SuppressionRules {
         return notWanted.matcher(text).replaceAll(match -> Matcher.quoteReplacement(match.group().replaceAll("[^\\n]", " ")));
     }
 
-    private static Map<String, Pattern> markers(String... names) {
+    private static Map<String, Pattern> markers(List<String> names) {
         Map<String, Pattern> patterns = new LinkedHashMap<>();
         for (String name : names) {
             patterns.put(name, Pattern.compile(Arrays.stream(name.split(" ")).map(Pattern::quote)

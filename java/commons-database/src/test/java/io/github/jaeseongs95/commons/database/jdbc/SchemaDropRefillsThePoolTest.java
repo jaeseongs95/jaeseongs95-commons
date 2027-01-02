@@ -64,7 +64,7 @@ class SchemaDropRefillsThePoolTest {
     @VeridgerCase("CF-TC-INT-0116")
     void theFirstBorrowAfterTheConnectionsAreReplacedIsLentAtOnce(DatabaseLease lease) throws Exception {
         AtomicInteger opened = new AtomicInteger();
-        try (HikariDataSource pool = DataSourceFactory.pool("renewed", slowToOpen(lease.owner(), opened), 1, Isolation.READ_COMMITTED, BORROW_WAIT, FIRST_CONNECTION.toMillis(), lease.product() == DatabaseProduct.ORACLE)) {
+        try (HikariDataSource pool = DataSourceFactory.pool("renewed", slowToOpen(lease.owner(), opened), 1, Isolation.READ_COMMITTED, BORROW_WAIT, FIRST_CONNECTION.toMillis(), lease.product() == DatabaseProduct.ORACLE, DataSourceFactory.PoolOptions.defaults())) {
             Pools.renewConnections(pool);
             try (Connection first = pool.getConnection()) {
                 assertTrue(first.isValid(5));

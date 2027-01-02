@@ -92,10 +92,11 @@ class ChildProcessesTest {
     @Test
     @VeridgerCase("CF-TC-UNIT-0208")
     void aProcessThatStillRunsIsNamed() {
-        ChildProcesses children = new ChildProcesses(Duration.ofMillis(100));
-        children.track(new FakeHandle(Long.MAX_VALUE - 1000, Behaviour.STAYS));
-
-        AssertionError failure = assertThrows(AssertionError.class, children::close);
+        AssertionError failure = assertThrows(AssertionError.class, () -> {
+            try (ChildProcesses children = new ChildProcesses(Duration.ofMillis(100))) {
+                children.track(new FakeHandle(Long.MAX_VALUE - 1000, Behaviour.STAYS));
+            }
+        });
 
         assertTrue(failure.getMessage().contains("pid " + (Long.MAX_VALUE - 1000) + " the-program"), failure.getMessage());
         assertTrue(failure.getMessage().contains("command line: the-program --flag"), failure.getMessage());
@@ -104,10 +105,11 @@ class ChildProcessesTest {
     // TODO-CASE A tree of which each ended process turns out to have started another is given up, and a process still there is named.
     @Test
     void aTreeThatNeverStopsStartingProcessesFailsAndNamesOne() {
-        ChildProcesses children = new ChildProcesses(LONG);
-        children.track(new FakeHandle(Long.MAX_VALUE - 1000, Behaviour.STARTS_ANOTHER));
-
-        AssertionError failure = assertThrows(AssertionError.class, children::close);
+        AssertionError failure = assertThrows(AssertionError.class, () -> {
+            try (ChildProcesses children = new ChildProcesses(LONG)) {
+                children.track(new FakeHandle(Long.MAX_VALUE - 1000, Behaviour.STARTS_ANOTHER));
+            }
+        });
 
         // one process is found in each of the hundred rounds after which the tree is given up
         assertTrue(failure.getMessage().contains("pid " + (Long.MAX_VALUE - 1100) + " the-program"), failure.getMessage());
@@ -142,18 +144,19 @@ class ChildProcessesTest {
     void releaseEndsTheProcessesAndDeletes() throws Exception {
         Path folder = Files.createDirectory(work.resolve("held"));
         Files.writeString(folder.resolve("file"), "x");
-        ChildProcesses children = new ChildProcesses(LONG);
-        Process child = children.start(new ProcessBuilder(ChildJvm.running(WaitingJvm.class).argumentFileIn(work).command()).directory(folder.toFile()));
+        try (ChildProcesses children = new ChildProcesses(LONG)) {
+            Process child = children.start(new ProcessBuilder(ChildJvm.running(WaitingJvm.class).argumentFileIn(work).command()).directory(folder.toFile()));
 
-        Path other = Files.createDirectory(work.resolve("held-too"));
-        Process second = children.start(new ProcessBuilder(ChildJvm.running(WaitingJvm.class).argumentFileIn(work).command()).directory(other.toFile()));
+            Path other = Files.createDirectory(work.resolve("held-too"));
+            Process second = children.start(new ProcessBuilder(ChildJvm.running(WaitingJvm.class).argumentFileIn(work).command()).directory(other.toFile()));
 
-        children.release(folder, other);
+            children.release(folder, other);
 
-        assertFalse(child.isAlive());
-        assertFalse(second.isAlive());
-        assertFalse(Files.exists(folder));
-        assertFalse(Files.exists(other));
+            assertFalse(child.isAlive());
+            assertFalse(second.isAlive());
+            assertFalse(Files.exists(folder));
+            assertFalse(Files.exists(other));
+        }
     }
 
     /** How a {@link FakeHandle} behaves. */

@@ -152,6 +152,10 @@ public final class InMemoryFileSystem extends FileSystem {
         public int aclChanges;
         /** The identity of the file; none, as on a file system that gives no file keys. */
         public @Nullable Object fileKey;
+
+        /** A node with the account, group and permissions of a new file. */
+        public Node() {
+        }
     }
 
     private final Set<String> views;

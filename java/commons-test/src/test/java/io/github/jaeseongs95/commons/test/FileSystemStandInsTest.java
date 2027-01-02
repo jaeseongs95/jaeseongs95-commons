@@ -55,16 +55,17 @@ class FileSystemStandInsTest {
     @Test
     @VeridgerCase("CF-TC-UNIT-0212")
     void theInMemoryFileSystemRecordsAndRefuses() throws IOException {
-        InMemoryFileSystem memory = new InMemoryFileSystem(InMemoryFileSystem.POSIX);
-        InMemoryFileSystem.Node node = memory.add(memory.path("/a"), false);
+        try (InMemoryFileSystem memory = new InMemoryFileSystem(InMemoryFileSystem.POSIX)) {
+            InMemoryFileSystem.Node node = memory.add(memory.path("/a"), false);
 
-        Files.getFileAttributeView(memory.path("/a"), PosixFileAttributeView.class).setPermissions(PosixFilePermissions.fromString("rw-------"));
+            Files.getFileAttributeView(memory.path("/a"), PosixFileAttributeView.class).setPermissions(PosixFilePermissions.fromString("rw-------"));
 
-        assertEquals(1, node.permissionChanges);
-        assertEquals(PosixFilePermissions.fromString("rw-------"), node.permissions);
-        assertThrows(NoSuchFileException.class, () -> Files.readAttributes(memory.path("/b"), BasicFileAttributes.class));
-        assertThrows(UnsupportedOperationException.class, () -> Files.move(memory.path("/a"), memory.path("/c")));
-        memory.withUnreadableStore();
-        assertThrows(IOException.class, () -> Files.getFileStore(memory.path("/a")));
+            assertEquals(1, node.permissionChanges);
+            assertEquals(PosixFilePermissions.fromString("rw-------"), node.permissions);
+            assertThrows(NoSuchFileException.class, () -> Files.readAttributes(memory.path("/b"), BasicFileAttributes.class));
+            assertThrows(UnsupportedOperationException.class, () -> Files.move(memory.path("/a"), memory.path("/c")));
+            memory.withUnreadableStore();
+            assertThrows(IOException.class, () -> Files.getFileStore(memory.path("/a")));
+        }
     }
 }

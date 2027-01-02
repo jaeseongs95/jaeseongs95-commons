@@ -3,6 +3,7 @@
 
 package io.github.jaeseongs95.commons.crypto;
 
+import static io.github.jaeseongs95.commons.crypto.Nulls.nullValue;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -11,7 +12,6 @@ import java.io.InputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.concurrent.atomic.AtomicInteger;
-import java.util.concurrent.atomic.AtomicReference;
 import java.util.jar.Attributes;
 import java.util.jar.JarEntry;
 import java.util.jar.JarFile;
@@ -29,10 +29,6 @@ import org.veridger.adapter.junit5.VeridgerKind;
 class ReleaseJarSignatureManifestTest {
     @TempDir
     Path folder;
-
-    private static <T> T nullValue() {
-        return new AtomicReference<T>().get();
-    }
 
     @Test
     @VeridgerCase("CF-TC-SEC-0004")

@@ -3,12 +3,12 @@
 
 package io.github.jaeseongs95.commons.crypto;
 
+import static io.github.jaeseongs95.commons.crypto.Nulls.nullValue;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
-import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -26,6 +26,7 @@ import java.util.Base64;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 
@@ -34,6 +35,7 @@ import javax.crypto.spec.GCMParameterSpec;
 import javax.crypto.spec.SecretKeySpec;
 
 import org.jspecify.annotations.NullMarked;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -241,9 +243,9 @@ class LocalFileSealerTest {
         Map<String, String> unpairedSurrogateKey = Map.of("bad\uD800", "1");
         Map<String, String> unpairedSurrogateValue = Map.of("a", "bad\uDC00");
         Map<String, String> nullKey = new HashMap<>();
-        nullKey.put(null, "1");
+        nullKey.put(nullValue(), "1");
         Map<String, String> nullValue = new HashMap<>();
-        nullValue.put("a", null);
+        nullValue.put("a", nullValue());
 
         for (Map<String, String> invalid : List.of(nulInKey, nulInValue, unpairedSurrogateKey, unpairedSurrogateValue, nullKey, nullValue)) {
             assertThrows(IllegalArgumentException.class, () -> sealer.seal(NAME, new byte[] {1}, invalid));
@@ -419,7 +421,7 @@ class LocalFileSealerTest {
             files.withoutHardLinks();
         }
         Path file = files.wrap(Files.createTempDirectory(folder, "seal-")).resolve("service").resolve("data.key");
-        AtomicReference<SealedValue> first = new AtomicReference<>();
+        AtomicReference<@Nullable SealedValue> first = new AtomicReference<>();
         AtomicReference<byte[]> firstKey = new AtomicReference<>();
         SecureRandom whileTheOtherFinishes = new SecureRandom() {
             @Override
@@ -432,9 +434,9 @@ class LocalFileSealerTest {
             }
         };
         SealedValue second = new LocalFileSealer(file, whileTheOtherFinishes, storageAt(file), PREFIX).seal(NAME, "second".getBytes(StandardCharsets.UTF_8), AAD);
-        assertNotNull(first.get(), "the other process made its key in the window");
+        SealedValue made = Objects.requireNonNull(first.get(), "the other process made its key in the window");
         assertArrayEquals(firstKey.get(), Files.readAllBytes(file), "the first key is not replaced");
-        assertArrayEquals("first".getBytes(StandardCharsets.UTF_8), sealerAt(file).open(first.get(), NAME, AAD));
+        assertArrayEquals("first".getBytes(StandardCharsets.UTF_8), sealerAt(file).open(made, NAME, AAD));
         assertArrayEquals("second".getBytes(StandardCharsets.UTF_8), sealerAt(file).open(second, NAME, AAD));
         assertNoDraftBeside(file, hardLinks);
     }

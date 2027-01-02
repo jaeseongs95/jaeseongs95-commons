@@ -105,7 +105,7 @@ final class FakeChild extends Process {
 
     final Handle handle;
     InputStream stdout = new ByteArrayInputStream(new byte[0]);
-    InputStream stderr = new ByteArrayInputStream(new byte[0]);
+    final InputStream stderr = new ByteArrayInputStream(new byte[0]);
     OutputStream stdin = OutputStream.nullOutputStream();
     /** Thrown by the next wait, once: a {@link RuntimeException} or an {@link Error}. */
     @Nullable Throwable waitFailure;

@@ -26,8 +26,8 @@ class RealPathTempDirFactoryTest {
         Path link = folder.resolve("link");
         LinkFixtures.directoryLink(link, real);
 
-        Path made = new RealPathTempDirFactory(link).create();
-
-        assertEquals(real, made.getParent());
+        try (RealPathTempDirFactory factory = new RealPathTempDirFactory(link)) {
+            assertEquals(real, factory.create().getParent());
+        }
     }
 }

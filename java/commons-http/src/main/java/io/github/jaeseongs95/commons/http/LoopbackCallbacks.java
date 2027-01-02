@@ -164,7 +164,7 @@ public final class LoopbackCallbacks<C> {
      */
     public Optional<Reply<C>> receive(String method, @Nullable String query) {
         Objects.requireNonNull(method, "method");
-        return waiting.stream().findFirst().<Reply<C>>map(any -> {
+        return waiting.stream().findFirst().map(any -> {
             if (!"GET".equals(method)) {
                 return new Reply<>(Kind.WRONG_METHOD, any.context);
             }

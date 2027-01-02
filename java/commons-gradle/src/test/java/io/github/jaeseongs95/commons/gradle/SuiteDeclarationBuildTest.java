@@ -152,7 +152,7 @@ class SuiteDeclarationBuildTest {
         List<String> tasks = output.lines().filter(text -> text.startsWith(":") && text.endsWith(" SKIPPED")).map(text -> text.substring(0, text.indexOf(' '))).toList();
         List<String> others = List.of(":test", ":integrationTest", ":processTest", ":other:test", ":other:integrationTest", ":other:processTest");
         Stream.of(":timedProcessTest", ":other:timedProcessTest").forEach(timed -> others.forEach(
-                task -> assertTrue(tasks.indexOf(task) >= 0 && tasks.indexOf(task) < tasks.indexOf(timed), task + " before " + timed + ": " + output)));
+                task -> assertTrue(tasks.contains(task) && tasks.indexOf(task) < tasks.indexOf(timed), task + " before " + timed + ": " + output)));
     }
 
     // TODO-CASE a split runs the tests of its tag with the classes of its suite, and the suite runs the others
@@ -242,7 +242,7 @@ class SuiteDeclarationBuildTest {
 
         List<String> tasks = output.lines().filter(text -> text.startsWith(":") && text.endsWith(" SKIPPED")).map(text -> text.substring(0, text.indexOf(' '))).toList();
         Stream.of(":test", ":processTest", ":other:test").forEach(
-                task -> assertTrue(tasks.indexOf(task) >= 0 && tasks.indexOf(task) < tasks.indexOf(":testTimeSummary"), task + " before the summary: " + output));
+                task -> assertTrue(tasks.contains(task) && tasks.indexOf(task) < tasks.indexOf(":testTimeSummary"), task + " before the summary: " + output));
     }
 
     private static String suiteTest(String name, String annotation) {

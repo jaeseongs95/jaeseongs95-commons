@@ -3,6 +3,7 @@
 
 package io.github.jaeseongs95.commons.base;
 
+import static io.github.jaeseongs95.commons.base.Nulls.nullValue;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
@@ -19,11 +20,13 @@ import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Queue;
 import java.util.Set;
 import java.util.function.UnaryOperator;
 import java.util.stream.Stream;
 
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
@@ -36,13 +39,13 @@ import org.veridger.adapter.junit5.VeridgerKind;
 class FrozenValuesTest {
     /** A container of the caller, what the caller does to it once it was frozen, and what the frozen copy still says. */
     static Stream<Arguments> containersOfTheCaller() {
-        List<Object> list = new ArrayList<>(Arrays.asList("a", null));
-        Set<Object> set = new LinkedHashSet<>(Arrays.asList("a", "b", null));
+        List<@Nullable Object> list = new ArrayList<>(Arrays.asList("a", null));
+        Set<@Nullable Object> set = new LinkedHashSet<>(Arrays.asList("a", "b", null));
         Queue<Object> queue = new ArrayDeque<>(List.of("a"));
-        Map<String, Object> map = new LinkedHashMap<>();
+        Map<String, @Nullable Object> map = new LinkedHashMap<>();
         map.put("field", "summary");
         map.put("detail", null);
-        Object[] objects = {"a", null};
+        @Nullable Object[] objects = {"a", null};
         int[] ints = {1, 2};
         long[] longs = {10L, 20L};
         byte[] bytes = {4, 5};
@@ -66,14 +69,14 @@ class FrozenValuesTest {
         Map<String, Object> given = new LinkedHashMap<>();
         given.put("direct", container);
         given.put("nested", new ArrayList<>(List.of(container)));
-        Map<String, Object> read = FrozenValues.freezeMap(given);
+        Map<String, @Nullable Object> read = FrozenValues.freezeMap(given);
         assertNotNull(read);
         change.run();
         given.put("injected", true);
 
         assertEquals(Map.of("direct", said, "nested", List.of(said)), read, kind);
         assertRefusesAnEntry(read);
-        assertRefusesToBeCleared(read.get("direct"));
+        assertRefusesToBeCleared(Objects.requireNonNull(read.get("direct")));
         assertRefusesToBeCleared(assertInstanceOf(List.class, read.get("nested")).getFirst());
     }
 
@@ -84,10 +87,10 @@ class FrozenValuesTest {
     @Test
     @VeridgerCase("CF-TC-UNIT-0542")
     void theOrderOfTheEntriesAndANullValueAreKept() {
-        Map<String, Object> given = new LinkedHashMap<>();
+        Map<String, @Nullable Object> given = new LinkedHashMap<>();
         given.put("second", null);
         given.put("first", new LinkedHashSet<>(List.of("b", "a")));
-        Map<String, Object> read = FrozenValues.freezeMap(given);
+        Map<String, @Nullable Object> read = FrozenValues.freezeMap(given);
         assertNotNull(read);
         assertEquals(List.of("second", "first"), List.copyOf(read.keySet()));
         assertNull(read.get("second"));
@@ -107,7 +110,7 @@ class FrozenValuesTest {
         Map<String, Object> dag = new LinkedHashMap<>();
         dag.put("left", shared);
         dag.put("right", shared);
-        Map<String, Object> frozenDag = FrozenValues.freezeMap(dag);
+        Map<String, @Nullable Object> frozenDag = FrozenValues.freezeMap(dag);
         assertNotNull(frozenDag);
         shared.add("mutated");
         assertEquals(List.of("value"), frozenDag.get("left"));
@@ -125,27 +128,27 @@ class FrozenValuesTest {
     @Test
     @VeridgerCase("CF-TC-UNIT-0545")
     void freezeOverloadSnapshotsAndRejectsNullTransform() {
-        List<Object> mutable = new ArrayList<>(Arrays.asList("a", null));
+        List<@Nullable Object> mutable = new ArrayList<>(Arrays.asList("a", null));
         List<?> frozen = assertInstanceOf(List.class, FrozenValues.freeze(mutable));
         mutable.add("b");
         assertEquals(Arrays.asList("a", null), frozen);
         assertNull(FrozenValues.freeze(null));
-        assertThrows(NullPointerException.class, () -> FrozenValues.freeze("x", nullTransform()));
-        assertThrows(NullPointerException.class, () -> FrozenValues.freezeMap(Map.of("k", "v"), nullTransform()));
-        assertThrows(NullPointerException.class, () -> FrozenValues.freezeMap(null, nullTransform()));
+        assertThrows(NullPointerException.class, () -> FrozenValues.freeze("x", nullValue()));
+        assertThrows(NullPointerException.class, () -> FrozenValues.freezeMap(Map.of("k", "v"), nullValue()));
+        assertThrows(NullPointerException.class, () -> FrozenValues.freezeMap(null, nullValue()));
     }
 
     @Test
     @VeridgerCase("CF-TC-UNIT-0546")
     void cyclicTransformOutputsAreRejectedAsIllegalArgument() {
         class Node {
-            Node child;
+            @Nullable Node child;
         }
         Node self = new Node();
         self.child = self;
-        UnaryOperator<Object> nodeToMap = value -> {
+        UnaryOperator<@Nullable Object> nodeToMap = value -> {
             if (value instanceof Node n) {
-                Map<String, Object> mapped = new LinkedHashMap<>();
+                Map<String, @Nullable Object> mapped = new LinkedHashMap<>();
                 mapped.put("child", n.child);
                 return mapped;
             }
@@ -168,22 +171,22 @@ class FrozenValuesTest {
         Map<String, Object> dag = new LinkedHashMap<>();
         dag.put("left", leaf);
         dag.put("right", leaf);
-        Map<String, Object> frozen = FrozenValues.freezeMap(dag, nodeToMap);
+        Map<String, @Nullable Object> frozen = FrozenValues.freezeMap(dag, nodeToMap);
         assertNotNull(frozen);
         assertEquals(Map.of("left", Map.of(), "right", Map.of()), frozen.entrySet().stream()
-                .collect(LinkedHashMap::new, (m, e) -> m.put(e.getKey(), ((Map<?, ?>) e.getValue()).get("child") == null ? Map.of() : e.getValue()), Map::putAll));
+                .collect(LinkedHashMap::new, (m, e) -> m.put(e.getKey(), ((Map<?, ?>) Objects.requireNonNull(e.getValue())).get("child") == null ? Map.of() : e.getValue()), Map::putAll));
     }
 
     /** A shallow copy is of the one container: its order and null values are kept and it does not change with the original, the elements are the given ones. */
     @Test
     @VeridgerCase("CF-TC-UNIT-0547")
     void aListAndAMapAreSnapshots() {
-        List<String> list = new ArrayList<>(Arrays.asList("b", null, "a"));
-        Map<String, String> map = new LinkedHashMap<>();
+        List<@Nullable String> list = new ArrayList<>(Arrays.asList("b", null, "a"));
+        Map<String, @Nullable String> map = new LinkedHashMap<>();
         map.put("second", null);
         map.put("first", "value");
-        List<String> keptList = FrozenValues.shallowList(list);
-        Map<String, String> keptMap = FrozenValues.shallowMap(map);
+        List<@Nullable String> keptList = FrozenValues.shallowList(list);
+        Map<String, @Nullable String> keptMap = FrozenValues.shallowMap(map);
         list.add("changed");
         map.put("first", "changed");
 
@@ -211,8 +214,8 @@ class FrozenValuesTest {
         byArray.put(new int[] {1}, "b");
         assertThrows(IllegalArgumentException.class, () -> FrozenValues.freeze(byArray));
         Map<String, Object> equalNames = new IdentityHashMap<>();
-        equalNames.put(new String("name"), "a");
-        equalNames.put(new String("name"), "b");
+        equalNames.put(String.copyValueOf("name".toCharArray()), "a");
+        equalNames.put(String.copyValueOf("name".toCharArray()), "b");
         assertThrows(IllegalArgumentException.class, () -> FrozenValues.freezeMap(equalNames));
     }
 
@@ -238,11 +241,7 @@ class FrozenValuesTest {
         return value;
     }
 
-    private static UnaryOperator<Object> nullTransform() {
-        return new java.util.concurrent.atomic.AtomicReference<UnaryOperator<Object>>().get();
-    }
-
-    private static void assertRefusesAnEntry(Map<String, Object> map) {
+    private static void assertRefusesAnEntry(Map<String, @Nullable Object> map) {
         assertThrows(UnsupportedOperationException.class, () -> map.put("x", "y"));
     }
 }

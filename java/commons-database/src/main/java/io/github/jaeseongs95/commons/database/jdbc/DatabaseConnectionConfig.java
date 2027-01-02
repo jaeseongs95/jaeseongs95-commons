@@ -544,17 +544,17 @@ public record DatabaseConnectionConfig(String jdbcUrl, String ownerUser, @Nullab
         return new DatabaseConnectionConfig(jdbcUrl, Objects.requireNonNull(ownerUser), ownerPasswordRef, driverPath, policy, poolSize, refusedCopy);
     }
 
-    /** Whether the URL names a database inside this JVM, which has no server, no account to prove and a driver on the class path. */
-    private static boolean isMemoryDatabase(@Nullable String jdbcUrl) {
-        return jdbcUrl != null && jdbcUrl.startsWith(H2_MEMORY_PREFIX);
+    /** Whether the URL names a database with a server. One inside this JVM has no server, no account to prove and a driver on the class path. */
+    private static boolean isServerDatabase(@Nullable String jdbcUrl) {
+        return jdbcUrl == null || !jdbcUrl.startsWith(H2_MEMORY_PREFIX);
     }
 
     private static Set<DatabaseProduct> validateCommon(@Nullable String jdbcUrl, @Nullable String ownerUser, @Nullable Path ownerPasswordRef,
             @Nullable Path driverPath, int poolSize, @Nullable Set<DatabaseProduct> refused) {
-        if (ownerUser == null || ownerPasswordRef == null && !isMemoryDatabase(jdbcUrl)) {
+        if (ownerUser == null || ownerPasswordRef == null && isServerDatabase(jdbcUrl)) {
             throw new DatabaseException(DatabaseFailure.INVALID_DATABASE_CONFIG, "The account, its password file and the TLS policy are required.");
         }
-        if (driverPath == null && !isMemoryDatabase(jdbcUrl)) {
+        if (driverPath == null && isServerDatabase(jdbcUrl)) {
             throw new DatabaseException(DatabaseFailure.INVALID_DATABASE_CONFIG, "The JDBC driver (a jar or a folder of jars) is required: no database driver is shipped.");
         }
         if (poolSize < 1) {
@@ -682,7 +682,7 @@ public record DatabaseConnectionConfig(String jdbcUrl, String ownerUser, @Nullab
     }
 
     private static void checkMemoryUrl(String url, Properties extra, TlsPolicy policy) {
-        if (!isMemoryDatabase(url)) {
+        if (isServerDatabase(url)) {
             throw new DatabaseException(DatabaseFailure.UNSUPPORTED_DATABASE_PRODUCT,
                     "H2 is taken only as a named in-memory database (jdbc:h2:mem:<name>): it has no options that verify a server, and a file database is not one this library serves.");
         }

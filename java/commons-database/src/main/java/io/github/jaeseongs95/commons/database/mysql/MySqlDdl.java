@@ -131,7 +131,7 @@ public final class MySqlDdl implements DdlSyntax {
     }
 
     @Override
-    public Optional<@Untainted String> identityRestart(@Untainted String table, @Untainted String column, long next) {
+    public Optional<@Untainted String> identityRestart(@Untainted String table, @Untainted String column, @Untainted long next) {
         return Optional.empty();
     }
 

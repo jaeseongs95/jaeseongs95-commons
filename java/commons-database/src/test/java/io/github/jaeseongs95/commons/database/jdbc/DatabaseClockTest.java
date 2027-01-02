@@ -28,6 +28,7 @@ import java.util.TimeZone;
 
 import javax.sql.DataSource;
 
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.parallel.ResourceLock;
 import org.junit.jupiter.api.parallel.Resources;
@@ -49,7 +50,7 @@ class DatabaseClockTest {
     private static final Clock NOW = Clock.fixed(Instant.parse("2026-03-04T05:06:07Z"), ZoneOffset.UTC);
 
     /** A connection to a MariaDB database whose clock reads {@code local}. */
-    private static Connection database(LocalDateTime local) throws SQLException {
+    private static Connection database(@Nullable LocalDateTime local) throws SQLException {
         Connection connection = mock(Connection.class);
         DatabaseMetaData meta = mock(DatabaseMetaData.class);
         Statement statement = mock(Statement.class);

@@ -170,17 +170,17 @@ class SegmentStoreTest {
 
     // TODO-CASE A failure of the caller's output stream is passed on as it is.
     @Test
-    void aFailureOfTheOutputIsNotAStorageFailure() {
+    void aFailureOfTheOutputIsNotAStorageFailure() throws IOException {
         threeChunks(blob);
         IOException broken = new IOException("broken pipe");
-        OutputStream failing = new OutputStream() {
+        try (OutputStream failing = new OutputStream() {
             @Override
             public void write(int b) throws IOException {
                 throw broken;
             }
-        };
-
-        assertThatThrownBy(() -> store.stream(blob, key, failing)).isSameAs(broken);
+        }) {
+            assertThatThrownBy(() -> store.stream(blob, key, failing)).isSameAs(broken);
+        }
     }
 
     // TODO-CASE An append while another channel holds the byte past the end is busy at once and appends nothing.
@@ -204,7 +204,7 @@ class SegmentStoreTest {
         assertThatThrownBy(() -> store.append(blob, key, 0, 0, new byte[0], sha)).isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(() -> store.append(blob, key, 0, 0, new byte[Stores.MOST + 1], sha)).isInstanceOf(IllegalArgumentException.class);
 
-        assertThat(Stores.assertFails(CORRUPTED, () -> store.append(blob, key, 100, 1, CHUNK, sha)).detail()).isEqualTo("file-missing");
+        assertThat(Stores.failureOf(CORRUPTED, () -> store.append(blob, key, 100, 1, CHUNK, sha)).detail()).isEqualTo("file-missing");
         assertThat(file()).as("no new empty file").doesNotExist();
 
         long size = store.append(blob, key, 0, 0, CHUNK, sha);
@@ -254,8 +254,8 @@ class SegmentStoreTest {
 
         long size = store.append(blob, key, 0, 0, CHUNK, sha);
         Stores.assertFails(CORRUPTED, () -> store.finish(blob, key, size + 1, 1, CHUNK.length, sha));
-        assertThat(Stores.assertFails(SHORT, () -> store.finish(blob, key, size, 1, CHUNK.length + 5L, sha)).values()).containsExactly(CHUNK.length, CHUNK.length + 5L);
-        assertThat(Stores.assertFails(SIZE_MISMATCH, () -> store.finish(blob, key, size, 1, CHUNK.length - 1L, sha)).values()).containsExactly(CHUNK.length, CHUNK.length - 1L);
+        assertThat(Stores.failureOf(SHORT, () -> store.finish(blob, key, size, 1, CHUNK.length + 5L, sha)).values()).containsExactly(CHUNK.length, CHUNK.length + 5L);
+        assertThat(Stores.failureOf(SIZE_MISMATCH, () -> store.finish(blob, key, size, 1, CHUNK.length - 1L, sha)).values()).containsExactly(CHUNK.length, CHUNK.length - 1L);
         Stores.assertFails(HASH_MISMATCH, () -> store.finish(blob, key, size, 1, CHUNK.length, emptySha));
         Stores.assertFails(CORRUPTED, () -> store.finish(blob, key, size, 0, CHUNK.length, sha));
 
@@ -334,7 +334,7 @@ class SegmentStoreTest {
         assertThat(Files.readAllBytes(Stores.fileOf(root, other))).isNotEqualTo(old);
         assertThat(Files.readAllBytes(file())).isEqualTo(old);
         byte[] sealed = Files.readAllBytes(Stores.fileOf(root, other));
-        assertThat(Stores.assertFails(IO, () -> store.rekey(blob, key, other, fresh)).getCause()).isInstanceOf(FileAlreadyExistsException.class);
+        assertThat(Stores.failureOf(IO, () -> store.rekey(blob, key, other, fresh)).getCause()).isInstanceOf(FileAlreadyExistsException.class);
         assertThat(Files.readAllBytes(Stores.fileOf(root, other))).isEqualTo(sealed);
 
         assertThat(store.remove(other)).isTrue();
@@ -354,7 +354,7 @@ class SegmentStoreTest {
     // TODO-CASE A missing file is damage for every reading call and reads refuse offsets and sizes outside their range.
     @Test
     void readingRefusesWhatCannotBe() {
-        assertThat(Stores.assertFails(CORRUPTED, () -> store.stream(blob, key, new ByteArrayOutputStream())).detail()).isEqualTo("file-missing");
+        assertThat(Stores.failureOf(CORRUPTED, () -> store.stream(blob, key, new ByteArrayOutputStream())).detail()).isEqualTo("file-missing");
         Stores.assertFails(CORRUPTED, () -> store.read(blob, key, 0, 10));
         Stores.assertFails(CORRUPTED, () -> store.verify(blob, key));
         Stores.assertFails(CORRUPTED, () -> store.recorded(blob, key, 0, 40, 0));
@@ -379,8 +379,8 @@ class SegmentStoreTest {
 
         Path held = root.resolve(Stores.QUARANTINE).resolve(blob.name());
         Files.writeString(held, "collision");
-        assertThat(Stores.assertFails(IO, () -> store.quarantine(blob)).getCause()).isInstanceOf(FileAlreadyExistsException.class);
-        assertThat(Stores.assertFails(IO, () -> store.restore(blob)).getCause()).isInstanceOf(FileAlreadyExistsException.class);
+        assertThat(Stores.failureOf(IO, () -> store.quarantine(blob)).getCause()).isInstanceOf(FileAlreadyExistsException.class);
+        assertThat(Stores.failureOf(IO, () -> store.restore(blob)).getCause()).isInstanceOf(FileAlreadyExistsException.class);
         assertThat(held).hasContent("collision");
         Files.delete(held);
 
@@ -398,7 +398,7 @@ class SegmentStoreTest {
 
     // TODO-CASE A write has room only when the margin stays free after it, and a refusal names the three numbers.
     @Test
-    void roomIsLeftForEverySize() throws IOException {
+    void roomIsLeftForEverySize() {
         assertThat(SegmentStore.hasRoom(100, 36, 64)).isTrue();
         assertThat(SegmentStore.hasRoom(100, 37, 64)).isFalse();
         assertThat(SegmentStore.hasRoom(63, 0, 64)).isFalse();
@@ -409,7 +409,7 @@ class SegmentStoreTest {
             assertThat(SegmentStore.hasRoom(unknown, Long.MAX_VALUE, 64)).isFalse();
             assertThat(SegmentStore.hasRoom(unknown, 0, 0)).isFalse();
         }
-        SegmentStoreException full = Stores.assertFails(FULL, () -> store.requireSpace(Long.MAX_VALUE));
+        SegmentStoreException full = Stores.failureOf(FULL, () -> store.requireSpace(Long.MAX_VALUE));
         assertThat(full.values()).hasSize(3).startsWith(Long.MAX_VALUE).endsWith(0);
     }
 
@@ -453,9 +453,10 @@ class SegmentStoreTest {
     @Test
     void valuesCompareByContent() {
         SegmentStore.Page page = new SegmentStore.Page(new byte[] {1, 2, 3}, 10, 100);
+        Object otherType = "not-a-page";
         assertThat(page).isEqualTo(new SegmentStore.Page(new byte[] {1, 2, 3}, 10, 100)).hasSameHashCodeAs(new SegmentStore.Page(new byte[] {1, 2, 3}, 10, 100))
                 .isNotEqualTo(new SegmentStore.Page(new byte[] {1, 2, 3}, 11, 100)).isNotEqualTo(new SegmentStore.Page(new byte[] {1, 2, 3}, 10, 101))
-                .isNotEqualTo(new SegmentStore.Page(new byte[] {1, 2, 4}, 10, 100)).isNotEqualTo("not-a-page");
+                .isNotEqualTo(new SegmentStore.Page(new byte[] {1, 2, 4}, 10, 100)).isNotEqualTo(otherType);
         assertThat(new SegmentStore.Page(new byte[] {83, 69, 67}, 0, 3)).hasToString("Page[data=3 bytes, offset=0, totalSize=3]");
         assertThat(Stores.blob("aa1")).isEqualTo(Stores.blob("aa1")).hasSameHashCodeAs(Stores.blob("aa1")).isNotEqualTo(Stores.blob("aa2")).hasToString("Blob[aa/aa1]");
     }

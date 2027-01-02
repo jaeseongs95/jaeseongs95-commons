@@ -46,7 +46,7 @@ public final class FirefoxBrowser implements AutoCloseable {
     private int sent;
 
     /** Keeps {@code process}, the run of the browser, on a thread of its own until {@link #close()}. */
-    FirefoxBrowser(FutureTask<@Nullable Void> process, Duration stuck) {
+    private FirefoxBrowser(FutureTask<@Nullable Void> process, Duration stuck) {
         this.stuck = stuck;
         this.process = process;
         keeper = Thread.ofPlatform().daemon().name("firefox-keeper").start(process);
@@ -70,16 +70,21 @@ public final class FirefoxBrowser implements AutoCloseable {
         // on Windows the program that is started hands over to another process and ends, unless it is told to wait for it
         List<String> command = List.of(executable, "--headless", "--no-remote", "--wait-for-browser",
                 "--remote-debugging-port=0", "--profile", profile.toString(), "about:blank");
-        FirefoxBrowser browser = new FirefoxBrowser(new FutureTask<>(() -> {
+        FutureTask<@Nullable Void> run = new FutureTask<>(() -> {
             HeadlessBrowser.run(command, work.resolve("firefox.out"), work.resolve("firefox.err"), profile,
                     settings.lifetime(), settings.endWait());
             return null;
-        }), settings.stuck());
-        return connected(browser, profile.resolve("WebDriverBiDiServer.json"));
+        });
+        return connected(run, settings.stuck(), profile.resolve("WebDriverBiDiServer.json"));
     }
 
-    /** Connects {@code browser} by what it writes to {@code server}; a browser that cannot be connected is closed, and what closing it throws is added to the failure. */
-    static FirefoxBrowser connected(FirefoxBrowser browser, Path server) throws IOException, InterruptedException, ExecutionException, TimeoutException {
+    /**
+     * Keeps {@code process}, the run of the browser, and connects to it by what it writes to {@code server}; a browser that cannot
+     * be connected is closed, and what closing it throws is added to the failure.
+     */
+    static FirefoxBrowser connected(FutureTask<@Nullable Void> process, Duration stuck, Path server)
+            throws IOException, InterruptedException, ExecutionException, TimeoutException {
+        FirefoxBrowser browser = new FirefoxBrowser(process, stuck);
         try {
             browser.connect(server);
             return browser;
@@ -229,7 +234,7 @@ public final class FirefoxBrowser implements AutoCloseable {
         private final StringBuilder text = new StringBuilder();
 
         @Override
-        public @Nullable CompletionStage<?> onText(WebSocket webSocket, CharSequence data, boolean last) {
+        public CompletionStage<?> onText(WebSocket webSocket, CharSequence data, boolean last) {
             text.append(data);
             if (last) {
                 answers.add(JSON.readTree(text.toString()));

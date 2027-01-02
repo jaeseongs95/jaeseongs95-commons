@@ -332,7 +332,7 @@ class CanonicalTextTest {
         }
         Object value = new Boxed(object("b", new Boxed(List.of(new Boxed(1))), "a", new Boxed(null)));
 
-        assertEquals("{\"b\":[1]}", CanonicalText.of(value, SIGNED, item -> item instanceof Boxed boxed ? boxed.value() : item));
+        assertEquals("{\"b\":[1]}", CanonicalText.of(value, SIGNED, item -> item instanceof Boxed(var held) ? held : item));
     }
 
     @Test

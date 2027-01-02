@@ -35,7 +35,7 @@ class LoopbackProgramClientTest {
     }
 
     private static TestAddress address(int port) {
-        return new TestAddress(port, 1, 1, "b", TestAddress.SECRET);
+        return new TestAddress(port, 1, 1, "b");
     }
 
     /** A program that reads the head of one request, gives the head to the test and answers with these bytes. */

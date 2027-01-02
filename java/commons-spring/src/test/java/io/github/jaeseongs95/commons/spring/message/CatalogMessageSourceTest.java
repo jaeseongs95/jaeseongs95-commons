@@ -3,6 +3,7 @@
 
 package io.github.jaeseongs95.commons.spring.message;
 
+import static io.github.jaeseongs95.commons.spring.message.Nulls.nullValue;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -39,11 +40,6 @@ import org.veridger.adapter.junit5.VeridgerKind;
 @NullMarked
 @VeridgerKind("SEC")
 class CatalogMessageSourceTest {
-    private static <T> T nullValue() {
-        List<@Nullable T> slot = new java.util.ArrayList<>(1);
-        slot.add(null);
-        return slot.getFirst();
-    }
 
     private static ResourcePatternResolver realCountingResolver(AtomicInteger resolverCalls, AtomicInteger emptyCatalogStreamOpens) {
         PathMatchingResourcePatternResolver delegate = new PathMatchingResourcePatternResolver();

@@ -92,7 +92,7 @@ class HandlerShapeTest {
     @VeridgerCase("CF-TC-UNIT-0101")
     void classesWithoutAHandlerAreAnError() {
         assertThatThrownBy(() -> problems(FixtureService.class)).isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> HandlerShape.problems(List.of(), IS_HANDLER, name -> false,
-                HandlerShape.Options.strict(name -> false))).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> HandlerShape.problems(List.of(), IS_HANDLER, _ -> false,
+                HandlerShape.Options.strict(_ -> false))).isInstanceOf(IllegalArgumentException.class);
     }
 }

@@ -30,16 +30,14 @@ class PropertyPathsTest {
     private record Tags(List<@NotBlank String> tagNames) {
     }
 
-    private record Disagreeing(int count) implements SelfConsistent<String> {
+    private record Disagreeing() implements SelfConsistent<String> {
         @Override
         public List<String> inconsistencies() {
             return List.of("never right");
         }
     }
 
-    private static final class Service {
-        public void take(@Min(1) int pageSize, @Valid Row firstRow) {
-        }
+    private record Service(@Min(1) int pageSize, @Valid Row firstRow) {
     }
 
     @AutoClose
@@ -55,16 +53,16 @@ class PropertyPathsTest {
     // TODO-CASE the path of a violation is made of its property names, without containers and indexes
     @Test
     void theNamesOfThePropertiesMakeThePath() {
-        assertEquals(List.of("order_rows.max_rows"), paths(validation.getValidator().validate(new Rows(List.of(new Row(0))))));
+        assertEquals(List.of("order_rows.max_rows"), paths(validation.getValidator().validate(new Rows(List.of(new Row(1), new Row(0))))));
         assertEquals(List.of("tag_names"), paths(validation.getValidator().validate(new Tags(List.of(" ")))));
-        assertEquals(List.of(""), paths(validation.getValidator().validate(new Disagreeing(1))));
+        assertEquals(List.of(""), paths(validation.getValidator().validate(new Disagreeing())));
     }
 
     // TODO-CASE a single value parameter is named by the parameter and a property of a parameter by the property
     @Test
     void aParameterWithoutAPropertyIsNamedByItself() throws NoSuchMethodException {
         Set<ConstraintViolation<Service>> violations = validation.getValidator().forExecutables()
-                .validateParameters(new Service(), Service.class.getMethod("take", int.class, Row.class), new Object[] {0, new Row(0)});
+                .validateConstructorParameters(Service.class.getDeclaredConstructor(int.class, Row.class), new Object[] {0, new Row(0)});
 
         assertEquals(List.of("max_rows", "page_size"), paths(violations));
     }

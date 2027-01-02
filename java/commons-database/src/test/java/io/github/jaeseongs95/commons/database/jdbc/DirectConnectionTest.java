@@ -16,6 +16,7 @@ import java.util.Properties;
 import java.util.Set;
 import java.util.UUID;
 
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 import org.springframework.transaction.annotation.Isolation;
 import org.veridger.adapter.junit5.VeridgerCase;
@@ -33,7 +34,7 @@ class DirectConnectionTest {
         return "jdbc:h2:mem:direct_" + UUID.randomUUID();
     }
 
-    private static ConnectionSettings settings(String url, String schema) {
+    private static ConnectionSettings settings(String url, @Nullable String schema) {
         return new ConnectionSettings(url, "sa", () -> new char[0], schema, new Properties());
     }
 

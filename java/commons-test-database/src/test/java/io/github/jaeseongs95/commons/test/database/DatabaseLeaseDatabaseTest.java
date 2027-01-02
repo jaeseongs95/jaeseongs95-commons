@@ -16,6 +16,7 @@ import java.sql.SQLException;
 import java.sql.Statement;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 
 import javax.sql.DataSource;
@@ -139,7 +140,7 @@ class DatabaseLeaseDatabaseTest {
     void anUnknownApplicationAccountFailsTheLeaseAndLeavesNoDatabase(DatabaseLease probe) throws SQLException {
         TestDatabaseSettings named = TestDatabaseSettings.from(new LeaseTestProfile());
         TestDatabaseSettings unknown = new TestDatabaseSettings(named.url(), named.user(), named.passwordFile(), named.driverPath(), Optional.of("no_such_test_account"),
-                Optional.of(named.passwordFile()));
+                Optional.of(Objects.requireNonNull(named.passwordFile(), "password file")));
         try (TestDatabases databases = new TestDatabases(new LeaseTestProfile(), unknown)) {
             String message = assertThrows(IllegalStateException.class, databases::newDatabase).getMessage();
 

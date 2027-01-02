@@ -13,6 +13,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 
+import org.checkerframework.checker.tainting.qual.Untainted;
 import org.jspecify.annotations.Nullable;
 import org.springframework.jdbc.core.simple.JdbcClient;
 
@@ -41,7 +42,8 @@ public final class TokenFamilies {
      * @param revokedBy who revoked it
      * @param reason why
      */
-    public record Family(String name, String id, String created, String expires, String touched, String revoked, String revokedBy, String reason) {
+    public record Family(@Untainted String name, @Untainted String id, @Untainted String created, @Untainted String expires, @Untainted String touched, @Untainted String revoked,
+            @Untainted String revokedBy, @Untainted String reason) {
         /**
          * Checks the names.
          *
@@ -62,7 +64,7 @@ public final class TokenFamilies {
      * @param issued when it was issued
      * @param rotated when it was used, null while it was not
      */
-    public record Token(String name, String hash, String family, String issued, String rotated) {
+    public record Token(@Untainted String name, @Untainted String hash, @Untainted String family, @Untainted String issued, @Untainted String rotated) {
         /**
          * Checks the names.
          *
@@ -218,7 +220,7 @@ public final class TokenFamilies {
      * @param reason why
      * @return the number of families this call revoked
      */
-    public int revokeMatching(Map<String, Object> match, @Nullable Instant liveAt, Instant at, String by, String reason) {
+    public int revokeMatching(Map<@Untainted String, Object> match, @Nullable Instant liveAt, Instant at, String by, String reason) {
         List<Object> parameters = new ArrayList<>();
         StringBuilder select = new StringBuilder("SELECT ").append(family.id()).append(" FROM ").append(family.name()).append(" WHERE ").append(family.revoked())
                 .append(" IS NULL");
@@ -226,7 +228,7 @@ public final class TokenFamilies {
             select.append(" AND ").append(family.expires()).append(" > ?");
             parameters.add(columns.column(liveAt));
         }
-        StoreSql.match(select, parameters, match, columns);
+        select.append(StoreSql.match(parameters, match, columns));
         List<String> ids = jdbc.sql(select.toString()).params(parameters).query((row, _) -> Objects.requireNonNull(row.getString(1))).list();
         int revoked = 0;
         for (String id : ids.stream().sorted().toList()) {

@@ -88,7 +88,7 @@ class PageLinksTest {
         PageLinks links = links(place, Page.of(List.of("a"), true, "C1"));
         for (int step = 1; step <= 500; step++) {
             place = new PageLinks.Place("C" + step, null, links.number() + 1);
-            links = links(place, Page.of(List.of("a"), true, "C" + (step + 1)).precededBy(item -> "B1"));
+            links = links(place, Page.of(List.of("a"), true, "C" + (step + 1)).precededBy(_ -> "B1"));
         }
 
         assertThat(links.number()).isEqualTo(501);

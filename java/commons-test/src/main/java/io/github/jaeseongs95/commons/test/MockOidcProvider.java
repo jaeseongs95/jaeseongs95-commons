@@ -27,6 +27,7 @@ import java.util.function.Consumer;
 
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
+import org.jspecify.annotations.Nullable;
 
 /**
  * An OpenID Connect provider inside the test JVM: a discovery document, a key set and a token endpoint on a loopback port. A sign-in so runs end to end, with the ID token
@@ -173,7 +174,7 @@ public final class MockOidcProvider implements AutoCloseable {
         return text.toString();
     }
 
-    private static void append(StringBuilder text, Object value) {
+    private static void append(StringBuilder text, @Nullable Object value) {
         switch (value) {
             case null -> text.append("null");
             case String string -> appendString(text, string);

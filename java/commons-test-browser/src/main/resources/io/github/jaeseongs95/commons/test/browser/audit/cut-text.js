@@ -1,16 +1,17 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright (C) 2027 Jaeseong Song
 // The texts shown in root that a person cannot read to their end, because they reach past right or an element up to root cuts
-// them off. A text that can be scrolled to is readable, and so is one shortened on purpose by an element inside root (an
+// them off. hidden selects what only a screen reader tells.
+// A text that can be scrolled to is readable, and so is one shortened on purpose by an element inside root (an
 // ellipsis, a number of lines or a faded edge) when a person without a mouse gets to the whole text, too: it is a link or the
 // summary that leads to it, or a button beside it copies it.
-const cutText = (root, right) => {
+function cutText(root, right, hidden) {
   const cut = [];
   const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
   for (let node = walker.nextNode(); node; node = walker.nextNode()) {
     const parent = node.parentElement;
     if (!node.data.trim() || !parent.checkVisibility({ visibilityProperty: true })) continue;
-    if (parent.closest(args.settings.hidden + ", script, style, template, option") || parent.offsetWidth === 1) continue;
+    if (parent.closest(hidden + ", script, style, template, option") || parent.offsetWidth === 1) continue;
     let forReaders = false; // in a box of one pixel, which only a screen reader tells
     for (let el = parent; el && el !== root; el = el.parentElement) {
       forReaders ||= el.offsetWidth === 1 && el.offsetHeight === 1 && getComputedStyle(el).position === "absolute";
@@ -52,4 +53,4 @@ const cutText = (root, right) => {
     }
   }
   return cut;
-};
+}

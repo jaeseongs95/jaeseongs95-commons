@@ -97,7 +97,7 @@ public final class DatabaseClock {
     /**
      * Refuses a JVM whose default zone is not at UTC's offset all year.
      *
-     * @throws DatabaseException {@link DatabaseFailure#DB_TIME_ZONE_NOT_UTC}
+     * @throws DatabaseException {@link DatabaseFailure#DB_TIME_ZONE_NOT_UTC} when the default zone is not at UTC's offset
      */
     public static void requireUtcJvm() {
         requireUtcZone(ZoneId.systemDefault());

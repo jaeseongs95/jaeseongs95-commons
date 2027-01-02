@@ -10,6 +10,7 @@ import java.sql.Connection;
 import java.sql.SQLException;
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Objects;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -51,9 +52,6 @@ class ClausesDatabaseTest {
 
     @AfterEach
     void dropTable() throws SQLException {
-        if (connection == null) {
-            return;
-        }
         try (Connection closed = connection) {
             TestTables.drop(closed, TABLE);
         }
@@ -85,7 +83,7 @@ class ClausesDatabaseTest {
         ConstantParameters states = new ConstantParameters("state", List.of(State.values()));
         List<Integer> open = states.binding(jdbc)
                 .sql("SELECT id FROM " + QUALIFIED + " WHERE id = :id AND state IN (" + states.of(State.OPEN, State.CLOSED) + ")").param("id", 1)
-                .query(Integer.class).list();
+                .query(Integer.class).stream().map(Objects::<Integer>requireNonNull).toList();
         assertEquals(List.of(1), open);
         assertEquals(List.of(), states.binding(jdbc).sql("SELECT id FROM " + QUALIFIED + " WHERE state = " + states.of(State.CLOSED)).query(Integer.class).list());
     }

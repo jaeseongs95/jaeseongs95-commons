@@ -29,10 +29,14 @@ final class JsonObjects {
     static Optional<Map<String, Object>> read(byte[] bytes) {
         try {
             String text = StandardCharsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(bytes)).toString();
-            @Nullable Map<String, Object> members = Json.MAPPER.readValue(text, OBJECT);
-            return Optional.ofNullable(members).map(Collections::unmodifiableMap);
+            return unmodifiable(Json.MAPPER.readValue(text, OBJECT));
         } catch (CharacterCodingException | JacksonException unreadable) {
             return Optional.empty();
         }
+    }
+
+    /** The JSON text null is read as no map at all, which is no object either. */
+    private static Optional<Map<String, Object>> unmodifiable(@Nullable Map<String, Object> members) {
+        return Optional.ofNullable(members).map(Collections::unmodifiableMap);
     }
 }

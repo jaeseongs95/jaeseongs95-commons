@@ -24,7 +24,7 @@ class RecordModelIntrospectorTest {
         }
 
         public int remaining() {
-            return 3;
+            return parts().size();
         }
 
         public List<String> parts() {
@@ -43,7 +43,7 @@ class RecordModelIntrospectorTest {
 
         assertThat(item.propertyNames()).containsExactlyInAnyOrder("text", "kept", "isText", "remaining");
         assertThat(item.path("isText").asBoolean(false)).isTrue();
-        assertThat(item.path("remaining").asInt()).isEqualTo(3);
+        assertThat(item.path("remaining").asInt()).isEqualTo(1);
     }
 
     // TODO-CASE A record outside the model keeps the rules of Jackson, but a hidden member stays hidden.
@@ -53,7 +53,7 @@ class RecordModelIntrospectorTest {
                 .annotationIntrospector(new RecordModelIntrospector("com.example.", Pattern.compile("tokenHash")))
                 .build();
 
-        JsonNode item = json.valueToTree(new Item("a", "secret", "k"));
+        JsonNode item = json.valueToTree(new Item("b", "other secret", "l"));
 
         assertThat(item.propertyNames()).containsExactlyInAnyOrder("text");
     }

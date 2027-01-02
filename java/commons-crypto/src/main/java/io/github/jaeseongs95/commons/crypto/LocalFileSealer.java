@@ -23,6 +23,8 @@ import javax.crypto.Cipher;
 import javax.crypto.SecretKey;
 import javax.crypto.spec.GCMParameterSpec;
 
+import org.jspecify.annotations.Nullable;
+
 import io.github.jaeseongs95.commons.files.AtomicFiles;
 
 /**
@@ -145,17 +147,22 @@ public final class LocalFileSealer implements SecretSealer {
     private static TreeMap<String, String> sortedAad(Map<String, String> aad) {
         TreeMap<String, String> sorted = new TreeMap<>();
         for (Map.Entry<String, String> entry : aad.entrySet()) {
-            String key = entry.getKey();
-            String value = entry.getValue();
-            if (key == null || value == null) {
-                throw new IllegalArgumentException("AAD keys and values must not be null");
-            }
+            String key = requirePresent(entry.getKey());
+            String value = requirePresent(entry.getValue());
             if (key.indexOf('\u0000') >= 0 || value.indexOf('\u0000') >= 0) {
                 throw new IllegalArgumentException("AAD keys and values must not contain NUL");
             }
             sorted.put(key, value);
         }
         return sorted;
+    }
+
+    /** A caller without null checks can still hand in a map with a null in it. */
+    private static String requirePresent(@Nullable String text) {
+        if (text == null) {
+            throw new IllegalArgumentException("AAD keys and values must not be null");
+        }
+        return text;
     }
 
     private static byte[] strictUtf8(String value) {

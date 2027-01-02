@@ -33,7 +33,7 @@ class TextEditsTest {
     // TODO-CASE Edits of characters become edits of UTF-8 bytes in the order of their places, and every byte outside them stays, byte order mark and line breaks included.
     @Test
     void editsOfATextAreEditsOfItsBytes() {
-        String text = "\uFEFF\u00e9 = \uD83D\uDE00;\r\nb = 2;\r\n";
+        String text = "\uFEFFé = \uD83D\uDE00;\r\nb = 2;\r\n";
         int second = text.indexOf('2');
         int emoji = text.indexOf("\uD83D");
 
@@ -41,7 +41,7 @@ class TextEditsTest {
                 new Edit(1, 1, "int "), new Edit(1, 1, "final ")));
 
         assertEquals(List.of(new ByteEdit(3, 3, "int "), new ByteEdit(3, 3, "final "), new ByteEdit(8, 12, "x"), new ByteEdit(19, 20, "3")), found);
-        assertArrayEquals("\uFEFFint final \u00e9 = x;\r\nb = 3;\r\n".getBytes(StandardCharsets.UTF_8),
+        assertArrayEquals("\uFEFFint final é = x;\r\nb = 3;\r\n".getBytes(StandardCharsets.UTF_8),
                 TextEdits.apply(text.getBytes(StandardCharsets.UTF_8), found));
     }
 

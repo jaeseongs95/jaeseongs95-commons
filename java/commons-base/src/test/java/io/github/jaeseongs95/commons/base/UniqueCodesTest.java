@@ -21,7 +21,7 @@ class UniqueCodesTest {
     // TODO-CASE a name keeps its own code when it is the only one and valid, and the others are numbered past the codes already taken
     @Test
     void namesGetCodesThatDiffer() {
-        Map<String, String> codes = UniqueCodes.of(new TreeSet<>(List.of("api", "bug-fix", "bug fix", "123", "TAG_1", "x\uD83D\uDE00", "\u00DF")), VALID, "TAG_");
+        Map<String, String> codes = UniqueCodes.of(new TreeSet<>(List.of("api", "bug-fix", "bug fix", "123", "TAG_1", "x\uD83D\uDE00", "ß")), VALID, "TAG_");
 
         assertEquals(Map.of(
                 "123", "TAG_2",
@@ -30,7 +30,7 @@ class UniqueCodesTest {
                 "bug fix", "TAG_3",
                 "bug-fix", "TAG_4",
                 "x\uD83D\uDE00", "X_",
-                "\u00DF", "SS"), codes);
+                "ß", "SS"), codes);
         assertThrows(UnsupportedOperationException.class, codes::clear);
         assertEquals(Map.of(), UniqueCodes.of(new TreeSet<>(), VALID, "TAG_"));
     }

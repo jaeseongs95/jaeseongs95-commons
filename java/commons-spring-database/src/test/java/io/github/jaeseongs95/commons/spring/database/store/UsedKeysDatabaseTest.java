@@ -13,6 +13,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
+import java.util.Objects;
 import java.util.UUID;
 import java.util.function.Supplier;
 
@@ -81,7 +82,7 @@ class UsedKeysDatabaseTest {
     }
 
     private List<String> tokens() {
-        return TestSql.client(lease.owner()).sql("SELECT token FROM " + table + " ORDER BY token").query(String.class).list();
+        return TestSql.client(lease.owner()).sql("SELECT token FROM " + table + " ORDER BY token").query((row, _) -> Objects.requireNonNull(row.getString(1))).list();
     }
 
     // TODO-CASE a key is used once in its scope, and the refusal leaves the transaction usable

@@ -15,6 +15,10 @@ import tools.jackson.databind.ValueDeserializer;
  */
 public final class LenientTextDeserializer extends ValueDeserializer<String> {
 
+    /** Creates the deserializer, which Jackson does. */
+    public LenientTextDeserializer() {
+    }
+
     @Override
     public @Nullable String deserialize(JsonParser parser, DeserializationContext context) {
         if (parser.currentToken() == JsonToken.VALUE_STRING) {

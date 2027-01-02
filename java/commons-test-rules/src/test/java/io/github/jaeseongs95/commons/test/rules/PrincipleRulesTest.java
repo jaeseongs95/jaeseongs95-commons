@@ -47,7 +47,7 @@ class PrincipleRulesTest {
             Clean.Registrations.class, Clean.ReadsOnly.class);
 
     /** No class of the samples is a shared tool. */
-    private static final Predicate<JavaClass> NOT_SHARED = type -> false;
+    private static final Predicate<JavaClass> NOT_SHARED = _ -> false;
 
     @TempDir
     Path sources;

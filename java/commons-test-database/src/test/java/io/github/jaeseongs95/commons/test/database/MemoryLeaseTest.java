@@ -5,6 +5,7 @@ package io.github.jaeseongs95.commons.test.database;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -96,7 +97,7 @@ class MemoryLeaseTest {
             lease.close();
 
             try (Connection connection = new org.h2.Driver().connect(url, credentials()); var tables = connection.getMetaData().getTables(null, null, "%LEASE%", null)) {
-                assertEquals(false, tables.next());
+                assertFalse(tables.next());
             }
         }
     }

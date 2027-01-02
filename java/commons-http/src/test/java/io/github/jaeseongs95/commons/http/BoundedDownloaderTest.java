@@ -331,7 +331,7 @@ class BoundedDownloaderTest {
         assertSame(full, assertThrows(IOException.class, () -> downloader.stream(URI.create(base + "/ok"), 128, _ -> {
             throw full;
         })));
-        AtomicReference<InputStream> reached = new AtomicReference<>();
+        AtomicReference<@Nullable InputStream> reached = new AtomicReference<>();
         DownloadException refused = assertThrows(DownloadException.class, () -> downloader.stream(URI.create(base + "/status404"), 128, reached::set));
         assertEquals(Reason.HTTP_STATUS, refused.reason());
         assertNull(reached.get());
@@ -453,11 +453,10 @@ class BoundedDownloaderTest {
         Thread.currentThread().interrupt();
         try {
             assertEquals(Reason.INTERRUPTED, reason(downloader, URI.create("https://downloads.example/a.jar"), 128));
-            assertTrue(Thread.currentThread().isInterrupted());
             assertTrue(silent.answers.getFirst().isCancelled());
         } finally {
-            // the flag is of this test only
-            Thread.interrupted();
+            // the download left the flag set, and it is of this test only
+            assertTrue(Thread.interrupted());
         }
     }
 

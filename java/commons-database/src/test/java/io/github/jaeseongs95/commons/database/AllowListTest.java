@@ -13,7 +13,10 @@ import java.util.Set;
 import java.util.function.Function;
 import java.util.stream.IntStream;
 
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.veridger.adapter.junit5.VeridgerKind;
 
 /** The scope of a list query by {@link AllowList}. */
@@ -31,11 +34,10 @@ class AllowListTest {
     }
 
     // TODO-CASE only a query with no chosen owner and an allow-list spans the list chunk by chunk
-    @Test
-    void onlyAQueryWithoutAChosenOwnerSpansTheList() {
-        assertTrue(AllowList.spansAllowed(null, Set.of("p1")));
-        assertFalse(AllowList.spansAllowed("p1", Set.of("p1")));
-        assertFalse(AllowList.<String>spansAllowed(null, null));
+    @ParameterizedTest
+    @CsvSource(nullValues = "none", value = {"none, p1, true", "p1, p1, false", "none, none, false"})
+    void onlyAQueryWithoutAChosenOwnerSpansTheList(@Nullable String chosen, @Nullable String allowed, boolean spans) {
+        assertEquals(spans, AllowList.spansAllowed(chosen, allowed == null ? null : Set.of(allowed)));
     }
 
     // TODO-CASE the ids of the allow-list come sorted and cut for the number of times one statement binds them, with none lost

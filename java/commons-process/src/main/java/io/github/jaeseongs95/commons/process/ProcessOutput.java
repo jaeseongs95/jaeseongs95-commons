@@ -156,12 +156,10 @@ public final class ProcessOutput {
             PipeReader.await(wait, pump.reader);
             return;
         }
-        try {
+        try (file) {
             source.close();
         } catch (IOException notClosed) {
             log().log(System.Logger.Level.DEBUG, "An output of a command could not be closed ({0})", notClosed.getClass().getSimpleName());
-        } finally {
-            file.close();
         }
     }
 
@@ -290,7 +288,7 @@ public final class ProcessOutput {
             int needed = (int) Math.min((long) ringLength + length, tailBytes);
             if (needed > ring.length) {
                 // not yet a full ring: the bytes are in order from the start, and the next one goes behind them
-                ring = Arrays.copyOf(ring, (int) Math.min(tailBytes, Math.max(needed, 2L * ring.length)));
+                ring = Arrays.copyOf(ring, Math.clamp(2L * ring.length, needed, tailBytes));
                 ringPosition = ringLength;
             }
             int capacity = ring.length;

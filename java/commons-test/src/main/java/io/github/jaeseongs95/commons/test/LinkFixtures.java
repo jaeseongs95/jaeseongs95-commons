@@ -5,6 +5,7 @@ package io.github.jaeseongs95.commons.test;
 
 import java.io.IOException;
 import java.io.InterruptedIOException;
+import java.io.Serial;
 import java.nio.ByteBuffer;
 import java.nio.charset.Charset;
 import java.nio.file.FileAlreadyExistsException;
@@ -173,6 +174,7 @@ public final class LinkFixtures {
 
     /** Neither way made a link on this machine: the one failure the {@code OrSkip} methods turn into a skip. */
     private static final class NoLinkException extends IOException {
+        @Serial
         private static final long serialVersionUID = 1L;
 
         NoLinkException(String message, @Nullable Throwable cause) {

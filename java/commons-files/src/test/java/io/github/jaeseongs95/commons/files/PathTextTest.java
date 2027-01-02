@@ -3,6 +3,7 @@
 
 package io.github.jaeseongs95.commons.files;
 
+import static io.github.jaeseongs95.commons.files.Nulls.nullValue;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -156,10 +157,6 @@ class PathTextTest {
 
         assertThrows(NullPointerException.class, () -> PathText.overlaps(nullValue(), "a"));
         assertThrows(NullPointerException.class, () -> PathText.overlaps("a", nullValue()));
-    }
-
-    private static <T> T nullValue() {
-        return new java.util.concurrent.atomic.AtomicReference<T>().get();
     }
 
     @Test

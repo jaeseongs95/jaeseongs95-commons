@@ -9,12 +9,15 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.io.Serial;
 import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
 import org.junit.jupiter.api.Test;
@@ -83,10 +86,15 @@ class ImageJarAndMessageRulesTest {
 
     private static final class Failure extends RuntimeException {
 
+        @Serial
         private static final long serialVersionUID = 1L;
 
+        private Failure(String message) {
+            super(message);
+        }
+
         public static Failure of(Code code, Object... arguments) {
-            return new Failure();
+            return new Failure(code + " " + Arrays.toString(arguments));
         }
     }
 
@@ -116,7 +124,7 @@ class ImageJarAndMessageRulesTest {
 
     private static byte[] bytes(Class<?> type) {
         String name = type.getName().substring(type.getName().lastIndexOf('.') + 1) + ".class";
-        try (InputStream in = type.getResourceAsStream(name)) {
+        try (InputStream in = Objects.requireNonNull(type.getResourceAsStream(name), name)) {
             return in.readAllBytes();
         } catch (IOException e) {
             throw new UncheckedIOException(e);

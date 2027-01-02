@@ -63,7 +63,7 @@ public final class FolderRemoval {
         try {
             Files.deleteIfExists(path);
         } catch (AccessDeniedException refused) {
-            DosFileAttributeView view = Files.getFileAttributeView(path, DosFileAttributeView.class, LinkOption.NOFOLLOW_LINKS);
+            DosFileAttributeView view = PathViews.noFollow(path, DosFileAttributeView.class);
             if (view == null || !view.readAttributes().isReadOnly()) {
                 throw refused;
             }

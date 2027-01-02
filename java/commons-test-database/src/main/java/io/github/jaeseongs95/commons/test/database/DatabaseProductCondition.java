@@ -22,7 +22,7 @@ final class DatabaseProductCondition implements ExecutionCondition {
         if (enabled.isEmpty() && disabled.isEmpty()) {
             return ConditionEvaluationResult.enabled("no condition on the database product");
         }
-        return evaluate(DatabaseProduct.ofJdbcUrl(TestDatabases.shared().settings().url()), enabled.orElse(null), disabled.orElse(null));
+        return evaluate(TestDatabases.sharedProduct(), enabled.orElse(null), disabled.orElse(null));
     }
 
     static ConditionEvaluationResult evaluate(DatabaseProduct product, @Nullable EnabledOnDatabase enabled,

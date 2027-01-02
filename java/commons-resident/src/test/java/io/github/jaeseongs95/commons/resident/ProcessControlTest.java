@@ -24,7 +24,7 @@ class ProcessControlTest {
     private final ProcessControl processes = ProcessControl.system();
 
     private static TestAddress address(long pid, long start) {
-        return new TestAddress(1, pid, start, "b", TestAddress.SECRET);
+        return new TestAddress(1, pid, start, "b");
     }
 
     // TODO-CASE This process is live with its own start time, and not with that of another moment (a reused pid) or with none.
@@ -77,7 +77,7 @@ class ProcessControlTest {
         private WaitForInput() {
         }
 
-        public static void main(String[] args) throws IOException {
+        static void main(String[] args) throws IOException {
             System.in.transferTo(java.io.OutputStream.nullOutputStream());
         }
     }

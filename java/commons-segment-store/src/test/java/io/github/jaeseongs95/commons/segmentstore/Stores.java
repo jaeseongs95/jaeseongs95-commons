@@ -132,9 +132,18 @@ final class Stores {
         }
     }
 
-    static SegmentStoreException assertFails(SegmentStoreException.Reason reason, Executable call) {
+    static void assertFails(SegmentStoreException.Reason reason, Executable call) {
+        assertReason(reason, assertThrows(SegmentStoreException.class, call));
+    }
+
+    /** As {@link #assertFails}, for a test that looks further into the failure. */
+    static SegmentStoreException failureOf(SegmentStoreException.Reason reason, Executable call) {
         SegmentStoreException failure = assertThrows(SegmentStoreException.class, call);
-        assertEquals(reason, failure.reason(), failure.getMessage());
+        assertReason(reason, failure);
         return failure;
+    }
+
+    private static void assertReason(SegmentStoreException.Reason reason, SegmentStoreException failure) {
+        assertEquals(reason, failure.reason(), failure.getMessage());
     }
 }

@@ -126,7 +126,7 @@ class ReconcilerTest {
     void whatMakesNoSenseIsRefused() {
         assertThatThrownBy(() -> new Reconciler.Use(Reconciler.State.REPLACED, null)).isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(() -> new Reconciler.Use(Reconciler.State.IN_USE, NOW)).isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> new Reconciler<String>(keys -> Map.of(), Duration.ofSeconds(-1), Clock.systemUTC()))
+        assertThatThrownBy(() -> new Reconciler<String>(_ -> Map.of(), Duration.ofSeconds(-1), Clock.systemUTC()))
                 .isInstanceOf(IllegalArgumentException.class);
     }
 }

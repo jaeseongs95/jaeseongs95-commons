@@ -55,7 +55,7 @@ public final class Db2ColumnTypes implements ColumnTypes {
     }
 
     @Override
-    public @Untainted String varcharType(int length) {
+    public @Untainted String varcharType(@Untainted int length) {
         ColumnTypes.requirePositiveLength(length);
         return "VARCHAR(" + length + " CODEUNITS32)";
     }

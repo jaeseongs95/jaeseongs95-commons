@@ -33,6 +33,9 @@ import tools.jackson.databind.json.JsonMapper;
  */
 final class McpTestServer implements AutoCloseable {
 
+    /** The token that the server admits. */
+    static final String BEARER = "right-token";
+
     private final Tomcat tomcat;
     private final McpSyncServer server;
 
@@ -41,7 +44,7 @@ final class McpTestServer implements AutoCloseable {
         this.server = server;
     }
 
-    static McpTestServer start(Path base, String bearer, List<String> toolNames) throws LifecycleException {
+    static McpTestServer start(Path base, List<String> toolNames) throws LifecycleException {
         HttpServletStreamableServerTransportProvider transport = HttpServletStreamableServerTransportProvider.builder()
                 .jsonMapper(new JacksonMcpJsonMapper(JsonMapper.builder().build())).mcpEndpoint("/mcp").build();
         McpServer.StreamableSyncSpecification specification = McpServer.sync(transport);
@@ -64,7 +67,7 @@ final class McpTestServer implements AutoCloseable {
         servlet.addMapping("/mcp");
         FilterDef definition = new FilterDef();
         definition.setFilterName("bearer");
-        definition.setFilter(bearerFilter(bearer));
+        definition.setFilter(bearerFilter());
         definition.setAsyncSupported("true");
         context.addFilterDef(definition);
         FilterMap mapping = new FilterMap();
@@ -75,8 +78,8 @@ final class McpTestServer implements AutoCloseable {
         return new McpTestServer(tomcat, server);
     }
 
-    private static Filter bearerFilter(String bearer) {
-        byte[] expected = ("Bearer " + bearer).getBytes(StandardCharsets.UTF_8);
+    private static Filter bearerFilter() {
+        byte[] expected = ("Bearer " + BEARER).getBytes(StandardCharsets.UTF_8);
         return (request, response, chain) -> {
             String header = ((HttpServletRequest) request).getHeader("Authorization");
             if (header != null && MessageDigest.isEqual(expected, header.getBytes(StandardCharsets.UTF_8))) {

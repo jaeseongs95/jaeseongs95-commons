@@ -6,6 +6,7 @@ package io.github.jaeseongs95.commons.database.transaction;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
+import java.util.Objects;
 
 import javax.sql.DataSource;
 
@@ -23,10 +24,9 @@ import org.veridger.adapter.junit5.VeridgerKind;
 /** The rollback rule of {@link DatabaseTransactionConfiguration}. */
 @VeridgerKind("UNIT")
 class RollbackRuleTest {
-    static class Writes {
+    interface Writes {
         @Transactional
-        public void write() throws IOException {
-        }
+        void write() throws IOException;
     }
 
     @Configuration(proxyBeanMethods = false)
@@ -52,7 +52,7 @@ class RollbackRuleTest {
     @VeridgerCase("CF-TC-UNIT-0349")
     void aCheckedExceptionRollsBack() throws NoSuchMethodException {
         try (var context = new AnnotationConfigApplicationContext(Application.class)) {
-            var attribute = context.getBean(TransactionAttributeSource.class).getTransactionAttribute(Writes.class.getMethod("write"), Writes.class);
+            var attribute = Objects.requireNonNull(context.getBean(TransactionAttributeSource.class).getTransactionAttribute(Writes.class.getMethod("write"), Writes.class));
 
             assertTrue(attribute.rollbackOn(new IOException()));
             assertTrue(attribute.rollbackOn(new Exception()));

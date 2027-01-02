@@ -72,7 +72,7 @@ public interface SqlDialect extends JdbcDialect {
      */
     default @Untainted String anyRowsLimit(@Untainted String select, @Untainted String parameter) {
         RowLimitShape.requireParameter(parameter);
-        @Untainted String query = limitNeedsOrder() && !RowLimitShape.ordered(select) ? select + " ORDER BY (SELECT NULL)" : select;
+        @Untainted String query = limitNeedsOrder() && RowLimitShape.unordered(select) ? select + " ORDER BY (SELECT NULL)" : select;
         return query + " " + rowLimit(parameter);
     }
 
@@ -216,7 +216,7 @@ public interface SqlDialect extends JdbcDialect {
      * @throws IllegalArgumentException if {@code precision < 1}, {@code scale < 0}, or
      *     {@code scale > precision}
      */
-    default @Untainted String castDecimalType(int precision, int scale) {
+    default @Untainted String castDecimalType(@Untainted int precision, @Untainted int scale) {
         ColumnTypes.requireDecimalPrecisionAndScale(precision, scale);
         return "DECIMAL(" + precision + ", " + scale + ")";
     }
@@ -249,7 +249,7 @@ public interface SqlDialect extends JdbcDialect {
      * @return the target character cast type
      * @throws IllegalArgumentException if {@code length < 1}
      */
-    default @Untainted String castVarcharType(int length) {
+    default @Untainted String castVarcharType(@Untainted int length) {
         if (length < 1) {
             throw new IllegalArgumentException("length must be at least 1.");
         }
@@ -502,7 +502,7 @@ public interface SqlDialect extends JdbcDialect {
      *
      * @return the two-parameter SQL encoding probe query
      */
-    String encodingProbe();
+    @Untainted String encodingProbe();
 
     /**
      * Whether the count of {@link #encodingProbe()} is the number of code points of the text.
@@ -541,7 +541,7 @@ public interface SqlDialect extends JdbcDialect {
      * @param holder a session id of {@link #sessionIdQuery}
      * @return the query, one id a row
      */
-    @Untainted String blockedSessionsQuery(long holder);
+    @Untainted String blockedSessionsQuery(@Untainted long holder);
 
     /**
      * How long to rest between two looks of {@link #blockedSessionsQuery}.
@@ -559,7 +559,7 @@ public interface SqlDialect extends JdbcDialect {
      * @param key the number that names the lock
      * @return the query, or empty where the product's lock of a name is not used by this library
      */
-    default Optional<@Untainted String> sessionLockQuery(long key) {
+    default Optional<@Untainted String> sessionLockQuery(@Untainted long key) {
         return Optional.empty();
     }
 
@@ -569,7 +569,7 @@ public interface SqlDialect extends JdbcDialect {
      * @param key the number that names the lock
      * @return the query, or empty where the library does not try the lock of a name
      */
-    default Optional<@Untainted String> trySessionLockQuery(long key) {
+    default Optional<@Untainted String> trySessionLockQuery(@Untainted long key) {
         return Optional.empty();
     }
 
@@ -643,7 +643,7 @@ public interface SqlDialect extends JdbcDialect {
      *
      * @return the query, or empty where the product's collation is not checked by this library
      */
-    default Optional<String> inexactDefaultCollationQuery() {
+    default Optional<@Untainted String> inexactDefaultCollationQuery() {
         return Optional.empty();
     }
 
@@ -652,7 +652,7 @@ public interface SqlDialect extends JdbcDialect {
      *
      * @return the query, or empty where the product's collation is not checked by this library
      */
-    default Optional<String> inexactColumnsQuery() {
+    default Optional<@Untainted String> inexactColumnsQuery() {
         return Optional.empty();
     }
 
@@ -662,7 +662,7 @@ public interface SqlDialect extends JdbcDialect {
      *
      * @return the page-size probe query, or empty
      */
-    default Optional<String> pageSizeProbe() {
+    default Optional<@Untainted String> pageSizeProbe() {
         return Optional.empty();
     }
 
@@ -671,7 +671,7 @@ public interface SqlDialect extends JdbcDialect {
      *
      * @return the schema character set probe query, or empty
      */
-    default Optional<String> schemaCharsetProbe() {
+    default @Untainted Optional<@Untainted String> schemaCharsetProbe() {
         return Optional.empty();
     }
 }

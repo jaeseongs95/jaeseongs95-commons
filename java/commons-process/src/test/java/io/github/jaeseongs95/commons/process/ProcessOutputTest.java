@@ -3,6 +3,7 @@
 
 package io.github.jaeseongs95.commons.process;
 
+import static io.github.jaeseongs95.commons.process.Nulls.nullValue;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -26,7 +27,6 @@ import java.util.List;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
-import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.UnaryOperator;
 
 import org.jspecify.annotations.NullMarked;
@@ -50,10 +50,6 @@ class ProcessOutputTest {
     private static final long BIG = 64L * 1024 * 1024;
     private static final String LAST_LINE = "the command's last line";
     private static final AtomicInteger FILES = new AtomicInteger();
-
-    private static <T> T nullValue() {
-        return new AtomicReference<T>().get();
-    }
 
     @Test
     @VeridgerCase("CF-TC-UNIT-0850")
@@ -635,15 +631,14 @@ class ProcessOutputTest {
                 closed.incrementAndGet();
             }
         };
-        LogFile outLog = log();
-        LogFile errLog = log();
+        try (LogFile outLog = log(); LogFile errLog = log()) {
+            assertThrows(OutOfMemoryError.class, () -> new ProcessOutput(second, first, other, Duration.ofSeconds(30), outLog, errLog, HEAD_BYTES, TAIL_BYTES));
 
-        assertThrows(OutOfMemoryError.class, () -> new ProcessOutput(second, first, other, Duration.ofSeconds(30), outLog, errLog, HEAD_BYTES, TAIL_BYTES));
-
-        assertEquals(2, closed.get());
-        outLog.write(new byte[1], 1);
-        errLog.write(new byte[1], 1);
-        assertTrue(outLog.truncated(), "a closed file takes nothing");
-        assertTrue(errLog.truncated());
+            assertEquals(2, closed.get());
+            outLog.write(new byte[1], 1);
+            errLog.write(new byte[1], 1);
+            assertTrue(outLog.truncated(), "a closed file takes nothing");
+            assertTrue(errLog.truncated());
+        }
     }
 }

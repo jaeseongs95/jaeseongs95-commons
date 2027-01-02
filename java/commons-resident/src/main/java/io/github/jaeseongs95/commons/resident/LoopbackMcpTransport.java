@@ -96,15 +96,7 @@ public final class LoopbackMcpTransport<A extends ProgramAddress> implements Mcp
     }
 
     /** An answer on its connection. */
-    private static final class Answer implements McpStdioBridge.Reply {
-
-        private final LoopbackHttpConnection connection;
-        private final ServerSentEvents events;
-
-        Answer(LoopbackHttpConnection connection, ServerSentEvents events) {
-            this.connection = connection;
-            this.events = events;
-        }
+    private record Answer(LoopbackHttpConnection connection, ServerSentEvents events) implements McpStdioBridge.Reply {
 
         @Override
         public int status() {

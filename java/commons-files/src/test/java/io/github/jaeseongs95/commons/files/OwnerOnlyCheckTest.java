@@ -3,6 +3,7 @@
 
 package io.github.jaeseongs95.commons.files;
 
+import static io.github.jaeseongs95.commons.files.Nulls.nullValue;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
@@ -314,10 +315,6 @@ class OwnerOnlyCheckTest {
         assertEquals("PRIMARY_GET_OWNER_FAILED", thrown.getMessage());
         assertEquals(1, thrown.getSuppressed().length);
         assertEquals("CLEANUP_DELETE_FAILED", thrown.getSuppressed()[0].getMessage());
-    }
-
-    private static <T> T nullValue() {
-        return new java.util.concurrent.atomic.AtomicReference<T>().get();
     }
 
     // TODO-CASE A folder where a file is expected is refused on the host.

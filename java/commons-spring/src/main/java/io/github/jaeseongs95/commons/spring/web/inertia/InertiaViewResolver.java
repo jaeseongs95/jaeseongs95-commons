@@ -55,16 +55,7 @@ public final class InertiaViewResolver extends UrlBasedViewResolver {
         return new PageView(viewName, locale, pages);
     }
 
-    private static final class PageView implements View {
-        private final String component;
-        private final Locale locale;
-        private final InertiaPages pages;
-
-        private PageView(String component, Locale locale, InertiaPages pages) {
-            this.component = component;
-            this.locale = locale;
-            this.pages = pages;
-        }
+    private record PageView(String component, Locale locale, InertiaPages pages) implements View {
 
         // named, because the content negotiation of Spring passes over a view that does not tell its type
         @Override

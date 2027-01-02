@@ -11,6 +11,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.TimeoutException;
 
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 import org.veridger.adapter.junit5.VeridgerKind;
 
@@ -40,7 +41,7 @@ class LoopbackCallbacksTest {
     void otherRequestsDoNotEndTheSignIn() throws Exception {
         try (LoopbackCallbacks.SignIn<String> signIn = callbacks.open("state", "context")) {
             assertThat(callbacks.receive("POST", "code=c&state=state")).contains(reply(LoopbackCallbacks.Kind.WRONG_METHOD, "context"));
-            for (String query : new String[] {null, "", "code=c", "code=c&state=stat", "code=c&state=state2", "error=e&state=other", "code=%zz&state=state"}) {
+            for (String query : new @Nullable String[] {null, "", "code=c", "code=c&state=stat", "code=c&state=state2", "error=e&state=other", "code=%zz&state=state"}) {
                 assertThat(callbacks.receive("GET", query)).as("%s", query).contains(reply(LoopbackCallbacks.Kind.UNKNOWN, "context"));
             }
             assertThatThrownBy(() -> signIn.await(Duration.ZERO)).isInstanceOf(TimeoutException.class);
@@ -90,7 +91,11 @@ class LoopbackCallbacksTest {
         assertThat(LoopbackCallbacks.parameters("a=1&flag&=x&b=%26+%3D&a=2&c=")).isEqualTo(Map.of("a", "2", "b", "& =", "c", ""));
         assertThat(LoopbackCallbacks.parameters(null)).isEmpty();
         assertThatThrownBy(() -> LoopbackCallbacks.parameters("a=%4")).isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> LoopbackCallbacks.parameters("a=1").put("b", "2")).isInstanceOf(UnsupportedOperationException.class);
+        assertRefusesAChange(LoopbackCallbacks.parameters("a=1"));
+    }
+
+    private static void assertRefusesAChange(Map<String, String> parameters) {
+        assertThatThrownBy(() -> parameters.put("b", "2")).isInstanceOf(UnsupportedOperationException.class);
     }
 
     // TODO-CASE the kinds of answer carry the statuses 405, 400, 200 and 400

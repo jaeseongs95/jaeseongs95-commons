@@ -22,11 +22,27 @@ public final class DriverCopyAtExitProgram {
     private DriverCopyAtExitProgram() {
     }
 
-    public static void main(String[] args) throws IOException {
+    static void main(String[] args) throws IOException {
         Path jar = Path.of(args[0]);
         List<Path> copied = new ArrayList<>();
         DriverCopies files = DriverCopies.temporaryFiles();
-        DriverCopies recording = new DriverCopies() {
+        DriverCopies recording = recording(files, copied);
+        String digest;
+        try (InputStream in = Files.newInputStream(jar)) {
+            digest = HexFormat.of().formatHex(Digests.sha256(in));
+        }
+        try (JdbcDrivers drivers = new JdbcDrivers("at-exit", recording)) {
+            drivers.load(new DriverRequest(List.of(new PinnedJar(jar, digest)), FakeJdbcDriver.class.getName(), null)).close();
+        }
+        Path copy = copied.getFirst();
+        Files.createDirectories(Objects.requireNonNull(copy.getParent()));
+        Files.writeString(copy, "kept");
+        Files.writeString(Path.of(args[1]), copy.toString());
+    }
+
+    /** The temporary files, with each copy they give noted in {@code copied}. */
+    private static DriverCopies recording(DriverCopies files, List<Path> copied) {
+        return new DriverCopies() {
             @Override
             public Path newFolder() throws IOException {
                 return files.newFolder();
@@ -44,16 +60,5 @@ public final class DriverCopyAtExitProgram {
                 files.discard(fileOrFolder);
             }
         };
-        String digest;
-        try (InputStream in = Files.newInputStream(jar)) {
-            digest = HexFormat.of().formatHex(Digests.sha256(in));
-        }
-        try (JdbcDrivers drivers = new JdbcDrivers("at-exit", recording)) {
-            drivers.load(new DriverRequest(List.of(new PinnedJar(jar, digest)), FakeJdbcDriver.class.getName(), null)).close();
-        }
-        Path copy = copied.getFirst();
-        Files.createDirectories(Objects.requireNonNull(copy.getParent()));
-        Files.writeString(copy, "kept");
-        Files.writeString(Path.of(args[1]), copy.toString());
     }
 }

@@ -16,6 +16,7 @@ import jakarta.servlet.http.HttpServlet;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 
+import java.util.Objects;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.springframework.boot.tomcat.servlet.TomcatServletWebServerFactory;
@@ -74,7 +75,7 @@ class EmbeddedServerToolsTest {
     void sessionsAndClientsOfTheServerAreSeen() throws Exception {
         try (AnnotationConfigServletWebServerApplicationContext context = new AnnotationConfigServletWebServerApplicationContext(Server.class);
                 TestHttp http = new TestHttp(Duration.ofSeconds(30))) {
-            String url = "http://127.0.0.1:" + context.getWebServer().getPort();
+            String url = "http://127.0.0.1:" + Objects.requireNonNull(context.getWebServer(), "web server").getPort();
             CaughtSessions caught = context.getBean(CaughtSessions.class);
             RemoteAddressProbe probe = context.getBean(RemoteAddressProbe.class);
             long before = ServletSessions.created(context);

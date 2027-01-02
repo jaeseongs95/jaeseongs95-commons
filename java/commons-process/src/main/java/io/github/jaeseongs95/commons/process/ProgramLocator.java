@@ -21,6 +21,7 @@ import java.util.Optional;
 import java.util.stream.Stream;
 
 import io.github.jaeseongs95.commons.base.SafeFailure;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Where the program of a run is looked for. The JDK looks for a relative program against the caller's own working directory (on Windows) or the child's
@@ -114,11 +115,11 @@ public class ProgramLocator {
      * @return the program, or empty when neither gives one
      */
     public static Optional<Path> currentJava() {
-        return javaOf(ProcessHandle.current().info().command(), Path.of(System.getProperty("java.home"), "bin"));
+        return javaOf(ProcessHandle.current().info().command().orElse(null), Path.of(System.getProperty("java.home"), "bin"));
     }
 
-    static Optional<Path> javaOf(Optional<String> command, Path launchers) {
-        return command.map(Path::of)
+    static Optional<Path> javaOf(@Nullable String command, Path launchers) {
+        return Optional.ofNullable(command).map(Path::of)
                 .or(() -> Stream.of("java", "java.exe").map(launchers::resolve).filter(Files::isRegularFile).findFirst());
     }
 

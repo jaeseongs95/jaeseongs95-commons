@@ -15,6 +15,7 @@ import javax.sql.DataSource;
 
 import java.util.List;
 
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -50,7 +51,7 @@ class SqlErrorsTest {
         return SqlErrors.map(failure, commitStarted).code();
     }
 
-    private static DataAccessResourceFailureException resourceFailure(String sqlState) {
+    private static DataAccessResourceFailureException resourceFailure(@Nullable String sqlState) {
         return new DataAccessResourceFailureException("x", new SQLException("x", sqlState));
     }
 

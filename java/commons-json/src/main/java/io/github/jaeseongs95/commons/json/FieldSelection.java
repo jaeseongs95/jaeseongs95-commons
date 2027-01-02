@@ -117,7 +117,7 @@ public final class FieldSelection {
                 if (node.entire) {
                     return;
                 }
-                node = node.children.computeIfAbsent(name, ignored -> new Node());
+                node = node.children.computeIfAbsent(name, _ -> new Node());
             }
             node.entire = true;
             node.children.clear();
