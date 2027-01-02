@@ -24,6 +24,8 @@ import java.util.function.Function;
 import javax.net.ssl.SSLContext;
 import javax.net.ssl.SSLParameters;
 
+import org.jspecify.annotations.Nullable;
+
 /**
  * A JDK client that gives each request a time within which the answer's headers must arrive, and none for the body, which has its own time that whoever reads it keeps
  * ({@link Deadline#guard}). The sender waits for the headers itself and puts no {@link HttpRequest.Builder#timeout} on the request: from Java 26 that timeout covers the body too.
@@ -83,7 +85,7 @@ public final class HeaderTimeoutHttpClient extends HttpClient {
     private <T> CompletableFuture<HttpResponse<T>> awaitingHeaders(HttpResponse.BodyHandler<T> body,
             Function<HttpResponse.BodyHandler<T>, CompletableFuture<HttpResponse<T>>> sender) {
         Objects.requireNonNull(body, "body");
-        CompletableFuture<Void> arrived = new CompletableFuture<>();
+        CompletableFuture<@Nullable Void> arrived = new CompletableFuture<>();
         CompletableFuture<HttpResponse<T>> exchange = sender.apply(info -> {
             arrived.complete(null);
             return body.apply(info);
