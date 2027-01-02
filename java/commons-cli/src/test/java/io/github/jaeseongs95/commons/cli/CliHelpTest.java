@@ -63,4 +63,19 @@ class CliHelpTest {
         }
         assertThat(said).isEmpty();
     }
+
+    // TODO-CASE The text of no command is the header alone, and a program keeps its own copies of the lists it was made with.
+    @Test
+    void theTextWithoutACommandAndTheCopies() {
+        assertThat(CliHelp.usageText(key -> "<" + key + ">", List.of())).isEqualTo("<usage.header>");
+
+        List<CommandName> commands = new ArrayList<>(List.of(TestPrograms.Name.KEEP));
+        List<String> basenames = new ArrayList<>(TestPrograms.BASENAMES);
+        CliHelp.Program program = new CliHelp.Program("program", null, commands, basenames);
+        commands.clear();
+        basenames.clear();
+
+        assertThat(program.commands()).isEqualTo(List.of(TestPrograms.Name.KEEP));
+        assertThat(program.basenames()).isEqualTo(TestPrograms.BASENAMES);
+    }
 }

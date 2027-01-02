@@ -211,6 +211,11 @@ class ToolProcessTest {
         assertTrue(result.timedOut());
         assertEquals(OptionalInt.empty(), result.exitCode());
         assertEquals(List.of(), result.survivors());
+        // The command line of a process is not told everywhere (Windows), so a tool that came far enough to write its id is also looked up by it.
+        String written = Files.exists(sleeperPid) ? Files.readString(sleeperPid).strip() : "";
+        if (!written.isEmpty()) {
+            assertDead(Long.parseLong(written));
+        }
         String marker = sleeperPid.toString();
         assertEquals(List.of(), ProcessHandle.current().children()
                         .filter(child -> child.isAlive() && child.info().commandLine().map(line -> line.contains(marker)).orElse(false))
