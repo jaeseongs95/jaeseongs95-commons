@@ -19,7 +19,6 @@ import java.util.function.Supplier;
 import javax.sql.DataSource;
 
 import org.springframework.jdbc.datasource.AbstractDataSource;
-import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 
 import io.github.jaeseongs95.commons.base.Timestamps;
 
@@ -40,7 +39,7 @@ final class Migrators {
     }
 
     static HistoryMigrator over(DataSource dataSource, MigrationOptions options) {
-        return new HistoryMigrator(dataSource, new DataSourceTransactionManager(dataSource), CLOCK, options);
+        return new HistoryMigrator(dataSource, CLOCK, options);
     }
 
     /** {@link #sharing(Connection, DataSource)} for an embedded H2, whose further connections are opened by the URL and user of the first one, with no password. */

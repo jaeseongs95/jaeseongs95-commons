@@ -25,6 +25,8 @@ import org.springframework.transaction.annotation.RollbackOn;
  *
  * <p>A transaction is rolled back on every exception, checked ones too ({@code rollbackOn = ALL_EXCEPTIONS}): a method that fails leaves nothing behind.
  *
+ * <p>A {@code @Transactional} method that no proxy would intercept fails the start of the application, naming it.
+ *
  * <p>Proxy mode note: {@code @EnableTransactionManagement} leaves Spring's default proxy mode
  * intact (no forced {@code proxyTargetClass = true}). In plain Spring without class-based proxying,
  * beans implementing an interface are wrapped with a JDK dynamic proxy, so non-public methods on
@@ -39,6 +41,12 @@ import org.springframework.transaction.annotation.RollbackOn;
 public class DatabaseTransactionConfiguration {
     /** Creates the transaction configuration. */
     public DatabaseTransactionConfiguration() {
+    }
+
+    /** Static, so that it is made before the beans it looks at. */
+    @Bean
+    static TransactionalVisibilityCheck transactionalVisibilityCheck() {
+        return new TransactionalVisibilityCheck();
     }
 
     /**

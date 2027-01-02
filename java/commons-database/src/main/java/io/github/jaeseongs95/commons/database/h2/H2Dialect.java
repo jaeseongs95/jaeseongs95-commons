@@ -60,4 +60,15 @@ public class H2Dialect extends JdbcH2Dialect implements SqlDialect {
     public @Untainted String blockedSessionsQuery(long holder) {
         return "SELECT SESSION_ID FROM INFORMATION_SCHEMA.SESSIONS WHERE BLOCKER_ID = " + holder;
     }
+
+    // https://h2database.com/html/commands.html#set_collation : a literal compares with the collation of the database; SET IGNORECASE makes new text columns VARCHAR_IGNORECASE.
+    @Override
+    public Optional<String> inexactDefaultCollationQuery() {
+        return Optional.of("SELECT COUNT(*) FROM (VALUES (1)) AS one WHERE 'name' = 'NAME' OR 'name' = 'n\u00e1me' OR EXISTS (SELECT 1 FROM INFORMATION_SCHEMA.SETTINGS WHERE SETTING_NAME = 'IGNORECASE' AND SETTING_VALUE IN ('1', 'TRUE'))");
+    }
+
+    @Override
+    public Optional<String> inexactColumnsQuery() {
+        return Optional.of("SELECT TABLE_NAME || '.' || COLUMN_NAME FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = CURRENT_SCHEMA AND DATA_TYPE = 'VARCHAR_IGNORECASE' ORDER BY 1");
+    }
 }

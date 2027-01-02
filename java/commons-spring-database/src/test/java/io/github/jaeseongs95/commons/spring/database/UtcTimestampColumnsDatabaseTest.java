@@ -4,13 +4,16 @@
 package io.github.jaeseongs95.commons.spring.database;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
+import java.sql.Timestamp;
 import java.time.Instant;
+import java.time.LocalDateTime;
 import java.time.temporal.ChronoUnit;
 import java.util.Objects;
 import java.util.UUID;
@@ -53,6 +56,7 @@ class UtcTimestampColumnsDatabaseTest {
                 try (ResultSet row = statement.executeQuery("SELECT at_time FROM " + table)) {
                     row.next();
                     Object handedOver = Objects.requireNonNull(JdbcUtils.getResultSetValue(row, 1));
+                    assertTrue(handedOver instanceof Timestamp || handedOver instanceof LocalDateTime, handedOver.getClass().getName());
                     assertEquals(moment, reading.convert(handedOver, Instant.class), handedOver.getClass().getName());
                     assertEquals(moment, columns.presentInstant(row, "at_time"));
                 }
