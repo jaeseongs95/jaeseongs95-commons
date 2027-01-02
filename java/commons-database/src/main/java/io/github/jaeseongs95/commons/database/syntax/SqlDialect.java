@@ -564,6 +564,16 @@ public interface SqlDialect extends JdbcDialect {
     }
 
     /**
+     * As {@link #sessionLockQuery} without a wait: answers 1 in one row when the session got the lock, and another value when another session holds it.
+     *
+     * @param key the number that names the lock
+     * @return the query, or empty where the library does not try the lock of a name
+     */
+    default Optional<@Untainted String> trySessionLockQuery(long key) {
+        return Optional.empty();
+    }
+
+    /**
      * A query that answers, in one row of three numbers, the most connections the account, a second account and the database take ({@code -1} for no limit). Its one parameter is
      * the name of the second account; an account the server does not know, or a {@code null} name, answers {@code NULL} in the second place.
      *

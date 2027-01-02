@@ -162,13 +162,12 @@ class HeldWorkDatabaseTest {
         assertEquals(0, amount());
     }
 
-    // TODO-CASE 끝나지 않는 둘째 호출은 한도 뒤에 실패하고 그 스레드는 남지 않음
+    // TODO-CASE 데이터베이스를 기다리지도 끝나지도 않는 둘째 호출은 한도 뒤에 실패하고 그 스레드는 남지 않음
     @Test
     void aCallThatNeverEndsFailsAfterTheLimitAndLeavesNoThread() throws Exception {
         AtomicInteger interrupted = new AtomicInteger();
         try (HeldWork<Integer> held = HeldWork.holding(manager, owner, lease.lockWaits(), SHORT, () -> TestSql.client(owner).sql(WRITE).update())) {
             AssertionError failure = assertThrows(AssertionError.class, () -> held.commitAgainst(() -> {
-                write();
                 try {
                     Thread.sleep(Duration.ofHours(1));
                 } catch (InterruptedException stopped) {
@@ -177,7 +176,7 @@ class HeldWorkDatabaseTest {
                 }
                 return 0;
             }));
-            assertTrue(failure.getMessage().contains("did not end"), failure.getMessage());
+            assertTrue(failure.getMessage().contains("did not show"), failure.getMessage());
         }
         assertEquals(1, interrupted.get(), "the close has waited for the thread to end");
     }

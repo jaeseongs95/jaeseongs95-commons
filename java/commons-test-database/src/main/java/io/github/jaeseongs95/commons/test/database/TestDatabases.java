@@ -35,7 +35,8 @@ import io.github.jaeseongs95.commons.test.TestPrivateStorage;
  * The databases of the tests of one JVM: every {@link DatabaseLease} is one database that its test alone reads and writes.
  *
  * <p>On PostgreSQL, with an account that may make databases, a lease is a copy of a migrated template ({@code CREATE DATABASE ... TEMPLATE}); the template is built once, reused by
- * later runs where the profile has a {@linkplain TestDatabaseProfile#schemaFingerprint fingerprint}, and leases run side by side. Otherwise the configured database is leased to
+ * later runs where the profile has a {@linkplain TestDatabaseProfile#schemaFingerprint fingerprint}, and leases run side by side. On MariaDB, MySQL and SQL Server a profile that
+ * {@linkplain TestDatabaseProfile#leasesNewDatabases leases new databases} gets one made for each lease, with an account that may make them. Otherwise the configured database is leased to
  * one test at a time, across JVMs, and emptied and migrated anew for each. An H2 memory database has no server: every lease is a database of its own inside this JVM, named after
  * the one of the settings, and it is gone when the lease is closed. Who owns a database is judged by locks held while it is leased, never by its age.
  *
@@ -67,6 +68,7 @@ public final class TestDatabases implements AutoCloseable {
     private @Nullable PostgresClones clones;
     private @Nullable ExclusiveDatabase exclusive;
     private @Nullable MemoryDatabases memory;
+    private @Nullable OwnDatabases own;
     private @Nullable Budgets budgets;
 
     /**
@@ -196,6 +198,10 @@ public final class TestDatabases implements AutoCloseable {
         if (copies != null) {
             return reserved(() -> copies.lease(empty, upTo));
         }
+        OwnDatabases beside = own();
+        if (beside != null) {
+            return reserved(() -> beside.lease(empty, upTo));
+        }
         MemoryDatabases inThisJvm = memory();
         // The exclusive database reserves its connections itself, once it has the database: a test that waits for it holds none.
         return inThisJvm == null ? exclusive().lease(empty, upTo) : reserved(() -> inThisJvm.lease(empty, upTo));
@@ -255,7 +261,7 @@ public final class TestDatabases implements AutoCloseable {
 
     /** Decides once how leases are made, and drops what dead JVMs left behind. Null when the database cannot be copied. */
     private synchronized @Nullable PostgresClones prepare() {
-        if (clones != null || exclusive != null || memory != null) {
+        if (clones != null || exclusive != null || memory != null || own != null) {
             return clones;
         }
         if (TestDatabaseSettings.isMemory(settings.url())) {
@@ -275,12 +281,27 @@ public final class TestDatabases implements AutoCloseable {
         } catch (SQLException | DatabaseException failure) {
             throw new IllegalStateException("the test database could not be prepared: " + target(settings.url(), false) + ": " + failure.getMessage(), failure);
         }
-        exclusive = new ExclusiveDatabase(this);
+        if (mayCopy) {
+            own = OwnDatabases.of(this);
+        }
+        if (own == null) {
+            exclusive = new ExclusiveDatabase(this);
+        }
         return null;
     }
 
     private synchronized @Nullable MemoryDatabases memory() {
         return memory;
+    }
+
+    private synchronized @Nullable OwnDatabases own() {
+        return own;
+    }
+
+    /** The session that holds the lock of the exclusive lease, or 0: for this module's tests. */
+    synchronized long holdingSession() {
+        ExclusiveDatabase current = exclusive;
+        return current == null ? 0 : current.session();
     }
 
     private synchronized ExclusiveDatabase exclusive() {

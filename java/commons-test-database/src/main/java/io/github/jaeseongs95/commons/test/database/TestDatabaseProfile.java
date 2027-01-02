@@ -121,6 +121,19 @@ public interface TestDatabaseProfile {
     }
 
     /**
+     * Whether a lease on MariaDB, MySQL or SQL Server is a new database made beside the configured one, so that leases run side by side. It is for a product whose statements
+     * work in a database of any name: they name no database (MariaDB and MySQL, where a schema is a database) and rely on no default schema of the account (SQL Server).
+     * Without it, or for an account that may not make databases, the configured database is leased to one test at a time. Oracle and Db2 make no database with a statement of
+     * a session (<a href="https://docs.oracle.com/en/database/oracle/oracle-database/23/sqlrf/CREATE-PLUGGABLE-DATABASE.html">CREATE PLUGGABLE DATABASE</a> needs the
+     * root container; Db2's <a href="https://www.ibm.com/docs/en/db2/11.5?topic=commands-create-database">CREATE DATABASE</a> is a command of the instance).
+     *
+     * @return {@code true} to lease new databases
+     */
+    default boolean leasesNewDatabases() {
+        return false;
+    }
+
+    /**
      * The connections of {@link DatabaseLease#owner()}.
      *
      * @return pool size

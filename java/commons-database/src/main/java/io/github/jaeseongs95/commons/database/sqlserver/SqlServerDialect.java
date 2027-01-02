@@ -194,4 +194,21 @@ public class SqlServerDialect extends JdbcSqlServerDialect implements SqlDialect
     public @Untainted String blockedSessionsQuery(long holder) {
         return "SELECT session_id FROM sys.dm_exec_requests WHERE blocking_session_id = " + holder;
     }
+
+    // https://learn.microsoft.com/en-us/sql/relational-databases/system-stored-procedures/sp-getapplock-transact-sql : a lock of the Session owner needs no transaction,
+    // any account may take one (public), it is the current database's, and it ends when the session is logged out. A result of 0 or more is the lock.
+    @Override
+    public Optional<@Untainted String> sessionLockQuery(long key) {
+        return Optional.of(applicationLock(key, -1));
+    }
+
+    @Override
+    public Optional<@Untainted String> trySessionLockQuery(long key) {
+        return Optional.of(applicationLock(key, 0));
+    }
+
+    private static @Untainted String applicationLock(long key, int timeoutMillis) {
+        return "SET NOCOUNT ON; DECLARE @result int; EXEC @result = sys.sp_getapplock @Resource = N'session-lock:" + Long.toHexString(key)
+                + "', @LockMode = 'Exclusive', @LockOwner = 'Session', @LockTimeout = " + timeoutMillis + "; SELECT CASE WHEN @result >= 0 THEN 1 ELSE 0 END";
+    }
 }
