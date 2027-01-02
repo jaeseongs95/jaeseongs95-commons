@@ -5,7 +5,7 @@ package io.github.jaeseongs95.commons.files;
 
 import java.io.IOException;
 import java.io.Writer;
-import java.nio.ByteBuffer;
+import java.nio.channels.Channels;
 import java.nio.channels.FileChannel;
 import java.nio.channels.FileLock;
 import java.nio.charset.StandardCharsets;
@@ -302,10 +302,8 @@ public final class AtomicFiles {
         consuming(draft, () -> {
             protection.settleNew(draft);
             try (FileChannel channel = FileChannel.open(draft, StandardOpenOption.WRITE, LinkOption.NOFOLLOW_LINKS)) {
-                ByteBuffer left = ByteBuffer.wrap(content);
-                while (left.hasRemaining()) {
-                    channel.write(left);
-                }
+                // The stream writes until every byte is taken; one write of a channel may take only a part.
+                Channels.newOutputStream(channel).write(content);
                 if (durability == Durability.FORCED) {
                     channel.force(true);
                 }

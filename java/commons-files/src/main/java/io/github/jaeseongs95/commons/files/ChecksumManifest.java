@@ -64,9 +64,9 @@ public final class ChecksumManifest {
         return Map.copyOf(digests);
     }
 
-    /** The entry pattern has left ASCII letters, digits, dots, underscores and hyphens; what of these is still no plain file name is refused here. */
+    /** The entry pattern has left ASCII letters, digits, dots, underscores and hyphens; what of these is still no plain file name (a trailing dot, so {@code .} and {@code ..} too) is refused here. */
     private static String plainName(String name) {
-        if (".".equals(name) || "..".equals(name) || name.endsWith(".") || FileNames.isReservedSegment(name)) {
+        if (name.endsWith(".") || FileNames.isReservedSegment(name)) {
             throw new IllegalArgumentException("malformed line in SHA256SUMS manifest");
         }
         return name;

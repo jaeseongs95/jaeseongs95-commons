@@ -5,8 +5,6 @@ package io.github.jaeseongs95.commons.files;
 
 import java.io.IOException;
 import java.nio.file.FileSystemException;
-import java.nio.file.Files;
-import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.attribute.DosFileAttributeView;
 import java.nio.file.attribute.FileAttribute;
@@ -73,7 +71,7 @@ public final class FileModes {
      */
     public static void apply(Path file, Set<PosixFilePermission> mode) throws IOException {
         if (FileKind.of(file).equals(Optional.of(FileKind.POSIX))) {
-            PosixFileAttributeView view = Files.getFileAttributeView(file, PosixFileAttributeView.class, LinkOption.NOFOLLOW_LINKS);
+            PosixFileAttributeView view = PathViews.noFollow(file, PosixFileAttributeView.class);
             if (view != null) {
                 requirePlain(file, view.readAttributes());
                 // NOFOLLOW_LINKS is kept so the kernel-level check applies once the JDK passes it on: setMode of OpenJDK 25 gives O_NOFOLLOW to open(2) as the mode, not as a flag.
@@ -134,7 +132,7 @@ public final class FileModes {
     }
 
     private static PosixFileAttributeView posixView(Path file) throws IOException {
-        PosixFileAttributeView view = Files.getFileAttributeView(file, PosixFileAttributeView.class, LinkOption.NOFOLLOW_LINKS);
+        PosixFileAttributeView view = PathViews.noFollow(file, PosixFileAttributeView.class);
         if (view == null) {
             throw new IOException("POSIX file attribute view is unavailable: " + file);
         }
@@ -145,7 +143,7 @@ public final class FileModes {
         if (!FileKind.hasDosView(file)) {
             throw new IOException("File store supports neither POSIX nor DOS read-only attributes: " + file);
         }
-        DosFileAttributeView view = Files.getFileAttributeView(file, DosFileAttributeView.class, LinkOption.NOFOLLOW_LINKS);
+        DosFileAttributeView view = PathViews.noFollow(file, DosFileAttributeView.class);
         if (view == null) {
             throw new IOException("DOS file attribute view is unavailable: " + file);
         }

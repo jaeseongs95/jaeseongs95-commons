@@ -197,7 +197,7 @@ public final class OwnerOnly implements PathProtection {
             return new Settlement(List.of(), true);
         }
         if (takeOwnership) {
-            FileOwnerAttributeView owner = Files.getFileAttributeView(justMade, FileOwnerAttributeView.class, LinkOption.NOFOLLOW_LINKS);
+            FileOwnerAttributeView owner = PathViews.noFollow(justMade, FileOwnerAttributeView.class);
             if (owner != null && !policy.owners().isEmpty() && !policy.owners().contains(owner.getOwner())) {
                 owner.setOwner(policy.owners().iterator().next());
             }
@@ -251,7 +251,7 @@ public final class OwnerOnly implements PathProtection {
     }
 
     private static AclFileAttributeView aclView(Path path) throws IOException {
-        AclFileAttributeView view = Files.getFileAttributeView(path, AclFileAttributeView.class, LinkOption.NOFOLLOW_LINKS);
+        AclFileAttributeView view = PathViews.noFollow(path, AclFileAttributeView.class);
         if (view == null) {
             throw new FileSystemException(path.toString(), null, "the access list cannot be read: the file system has no ACLs");
         }
@@ -283,7 +283,7 @@ public final class OwnerOnly implements PathProtection {
             throw new OwnerUnknownException(path);
         }
         AccessDeniedException denied = null;
-        @Nullable FileStore store = null;
+        FileStore store = null;
         for (Path candidate = folder; candidate != null; candidate = candidate.getParent()) {
             if (store != null && !store.equals(Files.getFileStore(candidate))) {
                 break;
