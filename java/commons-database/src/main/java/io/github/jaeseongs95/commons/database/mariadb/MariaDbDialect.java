@@ -189,4 +189,15 @@ public class MariaDbDialect extends JdbcMariaDbDialect implements SqlDialect {
         return " UNION SELECT id FROM information_schema.processlist WHERE state = 'User lock' AND info LIKE 'SELECT GET!_LOCK(%' ESCAPE '!'"
                 + " AND IS_USED_LOCK(SUBSTRING_INDEX(SUBSTRING_INDEX(info, , 2), , -1)) = " + holder;
     }
+
+    // https://mariadb.com/kb/en/supported-character-sets-and-collations/ : the names say _ci (case) and _ai (accents) where they do not tell them apart.
+    @Override
+    public Optional<String> inexactDefaultCollationQuery() {
+        return Optional.of("SELECT COUNT(*) FROM information_schema.schemata WHERE schema_name = DATABASE() AND (default_collation_name LIKE '%!_ci' ESCAPE '!' OR default_collation_name LIKE '%!_ai%' ESCAPE '!')");
+    }
+
+    @Override
+    public Optional<String> inexactColumnsQuery() {
+        return Optional.of("SELECT CONCAT(table_name, '.', column_name) FROM information_schema.columns WHERE table_schema = DATABASE() AND (collation_name LIKE '%!_ci' ESCAPE '!' OR collation_name LIKE '%!_ai%' ESCAPE '!') ORDER BY 1");
+    }
 }

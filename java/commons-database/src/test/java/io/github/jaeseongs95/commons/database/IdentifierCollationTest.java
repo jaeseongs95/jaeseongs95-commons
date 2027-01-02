@@ -21,6 +21,8 @@ import java.util.List;
 import javax.sql.DataSource;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 
@@ -85,7 +87,7 @@ class IdentifierCollationTest {
         assertEquals(IdentifierCollation.Answer.EXACT, IdentifierCollation.require(database()));
     }
 
-    // TODO-CASE inspect는 던지지 않고 기본 정렬과 열 목록을 따로 알리며 PostgreSQL 밖은 검사하지 않음
+    // TODO-CASE inspect는 던지지 않고 기본 정렬과 열 목록을 따로 알림
     @Test
     void inspectTellsTheDefaultAndTheColumnsApartWithoutRefusing() throws SQLException {
         postgres("1");
@@ -94,9 +96,6 @@ class IdentifierCollationTest {
         assertEquals(new IdentifierCollation.Findings(IdentifierCollation.Answer.INEXACT, false, List.of("a.name")), IdentifierCollation.inspect(connection));
         postgres("0");
         assertEquals(new IdentifierCollation.Findings(IdentifierCollation.Answer.EXACT, false, List.of()), IdentifierCollation.inspect(connection));
-
-        when(connection.getMetaData().getDatabaseProductName()).thenReturn("H2");
-        assertEquals(new IdentifierCollation.Findings(IdentifierCollation.Answer.NOT_CHECKED, false, List.of()), IdentifierCollation.inspect(connection));
     }
 
     // TODO-CASE 기본 정렬이 틀리면 거절 세부에 열 목록이 없음
@@ -107,5 +106,26 @@ class IdentifierCollationTest {
         DatabaseException refused = assertThrows(DatabaseException.class, () -> IdentifierCollation.require(database()));
 
         assertTrue(refused.details().isEmpty(), refused.details().toString());
+    }
+
+    // TODO-CASE 모든 제품의 방언이 식별자 콜레이션을 묻는 조회를 가짐
+    @ParameterizedTest
+    @EnumSource(DatabaseProduct.class)
+    void everyProductIsAsked(DatabaseProduct product) {
+        assertTrue(product.dialect().inexactDefaultCollationQuery().isPresent() && product.dialect().inexactColumnsQuery().isPresent(), product.name());
+    }
+
+    // TODO-CASE H2의 IGNORECASE와 정렬 설정은 거절하고 IGNORECASE 열은 이름을 알림
+    @Test
+    void h2IsCheckedForItsCaseSettings() throws SQLException {
+        try (Connection exact = new org.h2.Driver().connect("jdbc:h2:mem:collation_exact", new java.util.Properties());
+                Connection folded = new org.h2.Driver().connect("jdbc:h2:mem:collation_folded", new java.util.Properties());
+                Statement plain = exact.createStatement(); Statement ignoring = folded.createStatement()) {
+            plain.execute("CREATE TABLE account (name VARCHAR_IGNORECASE(32))");
+            ignoring.execute("SET COLLATION ENGLISH STRENGTH PRIMARY");
+
+            assertEquals(new IdentifierCollation.Findings(IdentifierCollation.Answer.INEXACT, false, List.of("ACCOUNT.NAME")), IdentifierCollation.inspect(exact));
+            assertEquals(new IdentifierCollation.Findings(IdentifierCollation.Answer.INEXACT, true, List.of()), IdentifierCollation.inspect(folded));
+        }
     }
 }

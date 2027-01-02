@@ -134,4 +134,15 @@ public class OracleDialect extends JdbcOracleDialect implements SqlDialect {
         return Optional.of("WITH FUNCTION session_lock RETURN NUMBER IS BEGIN RETURN CASE WHEN DBMS_LOCK.REQUEST(" + Math.floorMod(key, 1_073_741_824L)
                 + ", DBMS_LOCK.X_MODE, DBMS_LOCK.MAXWAIT, FALSE) IN (0, 4) THEN 1 ELSE 0 END; END; SELECT session_lock FROM dual");
     }
+
+    // https://docs.oracle.com/en/database/oracle/oracle-database/19/nlspg/linguistic-sorting-and-matching.html : _CI and _AI collations, set for a column, as a schema default or by NLS_SORT with NLS_COMP=LINGUISTIC.
+    @Override
+    public Optional<String> inexactDefaultCollationQuery() {
+        return Optional.of("SELECT COUNT(*) FROM dual WHERE EXISTS (SELECT 1 FROM all_users WHERE username = SYS_CONTEXT('USERENV', 'CURRENT_SCHEMA') AND REGEXP_LIKE(default_collation, '_(CI|AI)$')) OR EXISTS (SELECT 1 FROM nls_session_parameters c, nls_session_parameters s WHERE c.parameter = 'NLS_COMP' AND c.value = 'LINGUISTIC' AND s.parameter = 'NLS_SORT' AND REGEXP_LIKE(s.value, '_(CI|AI)$'))");
+    }
+
+    @Override
+    public Optional<String> inexactColumnsQuery() {
+        return Optional.of("SELECT table_name || '.' || column_name FROM all_tab_columns WHERE owner = SYS_CONTEXT('USERENV', 'CURRENT_SCHEMA') AND REGEXP_LIKE(collation, '_(CI|AI)$') ORDER BY 1");
+    }
 }
