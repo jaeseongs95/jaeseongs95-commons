@@ -345,13 +345,20 @@ public final class PageWalk {
              * Goes depth first through what can be opened from the state that the presses of {@code pressed} lead to: each part
              * is pressed, looked at, searched and closed again. {@code marks} tells the state after each number of those presses.
              * The keys of {@code before} are pressed from an earlier state, so they are left out here: after a press that changes
-             * what is shown in its place, only what is new is pressed. The answer is how much was opened.
+             * what is shown in its place, or that shuts what it stands in, only what is new is pressed. A press that leads back
+             * to an earlier state shows nothing new. The answer is how much was opened.
              */
             private int search(List<String> pressed, List<String> marks, Set<String> before) {
                 int count = 0;
                 State here = state();
                 List<Opener> openers = here.openers();
                 marks.set(pressed.size(), here.mark());
+                Set<String> pressedHere = new HashSet<>(before);
+                for (Opener one : openers) {
+                    if (!one.off()) {
+                        pressedHere.add(one.key());
+                    }
+                }
                 for (Opener opener : openers) {
                     String key = opener.key();
                     if (opener.off() || before.contains(key) || taken(key) || !seen.add(key) || !returnTo(pressed, marks)) {
@@ -373,24 +380,17 @@ public final class PageWalk {
                     opened.merge(outcome, 1, Integer::sum);
                     // read before looking changes the window
                     State inside = press.state();
-                    Set<String> earlier = before;
-                    if ("changed".equals(outcome)) {
-                        earlier = new HashSet<>(before);
-                        for (Opener one : openers) {
-                            if (!one.off()) {
-                                earlier.add(one.key());
-                            }
-                        }
+                    if (marks.contains(inside.mark())) {
+                        continue;
                     }
-                    Set<String> left = earlier;
                     boolean more = inside.openers().stream()
-                            .anyMatch(one -> !one.off() && !left.contains(one.key()) && !taken(one.key()));
+                            .anyMatch(one -> !one.off() && !pressedHere.contains(one.key()) && !taken(one.key()));
                     look(next);
                     if (more) {
                         List<String> deeper = new ArrayList<>(marks);
                         deeper.add(inside.mark());
                         if (returnTo(next, deeper)) {
-                            count += search(next, deeper, left);
+                            count += search(next, deeper, pressedHere);
                         }
                     }
                     if (!"changed".equals(outcome)) {

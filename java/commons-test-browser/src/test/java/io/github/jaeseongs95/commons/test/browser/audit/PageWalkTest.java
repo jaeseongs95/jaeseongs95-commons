@@ -10,6 +10,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.BiConsumer;
 import java.util.function.Consumer;
@@ -206,6 +207,30 @@ class PageWalkTest {
                 assertThat(report.findings()).as(expected.getKey()).isEmpty();
                 assertThat(reached).as("reached %s", expected.getKey()).hasValue(expected.getValue());
             }
+        }
+    }
+
+    // TODO-CASE A control of a popup that shuts it leads back to the page: the walk does not go on from there, where every later
+    // control would be reached through the popup, and still presses each of them.
+    @Test
+    void thePageIsNotSearchedThroughAPopupThatShuts() throws Exception {
+        String page = SCRIPT + "<main><button aria-haspopup=\"dialog\" onclick=\"popup('dialog', "
+                + "'<button onclick=this.parentElement.remove()>Close</button>')\">Open</button>"
+                + "<button onclick=\"defect('one')\">One</button><button onclick=\"defect('two')\">Two</button></main>";
+        try (Site site = new Site().page("/page", page)) {
+            List<List<String>> looked = new CopyOnWriteArrayList<>();
+            BiConsumer<Opened, List<Finding>> look = (opened, found) -> {
+                looked.add(opened.trail());
+                DEFECTS.accept(opened, found);
+            };
+
+            WalkReport report = new PageWalk(Site.rules(Map.of("/page", true), null)).walkEveryWindow(List.of(WIDE),
+                    List.of(screen(site, "page", "/page")), Part.whole(), 1, () -> BROWSER.get().page(1280, 800), look);
+
+            assertThat(report.findings().stream().map(one -> tuple(one.detail(), one.trail().size())).toList())
+                    .containsExactlyInAnyOrder(tuple("one", 1), tuple("two", 1));
+            assertThat(looked).as("the page, the popup and what each control shows, once").extracting(List::size)
+                    .containsExactly(0, 1, 1, 1);
         }
     }
 
