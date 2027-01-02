@@ -16,8 +16,7 @@ final class PathViews {
     }
 
     /**
-     * The view of {@code type} of {@code path}. It is {@code null} where the file system has no view of that type, as {@link Files#getFileAttributeView} says, although an analysis of the
-     * JDK's code takes the call for one that always gives a view.
+     * The view of {@code type} of {@code path}, {@code null} where the file system has no view of that type ({@link Files#getFileAttributeView}).
      */
     static <V extends FileAttributeView> @Nullable V noFollow(Path path, Class<V> type) {
         return Files.getFileAttributeView(path, type, LinkOption.NOFOLLOW_LINKS);
