@@ -12,6 +12,9 @@ pluginManagement {
     plugins {
         id("io.github.jaeseongs95.commons.requested-poms") version commonsVersion
         id("io.github.jaeseongs95.commons.database-tests") version commonsVersion
+        id("io.github.jaeseongs95.commons.test-conventions") version commonsVersion
+        id("io.github.jaeseongs95.commons.coverage") version commonsVersion
+        id("io.github.jaeseongs95.commons.coverage-aggregate") version commonsVersion
     }
 }
 
