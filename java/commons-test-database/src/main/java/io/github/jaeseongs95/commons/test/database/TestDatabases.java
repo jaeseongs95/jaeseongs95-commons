@@ -36,7 +36,8 @@ import io.github.jaeseongs95.commons.test.TestPrivateStorage;
  *
  * <p>On PostgreSQL, with an account that may make databases, a lease is a copy of a migrated template ({@code CREATE DATABASE ... TEMPLATE}); the template is built once, reused by
  * later runs where the profile has a {@linkplain TestDatabaseProfile#schemaFingerprint fingerprint}, and leases run side by side. Otherwise the configured database is leased to
- * one test at a time, across JVMs, and emptied and migrated anew for each. Who owns a database is judged by locks held while it is leased, never by its age.
+ * one test at a time, across JVMs, and emptied and migrated anew for each. An H2 memory database has no server: every lease is a database of its own inside this JVM, named after
+ * the one of the settings, and it is gone when the lease is closed. Who owns a database is judged by locks held while it is leased, never by its age.
  *
  * <p>A test that cannot have its database fails: a missing setting or an unreachable server is an error, never a skipped test.
  *
@@ -65,6 +66,7 @@ public final class TestDatabases implements AutoCloseable {
     private boolean closed;
     private @Nullable PostgresClones clones;
     private @Nullable ExclusiveDatabase exclusive;
+    private @Nullable MemoryDatabases memory;
     private @Nullable Budgets budgets;
 
     /**
@@ -85,7 +87,12 @@ public final class TestDatabases implements AutoCloseable {
         this.givenLimits = limits;
         this.schema = requireName(profile.schema());
         this.drivers = profile.newDrivers();
-        this.factory = new ConfiguredDataSources(drivers, new TestPrivateStorage(), profile.dataSources(Isolation.READ_COMMITTED));
+        this.factory = factory(Isolation.READ_COMMITTED);
+    }
+
+    /** The profile's data sources with the transactions at {@code isolation}. */
+    ConfiguredDataSources factory(Isolation isolation) {
+        return new ConfiguredDataSources(drivers, new TestPrivateStorage(), profile.dataSources(isolation));
     }
 
     private static @Untainted String requireName(String name) {
@@ -169,7 +176,8 @@ public final class TestDatabases implements AutoCloseable {
         }
         return lease(copies -> {
             if (copies == null) {
-                throw new IllegalStateException("a database cannot be copied where the test databases are leased exclusively (" + target(settings.url(), false) + ")");
+                throw new IllegalStateException("a database can be copied only where the server copies one: PostgreSQL, for an account that may make databases ("
+                        + target(settings.url(), false) + ")");
             }
             return reserved(() -> origin.copiedBy(copies));
         });
@@ -185,8 +193,12 @@ public final class TestDatabases implements AutoCloseable {
     }
 
     private Lease make(@Nullable PostgresClones copies, boolean empty, OptionalInt upTo) throws SQLException {
+        if (copies != null) {
+            return reserved(() -> copies.lease(empty, upTo));
+        }
+        MemoryDatabases inThisJvm = memory();
         // The exclusive database reserves its connections itself, once it has the database: a test that waits for it holds none.
-        return copies == null ? exclusive().lease(empty, upTo) : reserved(() -> copies.lease(empty, upTo));
+        return inThisJvm == null ? exclusive().lease(empty, upTo) : reserved(() -> inThisJvm.lease(empty, upTo));
     }
 
     /** A copy with its connections reserved before it is made: making it uses them. */
@@ -243,8 +255,12 @@ public final class TestDatabases implements AutoCloseable {
 
     /** Decides once how leases are made, and drops what dead JVMs left behind. Null when the database cannot be copied. */
     private synchronized @Nullable PostgresClones prepare() {
-        if (clones != null || exclusive != null) {
+        if (clones != null || exclusive != null || memory != null) {
             return clones;
+        }
+        if (TestDatabaseSettings.isMemory(settings.url())) {
+            memory = new MemoryDatabases(this);
+            return null;
         }
         try {
             var base = settings.baseDatabase();
@@ -261,6 +277,10 @@ public final class TestDatabases implements AutoCloseable {
         }
         exclusive = new ExclusiveDatabase(this);
         return null;
+    }
+
+    private synchronized @Nullable MemoryDatabases memory() {
+        return memory;
     }
 
     private synchronized ExclusiveDatabase exclusive() {
@@ -439,12 +459,11 @@ public final class TestDatabases implements AutoCloseable {
 
     /** PostgreSQL states the limits of the accounts and of the database ({@code -1} for none); the other test servers state none for their account. */
     private ConnectionLimits accountLimits() {
-        if (DatabaseProduct.ofJdbcUrl(settings.url()) != DatabaseProduct.POSTGRESQL) {
+        var query = DatabaseProduct.ofJdbcUrl(settings.url()).dialect().connectionLimitQuery();
+        if (query.isEmpty()) {
             return ConnectionLimits.none();
         }
-        String sql = "SELECT (SELECT rolconnlimit FROM pg_roles WHERE rolname = current_user), (SELECT rolconnlimit FROM pg_roles WHERE rolname = ?),"
-                + " (SELECT datconnlimit FROM pg_database WHERE datname = current_database())";
-        try (Connection connection = factory.direct(config(settings.url(), 1)).getConnection(); PreparedStatement statement = connection.prepareStatement(sql)) {
+        try (Connection connection = factory.direct(config(settings.url(), 1)).getConnection(); PreparedStatement statement = connection.prepareStatement(query.orElseThrow())) {
             statement.setString(1, settings.applicationUser().orElse(null));
             try (ResultSet row = statement.executeQuery()) {
                 SessionLock.requireRow(row);
@@ -490,6 +509,9 @@ public final class TestDatabases implements AutoCloseable {
     }
 
     DatabaseConnectionConfig applicationConfig(String url) {
+        if (TestDatabaseSettings.isMemory(url)) {
+            throw new IllegalStateException("an H2 memory database has one account: it has no application account");
+        }
         String user = settings.applicationUser().orElseThrow(() -> new IllegalStateException("the settings name no application account"));
         return new RemoteConfigProvider(url, user, settings.applicationPasswordFile().orElseThrow(), settings.driverPath(), profile.appPoolSize(), null, Set.of()).provide();
     }

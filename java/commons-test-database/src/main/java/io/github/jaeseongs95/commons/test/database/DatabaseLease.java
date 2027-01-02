@@ -8,6 +8,8 @@ import java.util.List;
 
 import javax.sql.DataSource;
 
+import org.springframework.transaction.annotation.Isolation;
+
 import com.zaxxer.hikari.HikariDataSource;
 
 import io.github.jaeseongs95.commons.database.DatabaseProduct;
@@ -47,6 +49,14 @@ public interface DatabaseLease extends AutoCloseable {
      * @return the data sources
      */
     ConfiguredDataSources dataSources();
+
+    /**
+     * As {@link #dataSources()}, with the transactions of the pools at {@code isolation}.
+     *
+     * @param isolation the isolation of the transactions
+     * @return the data sources
+     */
+    ConfiguredDataSources dataSources(Isolation isolation);
 
     /**
      * The pool of the account that owns the schema, with the options of {@link TestDatabaseProfile#poolOptions()}. The lease closes it.

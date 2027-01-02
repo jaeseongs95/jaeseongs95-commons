@@ -13,6 +13,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import javax.sql.DataSource;
 
@@ -80,10 +81,8 @@ class OverlapDatabaseTest {
 
     @Test
     @VeridgerCase("CF-TC-INT-0038")
+    @EnabledOnDatabase(value = DatabaseProduct.POSTGRESQL, reason = "a table lock queues every waiter directly behind its holder; a row lock queues them behind each other")
     void waitersThatExhaustTheirPoolAreObserved() throws Exception {
-        if (lease.product() != DatabaseProduct.POSTGRESQL) {
-            return; // a table lock queues every waiter directly behind its holder; a row lock queues them behind each other
-        }
         int waiters = 8;
         try (HikariDataSource pool = lease.newPool(waiters + 1, List.of())) {
             List<Future<Integer>> reads = new ArrayList<>();
@@ -114,5 +113,28 @@ class OverlapDatabaseTest {
             holder.commit();
             assertEquals(1, behind.get(LIMIT.toSeconds(), TimeUnit.SECONDS));
         }
+    }
+
+    // TODO-CASE queuedFor는 행을 쓴 잠금 문을 거절하고 어느 호출도 시작하지 않음
+    @Test
+    void aLockStatementThatWritesARowIsRefused() {
+        AtomicInteger started = new AtomicInteger();
+
+        IllegalStateException refused = assertThrows(IllegalStateException.class,
+                () -> Overlap.queuedFor(lease.lockWaits(), lease.owner(), WRITE, LIMIT, started::incrementAndGet, started::incrementAndGet));
+
+        assertTrue(refused.getMessage().contains("wrote a row"), refused.getMessage());
+        assertEquals(0, started.get());
+        assertEquals(0, TestSql.client(lease.owner()).sql("SELECT amount FROM " + TABLE + " WHERE id = 1").query(Integer.class).single());
+    }
+
+    // TODO-CASE 아무것도 잠그지 않는 문으로 queuedFor를 부르면 그 문을 알려 실패
+    @Test
+    void aStatementThatLocksNothingIsNamed() {
+        String read = "SELECT amount FROM " + TABLE;
+
+        AssertionError failure = assertThrows(AssertionError.class, () -> Overlap.queuedFor(lease.lockWaits(), lease.owner(), read, LIMIT, () -> 1, () -> 2));
+
+        assertTrue(failure.getMessage().contains("without waiting") && failure.getMessage().contains(read), failure.getMessage());
     }
 }

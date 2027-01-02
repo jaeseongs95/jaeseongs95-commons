@@ -113,10 +113,8 @@ class PostgresClonesDatabaseTest {
 
     @Test
     @VeridgerCase("CF-TC-INT-0040")
+    @EnabledOnDatabase(value = DatabaseProduct.POSTGRESQL, reason = "only PostgreSQL copies databases")
     void theTemplateIsReusedByALaterRun(DatabaseLease probe) throws SQLException {
-        if (probe.product() != DatabaseProduct.POSTGRESQL) {
-            return;
-        }
         try (Base base = new Base(probe)) {
             try (TestDatabases first = base.databases()) {
                 first.newDatabase().close();
@@ -133,10 +131,8 @@ class PostgresClonesDatabaseTest {
 
     @Test
     @VeridgerCase("CF-TC-INT-0041")
+    @EnabledOnDatabase(value = DatabaseProduct.POSTGRESQL, reason = "only PostgreSQL copies databases")
     void aSweepDropsOnlyWhatNobodyHolds(DatabaseLease probe) throws SQLException {
-        if (probe.product() != DatabaseProduct.POSTGRESQL) {
-            return;
-        }
         try (Base base = new Base(probe); TestDatabases one = base.databases(); TestDatabases other = base.databases(); DatabaseLease live = one.newDatabase()) {
             other.newDatabase().close();
             String orphan = base.name + "_c0000000000000001";
@@ -156,10 +152,8 @@ class PostgresClonesDatabaseTest {
 
     @Test
     // TODO-CASE A template of a version above the newest, left by other code, is swept and does not stop a lease.
+    @EnabledOnDatabase(value = DatabaseProduct.POSTGRESQL, reason = "only PostgreSQL copies databases")
     void aTemplateOfANewerVersionDoesNotStopALease(DatabaseLease probe) throws SQLException {
-        if (probe.product() != DatabaseProduct.POSTGRESQL) {
-            return;
-        }
         try (Base base = new Base(probe); TestDatabases databases = base.databases()) {
             String newer = base.name + "_tpv9_000000000000";
             base.execute("CREATE DATABASE " + Base.plain(newer));
@@ -172,10 +166,8 @@ class PostgresClonesDatabaseTest {
 
     @Test
     // TODO-CASE A left database that cannot be dropped is logged and stays; the others are dropped, a lease is still made, and what is dropped and built is logged.
+    @EnabledOnDatabase(value = DatabaseProduct.POSTGRESQL, reason = "only PostgreSQL copies databases")
     void aDatabaseThatCannotBeDroppedKeepsNothingElseBack(DatabaseLease probe) throws SQLException {
-        if (probe.product() != DatabaseProduct.POSTGRESQL) {
-            return;
-        }
         try (Base base = new Base(probe); TestDatabases databases = base.databases(); LogCapture log = LogCapture.of(Level.INFO, PostgresClones.class)) {
             // The sweep goes by name: the one that cannot be dropped comes first. A template database cannot be dropped.
             String stuck = base.name + "_c0000000000000001";
@@ -194,16 +186,42 @@ class PostgresClonesDatabaseTest {
 
     @Test
     @VeridgerCase("CF-TC-INT-0042")
+    @EnabledOnDatabase(value = DatabaseProduct.POSTGRESQL, reason = "only PostgreSQL copies databases")
     void closingALeaseDropsItsCopy(DatabaseLease probe) throws SQLException {
-        if (probe.product() != DatabaseProduct.POSTGRESQL) {
-            return;
-        }
         try (Base base = new Base(probe); TestDatabases databases = base.databases()) {
             DatabaseLease lease = databases.newDatabase();
             String copy = databaseOf(lease);
             lease.close();
 
             assertTrue(base.query("SELECT datname FROM pg_database WHERE datname = '" + Base.plain(copy) + "'").isEmpty());
+        }
+    }
+
+    // TODO-CASE 청소는 지금 파일의 버전 템플릿은 두고 다른 파일의 버전 템플릿은 지움
+    @Test
+    @EnabledOnDatabase(value = DatabaseProduct.POSTGRESQL, reason = "only PostgreSQL copies databases")
+    void aSweepKeepsTheCurrentTemplateOfAVersion(DatabaseLease probe) throws SQLException {
+        try (Base base = new Base(probe); TestDatabases databases = base.databases()) {
+            databases.newDatabaseAt(1).close();
+            List<String> current = base.query("SELECT datname FROM pg_database WHERE datname LIKE '" + base.name.replace("_", "!_") + "!_tpv1!_%' ESCAPE '!'");
+            String outdated = base.name + "_tpv1_000000000000";
+            base.execute("CREATE DATABASE " + Base.plain(outdated));
+
+            List<String> dropped = databases.sweep();
+
+            assertEquals(1, current.size());
+            assertTrue(dropped.contains(outdated), dropped.toString());
+            assertFalse(dropped.contains(current.getFirst()), dropped.toString());
+        }
+    }
+
+    // TODO-CASE 빈 DB의 인코딩과 로케일은 기본 DB와 같음
+    @Test
+    @EnabledOnDatabase(value = DatabaseProduct.POSTGRESQL, reason = "only PostgreSQL copies databases")
+    void anEmptyDatabaseHasTheEncodingAndLocaleOfTheBase(DatabaseLease probe) throws SQLException {
+        String locale = "SELECT pg_encoding_to_char(encoding) || '/' || datcollate || '/' || datctype || '/' || datlocprovider FROM pg_database WHERE datname = '";
+        try (Base base = new Base(probe); TestDatabases databases = base.databases(); DatabaseLease lease = databases.newEmptyDatabase()) {
+            assertEquals(base.query(locale + base.name + "'"), base.query(locale + Base.plain(databaseOf(lease)) + "'"));
         }
     }
 }

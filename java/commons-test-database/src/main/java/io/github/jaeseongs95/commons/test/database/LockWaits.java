@@ -71,7 +71,7 @@ public final class LockWaits {
      * @throws SQLException if querying the session id fails
      */
     public long backendOf(Connection connection) throws SQLException {
-        try (Statement statement = connection.createStatement(); ResultSet rows = statement.executeQuery(SessionQueries.ownSession(product()))) {
+        try (Statement statement = connection.createStatement(); ResultSet rows = statement.executeQuery(product().dialect().sessionIdQuery())) {
             assertTrue(rows.next(), "the database gave no session id");
             return rows.getLong(1);
         }
@@ -89,7 +89,7 @@ public final class LockWaits {
         if (!TransactionSynchronizationManager.isActualTransactionActive() || !TransactionSynchronizationManager.hasResource(dataSource)) {
             throw new IllegalStateException("the holder's backend is taken inside the transaction that holds the lock, on the data source of its transaction manager");
         }
-        Long backend = new JdbcTemplate(dataSource).queryForObject(SessionQueries.ownSession(product()), Long.class);
+        Long backend = new JdbcTemplate(dataSource).queryForObject(product().dialect().sessionIdQuery(), Long.class);
         if (backend == null) {
             throw new IllegalStateException("the database gave no session id");
         }
@@ -128,8 +128,8 @@ public final class LockWaits {
 
     /** Waits as {@link #awaitBlockedBy} does, but answers null as soon as {@code ended} says the awaited call is over: it will not come to wait. */
     @Nullable List<Long> waiters(long holder, int waiters, Duration limit, BooleanSupplier ended) throws SQLException, InterruptedException {
-        String sql = SessionQueries.blockedBy(product(), holder);
-        Duration between = SessionQueries.betweenLooks(product());
+        String sql = product().dialect().blockedSessionsQuery(holder);
+        Duration between = product().dialect().blockedSessionsRest();
         long start = System.nanoTime();
         while (true) {
             List<Long> found = backends(sql);
@@ -153,7 +153,7 @@ public final class LockWaits {
      * @throws SQLException if querying the database lock views fails
      */
     public List<Long> blockedBy(long holder) throws SQLException {
-        return backends(SessionQueries.blockedBy(product(), holder));
+        return backends(product().dialect().blockedSessionsQuery(holder));
     }
 
     /** One connection may serve the looks of several threads, one at a time. */

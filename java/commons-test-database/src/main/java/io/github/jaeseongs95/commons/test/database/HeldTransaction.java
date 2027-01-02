@@ -30,10 +30,15 @@ import io.github.jaeseongs95.commons.test.Parallel;
 public final class HeldTransaction implements AutoCloseable {
     private final Connection connection;
     private final JdbcClient client;
+    /** Whether the connection was borrowed here and is closed here; a connection of the caller gets its auto-commit back instead. */
+    private final boolean borrowed;
+    private final boolean autoCommit;
     private boolean ended;
 
-    private HeldTransaction(Connection connection) {
+    private HeldTransaction(Connection connection, boolean borrowed, boolean autoCommit) {
         this.connection = connection;
+        this.borrowed = borrowed;
+        this.autoCommit = autoCommit;
         this.client = JdbcClient.create(new SingleConnectionDataSource(connection, true));
     }
 
@@ -56,7 +61,20 @@ public final class HeldTransaction implements AutoCloseable {
             }
             throw failure;
         }
-        return new HeldTransaction(connection);
+        return new HeldTransaction(connection, true, true);
+    }
+
+    /**
+     * Begins a transaction on a connection of the caller, which stays the caller's: closing the transaction does not close it and gives it its auto-commit back.
+     *
+     * @param connection an open connection with no transaction of its own under way
+     * @return the open transaction
+     * @throws SQLException if the transaction cannot be begun
+     */
+    public static HeldTransaction on(Connection connection) throws SQLException {
+        boolean autoCommit = connection.getAutoCommit();
+        connection.setAutoCommit(false);
+        return new HeldTransaction(connection, false, autoCommit);
     }
 
     /**
@@ -86,7 +104,7 @@ public final class HeldTransaction implements AutoCloseable {
      */
     public long backend() throws SQLException {
         DatabaseProduct product = DatabaseProduct.ofProductName(connection.getMetaData().getDatabaseProductName());
-        try (Statement statement = connection.createStatement(); ResultSet rows = statement.executeQuery(SessionQueries.ownSession(product))) {
+        try (Statement statement = connection.createStatement(); ResultSet rows = statement.executeQuery(product.dialect().sessionIdQuery())) {
             SessionLock.requireRow(rows);
             return rows.getLong(1);
         }
@@ -139,12 +157,27 @@ public final class HeldTransaction implements AutoCloseable {
         ended = true;
     }
 
+    /**
+     * Rolls back a transaction that was neither committed nor rolled back.
+     *
+     * @throws SQLException if the database refuses
+     */
     @Override
     public void close() throws SQLException {
-        try (connection) {
-            if (!ended) {
-                connection.rollback();
+        if (borrowed) {
+            try (connection) {
+                rollbackIfOpen();
             }
+        } else {
+            rollbackIfOpen();
+            connection.setAutoCommit(autoCommit);
+        }
+    }
+
+    private void rollbackIfOpen() throws SQLException {
+        if (!ended) {
+            connection.rollback();
+            ended = true;
         }
     }
 }

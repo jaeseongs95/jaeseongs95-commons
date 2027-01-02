@@ -74,7 +74,7 @@ class DatabasePlumbingUnitTest {
         String message = assertThrows(IllegalStateException.class, () -> TestDatabaseSettings.from("p", "P", values::get, _ -> null)).getMessage();
         assertTrue(message.contains("p.passwordFile") && message.contains(missing.toString()), message);
 
-        Files.createFile(missing);
+        Files.writeString(missing, "public-test-value");
         assertEquals(missing, TestDatabaseSettings.from("p", "P", values::get, _ -> null).passwordFile());
     }
 
@@ -103,6 +103,40 @@ class DatabasePlumbingUnitTest {
         assertSame(choice, thrown);
         assertArrayEquals(new Throwable[] {close}, thrown.getSuppressed());
         assertEquals(List.of("setSchema", "close"), calls);
+    }
+
+    // TODO-CASE 스키마를 고를 때의 unchecked 실패도 연결을 닫고 원래 실패를 던짐
+    @Test
+    void anUncheckedFailureOfTheSchemaClosesTheConnection() {
+        IllegalStateException choice = new IllegalStateException("no such schema");
+        List<String> calls = new ArrayList<>();
+        Connection connection = (Connection) Proxy.newProxyInstance(Connection.class.getClassLoader(), new Class<?>[] {Connection.class}, (_, method, _) -> {
+            calls.add(method.getName());
+            if ("setSchema".equals(method.getName())) {
+                throw choice;
+            }
+            return null;
+        });
+        DataSource target = (DataSource) Proxy.newProxyInstance(DataSource.class.getClassLoader(), new Class<?>[] {DataSource.class}, (_, _, _) -> connection);
+
+        assertSame(choice, assertThrows(IllegalStateException.class, () -> SchemaDataSource.of(target, "s").getConnection()));
+        assertEquals(List.of("setSchema", "close"), calls);
+    }
+
+    // TODO-CASE 계정을 준 getConnection도 스키마를 고르고 계정을 대상에 넘김
+    @Test
+    void aConnectionOfAnotherAccountIsPutIntoTheSchemaToo() throws SQLException {
+        List<String> calls = new ArrayList<>();
+        Connection connection = fake(Connection.class, Map.of(), calls);
+        List<Object> given = new ArrayList<>();
+        DataSource target = (DataSource) Proxy.newProxyInstance(DataSource.class.getClassLoader(), new Class<?>[] {DataSource.class}, (_, _, arguments) -> {
+            given.addAll(List.of(arguments));
+            return connection;
+        });
+
+        assertSame(connection, SchemaDataSource.of(target, "s").getConnection("another", "word"));
+        assertEquals(List.of("another", "word"), given);
+        assertEquals(List.of("setSchema"), calls);
     }
 
     @Test

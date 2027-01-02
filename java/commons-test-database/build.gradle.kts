@@ -16,4 +16,6 @@ dependencies {
     api("com.zaxxer:HikariCP")
     implementation("org.slf4j:slf4j-api")
     testImplementation("ch.qos.logback:logback-classic")
+    // the leases of a memory database are tested without a server
+    testImplementation("com.h2database:h2")
 }

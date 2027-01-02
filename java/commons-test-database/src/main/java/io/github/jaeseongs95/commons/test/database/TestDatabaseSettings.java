@@ -3,6 +3,8 @@
 
 package io.github.jaeseongs95.commons.test.database;
 
+import java.io.IOException;
+import java.io.InputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Objects;
@@ -17,14 +19,17 @@ import org.jspecify.annotations.Nullable;
  * The database the person running the tests names. There is no default: the JDBC URL, the account, the file whose first line is its password and the JDBC driver (a jar or a folder
  * of jars) are given. A second, less privileged account is optional.
  *
+ * <p>An H2 memory database ({@code jdbc:h2:mem:<name>}) has no server: its password file and driver path may be left out, as {@code DatabaseConnectionConfig} says.
+ *
  * @param url JDBC URL of the database
  * @param user the account that owns the schema
- * @param passwordFile file whose first line is the password of {@code user}
- * @param driverPath JDBC driver jar or folder of jars
+ * @param passwordFile file whose first line is the password of {@code user}; {@code null} only for an H2 memory database
+ * @param driverPath JDBC driver jar or folder of jars; {@code null} only for an H2 memory database
  * @param applicationUser the less privileged account, if any
  * @param applicationPasswordFile the password file of that account; given exactly when the account is
  */
-public record TestDatabaseSettings(String url, String user, Path passwordFile, Path driverPath, Optional<String> applicationUser, Optional<Path> applicationPasswordFile) {
+public record TestDatabaseSettings(String url, String user, @Nullable Path passwordFile, @Nullable Path driverPath, Optional<String> applicationUser,
+        Optional<Path> applicationPasswordFile) {
     /** An account that is written into a {@code GRANT} statement. */
     private static final Pattern ACCOUNT = Pattern.compile("[A-Za-z][A-Za-z0-9_]{0,62}");
     /** A PostgreSQL URL whose database can be replaced: its name leaves room for the suffixes of the copies and templates. */
@@ -36,8 +41,10 @@ public record TestDatabaseSettings(String url, String user, Path passwordFile, P
     public TestDatabaseSettings {
         Objects.requireNonNull(url, "url");
         Objects.requireNonNull(user, "user");
-        Objects.requireNonNull(passwordFile, "passwordFile");
-        Objects.requireNonNull(driverPath, "driverPath");
+        if (!isMemory(url)) {
+            Objects.requireNonNull(passwordFile, "passwordFile");
+            Objects.requireNonNull(driverPath, "driverPath");
+        }
         Objects.requireNonNull(applicationUser, "applicationUser");
         Objects.requireNonNull(applicationPasswordFile, "applicationPasswordFile");
         if (applicationUser.isPresent() != applicationPasswordFile.isPresent()) {
@@ -53,7 +60,7 @@ public record TestDatabaseSettings(String url, String user, Path passwordFile, P
      *
      * @param profile the profile that names the properties and variables
      * @return the settings
-     * @throws IllegalStateException if a setting is missing or a password file is not a file
+     * @throws IllegalStateException if a setting is missing, or a password file is not a file, cannot be read or has no password on its first line
      */
     public static TestDatabaseSettings from(TestDatabaseProfile profile) {
         return from(profile.propertyPrefix(), profile.environmentPrefix(), System::getProperty, System::getenv);
@@ -63,8 +70,14 @@ public record TestDatabaseSettings(String url, String user, Path passwordFile, P
         String url = setting(properties + ".url", variables + "_URL", property, environment);
         String user = setting(properties + ".user", variables + "_USER", property, environment);
         String passwordProperty = properties + ".passwordFile";
-        Path passwordFile = passwordFile(passwordProperty, setting(passwordProperty, variables + "_PASSWORD_FILE", property, environment));
-        Path driverPath = Path.of(setting(properties + ".driverPath", variables + "_DRIVER_PATH", property, environment));
+        String passwordVariable = variables + "_PASSWORD_FILE";
+        String driverProperty = properties + ".driverPath";
+        String driverVariable = variables + "_DRIVER_PATH";
+        boolean memory = isMemory(url);
+        Path passwordFile = (memory ? optional(passwordProperty, passwordVariable, property, environment)
+                : Optional.of(setting(passwordProperty, passwordVariable, property, environment))).map(file -> passwordFile(passwordProperty, file)).orElse(null);
+        Path driverPath = (memory ? optional(driverProperty, driverVariable, property, environment)
+                : Optional.of(setting(driverProperty, driverVariable, property, environment))).map(Path::of).orElse(null);
         Optional<String> applicationUser = optional(properties + ".applicationUser", variables + "_APPLICATION_USER", property, environment);
         String applicationProperty = properties + ".applicationPasswordFile";
         Optional<Path> applicationPasswordFile = optional(applicationProperty, variables + "_APPLICATION_PASSWORD_FILE", property, environment)
@@ -72,11 +85,28 @@ public record TestDatabaseSettings(String url, String user, Path passwordFile, P
         return new TestDatabaseSettings(url, user, passwordFile, driverPath, applicationUser, applicationPasswordFile);
     }
 
-    /** Only the product's own connection code reads the file; its content is in no message. */
+    /** Whether the URL names an H2 database inside this JVM. */
+    static boolean isMemory(String url) {
+        return url.startsWith("jdbc:h2:mem:");
+    }
+
+    /**
+     * Only the product's own connection code reads the password; here only the first byte is looked at, so that a wrong setting is named at once, and nothing of the content is
+     * in a message.
+     */
     private static Path passwordFile(String property, String value) {
         Path file = Path.of(value);
         if (!Files.isRegularFile(file)) {
             throw new IllegalStateException("The password file of " + property + " is not a file: " + file);
+        }
+        int first;
+        try (InputStream content = Files.newInputStream(file)) {
+            first = content.read();
+        } catch (IOException unreadable) {
+            throw new IllegalStateException("The password file of " + property + " cannot be read: " + file, unreadable);
+        }
+        if (first < 0 || first == '\r' || first == '\n') {
+            throw new IllegalStateException("The password file of " + property + " has no password on its first line: " + file);
         }
         return file;
     }
