@@ -10,10 +10,15 @@ description = "Installing a service on Windows and Linux: service definitions, m
 dependencies {
     implementation(project(":commons-base"))
     api(project(":commons-files"))
-    // ServiceCommands takes a ToolRunner in its signature.
+    // ServiceCommands and AotStart take a ToolRunner in their signatures.
     api(project(":commons-process"))
+    implementation(project(":commons-http"))
+    // ReadinessPolling takes a BackOff of Spring in its signature.
+    api("org.springframework:spring-core")
+    implementation("tools.jackson.core:jackson-core")
     api(project(":commons-secure-files"))
     testImplementation(project(":commons-test"))
+    testImplementation("org.mockito:mockito-core")
 }
 
 tasks.withType<Test>().configureEach {
