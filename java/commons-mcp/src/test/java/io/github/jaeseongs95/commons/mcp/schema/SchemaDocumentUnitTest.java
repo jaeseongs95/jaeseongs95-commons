@@ -55,9 +55,17 @@ class SchemaDocumentUnitTest {
         doc.closeObjects();
         assertThat(doc.toSdk()).containsEntry("additionalProperties", Boolean.FALSE);
         assertThat(raw).doesNotContainKey("additionalProperties");
+        Map<?, ?> entry = map(map(doc.toSdk().get("$defs")).get("Entry"));
+        Map<?, ?> rootProperties = map(doc.toSdk().get("properties"));
+        Map<?, ?> code = map(map(entry.get("properties")).get("code"));
+        assertThat(entry.get("additionalProperties")).as("a definition is closed too").isEqualTo(Boolean.FALSE);
+        assertThat(map(rootProperties.get("openMap")).containsKey("additionalProperties")).as("a map of free keys stays open").isFalse();
+        assertThat(map(rootProperties.get("alreadyClosed")).get("additionalProperties")).isEqualTo(Boolean.TRUE);
 
         doc.restrict("items[].code", List.of());
+        assertThat(code.containsKey("enum")).as("no values restrict nothing").isFalse();
         doc.restrict("items[].code", List.of("A", "B"));
+        assertThat(code.get("enum")).isEqualTo(List.of("A", "B"));
         assertThat(doc.description("items[].code")).contains("key.code");
         doc.describe("items[].code", "updated.desc");
         assertThat(doc.description("items[].code")).contains("updated.desc");
@@ -72,6 +80,8 @@ class SchemaDocumentUnitTest {
         assertThat(doc.description("items[].code")).contains("resolved:updated.desc");
 
         doc.allowNullProperties();
+        assertThat(code.get("type")).isEqualTo(List.of("string", "null"));
+        assertThat(map(map(entry.get("properties")).get("alreadyNull")).get("type")).isEqualTo("null");
         doc.wrapInEnvelope(ENVELOPE);
         assertThat(doc.toSdk()).containsKey("$schema").containsKey("$defs");
         assertThat(doc.toSdk().get("required")).isEqualTo(List.of("schemaVersion", "ok"));
@@ -108,7 +118,9 @@ class SchemaDocumentUnitTest {
         assertThat(doc.description("data.rows[].id")).contains("after.wrap");
         doc.allowNullProperties();
         doc.allowFieldSelection();
-        assertThat(doc.toSdk().get("properties")).isInstanceOf(Map.class);
+        Map<?, ?> data = map(map(doc.toSdk().get("properties")).get("data"));
+        assertThat(map(map(data.get("properties")).get("name")).get("type")).isEqualTo(List.of("string", "null"));
+        assertThat(doc.toSdk().containsKey("required")).isFalse();
 
         assertThat(raw.get("properties")).as("the original is as it was").isEqualTo(Map.of("name",
                 Map.of("type", "string", "description", "key.name"), "rows", Map.of("type", "array", "items",

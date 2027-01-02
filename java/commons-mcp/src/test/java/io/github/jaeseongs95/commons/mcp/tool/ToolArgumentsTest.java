@@ -647,7 +647,7 @@ class ToolArgumentsTest {
         return typeName != null ? List.of(typeName) : value != null ? List.of(value) : List.of();
     }
 
-    // D-135: a union above the direct interfaces of a variant, and a union that is an abstract class
+    // A union above the direct interfaces of a variant, and a union that is an abstract class
 
     @JsonTypeInfo(use = JsonTypeInfo.Id.NAME, property = "op")
     @JsonSubTypes(@JsonSubTypes.Type(value = Painted.class, name = "paint"))
@@ -703,6 +703,7 @@ class ToolArgumentsTest {
         assertThatThrownBy(() -> binding.call(Map.of("shape", Map.of("op", "circle", "fill_color", "PINK", "border", "TEAL"))))
                 .isInstanceOfSatisfying(Refused.class, ex -> assertThat(ex.issues()).extracting(Issue::path)
                         .containsExactlyInAnyOrder("shape.fill_color", "shape.border"));
-        assertThat(binding.call(Map.of("shape", Map.of("op", "circle", "fill_color", "RED")))).isNotNull();
+        List<?> accepted = (List<?>) Objects.requireNonNull(binding.call(Map.of("shape", Map.of("op", "circle", "fill_color", "RED"))));
+        assertThat(accepted.get(1)).isInstanceOfSatisfying(Circle.class, circle -> assertThat(circle.fill).isEqualTo("RED"));
     }
 }

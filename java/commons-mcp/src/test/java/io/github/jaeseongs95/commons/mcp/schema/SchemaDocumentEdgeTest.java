@@ -15,7 +15,7 @@ import org.veridger.adapter.junit5.VeridgerKind;
 /**
  * Edge-case unit tests for {@link SchemaDocument} and {@link LiveSchema} covering empty/open/typed-map
  * {@code supportsField} paths, missing {@code $defs} resolution, non-string metadata, recursive optionality, and
- * atomic live schema switching.
+ * live schema switching.
  */
 @VeridgerKind("UNIT")
 class SchemaDocumentEdgeTest {
@@ -114,10 +114,10 @@ class SchemaDocumentEdgeTest {
         assertThat(asMap(asList(sdk.get("allOf")).getFirst()).containsKey("required")).isFalse();
     }
 
-    // TODO-CASE LiveSchema delegates map lookups and atomically switches to a replacement schema
+    // TODO-CASE LiveSchema delegates map lookups and switches to a replacement schema
     @Test
-    @DisplayName("LiveSchema delegates map lookups and atomically switches to a replacement schema")
-    void liveSchemaAtomicallySwitchesUnderlyingMap() {
+    @DisplayName("LiveSchema delegates map lookups and switches to a replacement schema")
+    void liveSchemaSwitchesItsUnderlyingMap() {
         LiveSchema live = new LiveSchema(Map.of("type", "object", "title", "v1"));
 
         assertThat(live).hasSize(2).containsEntry("type", "object").containsEntry("title", "v1");

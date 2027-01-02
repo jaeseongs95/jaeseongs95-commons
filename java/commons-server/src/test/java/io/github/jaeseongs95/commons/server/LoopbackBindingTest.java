@@ -3,6 +3,7 @@
 
 package io.github.jaeseongs95.commons.server;
 
+import static io.github.jaeseongs95.commons.server.Nulls.nullValue;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -165,6 +166,13 @@ class LoopbackBindingTest {
         assertRefused("management.server.address", () -> early("127.0.0.1", 12345, null, "192.168.0.10"));
         assertDoesNotThrow(() -> early("127.0.0.1", 0, null, null));
         assertDoesNotThrow(() -> early("::1", 12345, 9090, "127.0.0.1"));
+    }
+
+    // TODO-CASE The check refuses a missing environment and a missing scope.
+    @Test
+    void theCheckNeedsTheEnvironmentAndTheScope() {
+        assertThrows(NullPointerException.class, () -> LoopbackBinding.check(nullValue(), "in test"));
+        assertThrows(NullPointerException.class, () -> LoopbackBinding.check(new MockEnvironment(), nullValue()));
     }
 
     /** Boot reads the configuration files in a listener of the same event (its environment post-processors); the check must see what they read. */

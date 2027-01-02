@@ -503,8 +503,9 @@ class PkceLoginTest {
             server.routes.put(step.getKey(), _ -> Reply.stalled("/register".equals(step.getKey()) ? 201 : 200, start));
             Setup setup = new Setup();
             setup.requestTime = Duration.ofSeconds(2);
+            int before = server.requests(step.getKey()).size();
             assertFails(setup, server.endpoint("/mcp"), step.getValue());
-            assertThat(server.requests(step.getKey())).isNotEmpty();
+            assertThat(server.requests(step.getKey())).as(step.getKey()).hasSize(before + 1);
         }
     }
 
@@ -542,7 +543,7 @@ class PkceLoginTest {
                 setup.connections = () -> client;
                 assertFails(setup, URI.create("https://mcp.example/mcp"), OAuthLoginException.Kind.METADATA_FAILED);
             }
-            assertThat(asked).allSatisfy(uri -> assertThat(uri.getScheme()).isEqualTo("https"));
+            assertThat(asked).isNotEmpty().allSatisfy(uri -> assertThat(uri.getScheme()).isEqualTo("https"));
         }
         assertThat(opened).isEmpty();
 

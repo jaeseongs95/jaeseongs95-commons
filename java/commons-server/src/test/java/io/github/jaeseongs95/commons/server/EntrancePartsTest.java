@@ -259,9 +259,6 @@ class EntrancePartsTest {
             assertTrue(saturated.isExhausted(expiredKey));
             assertFalse(saturated.tryAcquire(expiredKey));
         }
-
-        assertThrows(NullPointerException.class, () -> LoopbackBinding.check(nullValue(), "in test"));
-        assertThrows(NullPointerException.class, () -> LoopbackBinding.check(new org.springframework.mock.env.MockEnvironment(), nullValue()));
     }
 
     @Test

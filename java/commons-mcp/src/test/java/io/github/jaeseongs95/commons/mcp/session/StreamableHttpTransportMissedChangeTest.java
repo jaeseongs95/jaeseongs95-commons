@@ -53,7 +53,7 @@ import reactor.core.publisher.Mono;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * MSC (unit): a session misses a {@code list_changed} notification when its listening stream is not open yet, was
+ * A session misses a {@code list_changed} notification when its listening stream is not open yet, was
  * released, or fails while the server writes to it. The notification is kept for the session, once per method with its
  * latest params, and goes out when the session opens its next listening stream. No other notification is kept, and none
  * goes out twice. The session orders the opening of a stream and a notification, so the notification reaches the old
@@ -91,7 +91,7 @@ class StreamableHttpTransportMissedChangeTest {
 
     // TODO-CASE list changes made before the listening stream opens are sent once it opens, once per list with the latest params; other notifications are not kept
     @Test
-    @DisplayName("MSC-01: list changes made before the listening stream opens are sent once it opens, once per list with the latest "
+    @DisplayName("list changes made before the listening stream opens are sent once it opens, once per list with the latest "
             + "params; other notifications are not kept")
     void changesBeforeTheStreamAreSentWhenItOpens() throws Exception {
         McpStreamableServerSession session = session("s-early");
@@ -118,7 +118,7 @@ class StreamableHttpTransportMissedChangeTest {
 
     // TODO-CASE a change sent on an open stream is not sent again when the stream is opened again; a stream opened with nothing missed gets nothing
     @Test
-    @DisplayName("MSC-01: a change sent on an open stream is not sent again when the stream is opened again; a stream opened with nothing "
+    @DisplayName("a change sent on an open stream is not sent again when the stream is opened again; a stream opened with nothing "
             + "missed gets nothing")
     void aSentChangeIsNotRepeated() throws Exception {
         McpStreamableServerSession session = session("s-open");
@@ -133,12 +133,13 @@ class StreamableHttpTransportMissedChangeTest {
         session.releaseListeningStream();
         openListening(session);
 
+        verify(session, times(2)).listeningStream(any());
         verify(session, times(1)).sendNotification(anyString(), any());
     }
 
     // TODO-CASE a change whose send fails, or that comes while the stream is released, is kept and sent on the next stream
     @Test
-    @DisplayName("MSC-01: a change whose send fails, or that comes while the stream is released, is kept and sent on the next stream")
+    @DisplayName("a change whose send fails, or that comes while the stream is released, is kept and sent on the next stream")
     void aFailedOrReleasedChangeIsKeptForTheNextStream() throws Exception {
         McpStreamableServerSession session = session("s-fail");
         when(session.sendNotification(TOOLS_CHANGED, Map.of("n", 1)))
@@ -165,12 +166,13 @@ class StreamableHttpTransportMissedChangeTest {
         verify(session, times(2)).sendNotification(PROMPTS_CHANGED, null);
         verify(session, times(1)).sendNotification(RESOURCES_CHANGED, null);
         openListening(session);
+        verify(session, times(3)).listeningStream(any());
         verify(session, times(5)).sendNotification(anyString(), any());
     }
 
     // TODO-CASE a missed change whose send fails on the new stream stays kept for the stream after it
     @Test
-    @DisplayName("MSC-01: a missed change whose send fails on the new stream stays kept for the stream after it")
+    @DisplayName("a missed change whose send fails on the new stream stays kept for the stream after it")
     void aMissedChangeThatFailsOnTheNewStreamStaysKept() throws Exception {
         McpStreamableServerSession session = session("s-refail");
         when(session.sendNotification(TOOLS_CHANGED, null))
@@ -185,12 +187,13 @@ class StreamableHttpTransportMissedChangeTest {
         openListening(session);
         verify(session, times(2)).sendNotification(TOOLS_CHANGED, null);
         openListening(session);
+        verify(session, times(3)).listeningStream(any());
         verify(session, times(2)).sendNotification(TOOLS_CHANGED, null);
     }
 
     // TODO-CASE a change that finds the stream of a revoked token family releases it and is kept; the stream opened again with a live family gets it
     @Test
-    @DisplayName("MSC-01: a change that finds the stream of a revoked token family releases it and is kept; the stream opened again with "
+    @DisplayName("a change that finds the stream of a revoked token family releases it and is kept; the stream opened again with "
             + "a live family gets it")
     void aChangeForARevokedStreamIsKeptForTheNextOne() throws Exception {
         McpStreamableServerSession session = session("s-revoked");
@@ -212,7 +215,7 @@ class StreamableHttpTransportMissedChangeTest {
 
     // TODO-CASE a stream that opens while a change is being sent on the old one waits for that send; when the send fails the change goes to the new stream
     @Test
-    @DisplayName("MSC-02: a stream that opens while a change is being sent on the old one waits for that send; when the send fails the "
+    @DisplayName("a stream that opens while a change is being sent on the old one waits for that send; when the send fails the "
             + "change goes to the new stream")
     void aStreamOpeningDuringAFailingSendGetsTheChange() throws Exception {
         McpStreamableServerSession session = session("s-race-send");
@@ -242,7 +245,7 @@ class StreamableHttpTransportMissedChangeTest {
 
     // TODO-CASE a change made while a stream is opening waits for the opening and is then sent on it, once
     @Test
-    @DisplayName("MSC-02: a change made while a stream is opening waits for the opening and is then sent on it, once")
+    @DisplayName("a change made while a stream is opening waits for the opening and is then sent on it, once")
     void aChangeDuringTheOpeningIsSentOnTheNewStream() throws Exception {
         AtomicBoolean listening = new AtomicBoolean();
         McpStreamableServerSession session = session("s-race-open", listening);

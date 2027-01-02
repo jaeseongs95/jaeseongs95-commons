@@ -57,7 +57,7 @@ import reactor.core.publisher.Mono;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * OAP-10 (unit): before a notification or a keep-alive ping, the transport checks the token family of a listening
+ * Before a notification or a keep-alive ping, the transport checks the token family of a listening
  * stream opened with an OAuth access token and releases the stream when the family is no longer live, or when the
  * check fails; a stream of a live family, and a stream opened with the static token, are sent to as before.
  */
@@ -105,7 +105,7 @@ class StreamableHttpTransportFamilyStreamTest {
 
     // TODO-CASE a notification is not sent to the stream of a revoked family, which is released; streams of a live family and of a caller without a family receive it
     @Test
-    @DisplayName("OAP-10: a notification is not sent to the stream of a revoked family, which is released; streams of a live family and "
+    @DisplayName("a notification is not sent to the stream of a revoked family, which is released; streams of a live family and "
             + "of a caller without a family receive it")
     void notificationReleasesTheStreamOfARevokedFamily() throws Exception {
         StreamableHttpTransport transport = fixture.create(false, null, Duration.ofSeconds(30), CLOCK);
@@ -130,7 +130,7 @@ class StreamableHttpTransportFamilyStreamTest {
 
     // TODO-CASE a failing family check releases the stream instead of sending to it
     @Test
-    @DisplayName("OAP-10: a failing family check releases the stream instead of sending to it")
+    @DisplayName("a failing family check releases the stream instead of sending to it")
     void failingCheckReleasesTheStream() throws Exception {
         StreamableHttpTransport transport = fixture.create(false, null, Duration.ofSeconds(30), CLOCK);
         fixture.liveFamilies(transport, _ -> {
@@ -148,7 +148,7 @@ class StreamableHttpTransportFamilyStreamTest {
 
     // TODO-CASE the keep-alive ping releases the stream of a revoked family without pinging it
     @Test
-    @DisplayName("OAP-10: the keep-alive ping releases the stream of a revoked family without pinging it")
+    @DisplayName("the keep-alive ping releases the stream of a revoked family without pinging it")
     void keepAliveReleasesTheStreamOfARevokedFamily() throws Exception {
         StreamableHttpTransport transport = fixture.create(false, Duration.ofMillis(25),
                 Duration.ofSeconds(30), CLOCK);
@@ -164,7 +164,7 @@ class StreamableHttpTransportFamilyStreamTest {
 
     // TODO-CASE a stream that opens while a keep-alive round checks the families is not pinged before its own family is checked
     @Test
-    @DisplayName("OAP-10: a stream that opens while a keep-alive round checks the families is not pinged before its own family is checked")
+    @DisplayName("a stream that opens while a keep-alive round checks the families is not pinged before its own family is checked")
     void aStreamOpenedDuringAKeepAliveRoundIsNotPingedUnchecked() throws Exception {
         StreamableHttpTransport transport = fixture.create(false, Duration.ofMillis(25),
                 Duration.ofSeconds(30), CLOCK);
@@ -273,7 +273,7 @@ class StreamableHttpTransportFamilyStreamTest {
 
     // TODO-CASE a stream that the same caller opens with a new token family while the family of its earlier stream is checked is not released for the earlier family, and a later revocation of its own family still ends it
     @Test
-    @DisplayName("MSC-07: a stream that the same caller opens with a new token family while the family of its earlier stream is checked "
+    @DisplayName("a stream that the same caller opens with a new token family while the family of its earlier stream is checked "
             + "is not released for the earlier family, and a later revocation of its own family still ends it")
     void aStreamOpenedDuringTheCheckOfTheEarlierOneKeepsItsOwnCheck() throws Exception {
         StreamableHttpTransport transport = fixture.create(false, null, Duration.ofSeconds(30), CLOCK);
@@ -393,7 +393,9 @@ class StreamableHttpTransportFamilyStreamTest {
     // TODO-CASE a keep-alive ping that fails does not release the stream that the client opened after the ping was sent
     @Test
     void aFailedPingDoesNotReleaseTheStreamOpenedWhileItWaited() throws Exception {
-        StreamableHttpTransport transport = fixture.create(false, Duration.ofMillis(25), Duration.ofSeconds(30), CLOCK);
+        // each ping has one interval to be answered: an interval that a pause of the JVM can outlast would release the stream
+        // for an unanswered ping that the test did not fail
+        StreamableHttpTransport transport = fixture.create(false, Duration.ofMillis(250), Duration.ofSeconds(30), CLOCK);
         McpStreamableServerSession session = listeningSession("s-ping");
         AtomicInteger pings = new AtomicInteger();
         when(session.sendRequest(eq("ping"), isNull(), ArgumentMatchers.any())).thenAnswer(_ -> {

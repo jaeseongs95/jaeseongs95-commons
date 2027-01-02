@@ -58,7 +58,7 @@ class StreamableHttpTransportErrorBodyTest {
 
     // TODO-CASE a request with a session id that no session has (as after a restart) is 404 with a JSON-RPC error body, for POST, GET and DELETE
     @Test
-    @DisplayName("ERR-BODY-01 a request with a session id that no session has (as after a restart) is 404 with a JSON-RPC error body, for POST, GET and DELETE")
+    @DisplayName("a request with a session id that no session has (as after a restart) is 404 with a JSON-RPC error body, for POST, GET and DELETE")
     void unknownSessionIsJsonRpcNotFound() throws Exception {
         StreamableHttpTransport transport = newTransport();
 
@@ -82,7 +82,7 @@ class StreamableHttpTransportErrorBodyTest {
 
     // TODO-CASE a malformed message, a missing session id and a wrong Accept header are 400 with a JSON-RPC error body
     @Test
-    @DisplayName("ERR-BODY-02 a malformed message, a missing session id and a wrong Accept header are 400 with a JSON-RPC error body")
+    @DisplayName("a malformed message, a missing session id and a wrong Accept header are 400 with a JSON-RPC error body")
     void malformedRequestsAreJsonRpcBadRequest() throws Exception {
         StreamableHttpTransport transport = newTransport();
 
@@ -140,7 +140,7 @@ class StreamableHttpTransportErrorBodyTest {
 
     // TODO-CASE an initialize that cannot be served (no session factory yet) is 503 with a JSON-RPC internal error body
     @Test
-    @DisplayName("ERR-BODY-03 an initialize that cannot be served (no session factory yet) is 503 with a JSON-RPC internal error body")
+    @DisplayName("an initialize that cannot be served (no session factory yet) is 503 with a JSON-RPC internal error body")
     void initializeWithoutFactoryIsJsonRpcServiceUnavailable() throws Exception {
         assertJsonRpcError(send(newTransport(), postRequest(INITIALIZE, null)), HttpStatus.SERVICE_UNAVAILABLE,
                 McpSchema.ErrorCodes.INTERNAL_ERROR, "Session factory not initialized");
@@ -148,7 +148,7 @@ class StreamableHttpTransportErrorBodyTest {
 
     // TODO-CASE an initialize that the session factory refuses is 400 with a JSON-RPC invalid params error body
     @Test
-    @DisplayName("ERR-BODY-05 an initialize that the session factory refuses is 400 with a JSON-RPC invalid params error body")
+    @DisplayName("an initialize that the session factory refuses is 400 with a JSON-RPC invalid params error body")
     void initializeRefusedByTheFactoryIsJsonRpcBadRequest() throws Exception {
         StreamableHttpTransport transport = newTransport();
         transport.setSessionFactory(_ -> {
@@ -161,7 +161,7 @@ class StreamableHttpTransportErrorBodyTest {
 
     // TODO-CASE requests received after shutdown starts return 503 with a JSON-RPC error body
     @Test
-    @DisplayName("ERR-BODY-06 requests received after shutdown starts return 503 with a JSON-RPC error body")
+    @DisplayName("requests received after shutdown starts return 503 with a JSON-RPC error body")
     void requestsDuringShutdownReturnJsonRpcServiceUnavailable() throws Exception {
         StreamableHttpTransport transport = newTransport();
         transport.closeGracefully().block();

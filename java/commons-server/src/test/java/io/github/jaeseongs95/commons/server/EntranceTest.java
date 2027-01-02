@@ -47,6 +47,8 @@ import org.springframework.security.oauth2.jwt.NimbusJwtEncoder;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 
+import io.github.jaeseongs95.commons.test.MutableClock;
+
 /** What the server security building blocks accept and refuse. */
 @VeridgerKind("UNIT")
 class EntranceTest {
@@ -219,13 +221,16 @@ class EntranceTest {
     @Test
     @VeridgerCase("CF-TC-UNIT-0587")
     void aChallengeEndsAndBelongsToItsPurpose() {
-        Challenges now = new Challenges(Clock.fixed(START, ZoneOffset.UTC), Duration.ofMinutes(2));
+        MutableClock time = new MutableClock(START);
+        Challenges now = new Challenges(time, Duration.ofMinutes(2));
         String challenge = now.issue("token");
 
         assertTrue(now.consume(challenge, "token", _ -> true).isPresent());
         assertFalse(now.consume(challenge, "enroll", _ -> true).isPresent());
         assertFalse(new Challenges(Clock.fixed(START, ZoneOffset.UTC), Duration.ofMinutes(2)).consume(challenge, "token", _ -> true).isPresent(), "a key of another process");
         assertThrows(IllegalArgumentException.class, () -> new Challenges(Clock.fixed(START, ZoneOffset.UTC), Duration.ZERO));
+        time.advance(Duration.ofMinutes(2));
+        assertFalse(now.consume(challenge, "token", _ -> true).isPresent(), "an ended challenge");
     }
 
     @Test

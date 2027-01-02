@@ -205,7 +205,10 @@ class LocalPrivateStorageTest {
         Path directory = folder.resolve("a-folder");
         storage.createFolder(directory);
         ForeignAccess.grantReadWrite(directory);
+        AclFileAttributeView folderAcl = Files.getFileAttributeView(directory, AclFileAttributeView.class);
+        List<AclEntry> folderEntries = folderAcl.getAcl();
         storage.requireSafeFolder(directory);
-        assertEquals(fileEntries.size(), fileAcl.getAcl().size(), "nothing is repaired");
+        assertEquals(fileEntries, fileAcl.getAcl(), "nothing is repaired");
+        assertEquals(folderEntries, folderAcl.getAcl(), "nothing is repaired");
     }
 }

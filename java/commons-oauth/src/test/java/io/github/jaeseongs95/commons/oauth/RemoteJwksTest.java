@@ -152,7 +152,9 @@ class RemoteJwksTest {
         assertThatThrownBy(() -> jwks((_, _, _, _, _) -> {
             throw new IOException("connection reset");
         }).keys("https://idp.example", "k1", false)).isInstanceOf(JwksException.class).hasCauseInstanceOf(IOException.class);
-        assertRefused(jwks((_, _, _, _, _) -> new PinnedHttpGet.Response(200, "{\"issuer\":\"é\"}".getBytes(StandardCharsets.ISO_8859_1), Map.of())),
+        // a discovery document that is right in everything but one byte that is not UTF-8
+        byte[] latin1 = discovery.replace("{", "{\"name\":\"é\",").getBytes(StandardCharsets.ISO_8859_1);
+        assertRefused(jwks((uri, _, _, _, _) -> isDiscovery(uri) ? new PinnedHttpGet.Response(200, latin1, Map.of()) : answer(200, keys, null)),
                 "https://idp.example");
         List<String> wrong = List.of("", "   ", "{not-json", "null", "[]", "{\"issuer\":\"https://idp.example\"}",
                 discovery("https://idp.example", "   "), discovery("https://other.example", "https://idp.example/jwks"),
