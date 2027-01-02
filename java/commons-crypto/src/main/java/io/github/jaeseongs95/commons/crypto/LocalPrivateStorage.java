@@ -9,17 +9,24 @@ import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.attribute.BasicFileAttributes;
+import java.nio.file.attribute.FileAttribute;
 import java.nio.file.attribute.UserPrincipal;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.WeakHashMap;
 
 import org.jspecify.annotations.Nullable;
 
 import io.github.jaeseongs95.commons.base.SecretValue;
+import io.github.jaeseongs95.commons.files.AccessPolicy;
 import io.github.jaeseongs95.commons.files.AtomicFiles;
+import io.github.jaeseongs95.commons.files.Exposure;
+import io.github.jaeseongs95.commons.files.ExposedPathException;
+import io.github.jaeseongs95.commons.files.FileKind;
 import io.github.jaeseongs95.commons.files.OwnerOnly;
-import io.github.jaeseongs95.commons.files.OwnerOnly.Kind;
+import io.github.jaeseongs95.commons.files.PathGuards;
 
 /**
  * The {@link PrivateStorage} of the local file system. It trusts the whole PC: one user, and another OS account of the same PC is not defended against, so nothing here is
@@ -95,33 +102,26 @@ public final class LocalPrivateStorage implements PrivateStorage {
     @Override
     public void createFolder(Path folder) throws IOException {
         Path absolute = folder.toAbsolutePath();
-        Kind kind = kindOf(absolute);
-        Files.createDirectories(absolute, OwnerOnly.folderAccess(kind, ownerFor(kind, absolute)));
+        Files.createDirectories(absolute, access(absolute, true));
     }
 
     @Override
     public void createFile(Path file) throws IOException {
         Path absolute = file.toAbsolutePath();
-        Kind kind = kindOf(absolute);
-        Files.createFile(absolute, OwnerOnly.fileAccess(kind, ownerFor(kind, absolute)));
+        Files.createFile(absolute, access(absolute, false));
     }
 
     @Override
     public Path createDraft(Path target) throws IOException {
         Path absolute = target.toAbsolutePath();
-        Kind kind = kindOf(absolute);
-        return AtomicFiles.createDraft(absolute, OwnerOnly.fileAccess(kind, ownerFor(kind, absolute)));
+        return AtomicFiles.createDraft(absolute, access(absolute, false));
     }
 
     @Override
     public void requireSafeFolder(Path folder) throws IOException {
         Objects.requireNonNull(folder, "folder");
         if (strict) {
-            try {
-                OwnerOnly.requireFolder(folder, ownerProbePrefix);
-            } catch (OwnerOnly.RefusedException refused) {
-                throw mapRefusal(refused, folder);
-            }
+            requireOwnerOnly(folder, true);
             return;
         }
         requireFolder(folder);
@@ -132,11 +132,7 @@ public final class LocalPrivateStorage implements PrivateStorage {
         Objects.requireNonNull(file, "file");
         BasicFileAttributes attributes;
         if (strict) {
-            try {
-                OwnerOnly.requireFile(file, ownerProbePrefix);
-            } catch (OwnerOnly.RefusedException refused) {
-                throw mapRefusal(refused, file);
-            }
+            requireOwnerOnly(file, false);
             attributes = Files.readAttributes(file, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS);
             if (attributes.isSymbolicLink() || attributes.isOther() || !attributes.isRegularFile()) {
                 throw refusal(SecretStorageFailure.PRIVATE_STORAGE_NOT_PLAIN, file);
@@ -158,11 +154,24 @@ public final class LocalPrivateStorage implements PrivateStorage {
         }
     }
 
-    private static SecretStorageException mapRefusal(OwnerOnly.RefusedException refused, Path path) {
-        SecretStorageFailure failure = refused.problem() == OwnerOnly.Problem.UNSUPPORTED
-                ? SecretStorageFailure.PRIVATE_STORAGE_UNSUPPORTED
-                : SecretStorageFailure.PRIVATE_STORAGE_NOT_PLAIN;
-        return new SecretStorageException(failure, path, refused);
+    /** The plain folder or file at the path is its owner's alone, after the access of others is taken away where this user owns it. */
+    private void requireOwnerOnly(Path path, boolean directory) throws IOException {
+        BasicFileAttributes attributes = Files.readAttributes(path, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS);
+        if (PathGuards.isLinkOrReparse(attributes) || (directory ? !attributes.isDirectory() : !attributes.isRegularFile())) {
+            throw refusal(SecretStorageFailure.PRIVATE_STORAGE_NOT_PLAIN, path);
+        }
+        if (FileKind.of(path).isEmpty()) {
+            throw refusal(SecretStorageFailure.PRIVATE_STORAGE_UNSUPPORTED, path);
+        }
+        UserPrincipal owner = OwnerOnly.ownerOfNewFiles(directory ? path.resolve(ownerProbePrefix) : path, ownerProbePrefix);
+        try {
+            new OwnerOnly(AccessPolicy.ownedBy(owner)).repair(path);
+        } catch (ExposedPathException exposed) {
+            SecretStorageFailure failure = exposed.exposures().equals(List.of(new Exposure.Unprotectable()))
+                    ? SecretStorageFailure.PRIVATE_STORAGE_UNSUPPORTED
+                    : SecretStorageFailure.PRIVATE_STORAGE_NOT_PLAIN;
+            throw new SecretStorageException(failure, path, exposed);
+        }
     }
 
     private static void requireFolder(Path folder) throws IOException {
@@ -171,9 +180,12 @@ public final class LocalPrivateStorage implements PrivateStorage {
         }
     }
 
-    /** What the file store of the path (or of the nearest folder above it that exists) offers to say who may use a path: permission bits first, then an access list. */
-    private static Kind kindOf(Path path) throws IOException {
-        return OwnerOnly.kindOf(path).orElseThrow(() -> refusal(SecretStorageFailure.PRIVATE_STORAGE_UNSUPPORTED, path));
+    /** The creation attributes of a private folder or file at the path, by what the file store of the path (or of the nearest folder above it) offers. */
+    private FileAttribute<?>[] access(Path path, boolean directory) throws IOException {
+        FileKind kind = FileKind.of(path).orElseThrow(() -> refusal(SecretStorageFailure.PRIVATE_STORAGE_UNSUPPORTED, path));
+        UserPrincipal owner = ownerFor(kind, path);
+        AccessPolicy policy = owner == null ? new AccessPolicy(Set.of(), Set.of(), Set.of()) : AccessPolicy.ownedBy(owner);
+        return new OwnerOnly(policy).creation(path, directory);
     }
 
     /**
@@ -181,8 +193,8 @@ public final class LocalPrivateStorage implements PrivateStorage {
      * folder this call is about to create in ({@link OwnerOnly#ownerOfNewFiles}); cached per {@link FileSystem}. Permission bits name no account, so a file store that has them is
      * never asked. When no folder of the path exists the owner is not known: {@code PRIVATE_STORAGE_USER_UNKNOWN}, and nothing is created.
      */
-    private @Nullable UserPrincipal ownerFor(Kind kind, Path path) throws IOException {
-        if (kind != Kind.ACL) {
+    private @Nullable UserPrincipal ownerFor(FileKind kind, Path path) throws IOException {
+        if (kind != FileKind.ACL) {
             return null;
         }
         FileSystem fileSystem = path.getFileSystem();

@@ -33,12 +33,12 @@ class FilesContractTest {
         assertThrows(IOException.class, () -> AtomicFiles.replace(work.resolve("no-draft.tmp"), target));
         assertEquals("old", Files.readString(target));
 
-        OwnerOnly.Kind kind = OwnerOnly.kindOf(work).orElseThrow();
         UserPrincipal owner = OwnerOnly.ownerOfNewFiles(work.resolve("any"), PREFIX);
-        Path folder = Files.createDirectory(work.resolve("private"), OwnerOnly.folderAccess(kind, owner));
-        Path file = Files.createFile(folder.resolve("secret"), OwnerOnly.fileAccess(kind, owner));
-        assertEquals(java.util.Optional.empty(), OwnerOnly.violation(folder, true, PREFIX));
-        assertEquals(java.util.Optional.empty(), OwnerOnly.violation(file, false, PREFIX));
+        OwnerOnly protection = new OwnerOnly(AccessPolicy.ownedBy(owner));
+        Path folder = Files.createDirectory(work.resolve("private"), protection.creation(work, true));
+        Path file = Files.createFile(folder.resolve("secret"), protection.creation(folder, false));
+        assertEquals(java.util.List.of(), protection.inspect(folder));
+        assertEquals(java.util.List.of(), protection.inspect(file));
 
         assertEquals(Reason.OUTSIDE_ROOT, assertThrows(PortablePathException.class, () -> PortablePath.relativize(folder, folder.resolve("..").resolve("state"))).reason());
         assertThrows(PortablePathException.class, () -> PortablePath.parse("../state"));

@@ -104,7 +104,7 @@ class FileNamesTest {
 
     @Test
     void everyReservedDeviceNameOfWin32IsRecognizedInEitherCase() {
-        List<String> names = new ArrayList<>(List.of("CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$"));
+        List<String> names = new ArrayList<>(List.of("CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$", "CLOCK$"));
         for (String port : List.of("COM", "LPT")) {
             for (String number : List.of("0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "¹", "²", "³")) {
                 names.add(port + number);
@@ -140,9 +140,20 @@ class FileNamesTest {
         // The names next to a reserved one are not reserved.
         for (String ordinary : List.of(
                 "COM10", "LPT10", "COM", "LPT", "COMA", "COM⁴", "COM¹¹",
-                "CONIN", "CONOUT", "CONIN$X", "CLOCK$", "CONFIG$", ".CON", "NULX", "XNUL")) {
+                "CONIN", "CONOUT", "CONIN$X", "CONFIG$", ".CON", "NULX", "XNUL")) {
             assertFalse(FileNames.isReservedDeviceName(ordinary), ordinary);
             assertFalse(FileNames.isReservedSegment(ordinary), ordinary);
         }
+    }
+
+    // TODO-CASE a device name followed by a stream is reserved, and control and direction characters make no strict name
+    @Test
+    void aStreamOfADeviceAndInvisibleCharactersAreRefused() {
+        assertTrue(FileNames.isReservedSegment("nul:stream"));
+        assertTrue(FileNames.isReservedSegment("clock$.txt"));
+        for (String name : List.of("a\u0080b", "a\u0085b", "a\u009fb", "report\u202Etxt.exe", "\u2066a", "a\u200f", "\u061ca", "nul:x", "CLOCK$")) {
+            assertEquals(Optional.empty(), FileNames.strictPortableNames(name), name);
+        }
+        assertEquals(Optional.of(List.of("a\u00a0b")), FileNames.strictPortableNames("a\u00a0b"));
     }
 }

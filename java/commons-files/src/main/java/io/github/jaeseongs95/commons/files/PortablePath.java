@@ -31,7 +31,6 @@ public final class PortablePath implements Comparable<PortablePath> {
     /** The work folder itself. */
     public static final PortablePath ROOT = new PortablePath(List.of());
 
-    private static final System.Logger LOG = System.getLogger(PortablePath.class.getName());
     private static final String ROOT_TEXT = ".";
     private static final char SEPARATOR = '/';
     /** The parts that are no name, each with why. */
@@ -104,7 +103,7 @@ public final class PortablePath implements Comparable<PortablePath> {
         try {
             return Optional.of(parse(text));
         } catch (PortablePathException refused) {
-            LOG.log(System.Logger.Level.TRACE, "Not a portable path ({0})", refused.getClass().getSimpleName());
+            log().log(System.Logger.Level.TRACE, "Not a portable path ({0})", refused.getClass().getSimpleName());
             return Optional.empty();
         }
     }
@@ -281,5 +280,9 @@ public final class PortablePath implements Comparable<PortablePath> {
     @Override
     public String toString() {
         return text;
+    }
+
+    private static System.Logger log() {
+        return System.getLogger(PortablePath.class.getName());
     }
 }

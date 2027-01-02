@@ -244,4 +244,21 @@ class CaseSensitivityTest {
         assertFalse(CaseSensitivity.sameVolume(first, work));
         assertFalse(CaseSensitivity.sameVolume(work, second));
     }
+
+    // TODO-CASE a folder that was removed and made again under the same name is asked again
+    @Test
+    void aFolderMadeAgainIsAskedAgain() throws IOException {
+        try (java.nio.file.FileSystem files = com.google.common.jimfs.Jimfs.newFileSystem(com.google.common.jimfs.Configuration.unix())) {
+            Path folder = Files.createDirectory(files.getPath("/folder"));
+            java.util.concurrent.atomic.AtomicInteger asked = new java.util.concurrent.atomic.AtomicInteger();
+            CaseSensitivity probe = new CaseSensitivity(_ -> asked.incrementAndGet() == 1 ? CaseSensitivity.Verdict.SENSITIVE : CaseSensitivity.Verdict.INSENSITIVE);
+
+            assertEquals(CaseSensitivity.Verdict.SENSITIVE, probe.probe(folder));
+            assertEquals(CaseSensitivity.Verdict.SENSITIVE, probe.probe(folder));
+            Files.delete(folder);
+            Files.createDirectory(folder);
+
+            assertEquals(CaseSensitivity.Verdict.INSENSITIVE, probe.probe(folder));
+        }
+    }
 }

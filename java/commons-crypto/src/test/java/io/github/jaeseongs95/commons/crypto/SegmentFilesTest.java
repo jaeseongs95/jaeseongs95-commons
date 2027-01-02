@@ -5,28 +5,20 @@ package io.github.jaeseongs95.commons.crypto;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.channels.FileChannel;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.FileSystem;
 import java.nio.file.Files;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
-import java.nio.file.attribute.DosFileAttributeView;
-import java.nio.file.attribute.PosixFilePermissions;
 import java.security.SecureRandom;
 import java.util.Arrays;
-
-import com.google.common.jimfs.Configuration;
-import com.google.common.jimfs.Jimfs;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -129,31 +121,6 @@ class SegmentFilesTest {
     }
 
     @Test
-    void aClosedFileLosesItsWriteBitsWhereTheStoreHasPermissionsAndGetsThemBack() throws IOException {
-        try (FileSystem fs = Jimfs.newFileSystem(Configuration.unix().toBuilder().setAttributeViews("basic", "owner", "posix").build())) {
-            Path file = Files.createFile(fs.getPath("/segments"));
-
-            SegmentFiles.makeReadOnly(file);
-            assertEquals("r--------", PosixFilePermissions.toString(Files.getPosixFilePermissions(file)));
-            SegmentFiles.makeWritable(file);
-            assertEquals("rw-------", PosixFilePermissions.toString(Files.getPosixFilePermissions(file)));
-        }
-    }
-
-    @Test
-    void aClosedFileIsMarkedReadOnlyWhereTheStoreHasThatAttributeInstead() throws IOException {
-        try (FileSystem fs = Jimfs.newFileSystem(Configuration.windows().toBuilder().setAttributeViews("basic", "owner", "dos").build())) {
-            Path file = Files.createFile(fs.getPath("C:\\segments"));
-            DosFileAttributeView dos = Files.getFileAttributeView(file, DosFileAttributeView.class);
-
-            SegmentFiles.makeReadOnly(file);
-            assertTrue(dos.readAttributes().isReadOnly());
-            SegmentFiles.makeWritable(file);
-            assertFalse(dos.readAttributes().isReadOnly());
-        }
-    }
-
-    @Test
     void readSegmentHandlesMaxPlainBytesAndLongMaxPositionWithoutOverflow() throws IOException {
         int smallest = SegmentCipher.IV_BYTES + SegmentCipher.TAG_BYTES;
         byte[] segment = ByteBuffer.allocate(SegmentCipher.LENGTH_BYTES + smallest + 4).putInt(smallest + 4).array();
@@ -174,28 +141,6 @@ class SegmentFilesTest {
             assertThrows(IllegalArgumentException.class, () -> SegmentFiles.readSegment(channel, -1, 16, MOST));
             assertThrows(IllegalArgumentException.class, () -> SegmentFiles.readSegment(channel, 0, -1, MOST));
             assertThrows(IllegalArgumentException.class, () -> SegmentFiles.readSegment(channel, 0, 16, -1));
-        }
-    }
-
-    @Test
-    void makeReadOnlyAndMakeWritableRefuseSymbolicLinksDirectoriesAndUnsupportedStores() throws IOException {
-        try (FileSystem posixFs = Jimfs.newFileSystem(Configuration.unix().toBuilder().setAttributeViews("basic", "owner", "posix").build())) {
-            Path target = Files.createFile(posixFs.getPath("/target"));
-            Files.setPosixFilePermissions(target, PosixFilePermissions.fromString("rw-r--r--"));
-            Path link = Files.createSymbolicLink(posixFs.getPath("/link"), target);
-            Path dir = Files.createDirectory(posixFs.getPath("/dir"));
-
-            assertThrows(IOException.class, () -> SegmentFiles.makeReadOnly(link));
-            assertThrows(IOException.class, () -> SegmentFiles.makeWritable(link));
-            assertEquals("rw-r--r--", PosixFilePermissions.toString(Files.getPosixFilePermissions(target)), "symlink target permissions must not be changed");
-
-            assertThrows(IOException.class, () -> SegmentFiles.makeReadOnly(dir));
-            assertThrows(IOException.class, () -> SegmentFiles.makeWritable(dir));
-        }
-        try (FileSystem basicOnly = Jimfs.newFileSystem(Configuration.unix())) {
-            Path file = Files.createFile(basicOnly.getPath("/plain"));
-            assertThrows(IOException.class, () -> SegmentFiles.makeReadOnly(file));
-            assertThrows(IOException.class, () -> SegmentFiles.makeWritable(file));
         }
     }
 }

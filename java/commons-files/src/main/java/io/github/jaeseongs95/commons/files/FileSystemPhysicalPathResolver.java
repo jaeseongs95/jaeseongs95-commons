@@ -42,14 +42,7 @@ public final class FileSystemPhysicalPathResolver implements PhysicalPathResolve
         if (KernelPaths.climbs(physical)) {
             throw new PhysicalPathResolutionException("Cannot resolve the physical place of: " + absolutePath);
         }
-        String key = slashed(physical);
+        String key = PathText.slashed(physical);
         return caseSensitivity.distinguishesCase(physical) ? key : CaseSensitivity.folded(key);
-    }
-
-    /**
-     * The path as {@code /} text, the form the keys are made in. See {@link PathText#slashed(Path)}.
-     */
-    static String slashed(Path path) {
-        return PathText.slashed(path);
     }
 }

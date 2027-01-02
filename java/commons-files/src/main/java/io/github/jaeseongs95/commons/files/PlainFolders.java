@@ -16,7 +16,6 @@ import java.util.Objects;
  * real folder, not a link" therefore asks here and not with {@code Files.isDirectory(path, NOFOLLOW_LINKS)}, which only means "a folder, as far as the JDK can tell without following".
  */
 public final class PlainFolders {
-    private static final System.Logger LOG = System.getLogger(PlainFolders.class.getName());
 
     private PlainFolders() {
     }
@@ -44,8 +43,12 @@ public final class PlainFolders {
         try {
             return isPlainFolder(Files.readAttributes(path, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS));
         } catch (IOException | SecurityException unreadable) {
-            LOG.log(System.Logger.Level.DEBUG, "Cannot read the attributes of a path ({0})", unreadable.getClass().getSimpleName());
+            log().log(System.Logger.Level.DEBUG, "Cannot read the attributes of a path ({0})", unreadable.getClass().getSimpleName());
             return false;
         }
+    }
+
+    private static System.Logger log() {
+        return System.getLogger(PlainFolders.class.getName());
     }
 }

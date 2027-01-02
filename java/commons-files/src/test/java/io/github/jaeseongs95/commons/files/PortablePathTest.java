@@ -162,4 +162,17 @@ class PortablePathTest {
     private static Reason reason(String text) {
         return assertThrows(PortablePathException.class, () -> PortablePath.parse(text), text).reason();
     }
+
+    // TODO-CASE the reason of a refusal survives serialization
+    @Test
+    void theReasonOfARefusalSurvivesSerialization() throws java.io.IOException, ClassNotFoundException {
+        PortablePathException refused = org.junit.jupiter.api.Assertions.assertThrows(PortablePathException.class, () -> PortablePath.parse("../x"));
+        java.io.ByteArrayOutputStream bytes = new java.io.ByteArrayOutputStream();
+        try (java.io.ObjectOutputStream out = new java.io.ObjectOutputStream(bytes)) {
+            out.writeObject(refused);
+        }
+        try (java.io.ObjectInputStream in = new java.io.ObjectInputStream(new java.io.ByteArrayInputStream(bytes.toByteArray()))) {
+            org.junit.jupiter.api.Assertions.assertEquals(refused.reason(), ((PortablePathException) in.readObject()).reason());
+        }
+    }
 }

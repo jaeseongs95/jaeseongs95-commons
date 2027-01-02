@@ -19,9 +19,12 @@ import java.nio.file.attribute.UserPrincipal;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.Objects;
+import java.util.Set;
 
 import org.jspecify.annotations.Nullable;
 
+import io.github.jaeseongs95.commons.files.AccessPolicy;
+import io.github.jaeseongs95.commons.files.FileKind;
 import io.github.jaeseongs95.commons.files.OwnerOnly;
 
 /**
@@ -39,11 +42,11 @@ final class ProcessScratch {
             AclEntryPermission.DELETE);
 
     private final Path directory;
-    private final FileAttribute<?> fileAccess;
-    private final OwnerOnly.Kind kind;
+    private final FileAttribute<?>[] fileAccess;
+    private final FileKind kind;
     private final @Nullable UserPrincipal owner;
 
-    private ProcessScratch(Path directory, FileAttribute<?> fileAccess, OwnerOnly.Kind kind, @Nullable UserPrincipal owner) {
+    private ProcessScratch(Path directory, FileAttribute<?>[] fileAccess, FileKind kind, @Nullable UserPrincipal owner) {
         this.directory = directory;
         this.fileAccess = fileAccess;
         this.kind = kind;
@@ -64,10 +67,11 @@ final class ProcessScratch {
         }
         Path root = trustedRoot.toRealPath();
         if (!Files.isDirectory(root)) throw new IOException("Process scratch root is not a directory: " + root);
-        OwnerOnly.Kind kind = OwnerOnly.kindOf(root).orElseThrow(() -> new IOException("Process scratch permissions cannot be set: " + root));
-        UserPrincipal owner = kind == OwnerOnly.Kind.ACL ? OwnerOnly.ownerOfNewFiles(root.resolve(prefix), prefix + "-owner-") : null;
-        FileAttribute<?> folderAccess = OwnerOnly.folderAccess(kind, owner);
-        FileAttribute<?> fileAccess = OwnerOnly.fileAccess(kind, owner);
+        FileKind kind = FileKind.of(root).orElseThrow(() -> new IOException("Process scratch permissions cannot be set: " + root));
+        UserPrincipal owner = kind == FileKind.ACL ? OwnerOnly.ownerOfNewFiles(root.resolve(prefix), prefix + "-owner-") : null;
+        OwnerOnly protection = new OwnerOnly(new AccessPolicy(owner == null ? Set.of() : Set.of(owner), Set.of(), Set.of()));
+        FileAttribute<?>[] folderAccess = protection.creation(root, true);
+        FileAttribute<?>[] fileAccess = protection.creation(root, false);
         try {
             Path directory = Files.createTempDirectory(root, prefix + "-", folderAccess);
             var scratch = new ProcessScratch(directory, fileAccess, kind, owner);
@@ -106,7 +110,7 @@ final class ProcessScratch {
         if (attrs.isSymbolicLink() || attrs.isOther() || (directory ? !attrs.isDirectory() : !attrs.isRegularFile())) {
             throw new IOException("Scratch is not a plain " + (directory ? "directory" : "file") + ": " + path);
         }
-        if (kind == OwnerOnly.Kind.POSIX) {
+        if (kind == FileKind.POSIX) {
             for (PosixFilePermission permission : Files.getPosixFilePermissions(path, LinkOption.NOFOLLOW_LINKS)) {
                 if (permission.name().startsWith("GROUP_") || permission.name().startsWith("OTHERS_")) {
                     throw new IOException("Scratch is accessible by another user: " + path);

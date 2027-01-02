@@ -25,16 +25,16 @@ import org.jspecify.annotations.Nullable;
  * on all of them.
  */
 public final class FileNames {
-    private static final System.Logger LOG = System.getLogger(FileNames.class.getName());
 
     /** The longest relative path text the strict rule takes: Linux's {@code PATH_MAX}, past which no path can be opened there. */
     public static final int MAX_STRICT_PATH_LENGTH = 4096;
 
     private static final int FIRST_PRINTABLE = 32;
     private static final int DELETE = 127;
+    private static final int LAST_C1_CONTROL = 0x9F;
     private static final Set<String> RESERVED_DEVICES = Set.of(
             "CON", "PRN", "AUX", "NUL",
-            "CONIN$", "CONOUT$",
+            "CONIN$", "CONOUT$", "CLOCK$",
             "COM0", "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8", "COM9",
             "COM¹", "COM²", "COM³",
             "LPT0", "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9",
@@ -73,7 +73,7 @@ public final class FileNames {
         try {
             parsed = fileSystem.getPath(name);
         } catch (InvalidPathException refused) {
-            LOG.log(System.Logger.Level.TRACE, "The file system takes no such name ({0})", refused.getClass().getSimpleName());
+            log().log(System.Logger.Level.TRACE, "The file system takes no such name ({0})", refused.getClass().getSimpleName());
             return false;
         }
         Path only = parsed.getFileName();
@@ -82,7 +82,7 @@ public final class FileNames {
 
     /**
      * Returns whether the name, as a whole and ignoring ASCII case, is one of the names the Win32 API keeps for devices ({@code CON}, {@code NUL}, {@code COM1}, ...), with the extra
-     * names it keeps ({@code CONIN$}, {@code CONOUT$}, {@code COM0}, {@code LPT0} and the superscript port digits). The JDK does not tell the names a platform keeps, so the
+     * names it keeps ({@code CONIN$}, {@code CONOUT$}, {@code CLOCK$}, {@code COM0}, {@code LPT0} and the superscript port digits). The JDK does not tell the names a platform keeps, so the
      * list is kept here, once.
      *
      * @param name the candidate name, or {@code null}
@@ -96,8 +96,8 @@ public final class FileNames {
     }
 
     /**
-     * Returns whether one path part names a reserved device after trailing white space is cut and anything from the first dot on is dropped ({@code nul.txt}, {@code COM1 .log}):
-     * the form in which Win32 reads a file name.
+     * Returns whether one path part names a reserved device after trailing white space is cut and anything from the first dot or colon on is dropped ({@code nul.txt},
+     * {@code COM1 .log}, {@code nul:stream}): the form in which Win32 reads a file name.
      *
      * @param segment the path segment to inspect, or {@code null}
      * @return {@code true} when {@code segment} resolves to a reserved device name
@@ -107,15 +107,22 @@ public final class FileNames {
             return false;
         }
         String trimmed = segment.stripTrailing();
-        int dot = trimmed.indexOf('.');
-        String stem = dot >= 0 ? trimmed.substring(0, dot).stripTrailing() : trimmed;
-        return isReservedDeviceName(stem);
+        int end = 0;
+        while (end < trimmed.length() && trimmed.charAt(end) != '.' && trimmed.charAt(end) != ':') {
+            end++;
+        }
+        return isReservedDeviceName(trimmed.substring(0, end).stripTrailing());
+    }
+
+    /** A character that changes the direction text is shown in, so that a name reads as another one. */
+    static boolean isDirectionControl(int c) {
+        return c == 0x061C || c == 0x200E || c == 0x200F || c >= 0x202A && c <= 0x202E || c >= 0x2066 && c <= 0x2069;
     }
 
     /**
      * The strict rule for one name of a strict portable path: not empty, not {@code .} or {@code ..}, no separator of any of the three platforms ({@code /}, {@code \}), no colon
-     * (a drive, a stream), no Windows-forbidden character ({@code <}, {@code >}, {@code "}, {@code |}, {@code ?}, {@code *}), no control character, no trailing dot or space, and not a
-     * reserved device name. The answer is the same on every operating system.
+     * (a drive, a stream), no Windows-forbidden character ({@code <}, {@code >}, {@code "}, {@code |}, {@code ?}, {@code *}), no control character (C0, DEL, C1), no text direction control,
+     * no trailing dot or space, and not a reserved device name. The answer is the same on every operating system.
      */
     private static boolean isStrictName(String name) {
         if (name.isEmpty() || ".".equals(name) || "..".equals(name)) {
@@ -124,7 +131,7 @@ public final class FileNames {
         for (int i = 0; i < name.length(); i++) {
             char c = name.charAt(i);
             if (c == '/' || c == '\\' || c == ':' || c == '<' || c == '>' || c == '"' || c == '|' || c == '?' || c == '*'
-                    || c < FIRST_PRINTABLE || c == DELETE) {
+                    || c < FIRST_PRINTABLE || c >= DELETE && c <= LAST_C1_CONTROL || isDirectionControl(c)) {
                 return false;
             }
         }
@@ -134,7 +141,7 @@ public final class FileNames {
 
     /**
      * Returns whether the text is a relative path in the strict portable form: at most {@link #MAX_STRICT_PATH_LENGTH} characters, read by {@code /}, not starting with {@code /}, and every
-     * part a strict name: not empty, {@code .} or {@code ..}, no backslash, colon, {@code < > " | ? *}, or control character, no trailing dot or space, not a reserved device name.
+     * part a strict name: not empty, {@code .} or {@code ..}, no backslash, colon, {@code < > " | ? *}, control character or text direction control, no trailing dot or space, not a reserved device name.
      * It is a form a contract fixes for a path that another program writes, not a path of this file system, so it is decided on the text.
      *
      * @param text the path text to validate, or {@code null}
@@ -161,5 +168,9 @@ public final class FileNames {
             }
         }
         return Optional.of(names);
+    }
+
+    private static System.Logger log() {
+        return System.getLogger(FileNames.class.getName());
     }
 }
