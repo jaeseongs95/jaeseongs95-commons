@@ -10,7 +10,8 @@ description = "Installing a service on Windows and Linux: service definitions, m
 dependencies {
     implementation(project(":commons-base"))
     api(project(":commons-files"))
-    implementation(project(":commons-process"))
+    // ServiceCommands takes a ToolRunner in its signature.
+    api(project(":commons-process"))
     api(project(":commons-secure-files"))
     testImplementation(project(":commons-test"))
 }
