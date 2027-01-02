@@ -1,0 +1,293 @@
+{
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "plugins": [
+    "jsx-a11y",
+    "typescript"
+  ],
+  "categories": {
+    "correctness": "off"
+  },
+  "rules": {
+    "jsx-a11y/alt-text": "error",
+    "jsx-a11y/anchor-ambiguous-text": "error",
+    "jsx-a11y/anchor-has-content": "error",
+    "jsx-a11y/anchor-is-valid": "error",
+    "jsx-a11y/aria-activedescendant-has-tabindex": "error",
+    "jsx-a11y/aria-props": "error",
+    "jsx-a11y/aria-proptypes": "error",
+    "jsx-a11y/aria-role": "error",
+    "jsx-a11y/aria-unsupported-elements": "error",
+    "jsx-a11y/autocomplete-valid": "error",
+    "jsx-a11y/click-events-have-key-events": "error",
+    "jsx-a11y/control-has-associated-label": "error",
+    "jsx-a11y/heading-has-content": "error",
+    "jsx-a11y/html-has-lang": "error",
+    "jsx-a11y/iframe-has-title": "error",
+    "jsx-a11y/img-redundant-alt": "error",
+    "jsx-a11y/interactive-supports-focus": "error",
+    "jsx-a11y/label-has-associated-control": "error",
+    "jsx-a11y/lang": "error",
+    "jsx-a11y/media-has-caption": "error",
+    "jsx-a11y/mouse-events-have-key-events": "error",
+    "jsx-a11y/no-access-key": "error",
+    "jsx-a11y/no-aria-hidden-on-focusable": "error",
+    "jsx-a11y/no-autofocus": "error",
+    "jsx-a11y/no-distracting-elements": "error",
+    "jsx-a11y/no-interactive-element-to-noninteractive-role": "error",
+    "jsx-a11y/no-noninteractive-element-interactions": [
+      "error",
+      {
+        "form": [
+          "onKeyDown"
+        ]
+      }
+    ],
+    "jsx-a11y/no-noninteractive-element-to-interactive-role": "error",
+    "jsx-a11y/no-noninteractive-tabindex": "error",
+    "jsx-a11y/no-redundant-roles": "error",
+    "jsx-a11y/no-static-element-interactions": "error",
+    "jsx-a11y/prefer-tag-over-role": "error",
+    "jsx-a11y/role-has-required-aria-props": "error",
+    "jsx-a11y/role-supports-aria-props": "error",
+    "jsx-a11y/scope": "error",
+    "jsx-a11y/tabindex-no-positive": "error",
+    "typescript/no-deprecated": "error"
+  },
+  "overrides": [
+    {
+      "files": [
+        "src/**"
+      ],
+      "rules": {
+        "no-restricted-globals": [
+          "error",
+          {
+            "name": "requestIdleCallback",
+            "message": "Safari has it not at all; the build targets name Safari 16.4."
+          }
+        ],
+        "no-restricted-properties": [
+          "error",
+          {
+            "object": "AbortSignal",
+            "property": "any",
+            "message": "Newer than the browsers of the build targets (Safari 17.4); listen for abort instead."
+          },
+          {
+            "object": "URL",
+            "property": "canParse",
+            "message": "Newer than the browsers of the build targets (Safari 17); construct the URL in a try."
+          },
+          {
+            "object": "Map",
+            "property": "groupBy",
+            "message": "Newer than the browsers of the build targets (Safari 17.4)."
+          },
+          {
+            "object": "Object",
+            "property": "groupBy",
+            "message": "Newer than the browsers of the build targets (Safari 17.4)."
+          },
+          {
+            "property": "checkVisibility",
+            "message": "Newer than the browsers of the build targets (Safari 17.4)."
+          },
+          {
+            "property": "requestIdleCallback",
+            "message": "Safari has it not at all; the build targets name Safari 16.4."
+          }
+        ]
+      }
+    },
+    {
+      "files": [
+        "test/**"
+      ],
+      "rules": {
+        "no-restricted-globals": [
+          "error",
+          {
+            "name": "setTimeout",
+            "message": "A test waits for what it expects, or moves fake timers; a fixed pause passes or fails by the speed of the runner."
+          },
+          {
+            "name": "setInterval",
+            "message": "A test waits for what it expects, or moves fake timers; a fixed pause passes or fails by the speed of the runner."
+          }
+        ],
+        "no-restricted-properties": [
+          "error",
+          {
+            "object": "window",
+            "property": "setTimeout"
+          },
+          {
+            "object": "window",
+            "property": "setInterval"
+          },
+          {
+            "object": "globalThis",
+            "property": "setTimeout"
+          },
+          {
+            "object": "globalThis",
+            "property": "setInterval"
+          }
+        ]
+      }
+    },
+    {
+      "files": [
+        "src/index.ts",
+        "src/core/**"
+      ],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "group": [
+                  "@/*"
+                ],
+                "message": "Import by a relative path: the compiled package has no alias."
+              },
+              {
+                "regex": "^@jaeseongs95/commons-web(/|$)",
+                "message": "Inside the package import by a relative path."
+              },
+              {
+                "regex": "^\\.{1,2}/(.*/)?(ui|inertia|console|vite|testing)(/|$)",
+                "message": "The layers go one way: . <- ui <- inertia <- console."
+              },
+              {
+                "regex": "^@inertiajs/",
+                "message": "Only ./inertia and ./console know Inertia."
+              },
+              {
+                "regex": "^(@base-ui/|lucide-react|react-dom)",
+                "message": "The entry . has no screen parts; of React it uses the hooks only."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": [
+        "src/ui/**"
+      ],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "group": [
+                  "@/*"
+                ],
+                "message": "Import by a relative path: the compiled package has no alias."
+              },
+              {
+                "regex": "^@jaeseongs95/commons-web(/|$)",
+                "message": "Inside the package import by a relative path."
+              },
+              {
+                "regex": "^\\.{1,2}/(.*/)?(inertia|console|vite|testing)(/|$)",
+                "message": "The layers go one way: . <- ui <- inertia <- console."
+              },
+              {
+                "regex": "^@inertiajs/",
+                "message": "Only ./inertia and ./console know Inertia."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": [
+        "src/inertia/**"
+      ],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "group": [
+                  "@/*"
+                ],
+                "message": "Import by a relative path: the compiled package has no alias."
+              },
+              {
+                "regex": "^@jaeseongs95/commons-web(/|$)",
+                "message": "Inside the package import by a relative path."
+              },
+              {
+                "regex": "^\\.{1,2}/(.*/)?(console|vite|testing)(/|$)",
+                "message": "The layers go one way: . <- ui <- inertia <- console."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": [
+        "src/console/**"
+      ],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "group": [
+                  "@/*"
+                ],
+                "message": "Import by a relative path: the compiled package has no alias."
+              },
+              {
+                "regex": "^@jaeseongs95/commons-web(/|$)",
+                "message": "Inside the package import by a relative path."
+              },
+              {
+                "regex": "^\\.{1,2}/(.*/)?(vite|testing)(/|$)",
+                "message": "A part of a screen imports nothing of the build or of the tests."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": [
+        "src/vite/**"
+      ],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "group": [
+                  "@/*"
+                ],
+                "message": "Import by a relative path: the compiled package has no alias."
+              },
+              {
+                "regex": "^@jaeseongs95/commons-web(/|$)",
+                "message": "Inside the package import by a relative path."
+              },
+              {
+                "regex": "^\\.{1,2}/(.*/)?(core|ui|inertia|console|testing)(/|$)",
+                "message": "The plugins of the build run in Node and import no screen code."
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}
