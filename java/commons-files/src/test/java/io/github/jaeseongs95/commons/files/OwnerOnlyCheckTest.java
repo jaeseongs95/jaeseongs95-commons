@@ -5,6 +5,7 @@ package io.github.jaeseongs95.commons.files;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -15,7 +16,7 @@ import java.nio.file.attribute.FileTime;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.nio.file.attribute.UserPrincipal;
 import java.time.Instant;
-import java.util.Optional;
+import java.util.List;
 import java.util.stream.Stream;
 
 import org.junit.jupiter.api.Test;
@@ -25,7 +26,7 @@ import org.veridger.adapter.junit5.VeridgerKind;
 import io.github.jaeseongs95.commons.test.ForeignAccess;
 import io.github.jaeseongs95.commons.test.LinkFixtures;
 
-/** The check of a folder or a file that holds a secret: private files are read back each time ({@link OwnerOnly#requireFile}, {@link OwnerOnly#requireFolder}). */
+/** The check of a folder or a file that holds a secret: looking ({@link OwnerOnly#inspect}) changes nothing and fixing ({@link OwnerOnly#repair}) is its own call. */
 @VeridgerKind("UNIT")
 class OwnerOnlyCheckTest {
     private static final String PREFIX = ".owner-probe-test-";
@@ -33,18 +34,24 @@ class OwnerOnlyCheckTest {
     @TempDir
     Path temporary;
 
+    private static OwnerOnly userAlone(Path path) throws IOException {
+        return new OwnerOnly(AccessPolicy.ownedBy(OwnerOnly.ownerOfNewFiles(path, PREFIX)));
+    }
+
     @Test
     void aFileThatAnotherAccountWasGivenAccessToIsFoundAndSetBackToTheUserAlone() throws IOException {
         Path file = Files.writeString(temporary.resolve("token"), "secret");
-        OwnerOnly.requireFile(file, PREFIX);
-        assertEquals(Optional.empty(), OwnerOnly.violation(file, false, PREFIX));
+        OwnerOnly protection = userAlone(file);
+        protection.repair(file);
+        assertEquals(List.of(), protection.inspect(file));
         ForeignAccess.grant(file);
 
-        assertEquals(Optional.of(OwnerOnly.Problem.OTHER_ACCESS), OwnerOnly.violation(file, false, PREFIX));
+        assertFalse(protection.inspect(file).isEmpty());
         assertTrue(ForeignAccess.isOpenToOthers(file), "looking changes nothing");
 
-        OwnerOnly.requireFile(file, PREFIX);
+        PathProtection.Settlement repaired = protection.repair(file);
 
+        assertFalse(repaired.removed().isEmpty(), "the repair tells what it removed");
         assertFalse(ForeignAccess.isOpenToOthers(file), "the access of the other account is gone");
         assertEquals("secret", Files.readString(file), "the user still reads it");
     }
@@ -54,7 +61,7 @@ class OwnerOnlyCheckTest {
         Path folder = Files.createDirectory(temporary.resolve("state"));
         ForeignAccess.grant(folder);
 
-        OwnerOnly.requireFolder(folder, PREFIX);
+        userAlone(folder.resolve("any")).repair(folder);
 
         assertFalse(ForeignAccess.isOpenToOthers(folder));
         Files.writeString(folder.resolve("after"), "the user still writes in it");
@@ -65,51 +72,55 @@ class OwnerOnlyCheckTest {
         Path target = Files.createDirectory(temporary.resolve("target"));
         Path link = temporary.resolve("link");
         LinkFixtures.directoryLink(link, target);
+        OwnerOnly protection = userAlone(target.resolve("any"));
 
-        OwnerOnly.RefusedException refused = assertThrows(OwnerOnly.RefusedException.class, () -> OwnerOnly.requireFolder(link, PREFIX));
+        PathGuards.LinkException refused = assertThrows(PathGuards.LinkException.class, () -> protection.inspect(link));
 
-        assertEquals(OwnerOnly.Problem.LINK, refused.problem());
-        assertFalse(refused.getMessage().contains("PRIVATE_FILE_REFUSED"));
-        assertTrue(refused.getMessage().contains("LINK"));
+        assertTrue(refused.getMessage().contains("symbolic link or reparse point"));
+        assertThrows(PathGuards.LinkException.class, () -> protection.repair(link));
+        assertThrows(PathGuards.LinkException.class, () -> protection.settleNew(link));
     }
 
     @Test
     void prefixValidationRejectsShortAndUnsafePrefixes() {
         Path file = temporary.resolve("file");
         for (String bad : new String[] {"", "a", "ab", "a/b", "a\\b", "a..b", "a\0b"}) {
-            assertThrows(IllegalArgumentException.class, () -> OwnerOnly.requireFolder(temporary, bad), bad);
-            assertThrows(IllegalArgumentException.class, () -> OwnerOnly.requireFile(file, bad), bad);
             assertThrows(IllegalArgumentException.class, () -> OwnerOnly.ownerOfNewFiles(file, bad), bad);
         }
-        assertThrows(NullPointerException.class, () -> OwnerOnly.requireFolder(temporary, (String) nullValue()));
-        assertThrows(NullPointerException.class, () -> OwnerOnly.requireFile(file, (String) nullValue()));
         assertThrows(NullPointerException.class, () -> OwnerOnly.ownerOfNewFiles(file, nullValue()));
         assertThrows(NullPointerException.class, () -> OwnerOnly.ownerOfNewFiles(nullValue(), PREFIX));
     }
 
     @Test
-    void userPrincipalOverloadsCheckWithoutCreatingProbeFiles() throws IOException {
+    void lookingWithAGivenOwnerMakesNoProbeFile() throws IOException {
         UserPrincipal owner = OwnerOnly.ownerOfNewFiles(temporary.resolve("any"), PREFIX);
+        OwnerOnly protection = new OwnerOnly(AccessPolicy.ownedBy(owner));
         Path folder = Files.createDirectory(temporary.resolve("owned"));
         Path file = Files.writeString(folder.resolve("secret"), "value");
-        OwnerOnly.requireFolder(folder, owner);
-        OwnerOnly.requireFile(file, owner);
+        protection.repair(folder);
+        protection.repair(file);
+
+        assertEquals(List.of(), protection.inspect(folder));
+        assertEquals(List.of(), protection.inspect(file));
         try (Stream<Path> left = Files.list(folder)) {
             assertEquals(1, left.count(), "no probe file should be created");
         }
-        UserPrincipal stranger = () -> "definitely-another-owner";
-        assertEquals(OwnerOnly.Problem.NOT_OWNER, assertThrows(OwnerOnly.RefusedException.class, () -> OwnerOnly.requireFolder(folder, stranger)).problem());
-        assertEquals(OwnerOnly.Problem.NOT_OWNER, assertThrows(OwnerOnly.RefusedException.class, () -> OwnerOnly.requireFile(file, stranger)).problem());
+        OwnerOnly stranger = new OwnerOnly(AccessPolicy.ownedBy(() -> "definitely-another-owner"));
+        assertInstanceOf(Exposure.NotOwner.class, stranger.inspect(folder).getFirst());
+        assertInstanceOf(Exposure.NotOwner.class, stranger.inspect(file).getFirst());
+        assertThrows(ExposedPathException.class, () -> stranger.repair(file));
+        assertEquals(List.of(), protection.inspect(file), "the path of another owner is not changed");
     }
 
     @Test
     void readOnlyOwnedFolderAndModifiedTimeAreHandledSymmetrically() throws IOException {
         boolean posix = Files.getFileStore(temporary).supportsFileAttributeView("posix");
         Path folder = Files.createDirectory(temporary.resolve("mtime-dir"));
-        OwnerOnly.requireFolder(folder, PREFIX);
+        OwnerOnly protection = userAlone(folder.resolve("any"));
+        protection.repair(folder);
         FileTime earlier = FileTime.from(Instant.parse("2025-01-01T00:00:00Z"));
         Files.setLastModifiedTime(folder, earlier);
-        OwnerOnly.requireFolder(folder, PREFIX);
+        assertEquals(List.of(), protection.inspect(folder));
         assertEquals(earlier.toInstant().getEpochSecond(), Files.getLastModifiedTime(folder).toInstant().getEpochSecond());
 
         // ownerOfNewFiles must also preserve the directory modification time.
@@ -126,13 +137,13 @@ class OwnerOnlyCheckTest {
                 ? Files.createTempDirectory(temporary, "owner-ro-rel-")
                 : Files.createTempDirectory(Files.createDirectories(cwdBuild), "owner-ro-rel-");
         try {
-            OwnerOnly.requireFolder(localDir, PREFIX);
+            protection.repair(localDir);
             Path relative = cwd.relativize(localDir);
             if (posix) {
                 Files.setPosixFilePermissions(localDir, PosixFilePermissions.fromString("r-x------"));
                 try {
-                    OwnerOnly.requireFolder(localDir, PREFIX);
-                    OwnerOnly.requireFolder(relative, PREFIX);
+                    assertEquals(List.of(), userAlone(localDir.resolve("any")).inspect(localDir));
+                    assertEquals(List.of(), userAlone(relative.resolve("any")).inspect(relative));
                 } finally {
                     Files.setPosixFilePermissions(localDir, PosixFilePermissions.fromString("rwx------"));
                 }
@@ -152,8 +163,8 @@ class OwnerOnlyCheckTest {
                                     java.nio.file.attribute.AclEntryPermission.SYNCHRONIZE))
                             .build();
                     view.setAcl(java.util.List.of(readOnly));
-                    OwnerOnly.requireFolder(localDir, PREFIX);
-                    OwnerOnly.requireFolder(relative, PREFIX);
+                    assertEquals(List.of(), userAlone(localDir.resolve("any")).inspect(localDir));
+                    assertEquals(List.of(), userAlone(relative.resolve("any")).inspect(relative));
                 } finally {
                     view.setAcl(saved);
                 }
@@ -301,13 +312,6 @@ class OwnerOnlyCheckTest {
         return new java.util.concurrent.atomic.AtomicReference<T>().get();
     }
 
-    @Test
-    void aFolderWhereAFileIsExpectedIsRefused() throws IOException {
-        Path folder = Files.createDirectory(temporary.resolve("state"));
-
-        assertEquals(Optional.of(OwnerOnly.Problem.WRONG_KIND), OwnerOnly.violation(folder, false, PREFIX));
-    }
-
     /** The root of the file system is the superuser's: to anyone else it is another account's folder, however the system says who may use it. */
     @Test
     void theFolderOfTheSuperuserIsNotTheUsers() throws IOException {
@@ -316,6 +320,8 @@ class OwnerOnlyCheckTest {
         // A process of the superuser is the user of that folder, and then only its access of others is wrong. Looking changes nothing, whoever runs this.
         boolean superuser = Files.getOwner(own).equals(Files.getOwner(root));
 
-        assertEquals(Optional.of(superuser ? OwnerOnly.Problem.OTHER_ACCESS : OwnerOnly.Problem.NOT_OWNER), OwnerOnly.violation(root, true, PREFIX));
+        Exposure first = userAlone(own).inspect(root).getFirst();
+
+        assertEquals(!superuser, first instanceof Exposure.NotOwner);
     }
 }

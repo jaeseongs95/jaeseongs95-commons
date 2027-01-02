@@ -5,16 +5,23 @@ package io.github.jaeseongs95.commons.files;
 
 import java.io.IOException;
 import java.io.Writer;
+import java.nio.ByteBuffer;
 import java.nio.channels.FileChannel;
 import java.nio.channels.FileLock;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.AccessDeniedException;
 import java.nio.file.FileAlreadyExistsException;
+import java.nio.file.FileSystemException;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.nio.file.StandardOpenOption;
+import java.nio.file.attribute.BasicFileAttributes;
 import java.nio.file.attribute.FileAttribute;
+import java.time.Duration;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Properties;
 
 import org.jspecify.annotations.Nullable;
@@ -30,16 +37,64 @@ import org.jspecify.annotations.Nullable;
  * <p>The draft is always beside the target, on the same file system, where a move is a rename. {@link #createDraft} makes one, with the permission the caller gives from its first
  * instant. {@link #replace} and {@link #createNew} consume the draft: it is removed when they return or throw.
  *
+ * <p>{@link #write} is the publication of a file with a secret in it: the draft is protected by a {@link PathProtection} before its first byte is written.
+ *
  * <p>{@link #replaceWithProperties} is the whole of the first publication for a properties file: it makes the draft, writes it and puts it in place. It differs from
  * {@link #replace} in one thing: a draft that cannot be removed is told to the caller, not only logged.
  */
 public final class AtomicFiles {
-    private static final System.Logger LOG = System.getLogger(AtomicFiles.class.getName());
+    /** How much of the target's name a draft name takes, in UTF-8 bytes: with the random part the name stays within the 255 that file systems allow. */
+    private static final int DRAFT_NAME_BYTES = 200;
 
     /** The programs of one JVM take turns here: a {@link FileLock} is held for the whole JVM and keeps out other programs only. */
     private static final Object IN_THIS_JVM = new Object();
 
     private AtomicFiles() {
+    }
+
+    /** What {@link #write} may take the place of. A directory is always refused. */
+    public enum Existing {
+        /** Nothing, or a plain file. */
+        PLAIN_FILE,
+        /** Nothing, a plain file, or a link or special file: the entry is replaced, never what it leads to. */
+        ANY_FILE,
+        /** Nothing: a {@link FileAlreadyExistsException} when something has the name. */
+        NOTHING
+    }
+
+    /** Whether {@link #write} waits for the bytes to reach the storage device. */
+    public enum Durability {
+        /** The operating system writes them in its own time. */
+        NONE,
+        /** The draft is forced to the device before it gets its name. */
+        FORCED
+    }
+
+    /**
+     * How often a replacement that the system refused because the target is open is tried again: after {@code first}, then after twice as long each time up to {@code max}, for at most
+     * {@code limit} in all.
+     *
+     * @param first the first pause
+     * @param max the longest pause
+     * @param limit the time after which the refusal is thrown; zero tries once
+     */
+    public record Retry(Duration first, Duration max, Duration limit) {
+        /** One attempt. */
+        public static final Retry NONE = new Retry(Duration.ZERO, Duration.ZERO, Duration.ZERO);
+
+        /**
+         * Checks the durations.
+         *
+         * @throws IllegalArgumentException when one is negative, or when there is a limit and no pause
+         */
+        public Retry {
+            if (first.isNegative() || max.isNegative() || limit.isNegative()) {
+                throw new IllegalArgumentException("A duration of a retry is negative");
+            }
+            if (!limit.isZero() && (first.isZero() || max.compareTo(first) < 0)) {
+                throw new IllegalArgumentException("A retry needs a first pause and a longest pause that is not shorter");
+            }
+        }
     }
 
     /**
@@ -54,7 +109,22 @@ public final class AtomicFiles {
      */
     public static Path createDraft(Path target, FileAttribute<?>... attributes) throws IOException {
         Path normalized = requireTargetFile(target, "A folder root has no file to draft: ");
-        return Files.createTempFile(normalized.getParent(), "." + normalized.getFileName() + "-", ".tmp", attributes);
+        return Files.createTempFile(normalized.getParent(), "." + draftName(String.valueOf(normalized.getFileName())) + "-", ".tmp", attributes);
+    }
+
+    /** As much of {@code name} as a draft name takes, cut between characters. */
+    private static String draftName(String name) {
+        int bytes = 0;
+        int end = 0;
+        while (end < name.length()) {
+            int point = name.codePointAt(end);
+            bytes += Character.toString(point).getBytes(StandardCharsets.UTF_8).length;
+            if (bytes > DRAFT_NAME_BYTES) {
+                break;
+            }
+            end += Character.charCount(point);
+        }
+        return name.substring(0, end);
     }
 
     /**
@@ -70,13 +140,111 @@ public final class AtomicFiles {
      * @throws IOException when the draft cannot be moved (it is removed anyway)
      */
     public static void replace(Path draft, Path target) throws IOException {
+        replace(draft, target, Retry.NONE);
+    }
+
+    /**
+     * {@link #replace(Path, Path)} that waits out a reader: while the system refuses the replacement with an {@link AccessDeniedException} and the target is there, it is tried again as
+     * {@code retry} says. A refusal with no target there has another cause and is thrown at once. An interrupted thread stops waiting, keeps its interrupt status and gets the refusal,
+     * with the interruption suppressed in it.
+     *
+     * @param draft the finished draft file to publish (removed whether publication succeeds or fails)
+     * @param target the target path to create or replace
+     * @param retry how long to try again
+     * @throws IllegalArgumentException when {@code target} is empty, a root path, contains {@code ..}, or ends with {@code .} or {@code ..}
+     * @throws IOException when the draft cannot be moved (it is removed anyway)
+     */
+    public static void replace(Path draft, Path target, Retry retry) throws IOException {
         Objects.requireNonNull(draft, "draft");
         Objects.requireNonNull(target, "target");
+        Objects.requireNonNull(retry, "retry");
         try {
-            Path normalized = requireTargetFile(target, "A folder root is not a file to replace: ");
-            Files.move(draft, normalized, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+            move(draft, requireTargetFile(target, "A folder root is not a file to replace: "), retry);
         } finally {
             discard(draft);
+        }
+    }
+
+    private static void move(Path draft, Path target, Retry retry) throws IOException {
+        long started = System.nanoTime();
+        long pause = retry.first().toNanos();
+        while (true) {
+            try {
+                Files.move(draft, target, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+                return;
+            } catch (AccessDeniedException open) {
+                long left = retry.limit().toNanos() - (System.nanoTime() - started);
+                if (left <= 0 || Files.notExists(target, LinkOption.NOFOLLOW_LINKS)) {
+                    throw open;
+                }
+                try {
+                    Thread.sleep(Duration.ofNanos(Math.min(pause, left)));
+                } catch (InterruptedException interrupted) {
+                    Thread.currentThread().interrupt();
+                    open.addSuppressed(interrupted);
+                    throw open;
+                }
+                pause = Math.min(pause * 2, retry.max().toNanos());
+            }
+        }
+    }
+
+    /**
+     * Publishes {@code content} as the file {@code target}, protected before its first byte: the draft is created with the attributes of {@code protection}, its protection is made
+     * certain ({@link PathProtection#settleNew}), the bytes are written, and only then does it get the name. The draft is removed whatever happens.
+     *
+     * @param target the file to publish
+     * @param content its bytes
+     * @param protection who may use the file
+     * @param existing what the file may take the place of
+     * @param durability whether the bytes are forced to the device first
+     * @throws IllegalArgumentException when {@code target} is empty, a root path, contains {@code ..}, or ends with {@code .} or {@code ..}
+     * @throws FileAlreadyExistsException when {@code existing} is {@link Existing#NOTHING} and the name is taken
+     * @throws IOException when the target is not one that may be replaced, or the draft cannot be made, protected, written or moved
+     */
+    public static void write(Path target, byte[] content, PathProtection protection, Existing existing, Durability durability) throws IOException {
+        Objects.requireNonNull(content, "content");
+        Objects.requireNonNull(protection, "protection");
+        Objects.requireNonNull(existing, "existing");
+        Objects.requireNonNull(durability, "durability");
+        Path normalized = requireTargetFile(target, "A folder root is not a file to write: ");
+        requireReplaceable(normalized, existing);
+        Path draft = createDraft(normalized, protection.creation(Objects.requireNonNull(normalized.getParent(), "folder"), false));
+        try {
+            protection.settleNew(draft);
+            try (FileChannel channel = FileChannel.open(draft, StandardOpenOption.WRITE, LinkOption.NOFOLLOW_LINKS)) {
+                ByteBuffer left = ByteBuffer.wrap(content);
+                while (left.hasRemaining()) {
+                    channel.write(left);
+                }
+                if (durability == Durability.FORCED) {
+                    channel.force(true);
+                }
+            }
+            if (existing != Existing.NOTHING) {
+                move(draft, normalized, Retry.NONE);
+            } else if (!createNew(draft, normalized)) {
+                throw new FileAlreadyExistsException(normalized.toString());
+            }
+        } finally {
+            discard(draft);
+        }
+    }
+
+    private static void requireReplaceable(Path target, Existing existing) throws IOException {
+        Optional<BasicFileAttributes> there = PathGuards.attributesIfPresent(target, LinkOption.NOFOLLOW_LINKS);
+        if (there.isEmpty()) {
+            return;
+        }
+        BasicFileAttributes attributes = there.orElseThrow();
+        if (existing == Existing.NOTHING) {
+            throw new FileAlreadyExistsException(target.toString());
+        }
+        if (attributes.isDirectory() && !PathGuards.isLinkOrReparse(attributes)) {
+            throw new FileSystemException(target.toString(), null, "a directory is not replaced");
+        }
+        if (existing == Existing.PLAIN_FILE && !attributes.isRegularFile()) {
+            throw new FileSystemException(target.toString(), null, "not a plain file");
         }
     }
 
@@ -140,10 +308,10 @@ public final class AtomicFiles {
                 Files.createLink(normalized, draft);
                 return true;
             } catch (FileAlreadyExistsException taken) {
-                LOG.log(System.Logger.Level.DEBUG, "The name is taken ({0})", taken.getClass().getSimpleName());
+                log().log(System.Logger.Level.DEBUG, "The name is taken ({0})", taken.getClass().getSimpleName());
                 return false;
             } catch (UnsupportedOperationException | IOException noLinks) {
-                LOG.log(System.Logger.Level.DEBUG, "No hard link here; the draft is moved without replacing, under a lock. ({0})", noLinks.getClass().getSimpleName());
+                log().log(System.Logger.Level.DEBUG, "No hard link here; the draft is moved without replacing, under a lock. ({0})", noLinks.getClass().getSimpleName());
             }
             return moveInTurn(draft, normalized);
         } finally {
@@ -160,11 +328,11 @@ public final class AtomicFiles {
         Path turns = normalized.resolveSibling("." + normalized.getFileName() + ".lock");
         synchronized (IN_THIS_JVM) {
             try (FileChannel channel = FileChannel.open(turns, StandardOpenOption.CREATE, StandardOpenOption.WRITE); FileLock turn = channel.lock()) {
-                LOG.log(System.Logger.Level.DEBUG, "The turn to name a file is taken: {0}", turn.getClass().getSimpleName());
+                log().log(System.Logger.Level.DEBUG, "The turn to name a file is taken: {0}", turn.getClass().getSimpleName());
                 Files.move(draft, normalized);
                 return true;
             } catch (FileAlreadyExistsException taken) {
-                LOG.log(System.Logger.Level.DEBUG, "The name is taken ({0})", taken.getClass().getSimpleName());
+                log().log(System.Logger.Level.DEBUG, "The name is taken ({0})", taken.getClass().getSimpleName());
                 return false;
             }
         }
@@ -204,6 +372,10 @@ public final class AtomicFiles {
         return normalized;
     }
 
+    private static System.Logger log() {
+        return System.getLogger(AtomicFiles.class.getName());
+    }
+
     /** Removes the draft; the failure to remove it, or null. */
     private static @Nullable IOException deleteDraft(Path draft) {
         try {
@@ -219,7 +391,7 @@ public final class AtomicFiles {
         try {
             Files.deleteIfExists(draft);
         } catch (IOException | RuntimeException stays) {
-            LOG.log(System.Logger.Level.WARNING, "A draft file could not be removed and stays beside its target ({0})", stays.getClass().getSimpleName());
+            log().log(System.Logger.Level.WARNING, "A draft file could not be removed and stays beside its target ({0})", stays.getClass().getSimpleName());
         }
     }
 }
