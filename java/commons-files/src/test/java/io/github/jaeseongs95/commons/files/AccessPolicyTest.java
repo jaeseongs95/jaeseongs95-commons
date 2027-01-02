@@ -89,6 +89,16 @@ class AccessPolicyTest {
         assertEquals(1, ALONE.judge(OWNER, List.of(fullControl(OWNER), fullControl(system)), false).size());
     }
 
+    // TODO-CASE an administrator may own a path with an access list and no path with permission bits
+    @Test
+    void anAdministratorMayOwnAPathWithAnAccessList() {
+        AccessPolicy policy = new AccessPolicy(Set.of(OWNER), Set.of(), Set.of(OTHER));
+
+        assertEquals(List.of(), policy.judge(OTHER, List.of(fullControl(OWNER)), true));
+        assertEquals(List.of(new Exposure.NotOwner("other")), policy.judge(OTHER, PosixFilePermissions.fromString("rwx------")));
+        assertEquals(List.of(OWNER), policy.entries(true).stream().map(AclEntry::principal).toList());
+    }
+
     // TODO-CASE a list without an ALLOW entry, a wrong owner and any permission bit beyond the owner are exposures
     @Test
     void anEmptyListAWrongOwnerAndGroupBitsAreExposures() {

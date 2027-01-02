@@ -114,8 +114,13 @@ public final class FileNames {
         return isReservedDeviceName(trimmed.substring(0, end).stripTrailing());
     }
 
-    /** A character that changes the direction text is shown in, so that a name reads as another one. */
-    static boolean isDirectionControl(int c) {
+    /**
+     * Whether a character changes the direction text is shown in, so that a name reads as another one.
+     *
+     * @param c the code point
+     * @return whether it is such a control
+     */
+    public static boolean isDirectionControl(int c) {
         return c == 0x061C || c == 0x200E || c == 0x200F || c >= 0x202A && c <= 0x202E || c >= 0x2066 && c <= 0x2069;
     }
 

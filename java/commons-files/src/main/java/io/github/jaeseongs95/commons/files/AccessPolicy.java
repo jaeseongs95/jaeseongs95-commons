@@ -21,7 +21,8 @@ import java.util.Set;
  * Who may use a folder or a file, and the one judgment of whether a path keeps to it. The accounts are the caller's: this class looks none up and names none.
  *
  * <p>An owner may do anything. A reader may read: the content of a file ({@link #READ_FILE}), the listing and traversal of a folder ({@link #READ_FOLDER}). An administrator is an
- * account that can take the ownership of any file, so no access list keeps it out: its entries are left as they are, whatever rights they hold. Every other account may have no more
+ * account that can take the ownership of any file, so no access list keeps it out: its entries are left as they are, whatever rights they hold, and a path with an access list may
+ * belong to it, as one that a program with its rights made does. Every other account may have no more
  * than the rights that show no content ({@link #HARMLESS}).
  *
  * <p>Permission bits name no account: there the owner must be one of {@code owners}, and no bit for the group or for others may be set, whatever readers the policy has. An access
@@ -31,7 +32,7 @@ import java.util.Set;
  *
  * @param owners the accounts one of which must own the path
  * @param readers the accounts that may read and nothing more
- * @param administrators the accounts whose entries are not judged
+ * @param administrators the accounts whose entries are not judged and that may own a path with an access list
  */
 public record AccessPolicy(Set<UserPrincipal> owners, Set<UserPrincipal> readers, Set<UserPrincipal> administrators) {
     /** The rights that let another account look at metadata or wait on a handle without reading content: they expose nothing. */
@@ -114,7 +115,7 @@ public record AccessPolicy(Set<UserPrincipal> owners, Set<UserPrincipal> readers
      */
     public List<Exposure> judge(UserPrincipal owner, List<AclEntry> acl, boolean directory) {
         Objects.requireNonNull(acl, "acl");
-        List<Exposure> found = ownerExposure(owner);
+        List<Exposure> found = administrators.contains(owner) ? new ArrayList<>() : ownerExposure(owner);
         if (acl.stream().noneMatch(entry -> entry.type() == AclEntryType.ALLOW)) {
             found.add(new Exposure.EmptyAcl());
         }

@@ -117,11 +117,12 @@ class PrivateFolderTest {
         }
     }
 
-    // TODO-CASE ACL: an existing folder of an account that the policy names as an owner, such as the system or the administrators, is used and keeps its owner
+    // TODO-CASE ACL: an existing folder of an administrator of the policy is used, keeps its owner and gets the list of the owner alone
     @Test
-    void aFolderOfAnotherOwnerOfThePolicyIsUsed() throws IOException {
+    void aFolderOfAnAdministratorOfThePolicyIsUsed() throws IOException {
         try (InMemoryFileSystem files = new InMemoryFileSystem(InMemoryFileSystem.ACL)) {
-            PathProtection protection = protection(ACCOUNT, SYSTEM, ADMINISTRATORS);
+            PathProtection protection = new FileProtection.Restricted(
+                    new AccessPolicy(Set.of(ACCOUNT), Set.of(), Set.of(SYSTEM, ADMINISTRATORS)));
             for (Account owner : new Account[] {SYSTEM, ADMINISTRATORS}) {
                 Path folder = files.path("C:/" + owner.name().substring("HOST\\".length()));
                 Node node = files.add(folder, true);
@@ -130,7 +131,7 @@ class PrivateFolderTest {
                 PrivateFolder.ensure(folder, protection);
 
                 assertThat(node.owner).isEqualTo(owner);
-                assertThat(node.acl).extracting(AclEntry::principal).containsExactly(ACCOUNT, SYSTEM, ADMINISTRATORS);
+                assertThat(node.acl).isEqualTo(entries(ACCOUNT));
             }
         }
     }

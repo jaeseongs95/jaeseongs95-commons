@@ -271,7 +271,7 @@ public sealed interface PinnedDirectory extends AutoCloseable
             }
         }
         for (int i = 0; i < name.length(); i++) {
-            if (isDirectionControl(name.charAt(i))) {
+            if (FileNames.isDirectionControl(name.charAt(i))) {
                 throw new InvalidPathException(name, "text direction control in child name");
             }
         }
@@ -283,14 +283,6 @@ public sealed interface PinnedDirectory extends AutoCloseable
             throw new InvalidPathException(name, "reserved device name");
         }
         return name;
-    }
-
-    /**
-     * Whether {@code c} changes the direction text is shown in. Beyond the C1 controls, the strict name rule of
-     * {@link FileNames} refuses exactly these characters, so that rule is asked and no second list of them is kept.
-     */
-    private static boolean isDirectionControl(char c) {
-        return c > 0x9F && !FileNames.isStrictPortableRelative(String.valueOf(c));
     }
 
     /**
