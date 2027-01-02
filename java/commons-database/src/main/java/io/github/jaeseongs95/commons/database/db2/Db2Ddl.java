@@ -234,7 +234,7 @@ public final class Db2Ddl implements DdlSyntax {
     }
 
     @Override
-    public Optional<@Untainted String> identityRestart(@Untainted String table, @Untainted String column, long next) {
+    public Optional<@Untainted String> identityRestart(@Untainted String table, @Untainted String column, @Untainted long next) {
         return Optional.of(new StringJoiner(" ").add("ALTER TABLE").add(table).add("ALTER COLUMN").add(column).add("RESTART WITH").add(Long.toString(next)).toString());
     }
 }

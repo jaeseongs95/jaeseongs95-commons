@@ -3,11 +3,10 @@
 
 package io.github.jaeseongs95.commons.database;
 
-import java.util.Arrays;
 import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.Map;
-import java.util.stream.Collectors;
+import java.util.StringJoiner;
 
 import org.checkerframework.checker.tainting.qual.Untainted;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -29,10 +28,10 @@ public final class ConstantParameters {
      * @param constants the constants, of enums whose simple names differ
      * @throws IllegalArgumentException if the prefix is no name, or two constants would have one parameter name
      */
-    public ConstantParameters(@Untainted String prefix, Collection<? extends Enum<?>> constants) {
+    public ConstantParameters(@Untainted String prefix, Collection<? extends @Untainted Enum<?>> constants) {
         this.prefix = Statements.requireColumn(prefix);
         Map<String, String> stored = new LinkedHashMap<>();
-        for (Enum<?> constant : constants) {
+        for (@Untainted Enum<?> constant : constants) {
             String name = name(constant);
             Enum<?> other = this.constants.put(name, constant);
             if (other != null && other != constant) {
@@ -51,8 +50,12 @@ public final class ConstantParameters {
      * @return the placeholders
      * @throws IllegalArgumentException if a constant is not one of those bound
      */
-    public @Untainted String of(Enum<?>... named) {
-        return Arrays.stream(named).map(this::placeholder).collect(Collectors.joining(", "));
+    public @Untainted String of(@Untainted Enum<?>... named) {
+        StringJoiner placeholders = new StringJoiner(", ");
+        for (@Untainted Enum<?> constant : named) {
+            placeholders.add(placeholder(constant));
+        }
+        return placeholders.toString();
     }
 
     /**
@@ -62,10 +65,10 @@ public final class ConstantParameters {
      * @return the binding client
      */
     public JdbcClient binding(JdbcClient jdbc) {
-        return sql -> jdbc.sql(sql).params(values);
+        return (@Untainted String sql) -> jdbc.sql(sql).params(values);
     }
 
-    private @Untainted String placeholder(Enum<?> constant) {
+    private @Untainted String placeholder(@Untainted Enum<?> constant) {
         String name = name(constant);
         if (constants.get(name) != constant) {
             throw new IllegalArgumentException("Not a bound constant: " + constant.getDeclaringClass().getName() + "." + constant.name());
@@ -73,7 +76,7 @@ public final class ConstantParameters {
         return ":" + name;
     }
 
-    private String name(Enum<?> constant) {
+    private @Untainted String name(@Untainted Enum<?> constant) {
         return prefix + "_" + constant.getDeclaringClass().getSimpleName() + "_" + constant.name();
     }
 }

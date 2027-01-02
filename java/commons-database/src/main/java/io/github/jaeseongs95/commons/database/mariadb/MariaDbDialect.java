@@ -90,7 +90,7 @@ public class MariaDbDialect extends JdbcMariaDbDialect implements SqlDialect {
     }
 
     @Override
-    public @Untainted String castVarcharType(int length) {
+    public @Untainted String castVarcharType(@Untainted int length) {
         if (length < 1) {
             throw new IllegalArgumentException("length must be at least 1.");
         }
@@ -113,7 +113,7 @@ public class MariaDbDialect extends JdbcMariaDbDialect implements SqlDialect {
     }
 
     @Override
-    public String encodingProbe() {
+    public @Untainted String encodingProbe() {
         return "SELECT CHAR_LENGTH(CAST(? AS CHAR(40))), CAST(? AS CHAR(40))";
     }
 
@@ -140,7 +140,7 @@ public class MariaDbDialect extends JdbcMariaDbDialect implements SqlDialect {
     }
 
     @Override
-    public Optional<String> schemaCharsetProbe() {
+    public Optional<@Untainted String> schemaCharsetProbe() {
         return Optional.of("SELECT DEFAULT_CHARACTER_SET_NAME, @@character_set_server, "
                 + "CASE WHEN LOWER(DEFAULT_CHARACTER_SET_NAME) = 'utf8mb4' AND LOWER(@@character_set_server) = 'utf8mb4' THEN 1 ELSE 0 END "
                 + "FROM information_schema.SCHEMATA WHERE SCHEMA_NAME = DATABASE()");
@@ -160,13 +160,13 @@ public class MariaDbDialect extends JdbcMariaDbDialect implements SqlDialect {
     // https://dev.mysql.com/doc/refman/8.4/en/locking-functions.html : a lock name is server-wide and at most 64 characters. MariaDB refuses a negative timeout, so the wait
     // without an end is a year.
     @Override
-    public Optional<@Untainted String> sessionLockQuery(long key) {
+    public Optional<@Untainted String> sessionLockQuery(@Untainted long key) {
         return Optional.of("SELECT GET_LOCK('session-lock:" + Long.toHexString(key) + "', 31536000)");
     }
 
     // https://mariadb.com/kb/en/information-schema-innodb_lock_waits-table/
     @Override
-    public @Untainted String blockedSessionsQuery(long holder) {
+    public @Untainted String blockedSessionsQuery(@Untainted long holder) {
         return "SELECT DISTINCT r.trx_mysql_thread_id FROM information_schema.innodb_lock_waits w "
                 + "JOIN information_schema.innodb_trx r ON r.trx_id = w.requesting_trx_id JOIN information_schema.innodb_trx b ON b.trx_id = w.blocking_trx_id "
                 + "WHERE b.trx_mysql_thread_id = " + holder + namedLockWaiters(holder);
@@ -180,24 +180,24 @@ public class MariaDbDialect extends JdbcMariaDbDialect implements SqlDialect {
     }
 
     @Override
-    public Optional<@Untainted String> trySessionLockQuery(long key) {
+    public Optional<@Untainted String> trySessionLockQuery(@Untainted long key) {
         return Optional.of("SELECT GET_LOCK('session-lock:" + Long.toHexString(key) + "', 0)");
     }
 
     /** The sessions that wait for a lock of a name that the holder has: found by the name in the statement of {@link #sessionLockQuery}, which alone shows it. */
-    private static @Untainted String namedLockWaiters(long holder) {
+    private static @Untainted String namedLockWaiters(@Untainted long holder) {
         return " UNION SELECT id FROM information_schema.processlist WHERE state = 'User lock' AND info LIKE 'SELECT GET!_LOCK(%' ESCAPE '!'"
                 + " AND IS_USED_LOCK(SUBSTRING_INDEX(SUBSTRING_INDEX(info, '''', 2), '''', -1)) = " + holder;
     }
 
     // https://mariadb.com/kb/en/supported-character-sets-and-collations/ : the names say _ci (case) and _ai (accents) where they do not tell them apart.
     @Override
-    public Optional<String> inexactDefaultCollationQuery() {
+    public Optional<@Untainted String> inexactDefaultCollationQuery() {
         return Optional.of("SELECT COUNT(*) FROM information_schema.schemata WHERE schema_name = DATABASE() AND (default_collation_name LIKE '%!_ci' ESCAPE '!' OR default_collation_name LIKE '%!_ai%' ESCAPE '!')");
     }
 
     @Override
-    public Optional<String> inexactColumnsQuery() {
+    public Optional<@Untainted String> inexactColumnsQuery() {
         return Optional.of("SELECT CONCAT(table_name, '.', column_name) FROM information_schema.columns WHERE table_schema = DATABASE() AND (collation_name LIKE '%!_ci' ESCAPE '!' OR collation_name LIKE '%!_ai%' ESCAPE '!') ORDER BY 1");
     }
 }

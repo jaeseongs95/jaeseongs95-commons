@@ -705,7 +705,7 @@ public interface DdlSyntax {
      * @param next the next value to generate
      * @return the restart statement, or empty
      */
-    Optional<@Untainted String> identityRestart(@Untainted String table, @Untainted String column, long next);
+    Optional<@Untainted String> identityRestart(@Untainted String table, @Untainted String column, @Untainted long next);
 
     /**
      * A query of one row and one column, the next value the identity column would give out, for a rebuild that has to go on from it (a value of a removed row is not given out

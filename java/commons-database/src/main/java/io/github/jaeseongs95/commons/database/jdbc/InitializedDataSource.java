@@ -10,27 +10,28 @@ import java.util.List;
 
 import javax.sql.DataSource;
 
+import org.checkerframework.checker.tainting.qual.Untainted;
 import org.springframework.jdbc.datasource.DelegatingDataSource;
 
 /**
- * Connections that run statements when they are opened ({@link DataSourceFactory.PoolOptions#connectionInitSql}). A connection whose statement fails is closed and the failure is
+ * Connections that run statements when they are opened ({@link DataSourceFactory.PoolOptions#connectionInitSql()}). A connection whose statement fails is closed and the failure is
  * the caller's.
  */
 final class InitializedDataSource extends DelegatingDataSource {
-    private final List<String> statements;
+    private final List<@Untainted String> statements;
 
-    InitializedDataSource(DataSource source, List<String> statements) {
+    InitializedDataSource(DataSource source, List<@Untainted String> statements) {
         super(source);
         this.statements = List.copyOf(statements);
     }
 
     /** Runs the statements and keeps what they set: committed where the connection does not commit by itself. */
-    static void run(Connection connection, List<String> statements) throws SQLException {
+    static void run(Connection connection, List<@Untainted String> statements) throws SQLException {
         if (statements.isEmpty()) {
             return;
         }
         try (Statement statement = connection.createStatement()) {
-            for (String sql : statements) {
+            for (@Untainted String sql : statements) {
                 statement.execute(sql);
             }
         }

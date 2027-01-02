@@ -67,7 +67,7 @@ public final class PostgresColumnTypes implements ColumnTypes {
     }
 
     @Override
-    public @Untainted String varbinaryType(int length) {
+    public @Untainted String varbinaryType(@Untainted int length) {
         ColumnTypes.requirePositiveLength(length);
         return "BYTEA";
     }

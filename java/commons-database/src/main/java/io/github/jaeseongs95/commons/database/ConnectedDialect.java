@@ -241,7 +241,7 @@ public class ConnectedDialect implements RowLocks, SqlTarget {
      * @param next the next value the identity column should produce
      * @return the restart statement, or empty when the product advances automatically
      */
-    public Optional<@Untainted String> identityRestart(@Untainted String table, @Untainted String column, long next) {
+    public Optional<@Untainted String> identityRestart(@Untainted String table, @Untainted String column, @Untainted long next) {
         return ddl().identityRestart(table, column, next);
     }
 

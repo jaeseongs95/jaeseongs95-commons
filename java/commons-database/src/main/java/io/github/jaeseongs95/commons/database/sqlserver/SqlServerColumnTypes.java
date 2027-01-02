@@ -61,7 +61,7 @@ public final class SqlServerColumnTypes implements ColumnTypes {
     }
 
     @Override
-    public @Untainted String nvarcharType(int length) {
+    public @Untainted String nvarcharType(@Untainted int length) {
         ColumnTypes.requirePositiveLength(length);
         return "NVARCHAR(" + length + ")";
     }

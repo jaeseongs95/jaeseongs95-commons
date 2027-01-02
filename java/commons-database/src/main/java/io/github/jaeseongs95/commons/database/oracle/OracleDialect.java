@@ -56,7 +56,7 @@ public class OracleDialect extends JdbcOracleDialect implements SqlDialect {
     }
 
     @Override
-    public @Untainted String castDecimalType(int precision, int scale) {
+    public @Untainted String castDecimalType(@Untainted int precision, @Untainted int scale) {
         ColumnTypes.requireDecimalPrecisionAndScale(precision, scale);
         return "NUMBER(" + precision + ", " + scale + ")";
     }
@@ -72,7 +72,7 @@ public class OracleDialect extends JdbcOracleDialect implements SqlDialect {
     }
 
     @Override
-    public @Untainted String castVarcharType(int length) {
+    public @Untainted String castVarcharType(@Untainted int length) {
         if (length < 1) {
             throw new IllegalArgumentException("length must be at least 1.");
         }
@@ -85,7 +85,7 @@ public class OracleDialect extends JdbcOracleDialect implements SqlDialect {
     }
 
     @Override
-    public String encodingProbe() {
+    public @Untainted String encodingProbe() {
         return "SELECT LENGTH(CAST(? AS VARCHAR2(40))), CAST(? AS VARCHAR2(40)) FROM DUAL";
     }
 
@@ -125,7 +125,7 @@ public class OracleDialect extends JdbcOracleDialect implements SqlDialect {
 
     // https://docs.oracle.com/en/database/oracle/oracle-database/23/refrn/V-SESSION.html : BLOCKING_SESSION
     @Override
-    public @Untainted String blockedSessionsQuery(long holder) {
+    public @Untainted String blockedSessionsQuery(@Untainted long holder) {
         return "SELECT sid FROM v$session WHERE blocking_session = " + holder;
     }
 
@@ -133,19 +133,19 @@ public class OracleDialect extends JdbcOracleDialect implements SqlDialect {
     // session has it, and a lock that is not released on commit ends with the session. The account needs EXECUTE on DBMS_LOCK. The function is declared in the query
     // (https://docs.oracle.com/en/database/oracle/oracle-database/23/sqlrf/SELECT.html, plsql_declarations), since its BOOLEAN argument exists in PL/SQL alone.
     @Override
-    public Optional<@Untainted String> sessionLockQuery(long key) {
+    public Optional<@Untainted String> sessionLockQuery(@Untainted long key) {
         return Optional.of("WITH FUNCTION session_lock RETURN NUMBER IS BEGIN RETURN CASE WHEN DBMS_LOCK.REQUEST(" + Math.floorMod(key, 1_073_741_824L)
                 + ", DBMS_LOCK.X_MODE, DBMS_LOCK.MAXWAIT, FALSE) IN (0, 4) THEN 1 ELSE 0 END; END; SELECT session_lock FROM dual");
     }
 
     // https://docs.oracle.com/en/database/oracle/oracle-database/19/nlspg/linguistic-sorting-and-matching.html : _CI and _AI collations, set for a column, as a schema default or by NLS_SORT with NLS_COMP=LINGUISTIC.
     @Override
-    public Optional<String> inexactDefaultCollationQuery() {
+    public Optional<@Untainted String> inexactDefaultCollationQuery() {
         return Optional.of("SELECT COUNT(*) FROM dual WHERE EXISTS (SELECT 1 FROM all_users WHERE username = SYS_CONTEXT('USERENV', 'CURRENT_SCHEMA') AND REGEXP_LIKE(default_collation, '_(CI|AI)$')) OR EXISTS (SELECT 1 FROM nls_session_parameters c, nls_session_parameters s WHERE c.parameter = 'NLS_COMP' AND c.value = 'LINGUISTIC' AND s.parameter = 'NLS_SORT' AND REGEXP_LIKE(s.value, '_(CI|AI)$'))");
     }
 
     @Override
-    public Optional<String> inexactColumnsQuery() {
+    public Optional<@Untainted String> inexactColumnsQuery() {
         return Optional.of("SELECT table_name || '.' || column_name FROM all_tab_columns WHERE owner = SYS_CONTEXT('USERENV', 'CURRENT_SCHEMA') AND REGEXP_LIKE(collation, '_(CI|AI)$') ORDER BY 1");
     }
 }

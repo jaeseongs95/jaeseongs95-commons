@@ -86,7 +86,7 @@ import io.github.jaeseongs95.commons.database.syntax.SqlTarget;
  */
 final class SqlEmitter implements SqlFragmentSink {
     private final SqlTarget target;
-    private final StringBuilder sql = new StringBuilder();
+    private final List<@Untainted String> fragments = new ArrayList<>();
     private final List<String> bindOrder;
 
     private SqlEmitter(SqlTarget target, List<String> bindOrder) {
@@ -97,19 +97,27 @@ final class SqlEmitter implements SqlFragmentSink {
     static CompiledQuery emit(SqlTarget target, Statement statement) {
         SqlEmitter emitter = new SqlEmitter(target, new ArrayList<>());
         emitter.emitStatement(statement);
-        return new CompiledQuery(emitter.sql.toString(), emitter.bindOrder);
+        return new CompiledQuery(emitter.emitted(), emitter.bindOrder);
     }
 
     @Override
     public SqlFragmentSink text(@Untainted String fragment) {
-        sql.append(fragment);
+        fragments.add(fragment);
         return this;
+    }
+
+    private @Untainted String emitted() {
+        StringBuilder sql = new StringBuilder();
+        for (@Untainted String fragment : fragments) {
+            sql.append(fragment);
+        }
+        return sql.toString();
     }
 
     private void emitStatement(Statement statement) {
         switch (statement) {
-            case CreateIndex(DdlSyntax.IndexDefinition def) -> sql.append(target.ddl().createIndex(def));
-            case DropIndex(DdlSyntax.IndexRef ref) -> sql.append(target.ddl().dropIndex(ref));
+            case CreateIndex(DdlSyntax.IndexDefinition def) -> text(target.ddl().createIndex(def));
+            case DropIndex(DdlSyntax.IndexRef ref) -> text(target.ddl().dropIndex(ref));
             case SelectUnion union -> emitSelectUnion(union);
             case Insert insert -> emitInsert(insert);
             case Update update -> emitUpdate(update);
@@ -121,16 +129,16 @@ final class SqlEmitter implements SqlFragmentSink {
         List<Select> branches = union.branches();
         for (int i = 0; i < branches.size(); i++) {
             if (i > 0) {
-                sql.append(" UNION ALL ");
+                text(" UNION ALL ");
             }
             emitSelect(branches.get(i), union.forUpdate());
         }
         List<OrderItem> orderBy = union.orderBy();
         if (!orderBy.isEmpty()) {
-            sql.append(" ORDER BY ");
+            text(" ORDER BY ");
             for (int i = 0; i < orderBy.size(); i++) {
                 if (i > 0) {
-                    sql.append(", ");
+                    text(", ");
                 }
                 emitOrderItem(orderBy.get(i));
             }
@@ -143,66 +151,66 @@ final class SqlEmitter implements SqlFragmentSink {
             target.dialect().emitPagination(this, emitOffset, emitLimit);
         }
         if (union.forUpdate()) {
-            target.dialect().trailingRowLockClause().ifPresent(clause -> sql.append(' ').append(clause));
+            target.dialect().trailingRowLockClause().ifPresent(clause -> text(" ").text(clause));
         }
     }
 
     private void emitSelect(Select select, boolean forUpdate) {
-        sql.append("SELECT ");
+        text("SELECT ");
         if (select.distinct()) {
-            sql.append("DISTINCT ");
+            text("DISTINCT ");
         }
         List<SelectItem> projection = select.projection();
         for (int i = 0; i < projection.size(); i++) {
             if (i > 0) {
-                sql.append(", ");
+                text(", ");
             }
             emitSelectItem(projection.get(i));
         }
         TableRef from = select.from();
         if (from != null) {
-            sql.append(" FROM ");
+            text(" FROM ");
             emitTableRef(from);
             if (forUpdate) {
-                target.dialect().fromTableLockHint().ifPresent(hint -> sql.append(' ').append(hint));
+                target.dialect().fromTableLockHint().ifPresent(hint -> text(" ").text(hint));
             }
             for (Join join : select.joins()) {
-                sql.append(join.type() == JoinType.LEFT ? " LEFT JOIN " : " INNER JOIN ");
+                text(join.type() == JoinType.LEFT ? " LEFT JOIN " : " INNER JOIN ");
                 emitTableRef(join.table());
-                sql.append(" ON ");
+                text(" ON ");
                 emitPredicate(join.on());
             }
         } else {
-            target.dialect().dummyFromTable().ifPresent(dummy -> sql.append(" FROM ").append(dummy));
+            target.dialect().dummyFromTable().ifPresent(dummy -> text(" FROM ").text(dummy));
         }
         if (select.where() != null) {
-            sql.append(" WHERE ");
+            text(" WHERE ");
             emitPredicate(select.where());
         }
         List<ColumnRef> groupBy = select.groupBy();
         if (!groupBy.isEmpty()) {
-            sql.append(" GROUP BY ");
+            text(" GROUP BY ");
             for (int i = 0; i < groupBy.size(); i++) {
                 if (i > 0) {
-                    sql.append(", ");
+                    text(", ");
                 }
                 emitColumnRef(groupBy.get(i));
             }
         }
         if (select.having() != null) {
-            sql.append(" HAVING ");
+            text(" HAVING ");
             emitPredicate(select.having());
         }
     }
 
     private void emitSelectItem(SelectItem item) {
         switch (item) {
-            case StarItem _ -> sql.append('*');
-            case QualifiedStarItem(String qualifier) -> sql.append(qualifier).append(".*");
-            case ExprItem(ScalarExpr expr, String alias) -> {
+            case StarItem _ -> text("*");
+            case QualifiedStarItem(@Untainted String qualifier) -> text(qualifier).text(".*");
+            case ExprItem(ScalarExpr expr, @Untainted String alias) -> {
                 emitScalar(expr);
                 if (alias != null) {
-                    sql.append(" AS ").append(alias);
+                    text(" AS ").text(alias);
                 }
             }
         }
@@ -213,97 +221,96 @@ final class SqlEmitter implements SqlFragmentSink {
         NullOrder nullOrder = item.nullOrder();
         if (nullOrder == null) {
             emitScalar(item.expr());
-            sql.append(dir);
+            text(dir);
             return;
         }
         if (target.dialect().supportsOrderByNullsOrdering()) {
             emitScalar(item.expr());
-            sql.append(dir);
-            sql.append(nullOrder == NullOrder.FIRST ? " NULLS FIRST" : " NULLS LAST");
+            text(dir);
+            text(nullOrder == NullOrder.FIRST ? " NULLS FIRST" : " NULLS LAST");
             return;
         }
-        sql.append("CASE WHEN ");
+        text("CASE WHEN ");
         emitScalar(item.expr());
-        sql.append(nullOrder == NullOrder.FIRST ? " IS NULL THEN 0 ELSE 1 END, " : " IS NULL THEN 1 ELSE 0 END, ");
+        text(nullOrder == NullOrder.FIRST ? " IS NULL THEN 0 ELSE 1 END, " : " IS NULL THEN 1 ELSE 0 END, ");
         emitScalar(item.expr());
-        sql.append(dir);
+        text(dir);
     }
 
     private void emitValueOrParam(ValueOrParam value) {
         switch (value) {
-            case IntLiteral(long literal) -> sql.append(literal);
+            case IntLiteral(@Untainted long literal) -> text(Long.toString(literal));
             case ParamValue(String name) -> {
-                sql.append('?');
+                text("?");
                 bindOrder.add(name);
             }
         }
     }
 
     private void emitInsert(Insert insert) {
-        sql.append("INSERT INTO ");
+        text("INSERT INTO ");
         emitTableRef(insert.table());
-        sql.append(" (");
+        text(" (");
         List<@Untainted String> columns = insert.columns();
-        for (int i = 0; i < columns.size(); i++) {
-            if (i > 0) {
-                sql.append(", ");
-            }
-            sql.append(columns.get(i));
+        String separator = "";
+        for (@Untainted String column : columns) {
+            text(separator).text(column);
+            separator = ", ";
         }
-        sql.append(") VALUES (");
+        text(") VALUES (");
         List<ScalarExpr> values = insert.values();
         for (int i = 0; i < values.size(); i++) {
             if (i > 0) {
-                sql.append(", ");
+                text(", ");
             }
             emitScalar(values.get(i));
         }
-        sql.append(')');
+        text(")");
     }
 
     private void emitUpdate(Update update) {
-        sql.append("UPDATE ");
+        text("UPDATE ");
         emitTableRef(update.table());
-        sql.append(" SET ");
+        text(" SET ");
         List<Assignment> assignments = update.assignments();
         for (int i = 0; i < assignments.size(); i++) {
             if (i > 0) {
-                sql.append(", ");
+                text(", ");
             }
             Assignment assignment = assignments.get(i);
-            sql.append(assignment.column()).append(" = ");
+            text(assignment.column()).text(" = ");
             emitScalar(assignment.value());
         }
         if (update.where() != null) {
-            sql.append(" WHERE ");
+            text(" WHERE ");
             emitPredicate(update.where());
         }
     }
 
     private void emitDelete(Delete delete) {
-        sql.append("DELETE FROM ");
+        text("DELETE FROM ");
         emitTableRef(delete.table());
         if (delete.where() != null) {
-            sql.append(" WHERE ");
+            text(" WHERE ");
             emitPredicate(delete.where());
         }
     }
 
     private void emitTableRef(TableRef table) {
         if (table.schema() != null) {
-            sql.append(table.schema()).append('.');
+            text(table.schema()).text(".");
         }
-        sql.append(table.table());
+        text(table.table());
         if (table.alias() != null) {
-            sql.append(' ').append(table.alias());
+            text(" ").text(table.alias());
         }
     }
 
     private void emitColumnRef(ColumnRef ref) {
         if (ref.qualifier() != null) {
-            sql.append(ref.qualifier()).append('.');
+            text(ref.qualifier()).text(".");
         }
-        sql.append(ref.column());
+        text(ref.column());
     }
 
     private void emitPredicate(Predicate predicate) {
@@ -311,7 +318,7 @@ final class SqlEmitter implements SqlFragmentSink {
             case And(List<Predicate> terms) -> {
                 for (int i = 0; i < terms.size(); i++) {
                     if (i > 0) {
-                        sql.append(" AND ");
+                        text(" AND ");
                     }
                     emitPredicate(terms.get(i));
                 }
@@ -319,18 +326,18 @@ final class SqlEmitter implements SqlFragmentSink {
             case Or(List<Predicate> terms) -> {
                 for (int i = 0; i < terms.size(); i++) {
                     if (i > 0) {
-                        sql.append(" OR ");
+                        text(" OR ");
                     }
                     emitPredicate(terms.get(i));
                 }
             }
             case Not(Predicate operand) -> {
-                sql.append("NOT ");
+                text("NOT ");
                 emitPredicate(operand);
             }
             case Comparison(ScalarExpr left, CompOp op, ScalarExpr right) -> {
                 emitScalar(left);
-                sql.append(switch (op) {
+                text(switch (op) {
                     case EQ -> " = ";
                     case NEQ -> " <> ";
                     case LT -> " < ";
@@ -342,38 +349,38 @@ final class SqlEmitter implements SqlFragmentSink {
             }
             case IsNull(ScalarExpr expr, boolean negated) -> {
                 emitScalar(expr);
-                sql.append(negated ? " IS NOT NULL" : " IS NULL");
+                text(negated ? " IS NOT NULL" : " IS NULL");
             }
             case In(ScalarExpr expr, List<ScalarExpr> values, boolean negated) -> {
                 emitScalar(expr);
-                sql.append(negated ? " NOT IN (" : " IN (");
+                text(negated ? " NOT IN (" : " IN (");
                 for (int i = 0; i < values.size(); i++) {
                     if (i > 0) {
-                        sql.append(", ");
+                        text(", ");
                     }
                     emitScalar(values.get(i));
                 }
-                sql.append(')');
+                text(")");
             }
             case Between(ScalarExpr expr, ScalarExpr low, ScalarExpr high, boolean negated) -> {
                 emitScalar(expr);
-                sql.append(negated ? " NOT BETWEEN " : " BETWEEN ");
+                text(negated ? " NOT BETWEEN " : " BETWEEN ");
                 emitScalar(low);
-                sql.append(" AND ");
+                text(" AND ");
                 emitScalar(high);
             }
-            case Like(ScalarExpr expr, ScalarExpr pattern, char escapeChar, boolean negated) -> {
+            case Like(ScalarExpr expr, ScalarExpr pattern, @Untainted char escapeChar, boolean negated) -> {
                 emitScalar(expr);
-                sql.append(negated ? " NOT LIKE " : " LIKE ");
+                text(negated ? " NOT LIKE " : " LIKE ");
                 emitScalar(pattern);
-                sql.append(" ESCAPE '");
-                appendEscapedChar(escapeChar);
-                sql.append('\'');
+                text(" ESCAPE '");
+                text(escaped(String.valueOf(escapeChar)));
+                text("'");
             }
             case ParenPredicate(Predicate inner) -> {
-                sql.append('(');
+                text("(");
                 emitPredicate(inner);
-                sql.append(')');
+                text(")");
             }
         }
     }
@@ -382,51 +389,51 @@ final class SqlEmitter implements SqlFragmentSink {
         switch (expr) {
             case Column(ColumnRef ref) -> emitColumnRef(ref);
             case Param(String name) -> {
-                sql.append('?');
+                text("?");
                 bindOrder.add(name);
             }
-            case StringLiteral(String value) -> {
-                sql.append('\'');
-                appendEscapedString(value);
-                sql.append('\'');
+            case StringLiteral(@Untainted String value) -> {
+                text("'");
+                text(escaped(value));
+                text("'");
             }
-            case NumberLiteral(String raw) -> sql.append(raw);
-            case BooleanLiteral(boolean value) -> sql.append(target.columnTypes().booleanLiteral(value));
-            case NullLiteral _ -> sql.append("NULL");
-            case DateLiteral literal -> sql.append(target.dialect().dateLiteral(literal.iso()));
-            case TimestampLiteral literal -> sql.append(target.dialect().timestampLiteral(literal.iso()));
+            case NumberLiteral(@Untainted String raw) -> text(raw);
+            case BooleanLiteral(boolean value) -> text(target.columnTypes().booleanLiteral(value));
+            case NullLiteral _ -> text("NULL");
+            case DateLiteral literal -> text(target.dialect().dateLiteral(literal.iso()));
+            case TimestampLiteral literal -> text(target.dialect().timestampLiteral(literal.iso()));
             case UnaryMinus(ScalarExpr operand) -> {
-                if (operand instanceof NumberLiteral(String raw)) {
-                    sql.append('-').append(raw);
+                if (operand instanceof NumberLiteral(@Untainted String raw)) {
+                    text("-").text(raw);
                 } else if (operand instanceof ParenScalar) {
-                    sql.append('-');
+                    text("-");
                     emitScalar(operand);
                 } else {
-                    sql.append("-(");
+                    text("-(");
                     emitScalar(operand);
-                    sql.append(')');
+                    text(")");
                 }
             }
             case ArithChain(ScalarExpr first, List<ArithTerm> rest) -> {
                 emitScalar(first);
                 for (ArithTerm term : rest) {
-                    sql.append(switch (term.op()) {
+                    text(switch (term.op()) {
                         case ADD -> " + ";
                         case SUB -> " - ";
                         case MUL -> " * ";
                         case DIV -> " / ";
                     });
                     if (term.op() == ArithOp.SUB && term.operand() instanceof UnaryMinus) {
-                        sql.append('(');
+                        text("(");
                         emitScalar(term.operand());
-                        sql.append(')');
+                        text(")");
                     } else {
                         emitScalar(term.operand());
                     }
                 }
             }
             case Aggregate(AggFunc func, boolean distinct, boolean star, ScalarExpr arg) -> {
-                sql.append(switch (func) {
+                text(switch (func) {
                     case COUNT -> "COUNT(";
                     case SUM -> "SUM(";
                     case MIN -> "MIN(";
@@ -434,31 +441,31 @@ final class SqlEmitter implements SqlFragmentSink {
                     case AVG -> "AVG(";
                 });
                 if (star) {
-                    sql.append('*');
+                    text("*");
                 } else {
                     if (distinct) {
-                        sql.append("DISTINCT ");
+                        text("DISTINCT ");
                     }
                     if (arg != null) {
                         emitScalar(arg);
                     }
                 }
-                sql.append(')');
+                text(")");
             }
             case Coalesce(List<ScalarExpr> args) -> {
-                sql.append("COALESCE(");
+                text("COALESCE(");
                 for (int i = 0; i < args.size(); i++) {
                     if (i > 0) {
-                        sql.append(", ");
+                        text(", ");
                     }
                     emitScalar(args.get(i));
                 }
-                sql.append(')');
+                text(")");
             }
             case CaseTransform(CaseFunc func, ScalarExpr arg) -> {
-                sql.append(func == CaseFunc.LOWER ? "LOWER(" : "UPPER(");
+                text(func == CaseFunc.LOWER ? "LOWER(" : "UPPER(");
                 emitScalar(arg);
-                sql.append(')');
+                text(")");
             }
             case OctetLength(ScalarExpr arg) -> target.ddl().emitOctetLength(this, () -> emitScalar(arg));
             case Substring(ScalarExpr e, ScalarExpr from, ScalarExpr len) ->
@@ -467,16 +474,16 @@ final class SqlEmitter implements SqlFragmentSink {
                     target.ddl().emitPosition(this, () -> emitScalar(sought), () -> emitScalar(within));
             case Extract extract -> {
                 @Untainted String rendered = emitScalarToString(extract.arg());
-                sql.append(target.dialect().timeField(extract.field(), rendered));
+                text(target.dialect().timeField(extract.field(), rendered));
             }
             case Cast(ScalarExpr e, CastType targetType) -> {
                 if (targetType instanceof DateType) {
                     target.dialect().emitCastToDate(this, () -> emitScalar(e));
                 } else {
-                    sql.append("CAST(");
+                    text("CAST(");
                     emitScalar(e);
-                    sql.append(" AS ");
-                    sql.append(switch (targetType) {
+                    text(" AS ");
+                    text(switch (targetType) {
                         case SmallintType _ -> target.dialect().castSmallintType();
                         case IntegerType _ -> target.dialect().castIntegerType();
                         case BigintType _ -> target.dialect().castBigintType();
@@ -485,27 +492,27 @@ final class SqlEmitter implements SqlFragmentSink {
                         case TimestampType _ -> target.dialect().castTimestampType();
                         case DateType _ -> throw new AssertionError("unreachable");
                     });
-                    sql.append(')');
+                    text(")");
                 }
             }
             case CaseWhen(List<WhenClause> whens, ScalarExpr elseExpr) -> {
-                sql.append("CASE");
+                text("CASE");
                 for (WhenClause when : whens) {
-                    sql.append(" WHEN ");
+                    text(" WHEN ");
                     emitPredicate(when.condition());
-                    sql.append(" THEN ");
+                    text(" THEN ");
                     emitScalar(when.result());
                 }
                 if (elseExpr != null) {
-                    sql.append(" ELSE ");
+                    text(" ELSE ");
                     emitScalar(elseExpr);
                 }
-                sql.append(" END");
+                text(" END");
             }
             case ParenScalar(ScalarExpr inner) -> {
-                sql.append('(');
+                text("(");
                 emitScalar(inner);
-                sql.append(')');
+                text(")");
             }
         }
     }
@@ -513,20 +520,10 @@ final class SqlEmitter implements SqlFragmentSink {
     private @Untainted String emitScalarToString(ScalarExpr expr) {
         SqlEmitter sub = new SqlEmitter(target, bindOrder);
         sub.emitScalar(expr);
-        return sub.sql.toString();
+        return sub.emitted();
     }
 
-    private void appendEscapedString(String value) {
-        for (int i = 0; i < value.length(); i++) {
-            appendEscapedChar(value.charAt(i));
-        }
-    }
-
-    private void appendEscapedChar(char ch) {
-        if (ch == '\'') {
-            sql.append("''");
-        } else {
-            sql.append(ch);
-        }
+    private static @Untainted String escaped(@Untainted String value) {
+        return value.replace("'", "''");
     }
 }

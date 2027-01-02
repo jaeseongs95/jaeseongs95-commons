@@ -23,6 +23,7 @@ import java.util.concurrent.TimeUnit;
 import javax.sql.DataSource;
 
 import lombok.extern.slf4j.Slf4j;
+import org.checkerframework.checker.tainting.qual.Untainted;
 import org.springframework.core.retry.RetryPolicy;
 import org.springframework.core.retry.RetryTemplate;
 import org.jspecify.annotations.Nullable;
@@ -95,7 +96,7 @@ public class DataSourceFactory {
             long idleTimeoutMillis,
             boolean autoCommit,
             int minimumMajorVersion,
-            List<String> connectionInitSql) {
+            List<@Untainted String> connectionInitSql) {
         /** Default HikariCP validation timeout (250 ms). */
         public static final long DEFAULT_VALIDATION_TIMEOUT_MILLIS = 250L;
         /** Default HikariCP max lifetime (30 minutes). */
@@ -295,7 +296,7 @@ public class DataSourceFactory {
 
     private HikariDataSource checkedPool(DataSource direct, String url, int poolSize, PoolOptions options) {
         Set<StartupCheck> checks = options.checks();
-        List<String> init = options.connectionInitSql();
+        List<@Untainted String> init = options.connectionInitSql();
         // A statement for new connections that fails does so on this connection, at once: the pool would try again until the time of its first connection had passed.
         if (!checks.isEmpty() || !init.isEmpty()) {
             try (Connection check = direct.getConnection()) {
@@ -404,10 +405,6 @@ public class DataSourceFactory {
         });
     }
 
-    static HikariDataSource pool(String name, DataSource source, int size, Isolation isolation, Duration borrowWait, long firstConnectionMillis, boolean longTextAsClob) {
-        return pool(name, source, size, isolation, borrowWait, firstConnectionMillis, longTextAsClob, PoolOptions.defaults());
-    }
-
     static HikariDataSource pool(String name, DataSource source, int size, Isolation isolation, Duration borrowWait, long firstConnectionMillis, boolean longTextAsClob, PoolOptions options) {
         HikariConfig hikari = new HikariConfig();
         hikari.setPoolName(name);
@@ -514,9 +511,9 @@ public class DataSourceFactory {
                 EncodingAnswer answer = checkClient(connection).sql(dialect.encodingProbe()).param(ENCODING_PROBE).param(ENCODING_PROBE)
                         .query((row, _) -> new EncodingAnswer(row.getInt(1), row.getString(2))).single();
                 judgeEncoding(answer, dialect.countsCodePoints());
-                Optional<String> charsetQuery = dialect.schemaCharsetProbe();
-                if (charsetQuery.isPresent()) {
-                    List<CharacterSets> sets = checkClient(connection).sql(charsetQuery.get())
+                @Untainted String query = dialect.schemaCharsetProbe().orElse(null);
+                if (query != null) {
+                    List<CharacterSets> sets = checkClient(connection).sql(query)
                             .query((row, _) -> new CharacterSets(row.getString(1), row.getString(2), row.getInt(3) == 1)).list();
                     if (sets.isEmpty()) {
                         throw new DatabaseException(DatabaseFailure.DB_ENCODING_MISMATCH, "The database has no current schema whose character set could be read.");
@@ -626,7 +623,7 @@ public class DataSourceFactory {
     private static Map<String, Object> answered(EncodingAnswer answer) {
         Map<String, Object> details = new LinkedHashMap<>();
         details.put("characters", answer.characters());
-        details.put("value", String.valueOf(answer.value()));
+        details.put("value", answer.value());
         return details;
     }
 
@@ -645,7 +642,7 @@ public class DataSourceFactory {
     static void judgeCharacterSets(CharacterSets answer) {
         if (!answer.utf8mb4()) {
             throw encodingMismatch("The database's default character set is " + answer.schemaSet() + " and the server's is " + answer.serverSet()
-                    + "; both must be utf8mb4, which holds every character.", Map.of("schemaSet", String.valueOf(answer.schemaSet()), "serverSet", String.valueOf(answer.serverSet())));
+                    + "; both must be utf8mb4, which holds every character.", Map.of("schemaSet", answer.schemaSet(), "serverSet", answer.serverSet()));
         }
     }
 

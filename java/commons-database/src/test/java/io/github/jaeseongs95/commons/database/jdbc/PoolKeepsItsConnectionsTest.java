@@ -71,7 +71,7 @@ class PoolKeepsItsConnectionsTest {
     @Test
     @VeridgerCase("CF-TC-INT-0115")
     void aBurstAfterAQuietTimeIsLentConnectionsTheShortWaitOfABorrowerCannotOpen(DatabaseLease lease) throws Exception {
-        try (HikariDataSource pool = DataSourceFactory.pool("kept-open", slowToOpen(lease.owner()), SIZE, Isolation.READ_COMMITTED, BORROW_WAIT, FIRST_CONNECTION.toMillis(), lease.product() == DatabaseProduct.ORACLE)) {
+        try (HikariDataSource pool = DataSourceFactory.pool("kept-open", slowToOpen(lease.owner()), SIZE, Isolation.READ_COMMITTED, BORROW_WAIT, FIRST_CONNECTION.toMillis(), lease.product() == DatabaseProduct.ORACLE, DataSourceFactory.PoolOptions.defaults())) {
             // Nothing is waited for: the burst comes as soon as the pool is handed out.
             int kept = pool.getHikariPoolMXBean().getTotalConnections();
             List<String> answers = burst(pool);

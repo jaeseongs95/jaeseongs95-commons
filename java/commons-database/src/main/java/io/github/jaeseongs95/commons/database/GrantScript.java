@@ -28,10 +28,10 @@ public final class GrantScript {
     private static final Pattern RIGHT = Pattern.compile("[A-Z]+");
 
     private final @Untainted String text;
-    private final String placeholder;
+    private final @Untainted String placeholder;
     private final List<String> tables;
 
-    private GrantScript(@Untainted String text, String placeholder, List<String> tables) {
+    private GrantScript(@Untainted String text, @Untainted String placeholder, List<String> tables) {
         this.text = text;
         this.placeholder = placeholder;
         this.tables = tables;
@@ -47,7 +47,7 @@ public final class GrantScript {
      * @throws IllegalArgumentException if a statement is not a plain grant of these rights on one unqualified table to the placeholder, if the script grants nothing, or if
      *     {@code placeholder} is blank or {@code rights} is empty or holds a text that is no upper case word
      */
-    public static GrantScript parse(@Untainted String text, String placeholder, Set<String> rights) {
+    public static GrantScript parse(@Untainted String text, @Untainted String placeholder, Set<String> rights) {
         Objects.requireNonNull(text, "text");
         Objects.requireNonNull(placeholder, "placeholder");
         Set<String> allowed = Set.copyOf(rights);
@@ -94,7 +94,7 @@ public final class GrantScript {
      * @return the statements to run
      * @throws IllegalArgumentException if {@code account} is no account name ({@link #isAccountName}); the message does not repeat it
      */
-    public @Untainted String textFor(String account) {
+    public @Untainted String textFor(@Untainted String account) {
         if (!isAccountName(account)) {
             throw new IllegalArgumentException("Not an account name.");
         }

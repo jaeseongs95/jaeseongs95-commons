@@ -20,14 +20,14 @@ final class RowLimitShape {
     }
 
     static void requireOrdered(String sql) {
-        if (!ordered(sql)) {
+        if (unordered(sql)) {
             throw new IllegalArgumentException("A limited query must order its rows (ORDER BY).");
         }
     }
 
-    /** Whether the query orders its rows itself. */
-    static boolean ordered(String sql) {
-        return ORDER_BY.matcher(outermost(sql)).find();
+    /** Whether the query leaves the order of its rows open: it has no ORDER BY of its own. */
+    static boolean unordered(String sql) {
+        return !ORDER_BY.matcher(outermost(sql)).find();
     }
 
     /** The text without what is inside parentheses, quotes and comments: an ORDER BY there is not the query's own. */
