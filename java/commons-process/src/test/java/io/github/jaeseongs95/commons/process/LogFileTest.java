@@ -4,6 +4,7 @@
 package io.github.jaeseongs95.commons.process;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -13,8 +14,10 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.PosixFilePermissions;
 import java.util.concurrent.atomic.AtomicReference;
 
+import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -85,5 +88,17 @@ class LogFileTest {
             assertThrows(IllegalArgumentException.class, () -> log.write(new byte[3], -1));
             assertThrows(IllegalArgumentException.class, () -> log.write(new byte[3], 4));
         }
+    }
+
+    // TODO-CASE A log file is readable and writable by its owner alone unless other attributes are given.
+    @Test
+    void aLogFileIsItsOwnersAloneUnlessOtherAttributesAreGiven() throws IOException {
+        Assumptions.assumeTrue(temporary.getFileSystem().supportedFileAttributeViews().contains("posix"), "needs POSIX permissions");
+        Path owners = temporary.resolve("owners.log");
+        LogFile.create(owners, 10).close();
+        assertEquals(PosixFilePermissions.fromString("rw-------"), Files.getPosixFilePermissions(owners));
+        Path given = temporary.resolve("given.log");
+        LogFile.create(given, 10, PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("r--------"))).close();
+        assertEquals(PosixFilePermissions.fromString("r--------"), Files.getPosixFilePermissions(given));
     }
 }

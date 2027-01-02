@@ -11,11 +11,9 @@ import static org.junit.jupiter.api.Assertions.fail;
 
 import java.nio.file.Path;
 import java.time.Duration;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
-import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -33,17 +31,17 @@ class ToolProcessRequestTextTest {
     @Test
     @VeridgerCase("CF-TC-SEC-0003")
     void noEnvironmentValueIsShownByARequestOrByTheRefusalOfAVariable() {
-        Map<String, @Nullable String> environment = new LinkedHashMap<>();
-        environment.put("TOKEN", SECRET);
-        environment.put("GONE", null);
-        String text = ToolProcess.Request.of(List.of("tool"), ToolProcess.Stderr.DISCARD, Duration.ofSeconds(1)).withEnvironment(environment).toString();
-        assertTrue(text.contains("environment={TOKEN=<hidden>, GONE=<unset>}"), text);
+        var command = ToolProcess.Command.of(List.of("tool"), Duration.ofSeconds(1), Duration.ZERO, Duration.ofSeconds(1))
+                .withEnvironment(ToolProcess.Environment.inherited().without("GONE").setting(Map.of("TOKEN", SECRET)));
+        String text = command.toString();
+        assertTrue(text.contains("set={TOKEN=<hidden>}"), text);
         assertFalse(text.contains(SECRET), text);
 
         // a NUL is refused by every system, and the JDK's own message quotes the refused value
+        var refusedCommand = command.inDirectory(temporary).withEnvironment(ToolProcess.Environment.inherited().setting(Map.of("TOKEN", SECRET + '\0')));
         IllegalArgumentException refused = assertThrows(IllegalArgumentException.class, () -> {
-            try (ToolProcess.Stdio _ = ToolProcess.startStdio(List.of("tool"), temporary, Map.of("TOKEN", SECRET + '\0'), Duration.ofSeconds(10))) {
-                fail("startStdio should have rejected NUL in environment value");
+            try (ToolProcess.Stdio _ = ToolProcess.start(refusedCommand)) {
+                fail("start should have rejected NUL in environment value");
             }
         });
         assertTrue(refused.getMessage().contains("TOKEN"), refused.getMessage());

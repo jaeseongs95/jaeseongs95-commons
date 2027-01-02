@@ -31,7 +31,6 @@ import org.jspecify.annotations.Nullable;
  * (ended but not yet reaped by its parent) is the JDK's and is measured on a real Linux system.
  */
 public final class ProcessWatch implements AutoCloseable {
-    private static final System.Logger LOG = System.getLogger(ProcessWatch.class.getName());
     /** The default start-time comparison tolerance: platforms report start times to a precision of up to a second. */
     private static final Duration START_TOLERANCE = Duration.ofSeconds(2);
 
@@ -182,7 +181,7 @@ public final class ProcessWatch implements AutoCloseable {
         try {
             stored = Instant.parse(storedToken);
         } catch (DateTimeParseException notAToken) {
-            LOG.log(System.Logger.Level.TRACE, "A stored start token that is no time", notAToken);
+            log().log(System.Logger.Level.TRACE, "A stored start token that is no time", notAToken);
             return false;
         }
         return Duration.between(stored, startedAt).abs().compareTo(startTolerance) <= 0;
@@ -207,5 +206,9 @@ public final class ProcessWatch implements AutoCloseable {
             callback.cancel(false);
             exit.cancel(false);
         }
+    }
+
+    private static System.Logger log() {
+        return System.getLogger(ProcessWatch.class.getName());
     }
 }

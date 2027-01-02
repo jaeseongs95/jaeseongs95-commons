@@ -5,17 +5,16 @@ package io.github.jaeseongs95.commons.process;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
-import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
@@ -33,21 +32,21 @@ import org.junit.jupiter.params.provider.ValueSource;
  * {@link ProcessTree#end} over processes of this test (ids, parents and start times it chooses, and what a process does in the instant it is ended), so that the order of what
  * happens is exact. A world behaves as one of the two families of systems do: as Windows' ({@code World#World()}): a process whose parent ended still names the parent's id; or as
  * Linux's and macOS's ({@link World#posix()}): a process whose parent ended is given another parent (init) at once and is named by no look of its old parent. In both an id is given
- * again to a later process. What the second family puts out of every look's reach, a process started in the instant its parent is ended, is told by {@link ProcessTree}.
+ * again to a later process. The system lists only processes that are alive, so a process lists only what it reaches through living ones.
  */
 class ProcessTreeTest {
+    private static final long IDS = 900_000_000;
     private static final Instant T0 = Instant.parse("2026-12-06T00:00:00Z");
 
     /** The processes of one case, with the lookups {@link ProcessTree} makes of them (as the JDK makes them of the operating system's). */
     @NullMarked
     @RequiredArgsConstructor(access = AccessLevel.PRIVATE)
-    private static final class World implements ProcessTree.Processes {
+    private static final class World {
         private final List<Fake> processes = new ArrayList<>();
         /** Whether a process whose parent ended is given another parent (id 1) at once, as Linux and macOS do; Windows leaves the parent's id on it. */
         private final boolean reparentsOrphans;
         /** The world's time, which the start times are on; a process that ends is seen to end at it. */
         private final Instant now = T0.plusSeconds(100);
-        private final Clock clock = Clock.fixed(now, ZoneOffset.UTC);
 
         World() {
             this(false);
@@ -58,22 +57,29 @@ class ProcessTreeTest {
             return new World(true);
         }
 
+        /** The ids a case gives are shifted by {@link #IDS}, so none is the id of the process the tests run in or of one above it. */
         Fake start(long pid, long parent, int second) {
-            Fake process = new Fake(this, pid, parent, T0.plusSeconds(second));
+            Fake process = new Fake(this, IDS + pid, IDS + parent, T0.plusSeconds(second));
             processes.add(process);
             return process;
         }
 
-        @Override
-        public Stream<ProcessHandle> children(ProcessHandle parent) {
-            // As ProcessHandle#children: the processes naming the parent's id, kept when they started at or after the parent.
-            Instant parentStart = parent.info().startInstant().orElseThrow();
-            return List.copyOf(processes).stream().filter(process -> process.parent == parent.pid() && !process.start.isBefore(parentStart)).map(ProcessHandle.class::cast);
+        Optional<ProcessHandle> of(long pid) {
+            return processes.stream().filter(process -> process.pid == pid && process.alive).map(ProcessHandle.class::cast).findFirst();
         }
 
-        @Override
-        public Optional<ProcessHandle> of(long pid) {
-            return processes.stream().filter(process -> process.pid == pid && process.alive).map(ProcessHandle.class::cast).findFirst();
+        /** As the JDK: the living processes naming the parent's id that started at or after it, and what those reach. */
+        private void collect(long parent, Instant parentStart, List<ProcessHandle> all) {
+            for (Fake process : List.copyOf(processes)) {
+                if (process.alive && process.parent == parent && !process.start.isBefore(parentStart) && !all.contains(process)) {
+                    all.add(process);
+                    collect(process.pid, process.start, all);
+                }
+            }
+        }
+
+        ProcessTree tree() {
+            return new ProcessTree(() -> now, Set.of(), this::of);
         }
     }
 
@@ -90,11 +96,6 @@ class ProcessTreeTest {
         private int requests;
         private Runnable onEnd = () -> { };
         private Runnable afterEnd = () -> { };
-        /**
-         * When set, a process that is ended (its exit code is set: {@link #isAlive()} is false at once) is not gone until the test completes its {@link #exit}: Windows ends a
-         * process in two steps, and the process holds its files (its jar) until the second, which is when {@link #onExit()} completes.
-         */
-        private boolean lingers;
 
         Fake(World world, long pid, long parent, Instant start) {
             this.world = world;
@@ -115,47 +116,19 @@ class ProcessTreeTest {
 
         @Override
         public Stream<ProcessHandle> children() {
-            return world.children(this);
+            return descendants().filter(process -> ((Fake) process).parent == pid);
         }
 
         @Override
         public Stream<ProcessHandle> descendants() {
-            throw new UnsupportedOperationException("not used by the tree");
+            List<ProcessHandle> all = new ArrayList<>();
+            world.collect(pid, start, all);
+            return all.stream();
         }
 
         @Override
         public Info info() {
-            return new Info() {
-                @Override
-                public Optional<String> command() {
-                    return Optional.empty();
-                }
-
-                @Override
-                public Optional<String> commandLine() {
-                    return Optional.empty();
-                }
-
-                @Override
-                public Optional<String[]> arguments() {
-                    return Optional.empty();
-                }
-
-                @Override
-                public Optional<Instant> startInstant() {
-                    return Optional.of(start);
-                }
-
-                @Override
-                public Optional<Duration> totalCpuDuration() {
-                    return Optional.empty();
-                }
-
-                @Override
-                public Optional<String> user() {
-                    return Optional.empty();
-                }
-            };
+            return new StartedAt(start);
         }
 
         @Override
@@ -186,9 +159,7 @@ class ProcessTreeTest {
                 return true;
             }
             alive = false;
-            if (!lingers) {
-                exit.complete(this);
-            }
+            exit.complete(this);
             if (world.reparentsOrphans) {
                 world.processes.stream().filter(process -> process.parent == pid).forEach(process -> process.parent = 1);
             }
@@ -212,31 +183,9 @@ class ProcessTreeTest {
     }
 
     private static void end(Fake command, World world, Supplier<Optional<ProcessHandle>> spared) {
-        ProcessTree.end(command, spared, world, world.clock, Duration.ofMillis(10), 5);
-    }
-
-    /**
-     * A process that is ended but takes longer than a round's wait to be gone (its exit code is set at once, its files are let go of later, as a JVM that is ended on a busy
-     * Windows machine does): the end does not return while it is not gone, within its rounds, so that what it held (the jar) is free when the end returns. Here it is gone as the
-     * third round begins, which the end reaches only by still waiting for it in the second.
-     */
-    @Test
-    void aProcessWhoseExitCodeIsSetButThatIsNotGoneYetIsWaitedForByTheNextRound() {
-        World world = new World();
-        Fake command = world.start(100, 1, 0);
-        Fake helper = world.start(200, 100, 1);
-        helper.lingers = true;
-        AtomicInteger rounds = new AtomicInteger();
-
-        end(command, world, () -> {
-            if (rounds.incrementAndGet() == 3) {
-                helper.exit.complete(helper);
-            }
-            return Optional.empty();
-        });
-
-        assertFalse(helper.isAlive(), "the helper is ended");
-        assertTrue(helper.exit.isDone(), "the end returns once the helper is gone, not when its exit code is set");
+        ProcessTree tree = world.tree().spare(spared);
+        tree.add(command);
+        tree.end(Duration.ZERO, Duration.ofMillis(10));
     }
 
     @Test
@@ -359,11 +308,157 @@ class ProcessTreeTest {
         assertTrue(grandchild.isAlive(), "grandchild of spared root remains alive");
     }
 
+    // TODO-CASE A tree whose processes start one more each time one is ended is ended round after round until none is found.
     @Test
-    void systemProcessesDelegatesToProcessHandle() {
+    void aTreeThatGrowsAsItIsKilledIsKilledRoundAfterRoundUntilNothingIsFound() {
+        World world = new World();
+        Fake command = world.start(100, 1, 0);
+        Fake second = world.start(200, 100, 1);
+        Fake[] grown = new Fake[2];
+        second.onEnd = () -> {
+            grown[0] = world.start(300, 200, 2);
+            grown[0].onEnd = () -> grown[1] = world.start(400, 300, 3);
+        };
+        ProcessTree tree = world.tree();
+        tree.add(command);
+
+        assertEquals(List.of(), tree.end(Duration.ZERO, Duration.ofMillis(10)));
+
+        assertFalse(grown[0].isAlive());
+        assertFalse(grown[1].isAlive());
+    }
+
+    // TODO-CASE A process that stays alive after its kill is reported as still running.
+    @Test
+    void aProcessThatOutlivesTheWaitIsNamedAndTheOthersAreEnded() {
+        World world = new World();
+        Fake command = world.start(100, 1, 0);
+        Fake stubborn = world.start(200, 100, 1);
+        Fake other = world.start(300, 100, 2);
+        stubborn.requestsToEnd = Integer.MAX_VALUE;
+        ProcessTree tree = world.tree();
+        tree.add(command);
+
+        assertEquals(List.of(stubborn), tree.end(Duration.ZERO, Duration.ofMillis(10)));
+
+        assertFalse(command.isAlive());
+        assertFalse(other.isAlive());
+        assertEquals(1, stubborn.requests, "nothing new was found, so it was not killed again");
+    }
+
+    // TODO-CASE A tree that never stops starting processes is given up after the rounds and the last one is reported.
+    @Test
+    void aTreeThatNeverStopsStartingIsGivenUp() {
+        World world = new World();
+        Fake command = world.start(1_000, 1, 0);
+        spawning(world, command, new AtomicInteger(1_000));
+        ProcessTree tree = world.tree();
+        tree.add(command);
+
+        List<ProcessHandle> running = tree.end(Duration.ZERO, Duration.ofMillis(10));
+
+        assertEquals(1, running.size());
+        assertEquals(101, tree.handles().size());
+        assertEquals(0, ((Fake) running.getFirst()).requests, "found in the last round and not killed any more");
+    }
+
+    /** The process starts a child as it is ended, which does the same. */
+    private static void spawning(World world, Fake parent, AtomicInteger ids) {
+        parent.onEnd = () -> spawning(world, world.start(ids.incrementAndGet(), parent.pid - IDS, 1), ids);
+    }
+
+    // TODO-CASE A process given twice is listed once.
+    @Test
+    void aProcessIsAddedOnce() {
+        World world = new World();
+        Fake command = world.start(100, 1, 0);
+        ProcessTree tree = world.tree();
+
+        tree.add(command);
+        tree.add(command);
+
+        assertEquals(List.of(command), tree.handles());
+    }
+
+    // TODO-CASE A child whose start the system does not tell, and one older than its parent, are left alone.
+    @Test
+    void aProcessThatStartedBeforeItsParentAndItsChildrenAreLeftAlone() {
+        World world = new World();
+        Fake command = world.start(100, 1, 10);
+        Fake real = world.start(200, 100, 11);
+        Fake older = world.start(300, 100, 1);
+        Fake belowOlder = world.start(400, 300, 12);
+
+        end(command, world);
+
+        assertFalse(real.isAlive(), "a child started after its parent is ended");
+        assertTrue(older.isAlive(), "a process that only has the id of the parent on it is left alone");
+        assertTrue(belowOlder.isAlive());
+    }
+
+    // TODO-CASE A protected process and what is behind it are never asked to end.
+    @Test
+    void aProtectedProcessAndWhatIsBehindItAreNeverEnded() {
+        World world = new World();
+        Fake command = world.start(100, 1, 0);
+        Fake real = world.start(200, 100, 1);
+        Fake protectedOne = world.start(300, 100, 2);
+        Fake behind = world.start(400, 300, 3);
+        ProcessTree tree = new ProcessTree(() -> world.now, Set.of(protectedOne.pid()), world::of);
+        tree.add(command);
+
+        tree.end(Duration.ZERO, Duration.ofMillis(10));
+
+        assertFalse(real.isAlive());
+        assertEquals(0, protectedOne.requests);
+        assertEquals(0, behind.requests);
+    }
+
+    // TODO-CASE The current process and every ancestor of it are protected.
+    @Test
+    void theCurrentProcessAndItsAncestorsAreProtected() {
         ProcessHandle current = ProcessHandle.current();
-        assertEquals(Optional.of(current), ProcessTree.Processes.SYSTEM.of(current.pid()));
-        assertNotNull(ProcessTree.Processes.SYSTEM.children(current).toList());
+
+        assertTrue(ProcessTree.currentAndAncestors().contains(current.pid()));
+        current.parent().ifPresent(parent -> assertTrue(ProcessTree.currentAndAncestors().contains(parent.pid())));
+    }
+
+    // TODO-CASE The grace lets a process that ends when asked end by itself, and one that does not is killed after it.
+    @Test
+    void theProcessesAreAskedToEndBeforeTheyAreKilled() {
+        World world = new World();
+        Fake command = world.start(100, 1, 0);
+        Fake helper = world.start(200, 100, 1);
+        command.requestsToEnd = 2;
+        ProcessTree tree = world.tree();
+        tree.add(command);
+
+        assertEquals(List.of(), tree.end(Duration.ofMillis(10), Duration.ofMillis(10)));
+
+        assertEquals(1, helper.requests, "it ended when it was asked");
+        assertEquals(2, command.requests, "it was asked, and killed after the grace");
+    }
+
+    // TODO-CASE An interrupt ends the grace at once, the processes are still ended and the interrupt stays set.
+    @Test
+    void anInterruptEndsTheGraceAndIsKept() {
+        World world = new World();
+        Fake command = world.start(100, 1, 0);
+        command.requestsToEnd = 2;
+        ProcessTree tree = world.tree();
+        tree.add(command);
+
+        boolean interruptKept;
+        Thread.currentThread().interrupt();
+        try {
+            // a grace that only the interrupt ends in the time of the test
+            assertEquals(List.of(), assertTimeoutPreemptively(Duration.ofMinutes(1), () -> tree.end(Duration.ofHours(1), Duration.ofMillis(10))));
+        } finally {
+            interruptKept = Thread.interrupted();
+        }
+
+        assertTrue(interruptKept);
+        assertFalse(command.isAlive());
     }
 
     private static <T> T nullValue() {
@@ -372,15 +467,13 @@ class ProcessTreeTest {
 
     @Test
     void endRejectsInvalidArguments() {
-        World world = new World();
-        Fake root = world.start(100, 1, 0);
-        assertThrows(NullPointerException.class, () -> ProcessTree.end(nullValue(), Optional::empty, world, world.clock, Duration.ZERO, 1));
-        assertThrows(NullPointerException.class, () -> ProcessTree.end(root, nullValue(), world, world.clock, Duration.ZERO, 1));
-        assertThrows(NullPointerException.class, () -> ProcessTree.end(root, Optional::empty, nullValue(), world.clock, Duration.ZERO, 1));
-        assertThrows(NullPointerException.class, () -> ProcessTree.end(root, Optional::empty, world, nullValue(), Duration.ZERO, 1));
-        assertThrows(NullPointerException.class, () -> ProcessTree.end(root, Optional::empty, world, world.clock, nullValue(), 1));
-        assertThrows(IllegalArgumentException.class, () -> ProcessTree.end(root, Optional::empty, world, world.clock, Duration.ofMillis(-1), 1));
-        assertThrows(IllegalArgumentException.class, () -> ProcessTree.end(root, Optional::empty, world, world.clock, Duration.ZERO, 0));
+        ProcessTree tree = new World().tree();
+        assertThrows(NullPointerException.class, () -> tree.end(nullValue(), Duration.ZERO));
+        assertThrows(NullPointerException.class, () -> tree.end(Duration.ZERO, nullValue()));
+        assertThrows(NullPointerException.class, () -> tree.end(Duration.ZERO, Duration.ZERO, nullValue()));
+        assertThrows(NullPointerException.class, () -> tree.spare(nullValue()));
+        assertThrows(NullPointerException.class, () -> tree.add((ProcessHandle) nullValue()));
+        assertThrows(IllegalArgumentException.class, () -> tree.end(Duration.ofMillis(-1), Duration.ZERO));
+        assertThrows(IllegalArgumentException.class, () -> tree.end(Duration.ZERO, Duration.ofMillis(-1)));
     }
-
 }

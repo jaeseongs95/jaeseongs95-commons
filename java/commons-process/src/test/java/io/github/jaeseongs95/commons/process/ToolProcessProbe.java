@@ -84,6 +84,33 @@ public final class ToolProcessProbe {
                 out.write(System.getProperty("user.dir").getBytes(java.nio.charset.StandardCharsets.UTF_8));
                 out.flush();
             }
+            case "leave" -> {
+                // A child that leaves a sleeper holding its pipes and ends.
+                Process sleeper = new ProcessBuilder(ChildJvm.running(ToolProcessProbe.class, "commons.test").arguments("sleep", args[1] + ".self").command()).inheritIO().start();
+                Files.writeString(Path.of(args[1]), Long.toString(sleeper.pid()));
+                out.write("started".getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                out.flush();
+            }
+            case "fail" -> {
+                // Ends without reading its input.
+                err.write("boom".getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                err.flush();
+                System.exit(3);
+            }
+            case "guard" -> {
+                // Runs a child that ends the tree of its parent, which is this process; it must still be here afterwards.
+                Process inner = new ProcessBuilder(ChildJvm.running(ToolProcessProbe.class, "commons.test").arguments("end-parent").command()).redirectErrorStream(true).start();
+                out.write(inner.getInputStream().readAllBytes());
+                inner.waitFor();
+                out.write(" alive".getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                out.flush();
+            }
+            case "end-parent" -> {
+                ProcessHandle parent = ProcessHandle.current().parent().orElseThrow();
+                var survivors = ProcessTree.aliveWithId(parent.pid()).orElseThrow().end(java.time.Duration.ZERO, java.time.Duration.ofSeconds(10));
+                out.write(("kept=" + survivors.contains(parent)).getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                out.flush();
+            }
             default -> throw new IllegalArgumentException("mode " + args[0]);
         }
     }
