@@ -29,7 +29,6 @@ import io.modelcontextprotocol.spec.McpStreamableServerTransportProvider;
 import io.modelcontextprotocol.spec.ProtocolVersions;
 import io.modelcontextprotocol.util.KeepAliveScheduler;
 import jakarta.servlet.ServletException;
-import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
 import org.springframework.boot.web.server.context.WebServerApplicationContext;
@@ -117,10 +116,7 @@ public final class StreamableHttpTransport implements McpStreamableServerTranspo
      * What a keep-alive round pings: the session, with the stream it had when the ping was sent, so that an unanswered ping releases that stream and not one that
      * the client opened while the ping was waiting.
      */
-    @RequiredArgsConstructor
-    private static final class Pinged implements McpSession {
-
-        private final CheckedStream stream;
+    private record Pinged(CheckedStream stream) implements McpSession {
 
         @Override
         public <T> Mono<T> sendRequest(String method, @Nullable Object requestParams, TypeRef<T> typeRef) {
@@ -193,7 +189,7 @@ public final class StreamableHttpTransport implements McpStreamableServerTranspo
                         }
                         // only the streams that this round checked: one that opens during the check waits for the next round
                         return Flux.fromIterable(releaseRevokedStreams())
-                                .<McpSession>map(Pinged::new);
+                                .map(Pinged::new);
                     })
                     .initialDelay(keepAliveInterval)
                     .interval(keepAliveInterval)
