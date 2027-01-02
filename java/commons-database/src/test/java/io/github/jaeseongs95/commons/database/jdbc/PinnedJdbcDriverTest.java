@@ -22,12 +22,15 @@ import java.util.zip.ZipOutputStream;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 import io.github.jaeseongs95.commons.database.DatabaseException;
 import io.github.jaeseongs95.commons.database.DatabaseFailure;
 import io.github.jaeseongs95.commons.test.FaultFileSystem;
 
 /** A driver loaded from pinned jars: the digest, the private copy and the named class. The jars are those of {@link JdbcDriversTest}. */
+@VeridgerKind("SEC")
 class PinnedJdbcDriverTest {
     private static final String URL = FakeJdbcDriver.URL_PREFIX + "//127.0.0.1/app";
 
@@ -49,8 +52,8 @@ class PinnedJdbcDriverTest {
         }
     }
 
-    // TODO-CASE the driver is read from a private copy, which closing the driver removes
     @Test
+    @VeridgerCase("CF-TC-SEC-0080")
     void theDriverRunsFromACopyThatClosingRemoves(@TempDir Path folder) throws IOException {
         Path jar = JdbcDriversTest.driverJar(folder, "driver.jar", true);
         Recording copier = new Recording();
@@ -67,8 +70,8 @@ class PinnedJdbcDriverTest {
         }
     }
 
-    // TODO-CASE two that hold the same driver share one copy, which stays until the second of them closes
     @Test
+    @VeridgerCase("CF-TC-SEC-0081")
     void aSharedDriverEndsWithItsLastHolder(@TempDir Path folder) throws IOException {
         Path jar = JdbcDriversTest.driverJar(folder, "driver.jar", true);
         Recording copier = new Recording();
@@ -87,8 +90,8 @@ class PinnedJdbcDriverTest {
         }
     }
 
-    // TODO-CASE a jar without the pinned digest is refused and its copy removed
     @Test
+    @VeridgerCase("CF-TC-SEC-0082")
     void anotherDigestIsRefused(@TempDir Path folder) throws IOException {
         Path jar = JdbcDriversTest.driverJar(folder, "driver.jar", true);
         Recording copier = new Recording();
@@ -102,8 +105,8 @@ class PinnedJdbcDriverTest {
         }
     }
 
-    // TODO-CASE a named class that is not in the jar or is no driver, and a relative or dotted path, are refused
     @Test
+    @VeridgerCase("CF-TC-SEC-0083")
     void aClassThatIsNoDriverAndAPathThatIsNotNormalizedAreRefused(@TempDir Path folder) throws IOException {
         Path jar = JdbcDriversTest.driverJar(folder, "driver.jar", false);
         try (JdbcDrivers drivers = new JdbcDrivers("pinned", JarCopier.temporaryFiles())) {
@@ -120,8 +123,8 @@ class PinnedJdbcDriverTest {
         }
     }
 
-    // TODO-CASE a folder, a missing file, a file that is no archive and an empty archive are refused
     @Test
+    @VeridgerCase("CF-TC-SEC-0084")
     void whatIsNoJarIsRefused(@TempDir Path folder) throws IOException {
         Path text = Files.writeString(folder.resolve("not-a-zip.jar"), "plain text");
         Path empty = folder.resolve("empty.jar");
@@ -157,8 +160,8 @@ class PinnedJdbcDriverTest {
         }
     }
 
-    // TODO-CASE a jar whose modification time or size changes while it is copied is refused
     @Test
+    @VeridgerCase("CF-TC-SEC-0085")
     void aJarThatChangesWhileItIsCopiedIsRefused(@TempDir Path folder) throws IOException {
         Path touched = Files.write(folder.resolve("touched.jar"), new byte[1024]);
         FileTime later = FileTime.fromMillis(Files.getLastModifiedTime(touched).toMillis() + 2_000);
@@ -173,8 +176,8 @@ class PinnedJdbcDriverTest {
         });
     }
 
-    // TODO-CASE a jar that cannot be read, or is no regular file once open, is not copied
     @Test
+    @VeridgerCase("CF-TC-SEC-0086")
     void aJarThatCannotBeReadIsNotCopied(@TempDir Path folder) throws IOException {
         Path jar = Files.write(folder.resolve("driver.jar"), new byte[16]);
         try (FaultFileSystem unreadable = new FaultFileSystem(FileSystems.getDefault()).failing(FaultFileSystem.Operation.READ, jar::equals);

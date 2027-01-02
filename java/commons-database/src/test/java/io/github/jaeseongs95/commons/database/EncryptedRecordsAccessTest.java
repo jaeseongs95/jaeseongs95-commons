@@ -41,6 +41,7 @@ class EncryptedRecordsAccessTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0773")
     void anUnencryptedRecordThatIsNotPublicIsAccessibleForColumnsSealAndOpen() {
         EncryptedRecords records = new EncryptedRecords(new StaticListableBeanFactory().getBeanProvider(SecretSealer.class));
         UnencryptedRow row = new UnencryptedRow("a", "Alice");

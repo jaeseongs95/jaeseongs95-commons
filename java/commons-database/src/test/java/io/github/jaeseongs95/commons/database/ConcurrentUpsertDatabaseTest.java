@@ -21,6 +21,8 @@ import org.junit.jupiter.api.Test;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.transaction.support.TransactionTemplate;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 import io.github.jaeseongs95.commons.database.transaction.DatabaseTransactionManager;
 import io.github.jaeseongs95.commons.database.transaction.SqlErrors;
@@ -32,6 +34,7 @@ import io.github.jaeseongs95.commons.test.database.Overlap;
 
 /** Two {@link SqlMerge} upserts of one new key at once: the database keeps one row, and the second call either updates it or is told the key is taken. */
 @DatabaseTest
+@VeridgerKind("INT")
 class ConcurrentUpsertDatabaseTest {
     private static final String TABLE = "concurrent_upsert";
     private static final String QUALIFIED = TestTables.SCHEMA + "." + TABLE;
@@ -68,6 +71,7 @@ class ConcurrentUpsertDatabaseTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-INT-0075")
     void twoFirstWritesOfOneKeyLeaveOneRow() throws Exception {
         DatabaseTransactionManager manager = new DatabaseTransactionManager(lease.owner());
         JdbcTemplate template = TestSql.template(lease.owner());
@@ -103,8 +107,8 @@ class ConcurrentUpsertDatabaseTest {
         }));
     }
 
-    // TODO-CASE two first upserts of one key at once both succeed on every product and the later one's value stays
     @Test
+    @VeridgerCase("CF-TC-INT-0014")
     void theSecondOfTwoFirstUpsertsUpdatesTheRowOfTheFirst() throws Exception {
         Overlap<Integer, Integer> outcome = overlap(() -> upsert("first"), () -> upsert("second"));
 
@@ -114,8 +118,8 @@ class ConcurrentUpsertDatabaseTest {
         assertEquals(List.of("second"), client().sql("SELECT content FROM " + QUALIFIED).query(String.class).list());
     }
 
-    // TODO-CASE two inserts-if-absent of one key at once: the first writes, the second is told the row is there
     @Test
+    @VeridgerCase("CF-TC-INT-0015")
     void theSecondOfTwoInsertsIfAbsentLeavesTheRowOfTheFirst() throws Exception {
         Overlap<Boolean, Boolean> outcome = overlap(() -> merge("same", "first").insertIfAbsent(lease.owner(), UnaryOperator.identity()),
                 () -> merge("same", "second").insertIfAbsent(lease.owner(), UnaryOperator.identity()));
@@ -126,8 +130,8 @@ class ConcurrentUpsertDatabaseTest {
         assertEquals(List.of("first"), client().sql("SELECT content FROM " + QUALIFIED).query(String.class).list());
     }
 
-    // TODO-CASE a conflict on a unique key other than the one named is thrown as it is
     @Test
+    @VeridgerCase("CF-TC-INT-0016")
     void aConflictOnAnotherUniqueKeyIsThrownAsItIs() throws SQLException {
         try (Connection connection = TestSql.connect(lease.owner())) {
             TestTables.execute(connection, "CREATE UNIQUE INDEX " + TABLE + "_content ON " + QUALIFIED + " (content)");

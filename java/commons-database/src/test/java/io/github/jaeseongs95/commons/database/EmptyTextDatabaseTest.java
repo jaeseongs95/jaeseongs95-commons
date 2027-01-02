@@ -16,6 +16,8 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 import io.github.jaeseongs95.commons.database.syntax.ColumnTypes;
 import io.github.jaeseongs95.commons.database.syntax.DdlSyntax;
@@ -25,6 +27,7 @@ import io.github.jaeseongs95.commons.test.database.DatabaseTest;
 
 /** The empty text on the database of the run: NULL through the pool's data source, and told apart from blanks by {@link DdlSyntax#emptyText} where it is stored. */
 @DatabaseTest
+@VeridgerKind("INT")
 class EmptyTextDatabaseTest {
     private static final String TABLE = "empty_text";
     private static final String QUALIFIED = TestTables.SCHEMA + "." + TABLE;
@@ -73,6 +76,7 @@ class EmptyTextDatabaseTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-INT-0085")
     void thePoolWritesAnEmptyTextAsNullByPositionByNameAndInABatchAndKeepsBlanks() {
         jdbc.sql(INSERT).params(1, "", "").update();
         jdbc.sql("INSERT INTO " + QUALIFIED + " (id, short_text, long_text) VALUES (:id, :value, :value)").params(Map.of("id", 2, "value", "")).update();
@@ -82,6 +86,7 @@ class EmptyTextDatabaseTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-INT-0086")
     void anEmptyTextIsNoValueForARequiredColumn() throws SQLException {
         TestTables.drop(connection, TABLE);
         jdbc.sql("CREATE TABLE " + QUALIFIED + " (id INTEGER NOT NULL PRIMARY KEY, required " + types.varcharType(16) + " NOT NULL)").update();
@@ -91,6 +96,7 @@ class EmptyTextDatabaseTest {
 
     /** Written without the pool's layer: an empty text the database holds (on Oracle as NULL) is the empty one, and a text of blanks is not. */
     @Test
+    @VeridgerCase("CF-TC-INT-0087")
     void theEmptyTextConditionMatchesAnEmptyTextAndNotABlankOne() throws SQLException {
         try (Connection raw = lease.dataSources().direct(lease.config(1)).getConnection()) {
             JdbcClient unwrapped = TestTables.jdbc(raw);

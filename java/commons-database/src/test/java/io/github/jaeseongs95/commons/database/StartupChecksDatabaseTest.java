@@ -16,6 +16,8 @@ import java.time.Clock;
 import java.time.Duration;
 
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 import io.github.jaeseongs95.commons.database.jdbc.DataSourceFactory;
 import io.github.jaeseongs95.commons.database.jdbc.DatabaseClock;
@@ -25,8 +27,10 @@ import io.github.jaeseongs95.commons.test.database.DatabaseTest;
 
 /** What is asked of a database before it is used: its dialect, its encoding, its page size and its clock, on the server of the run. */
 @DatabaseTest
+@VeridgerKind("INT")
 class StartupChecksDatabaseTest {
     @Test
+    @VeridgerCase("CF-TC-INT-0107")
     void theConnectedDialectIsThatOfTheServerAndTheSameObjectEveryTime(DatabaseLease lease) {
         ConnectedDialect database = new ConnectedDialect(lease.owner());
 
@@ -35,6 +39,7 @@ class StartupChecksDatabaseTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-INT-0108")
     void theTestServerKeepsUtf8TextAndHasPagesLargeEnough(DatabaseLease lease) {
         assertDoesNotThrow(() -> DataSourceFactory.verifyEncoding(lease.owner()));
         // The Db2 server of ../dev/test-db has 32K pages; a product without the probe is asked nothing.
@@ -42,6 +47,7 @@ class StartupChecksDatabaseTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-INT-0109")
     void aPageSizeTooSmallIsRefusedWhereTheProductHasPages(DatabaseLease lease) {
         if (lease.product().dialect().pageSizeProbe().isPresent()) {
             TestTables.assertRefused(DatabaseFailure.DB_PAGE_SIZE_TOO_SMALL, () -> DataSourceFactory.verifyPageSize(lease.owner(), 65_536));
@@ -50,8 +56,8 @@ class StartupChecksDatabaseTest {
         }
     }
 
-    // TODO-CASE the server of the run is the product its URL names and not older than the oldest version accepted
     @Test
+    @VeridgerCase("CF-TC-INT-0019")
     void theTestServerIsTheProductOfItsUrlInAnAcceptedVersion(DatabaseLease lease) {
         assertDoesNotThrow(() -> DataSourceFactory.requireProduct(lease.owner(), lease.config(1).jdbcUrl(), 0));
         TestTables.assertRefused(DatabaseFailure.DB_VERSION_TOO_OLD, () -> DataSourceFactory.requireProduct(lease.owner(), lease.config(1).jdbcUrl(), 999));
@@ -59,14 +65,15 @@ class StartupChecksDatabaseTest {
 
     /** The test servers run in UTC, and every product answers with the local time of its session. */
     @Test
+    @VeridgerCase("CF-TC-INT-0110")
     void theDatabaseClockReadsUtc(DatabaseLease lease) {
         assertDoesNotThrow(() -> DatabaseClock.requireUtc(lease.owner(), Clock.systemUTC()));
         Clock nineHoursOn = Clock.offset(Clock.systemUTC(), Duration.ofHours(9));
         TestTables.assertRefused(DatabaseFailure.DB_TIME_ZONE_NOT_UTC, () -> DatabaseClock.requireUtc(lease.owner(), nineHoursOn));
     }
 
-    // TODO-CASE the identifier collation is read on the products that have a check and answered as not checked on the others
     @Test
+    @VeridgerCase("CF-TC-INT-0020")
     void theIdentifierCollationIsExactOrAnsweredAsNotChecked(DatabaseLease lease) throws SQLException {
         try (Connection connection = TestSql.connect(lease.owner())) {
             IdentifierCollation.Answer expected = lease.product() == DatabaseProduct.POSTGRESQL ? IdentifierCollation.Answer.EXACT : IdentifierCollation.Answer.NOT_CHECKED;
@@ -74,8 +81,8 @@ class StartupChecksDatabaseTest {
         }
     }
 
-    // TODO-CASE a column with a nondeterministic collation of a PostgreSQL schema is refused by its name
     @Test
+    @VeridgerCase("CF-TC-INT-0021")
     void aNondeterministicColumnIsRefusedOnPostgresql(DatabaseLease lease) throws SQLException {
         if (lease.product() != DatabaseProduct.POSTGRESQL) {
             return;

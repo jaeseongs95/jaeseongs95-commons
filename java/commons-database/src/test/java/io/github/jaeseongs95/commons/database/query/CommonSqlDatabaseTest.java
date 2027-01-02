@@ -90,6 +90,7 @@ class CommonSqlDatabaseTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-INT-0117")
     void createsAndDropsPlainAndUniqueIndexesAndVerifiesMetadata() throws SQLException {
         CompiledQuery createPlain = CommonSql.compile(
                 product,
@@ -121,6 +122,7 @@ class CommonSqlDatabaseTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-INT-0118")
     void executesDmlJoinGroupHavingNullsOrderingAndUnionAll() throws SQLException {
         CompiledQuery insert = CommonSql.compile(
                 product,
@@ -172,6 +174,7 @@ class CommonSqlDatabaseTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-INT-0119")
     void executesCastsTimestampLiteralsBooleanNullAndEscapedLike() throws SQLException {
         CompiledQuery insert = CommonSql.compile(
                 product,
@@ -368,6 +371,7 @@ class CommonSqlDatabaseTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-INT-0120")
     void locksSingleTableRowWithForUpdateInsideTransaction() throws SQLException {
         CompiledQuery insert = CommonSql.compile(
                 product,

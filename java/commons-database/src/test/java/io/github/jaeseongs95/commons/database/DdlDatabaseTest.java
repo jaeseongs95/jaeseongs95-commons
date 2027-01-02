@@ -21,6 +21,8 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 import io.github.jaeseongs95.commons.database.syntax.ColumnTypes;
 import io.github.jaeseongs95.commons.database.syntax.DdlSyntax;
@@ -30,6 +32,7 @@ import io.github.jaeseongs95.commons.test.database.DatabaseTest;
 
 /** The statements of {@link DdlSyntax} run on the database of the run, and what the table is afterwards as the driver tells it. */
 @DatabaseTest
+@VeridgerKind("INT")
 class DdlDatabaseTest {
     private static final String TABLE = "ddl_change";
     private static final String QUALIFIED = TestTables.SCHEMA + "." + TABLE;
@@ -77,6 +80,7 @@ class DdlDatabaseTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-INT-0079")
     void addedColumnsAreThereAndTheRowThatWasThereTakesTheDefault() throws SQLException {
         jdbc.sql("CREATE TABLE " + QUALIFIED + " (id " + types.bigintType() + " NOT NULL PRIMARY KEY)").update();
         jdbc.sql("INSERT INTO " + QUALIFIED + " (id) VALUES (1)").update();
@@ -92,6 +96,7 @@ class DdlDatabaseTest {
 
     /** On Db2 the table is made anew: the rows, the primary key, the index and the next number of the identity column have to come along. */
     @Test
+    @VeridgerCase("CF-TC-INT-0080")
     void aDroppedColumnLeavesTheRowsTheKeysAndTheIdentityNumbersThatWereGivenOut() throws SQLException {
         jdbc.sql("CREATE TABLE " + QUALIFIED + " (id " + types.bigintType() + " " + types.identityClause() + " NOT NULL PRIMARY KEY, name " + types.varcharType(32)
                 + " NOT NULL, gone " + types.booleanType() + " DEFAULT " + types.booleanLiteral(false) + " NOT NULL)").update();
@@ -135,6 +140,7 @@ class DdlDatabaseTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-INT-0081")
     void aColumnSetNotNullRefusesNullAndKeepsTheRowsAndTheIndex() throws SQLException {
         jdbc.sql("CREATE TABLE " + QUALIFIED + " (id " + types.bigintType() + " NOT NULL PRIMARY KEY, name " + types.varcharType(32) + " NOT NULL, note "
                 + types.varcharType(32) + ")").update();
@@ -153,6 +159,7 @@ class DdlDatabaseTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-INT-0082")
     void aDroppedIndexIsGone() throws SQLException {
         jdbc.sql("CREATE TABLE " + QUALIFIED + " (id " + types.bigintType() + " NOT NULL PRIMARY KEY, name " + types.varcharType(32) + ")").update();
         jdbc.sql("CREATE INDEX " + INDEX + " ON " + QUALIFIED + " (name)").update();
@@ -164,6 +171,7 @@ class DdlDatabaseTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-INT-0083")
     void theCheckOfATableIsListedWithItsTable() throws SQLException {
         jdbc.sql("CREATE TABLE " + QUALIFIED + " (amount INTEGER NOT NULL, CONSTRAINT ddl_change_ck CHECK (amount > 0))").update();
         List<String> found = new ArrayList<>();
@@ -183,6 +191,7 @@ class DdlDatabaseTest {
 
     /** {@link DdlSyntax#ddlCommitsImmediately} says what a rollback after a DDL statement leaves behind. */
     @Test
+    @VeridgerCase("CF-TC-INT-0084")
     void aRollbackAfterADdlStatementUndoesWhatTheDialectSaysItDoes() throws SQLException {
         String second = TABLE + "_second";
         jdbc.sql("CREATE TABLE " + QUALIFIED + " (id INTEGER NOT NULL)").update();

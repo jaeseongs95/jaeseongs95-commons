@@ -22,6 +22,8 @@ import org.checkerframework.checker.tainting.qual.Untainted;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 import io.github.jaeseongs95.commons.database.syntax.ColumnTypes;
 import io.github.jaeseongs95.commons.test.database.DatabaseLease;
@@ -30,6 +32,7 @@ import io.github.jaeseongs95.commons.test.database.DatabaseTest;
 
 /** {@link RowLocks#lockedSelect} holds the rows it read until its transaction ends: another connection waits, as the database itself says ({@link io.github.jaeseongs95.commons.test.database.LockWaits}). */
 @DatabaseTest
+@VeridgerKind("INT")
 class RowLocksDatabaseTest {
     private static final String TABLE = "row_locks";
     private static final String QUALIFIED = TestTables.SCHEMA + "." + TABLE;
@@ -74,6 +77,7 @@ class RowLocksDatabaseTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-INT-0088")
     void aWriterOfALockedRowWaitsForTheCommitAndWritesOnTopOfIt() throws Exception {
         try (ExecutorService pool = Executors.newSingleThreadExecutor(); Connection holder = TestSql.connect(lease.owner())) {
             holder.setAutoCommit(false);
@@ -100,6 +104,7 @@ class RowLocksDatabaseTest {
 
     /** Every row of an ordered locked read is held, and a second locked read of one of them waits and then reads what the first one committed. */
     @Test
+    @VeridgerCase("CF-TC-INT-0089")
     void aSecondLockedReadWaitsForEveryRowOfAnOrderedOne() throws Exception {
         try (ExecutorService pool = Executors.newSingleThreadExecutor(); Connection holder = TestSql.connect(lease.owner())) {
             holder.setAutoCommit(false);

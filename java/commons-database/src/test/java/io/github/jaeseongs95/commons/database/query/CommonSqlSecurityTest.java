@@ -286,6 +286,7 @@ class CommonSqlSecurityTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-SEC-0280")
     void rejectsNonPortableReservedIdentifiersFromLessAggregatesAndStaticAggregateCasts() {
         List<String> disallowed = List.of(
                 "SELECT YEAR FROM t",

@@ -11,6 +11,7 @@ import java.util.concurrent.atomic.AtomicReference;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.data.jdbc.core.JdbcAggregateOperations;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 
 @VeridgerKind("UNIT")
@@ -18,8 +19,8 @@ class AggregateInsertsTest {
     private record Sample() {
     }
 
-    // TODO-CASE the inserts of a fragment are the inserts of the aggregate operations and return what they return
     @Test
+    @VeridgerCase("CF-TC-UNIT-0506")
     void insertsDelegateToTheInsertsOfJdbcAggregateOperations() {
         AtomicReference<Object> inserted = new AtomicReference<>();
         Sample stored = new Sample();

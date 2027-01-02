@@ -13,6 +13,7 @@ import java.util.List;
 import java.util.regex.Pattern;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 
 /** What the code of a source names, by the forms in which a rule has to find it. */
@@ -28,8 +29,8 @@ class CodeUsesTest {
                 .map(CodeUses.Use::toString).toList();
     }
 
-    // TODO-CASE A pause is found however it is called, imported and laid out, and text and comments are not.
     @Test
+    @VeridgerCase("CF-TC-UNIT-0079")
     void everyFormOfACallIsFound() throws IOException {
         assertThat(found("(?:.*\\.)?(?:Thread\\.sleep|TimeUnit\\.[^.]+\\.sleep|LockSupport\\.park(?:Nanos|Until)?)", """
                 import static java.lang.Thread.sleep;
@@ -64,8 +65,8 @@ class CodeUsesTest {
                 "17: java.util.concurrent.TimeUnit.MILLISECONDS.sleep", "18: java.util.concurrent.locks.LockSupport.parkNanos");
     }
 
-    // TODO-CASE Changes of the JVM state and annotations are found and reads are not.
     @Test
+    @VeridgerCase("CF-TC-UNIT-0080")
     void annotationsClassLiteralsAndStateChangesAreFound() throws IOException {
         String text = """
                 @Isolated("why")
@@ -88,8 +89,8 @@ class CodeUsesTest {
                 "2: @org.junit.jupiter.api.parallel.ResourceLock");
     }
 
-    // TODO-CASE A call on the result of a call is named with the parentheses of the first call.
     @Test
+    @VeridgerCase("CF-TC-UNIT-0081")
     void aCallOnTheResultOfACallIsFound() throws IOException {
         assertThat(found("(?:.*\\.)?environment\\(\\)\\.(?:put|putAll|remove)", """
                 class Sample {
@@ -110,8 +111,8 @@ class CodeUsesTest {
                 "6: builder.environment().remove");
     }
 
-    // TODO-CASE An instance is found when made or referred to by its constructor, and not when only named.
     @Test
+    @VeridgerCase("CF-TC-UNIT-0082")
     void newInstancesAreFound() throws IOException {
         assertThat(found("new (?:.*\\.)?ClassFileImporter", """
                 class Sample {
@@ -123,8 +124,8 @@ class CodeUsesTest {
                 """)).containsExactly("2: new ClassFileImporter", "3: new ClassFileImporter");
     }
 
-    // TODO-CASE A search without a file fails instead of answering nothing.
     @Test
+    @VeridgerCase("CF-TC-UNIT-0083")
     void aSearchWithoutAFileFails() {
         assertThatThrownBy(() -> CodeUses.in(List.of(), Pattern.compile("x"))).isInstanceOf(IllegalArgumentException.class);
     }

@@ -282,8 +282,8 @@ class HistoryMigratorDatabaseTest {
         assertEquals("가".repeat(20), jdbc.sql("SELECT person_col FROM commons_test.mig_types_nn WHERE id = 1").query(String.class).single());
     }
 
-    // TODO-CASE a history table with an outcome check, a failed row and an accepted earlier digest is checked and migrated as it is
     @Test
+    @VeridgerCase("CF-TC-MIG-0019")
     void aHistoryTableThatIsThereIsReadAndGoneOnWithAsItIs() throws SQLException {
         MigrationTarget target = target("mig_old_history");
         ScriptTranslator translator = new ScriptTranslator(lease.product());

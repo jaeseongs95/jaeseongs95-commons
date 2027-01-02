@@ -21,6 +21,8 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.support.StaticListableBeanFactory;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 import io.github.jaeseongs95.commons.crypto.SecretSealException;
 import io.github.jaeseongs95.commons.crypto.SecretSealFailure;
@@ -40,6 +42,7 @@ import io.github.jaeseongs95.commons.test.database.TestSealer;
  * e9  a bound null            a null bound component is refused when a value is sealed (the value would be bound to nothing)
  * </pre>
  */
+@VeridgerKind("SEC")
 class EncryptedRecordsTest {
     private static final LocalDateTime AT = LocalDateTime.of(2026, 1, 1, 0, 0);
 
@@ -81,6 +84,7 @@ class EncryptedRecordsTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-SEC-0173")
     void e1TheColumnOfAnEncryptedComponentHoldsNoPlainText() {
         EncryptedRecords records = withSealer();
         Map<String, Object> columns = records.columns(new Credential("a", "fp1", "sk-plain-secret", AT));
@@ -96,6 +100,7 @@ class EncryptedRecordsTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-SEC-0174")
     void e2ASealedValueReadsBackAsTheOriginal() {
         EncryptedRecords records = withSealer();
         LocalDateTime later = AT.plusDays(1);
@@ -105,6 +110,7 @@ class EncryptedRecordsTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-SEC-0175")
     void e3AValueMovedToAnotherRowOrBoundValueDoesNotOpen() {
         EncryptedRecords records = withSealer();
         String sealed = (String) records.columns(new Credential("a", "fp1", "sk-plain-secret", AT)).get("token");
@@ -117,6 +123,7 @@ class EncryptedRecordsTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-SEC-0176")
     void e5ANullStaysNullAndARecordWithNothingEncryptedIsReturnedAsItIs() {
         EncryptedRecords records = withSealer();
         assertNull(records.columns(new Credential("a", "fp1", null, AT)).get("token"));
@@ -130,6 +137,7 @@ class EncryptedRecordsTest {
     }
 
     @ParameterizedTest
+    @VeridgerCase("CF-TC-SEC-0177")
     @ValueSource(classes = {NotText.class, NoName.class, BoundToSealed.class, BoundToMissing.class, BoundToScope.class, BlankScope.class})
     void e6AWrongDeclarationFailsAndNamesItsRecord(Class<?> wrong) {
         EncryptedRecords records = withSealer();
@@ -138,6 +146,7 @@ class EncryptedRecordsTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-SEC-0178")
     void e6TheFailureNamesTheComponentAndARightDeclarationPasses() {
         EncryptedRecords records = withSealer();
         assertTrue(assertThrows(IllegalStateException.class, () -> records.check(NotText.class)).getMessage().contains("NotText.count"));
@@ -147,6 +156,7 @@ class EncryptedRecordsTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-SEC-0179")
     void e8WithoutASealerNothingIsWrittenOrRead() {
         EncryptedRecords records = withoutSealer();
         IllegalStateException written = assertThrows(IllegalStateException.class, () -> records.columns(new Credential("a", "fp1", "sk-plain-secret", AT)));
@@ -159,6 +169,7 @@ class EncryptedRecordsTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-SEC-0180")
     void e9ANullBoundComponentIsRefusedWhenAValueIsSealed() {
         EncryptedRecords records = withSealer();
         assertThrows(IllegalArgumentException.class, () -> records.columns(new Credential(null, "fp1", "x", AT)));

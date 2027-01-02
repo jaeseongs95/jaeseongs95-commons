@@ -16,8 +16,11 @@ import org.junit.jupiter.api.AutoClose;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /** {@link Utf8Size} counts the bytes a text takes as UTF-8, not its characters. */
+@VeridgerKind("UNIT")
 class Utf8SizeTest {
     private record Row(@Utf8Size(max = 6) String text) {
     }
@@ -30,12 +33,14 @@ class Utf8SizeTest {
 
     /** A Hangul syllable takes three bytes and an emoji four (two characters of a Java string). */
     @ParameterizedTest
+    @VeridgerCase("CF-TC-UNIT-0816")
     @CsvSource({"'', true", "abcdef, true", "abcdefg, false", "가나, true", "가나다, false", "가나a, false", "😀ab, true", "😀abc, false", ", true"})
     void aTextIsMeasuredInBytes(String text, boolean accepted) {
         assertEquals(accepted, validation.getValidator().validate(new Row(text)).isEmpty());
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0817")
     void onePassCounterMatchesGetBytesLengthIncludingTwoByteAndUnpairedSurrogates() {
         List<String> samples = List.of(
                 "", "a", "é", "ééé", "éééa", "가", "가나", "가나a",

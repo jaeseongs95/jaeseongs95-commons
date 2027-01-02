@@ -22,6 +22,7 @@ import java.util.regex.Pattern;
 
 import org.checkerframework.checker.tainting.qual.Untainted;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 
 import io.github.jaeseongs95.commons.database.DatabaseProduct;
@@ -102,8 +103,8 @@ class PostgresClonesDatabaseTest {
         return url.group(1);
     }
 
-    // TODO-CASE a template with the fingerprint of the schema is reused by a later run
     @Test
+    @VeridgerCase("CF-TC-INT-0040")
     void theTemplateIsReusedByALaterRun(DatabaseLease probe) throws SQLException {
         if (probe.product() != DatabaseProduct.POSTGRESQL) {
             return;
@@ -122,8 +123,8 @@ class PostgresClonesDatabaseTest {
         }
     }
 
-    // TODO-CASE a sweep drops what nobody holds and neither another JVM's leased database nor the current template
     @Test
+    @VeridgerCase("CF-TC-INT-0041")
     void aSweepDropsOnlyWhatNobodyHolds(DatabaseLease probe) throws SQLException {
         if (probe.product() != DatabaseProduct.POSTGRESQL) {
             return;
@@ -145,8 +146,8 @@ class PostgresClonesDatabaseTest {
         }
     }
 
-    // TODO-CASE a closed lease's database is dropped
     @Test
+    @VeridgerCase("CF-TC-INT-0042")
     void closingALeaseDropsItsCopy(DatabaseLease probe) throws SQLException {
         if (probe.product() != DatabaseProduct.POSTGRESQL) {
             return;

@@ -16,6 +16,8 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.transaction.support.TransactionTemplate;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 import io.github.jaeseongs95.commons.database.transaction.DatabaseTransactionManager;
 import io.github.jaeseongs95.commons.test.database.DatabaseLease;
@@ -26,6 +28,7 @@ import io.github.jaeseongs95.commons.test.database.Overlap;
 
 /** The table lock on the database of the run: another transaction's write waits for it, and a product without such a lock says so. */
 @DatabaseTest
+@VeridgerKind("INT")
 class TableLocksDatabaseTest {
     private static final String TABLE = "table_locked";
     private static final String QUALIFIED = TestTables.SCHEMA + "." + TABLE;
@@ -49,8 +52,8 @@ class TableLocksDatabaseTest {
         }
     }
 
-    // TODO-CASE a write of another transaction waits for the table lock, or the product answers that it has none
     @Test
+    @VeridgerCase("CF-TC-INT-0022")
     void aWriteOfAnotherTransactionWaitsForTheTableLock() throws Exception {
         DatabaseTransactionManager manager = new DatabaseTransactionManager(lease.owner());
         TransactionTemplate transaction = new TransactionTemplate(manager);
@@ -72,8 +75,8 @@ class TableLocksDatabaseTest {
         assertEquals(List.of(1), jdbc.sql("SELECT id FROM " + QUALIFIED).query(Integer.class).list());
     }
 
-    // TODO-CASE a table lock outside a transaction or of a name that is no table is refused
     @Test
+    @VeridgerCase("CF-TC-INT-0023")
     void aLockNeedsATransactionAndATableName() {
         assertThrows(IllegalStateException.class, () -> TableLocks.exclusive(lease.owner(), QUALIFIED));
         assertThrows(IllegalArgumentException.class, () -> TableLocks.exclusive(lease.owner(), "a; DROP TABLE b"));

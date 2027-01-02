@@ -11,12 +11,15 @@ import com.sun.net.httpserver.HttpServer;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 @Tag("browser")
+@VeridgerKind("INT")
 class FirefoxBrowserTest {
 
-    // TODO-CASE Firefox opens a static page at a given size, evaluates in it, waits for it, and leaves no profile behind.
     @Test
+    @VeridgerCase("CF-TC-INT-0050")
     void firefoxOpensAPageAndLeavesNoProfile(@TempDir Path work) throws Exception {
         HttpServer server = Browsers.server();
         server.createContext("/", exchange -> Browsers.answer(exchange, "text/html; charset=utf-8",

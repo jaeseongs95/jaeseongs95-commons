@@ -18,8 +18,11 @@ import java.sql.SQLException;
 import java.sql.Statement;
 
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /** What {@link IdentifierCollation#require} refuses from the two answers of the database. */
+@VeridgerKind("UNIT")
 class IdentifierCollationTest {
     private static final String DEFAULT_QUERY = DatabaseProduct.POSTGRESQL.dialect().inexactDefaultCollationQuery().orElseThrow();
     private static final String COLUMNS_QUERY = DatabaseProduct.POSTGRESQL.dialect().inexactColumnsQuery().orElseThrow();
@@ -48,8 +51,8 @@ class IdentifierCollationTest {
         when(statement.executeQuery(COLUMNS_QUERY)).thenReturn(second);
     }
 
-    // TODO-CASE an inexact default collation is refused before the columns are asked
     @Test
+    @VeridgerCase("CF-TC-UNIT-0266")
     void anInexactDefaultCollationIsRefusedBeforeTheColumnsAreAsked() throws SQLException {
         postgres("1");
 
@@ -59,8 +62,8 @@ class IdentifierCollationTest {
         verify(statement, never()).executeQuery(COLUMNS_QUERY);
     }
 
-    // TODO-CASE nondeterministic columns are refused and all named; an exact database passes
     @Test
+    @VeridgerCase("CF-TC-UNIT-0267")
     void nondeterministicColumnsAreAllNamed() throws SQLException {
         postgres("0", "a.name", "b.key");
 

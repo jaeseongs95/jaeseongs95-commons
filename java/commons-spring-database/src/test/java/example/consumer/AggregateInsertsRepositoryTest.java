@@ -22,6 +22,7 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.veridger.adapter.junit5.VeridgerCase;
 
 import io.github.jaeseongs95.commons.base.Timestamps;
 import io.github.jaeseongs95.commons.spring.database.UtcTimestampConversions;
@@ -42,8 +43,8 @@ class AggregateInsertsRepositoryTest {
         }
     }
 
-    // TODO-CASE a repository outside the library's package inserts new rows through the fragment, returns them as stored and keeps their microseconds
     @Test
+    @VeridgerCase("CF-TC-INT-0062")
     void aRepositoryOfAnotherPackageInsertsThroughTheFragment() {
         new ApplicationContextRunner()
                 .withUserConfiguration(Application.class)

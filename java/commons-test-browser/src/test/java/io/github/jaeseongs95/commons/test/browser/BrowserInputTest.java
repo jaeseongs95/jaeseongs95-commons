@@ -11,8 +11,11 @@ import com.sun.net.httpserver.HttpServer;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 @Tag("browser")
+@VeridgerKind("INT")
 class BrowserInputTest {
 
     private static final String PAGE = """
@@ -24,8 +27,8 @@ class BrowserInputTest {
             <script>window.inline = true;</script>
             </body></html>""";
 
-    // TODO-CASE A page is typed into, tapped and walked with the keys as a person does it, on an emulated device.
     @Test
+    @VeridgerCase("CF-TC-INT-0043")
     void aPersonFillsAFormOnAnEmulatedDevice(@TempDir Path work) throws Exception {
         HttpServer server = Browsers.server();
         server.createContext("/", exchange -> Browsers.answer(exchange, "text/html; charset=utf-8", PAGE));
@@ -58,8 +61,8 @@ class BrowserInputTest {
         }
     }
 
-    // TODO-CASE A blocked script is reported as a violation of the content security policy until the observed errors are cleared.
     @Test
+    @VeridgerCase("CF-TC-INT-0044")
     void aBlockedScriptIsReportedUntilCleared(@TempDir Path work) throws Exception {
         HttpServer server = Browsers.server();
         server.createContext("/", exchange -> {

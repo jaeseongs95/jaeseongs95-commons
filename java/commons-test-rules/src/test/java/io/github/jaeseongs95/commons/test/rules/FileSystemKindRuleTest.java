@@ -16,6 +16,7 @@ import io.github.jaeseongs95.commons.test.rules.filekindfixture.ReadsTheAttribut
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 
 /** The rule that keeps the questions about file system kinds in the allowed packages, checked on itself. */
@@ -29,22 +30,22 @@ class FileSystemKindRuleTest {
                 ChangesThePermissions.class);
     }
 
-    // TODO-CASE A class outside the allowed packages that decides by the kind of file system is refused and named.
     @ParameterizedTest
+    @VeridgerCase("CF-TC-UNIT-0095")
     @MethodSource("theCallersTheRuleRefuses")
     void aCallerThatDecidesByTheKindIsRefused(Class<?> caller) {
         assertThatThrownBy(() -> RULE.check(ArchitectureRules.classesOf(caller))).isInstanceOf(AssertionError.class)
                 .hasMessageContaining(caller.getName());
     }
 
-    // TODO-CASE A class that reads basic attributes and holds a mode as a value passes.
     @Test
+    @VeridgerCase("CF-TC-UNIT-0096")
     void aCallerThatAsksNothingOfTheKindPasses() {
         RULE.check(ArchitectureRules.classesOf(AsksNothingOfTheKind.class));
     }
 
-    // TODO-CASE The allowed package is not a subject of the rule.
     @Test
+    @VeridgerCase("CF-TC-UNIT-0097")
     void theAllowedPackageIsNotASubject() {
         ArchitectureRules.fileSystemKindIsAskedOnlyIn(AsksTheViews.class.getPackageName() + "..").allowEmptyShould(true)
                 .check(ArchitectureRules.classesOf(AsksTheViews.class, ChangesThePermissions.class));

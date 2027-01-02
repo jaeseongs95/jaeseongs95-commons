@@ -16,6 +16,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.veridger.adapter.junit5.VeridgerCase;
 
 import org.veridger.adapter.junit5.VeridgerKind;
 
@@ -80,12 +81,14 @@ class JdbcUrlProductPasswordTest {
     }
 
     @ParameterizedTest
+    @VeridgerCase("CF-TC-UNIT-0774")
     @EnumSource
     void everyProductNamedIsCoveredByAFormThatCarriesAndAFormThatDoesNot(DatabaseProduct product) {
         assertTrue(CARRYING.containsKey(product) && CLEAN.containsKey(product), "a URL case is missing for " + product);
     }
 
     @ParameterizedTest
+    @VeridgerCase("CF-TC-UNIT-0775")
     @MethodSource("carrying")
     void theUrlOfEachProductThatCarriesAPasswordIsJudgedSo(DatabaseProduct product, String url) {
         assertEquals(product, DatabaseProduct.ofJdbcUrl(url), "the case belongs to the product it is listed under");
@@ -93,6 +96,7 @@ class JdbcUrlProductPasswordTest {
     }
 
     @ParameterizedTest
+    @VeridgerCase("CF-TC-UNIT-0776")
     @MethodSource("clean")
     void theUrlOfEachProductWithNoPasswordIsNotJudgedToCarryOne(DatabaseProduct product, String url) {
         assertEquals(product, DatabaseProduct.ofJdbcUrl(url), "the case belongs to the product it is listed under");

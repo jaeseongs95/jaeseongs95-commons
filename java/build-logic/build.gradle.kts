@@ -9,6 +9,25 @@ group = "io.github.jaeseongs95.commons"
 
 repositories {
     mavenCentral()
+    // The test adapter alone comes from GitHub Packages or a local repository, with the properties the shared modules read.
+    val user = providers.gradleProperty("GitHubPackagesUsername").orElse(providers.gradleProperty("githubUser")).orElse(providers.environmentVariable("GITHUB_ACTOR"))
+    val token = providers.gradleProperty("GitHubPackagesPassword").orElse(providers.gradleProperty("githubToken")).orElse(providers.environmentVariable("GITHUB_TOKEN"))
+    if (user.isPresent && token.isPresent) {
+        maven {
+            url = uri("https://maven.pkg.github.com/jaeseongs95/veridger")
+            credentials {
+                username = user.get()
+                password = token.get()
+            }
+            content { includeGroup("org.veridger") }
+        }
+    }
+    providers.gradleProperty("veridgerLocalRepository").orNull?.let { local ->
+        maven {
+            url = uri(rootDir.resolve("..").resolve(local))
+            content { includeGroup("org.veridger") }
+        }
+    }
 }
 
 gradlePlugin {
@@ -54,6 +73,7 @@ dependencies {
     testImplementation("org.junit.jupiter:junit-jupiter")
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")
     testImplementation(gradleTestKit())
+    testImplementation(libs.veridger.test.adapter)
 }
 
 tasks.withType<JavaCompile>().configureEach {

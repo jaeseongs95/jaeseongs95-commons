@@ -23,6 +23,8 @@ import org.jspecify.annotations.NullMarked;
 import org.junit.jupiter.api.Test;
 import org.springframework.jdbc.datasource.DelegatingDataSource;
 import org.springframework.transaction.annotation.Isolation;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 import com.zaxxer.hikari.HikariDataSource;
 
@@ -41,6 +43,7 @@ import io.github.jaeseongs95.commons.database.DatabaseProduct;
  * other borrow has been answered.
  */
 @DatabaseTest
+@VeridgerKind("INT")
 class PoolKeepsItsConnectionsTest {
     private static final Duration BORROW_WAIT = Duration.ofSeconds(1);
     private static final Duration FIRST_CONNECTION = Duration.ofSeconds(10);
@@ -66,6 +69,7 @@ class PoolKeepsItsConnectionsTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-INT-0115")
     void aBurstAfterAQuietTimeIsLentConnectionsTheShortWaitOfABorrowerCannotOpen(DatabaseLease lease) throws Exception {
         try (HikariDataSource pool = DataSourceFactory.pool("kept-open", slowToOpen(lease.owner()), SIZE, Isolation.READ_COMMITTED, BORROW_WAIT, FIRST_CONNECTION.toMillis(), lease.product() == DatabaseProduct.ORACLE)) {
             // Nothing is waited for: the burst comes as soon as the pool is handed out.

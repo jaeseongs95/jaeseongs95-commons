@@ -12,6 +12,7 @@ import java.util.Locale;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.core.io.FileSystemResource;
+import org.veridger.adapter.junit5.VeridgerCase;
 
 import io.github.jaeseongs95.commons.test.ChildJvm;
 
@@ -40,8 +41,8 @@ class UnreadableSettingsReporterTest {
         }
     }
 
-    // TODO-CASE the reporter says file, line and reason through the logging of the application, without the text of the file or a stack trace
     @Test
+    @VeridgerCase("CF-TC-UNIT-0502")
     void theRefusalIsReportedWithTheNamesOfTheApplication(@TempDir Path folder) throws Exception {
         Path file = Files.writeString(folder.resolve("local.yaml"), "Sup3rSecret: 1\nSup3rSecret: 2\n");
 
@@ -52,8 +53,8 @@ class UnreadableSettingsReporterTest {
                 .doesNotContain("Sup3rSecret", "\tat ");
     }
 
-    // TODO-CASE a failure that no settings file caused is left to the reporting of Spring Boot
     @Test
+    @VeridgerCase("CF-TC-UNIT-0503")
     void anotherFailureIsLeftToSpringBoot() {
         assertThat(new Reporter().reportException(new IllegalStateException("start failed"))).isFalse();
     }

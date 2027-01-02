@@ -21,6 +21,8 @@ import org.junit.jupiter.api.Test;
 import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.DefaultTransactionDefinition;
 import org.springframework.transaction.support.DefaultTransactionStatus;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 import com.zaxxer.hikari.HikariDataSource;
 import com.zaxxer.hikari.HikariPoolMXBean;
@@ -29,8 +31,10 @@ import io.github.jaeseongs95.commons.database.DatabaseException;
 import io.github.jaeseongs95.commons.database.DatabaseFailure;
 
 /** Cases: {@link DatabaseTransactionManager} preserves store failures on begin and turns lost commits into {@link DatabaseFailure#STORE_RESULT_UNKNOWN}. */
+@VeridgerKind("UNIT")
 class DatabaseTransactionManagerTest {
     @Test
+    @VeridgerCase("CF-TC-UNIT-0880")
     void doBeginRethrowsDatabaseExceptionDirectly() throws SQLException {
         DataSource dataSource = mock(DataSource.class);
         DatabaseException preparing = new DatabaseException(DatabaseFailure.STORE_PREPARING, "preparing");

@@ -18,6 +18,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.core.io.FileSystemResource;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 
 @VeridgerKind("UNIT")
@@ -26,8 +27,8 @@ class SettingsFileLoaderTest {
     @TempDir
     private Path folder;
 
-    // TODO-CASE a YAML file that cannot be read is refused with its line and the kind of the problem and with nothing of its text
     @ParameterizedTest
+    @VeridgerCase("CF-TC-UNIT-0499")
     @CsvSource(delimiter = ';', textBlock = """
             a: 1\\nkey: [Sup3rSecret\\n                 ; SYNTAX        ; 3
             a: 1\\nkey: *Sup3rSecret\\n                 ; ANCHOR        ; 2
@@ -51,8 +52,8 @@ class SettingsFileLoaderTest {
         assertThat(trace.toString()).doesNotContain("Sup3rSecret");
     }
 
-    // TODO-CASE a properties or XML file that cannot be read is refused by name with nothing of its text
     @ParameterizedTest
+    @VeridgerCase("CF-TC-UNIT-0500")
     @CsvSource(delimiter = ';', textBlock = """
             local.properties ; a=1\\nkey=Sup3rSecret\\uZZZZ\\n
             local.xml        ; <?xml version="1.0"?><!DOCTYPE properties SYSTEM \
@@ -72,8 +73,8 @@ class SettingsFileLoaderTest {
         assertThat(trace.toString()).doesNotContain("Sup3rSecret");
     }
 
-    // TODO-CASE a settings file that is not UTF-8 is refused as such
     @Test
+    @VeridgerCase("CF-TC-UNIT-0501")
     @DisplayName("a settings file that is not UTF-8 is refused as such")
     void aFileThatIsNotUtf8IsRefused() throws IOException {
         Path file = Files.write(folder.resolve("local.yaml"), "key: 값".getBytes("EUC-KR"));

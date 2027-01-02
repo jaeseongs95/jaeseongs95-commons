@@ -39,9 +39,12 @@ import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.api.parallel.Isolated;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /** The helper that finds and runs the headless browser of the script tests, without a browser. */
 @Isolated("takes every process that the JVM starts meanwhile for one of the run under test")
+@VeridgerKind("INT")
 class HeadlessBrowserTest {
 
     private static final List<String> COMMON_REFUSED = List.of("", "chrome.exe", "chromium", "usr/bin/chromium",
@@ -59,8 +62,8 @@ class HeadlessBrowserTest {
     @TempDir
     Path dir;
 
-    // TODO-CASE Browser candidates are absolute local paths of the host and the first that can be run is chosen.
     @Test
+    @VeridgerCase("CF-TC-INT-0051")
     @DisplayName("browser candidates are absolute local paths for the current host file system and the first executable candidate is chosen")
     void eachSystemHasItsOwnAbsoluteCandidates() {
         List<String> hostCandidates = HeadlessBrowser.onThisHost(Browsers.CHROMIUM);
@@ -72,8 +75,8 @@ class HeadlessBrowserTest {
         assertThat(HeadlessBrowser.choose(hostCandidates, _ -> false)).isEmpty();
     }
 
-    // TODO-CASE Relative paths, shares, device paths, mixed separators, dot segments and reserved names are refused.
     @Test
+    @VeridgerCase("CF-TC-INT-0052")
     @DisplayName("relative paths, shares, device paths, mixed or duplicate separators, dot segments, and reserved names are refused")
     void aPathThatIsNotAbsoluteIsRefused() {
         assertThat(COMMON_REFUSED).allSatisfy(candidate -> {
@@ -83,8 +86,8 @@ class HeadlessBrowserTest {
         });
     }
 
-    // TODO-CASE A browser that does not finish in time leaves no process and no profile.
     @Test
+    @VeridgerCase("CF-TC-INT-0053")
     @DisplayName("a browser that does not finish in time: the run fails with the time-out, and afterwards no process of "
             + "its tree is alive and its profile is removed")
     void aTimeOutLeavesNoProcessAndNoProfile() throws Exception {
@@ -103,8 +106,8 @@ class HeadlessBrowserTest {
         assertReleased(start, dir.resolve("out.txt"), dir.resolve("err.txt"));
     }
 
-    // TODO-CASE An interrupted run passes the interruption on and leaves no process and no profile.
     @Test
+    @VeridgerCase("CF-TC-INT-0054")
     @DisplayName("a run that is interrupted: the interruption is passed on, and afterwards no process of the tree of the "
             + "browser is alive and its profile is removed")
     void anInterruptionLeavesNoProcessAndNoProfile() throws Exception {
@@ -124,8 +127,8 @@ class HeadlessBrowserTest {
         assertReleased(start, dir.resolve("out.txt"), dir.resolve("err.txt"));
     }
 
-    // TODO-CASE Helpers started while the tree is stopped are stopped too.
     @Test
+    @VeridgerCase("CF-TC-INT-0055")
     @DisplayName("a browser that keeps starting helpers while it is stopped: a helper started after the tree was read, "
             + "and still starting as its parent is stopped, is stopped too, so no helper keeps the output files of the run open")
     void helpersStartedWhileTheTreeIsStoppedAreStoppedToo() throws Exception {
@@ -154,8 +157,8 @@ class HeadlessBrowserTest {
         assertReleased(start, dir.resolve("out.txt"), dir.resolve("err.txt"));
     }
 
-    // TODO-CASE Outside a host with kept parent ids the browser is started in a process group of its own.
     @Test
+    @VeridgerCase("CF-TC-INT-0056")
     @DisplayName("outside Windows the browser is started as the first process of a process group of its own: the first "
             + "starter that can be run (setsid, or perl where there is no setsid) is put before the command, and a run fails "
             + "when there is none")
@@ -185,8 +188,8 @@ class HeadlessBrowserTest {
         return available.isEmpty() ? HeadlessBrowser.GROUP_STARTERS.stream().map(List::getFirst).toList() : available;
     }
 
-    // TODO-CASE Helpers whose parent ended are stopped with the group.
     @ParameterizedTest(name = "started by {0}")
+    @VeridgerCase("CF-TC-INT-0057")
     @MethodSource("startersHere")
     @DisplayName("where a process-group starter exists, helpers whose parent ended are stopped with the group")
     void helpersWhoseParentEndedAreStoppedWithTheGroup(String starter) throws Exception {
@@ -284,8 +287,8 @@ class HeadlessBrowserTest {
         return handle.info().startInstant().map(started -> !started.isBefore(start.minusSeconds(1))).orElse(true);
     }
 
-    // TODO-CASE Removing a profile removes a link in it and does not follow it.
     @Test
+    @VeridgerCase("CF-TC-INT-0058")
     @DisplayName("removing a profile that holds a link to a folder outside it (an NTFS junction on Windows, a symbolic "
             + "link elsewhere) removes the link only: the folder it points to and its file are kept")
     void aLinkInTheProfileIsRemovedNotFollowed() throws Exception {
@@ -457,8 +460,8 @@ class HeadlessBrowserTest {
         return hasDigit;
     }
 
-    // TODO-CASE A process that is still running after it was killed fails the run.
     @Test
+    @VeridgerCase("CF-TC-INT-0059")
     @DisplayName("a process of the browser that is still running after it was killed fails the run")
     void aProcessThatDoesNotEndFailsTheRun() {
         ProcessTree tree = ProcessTree.empty();
@@ -468,8 +471,8 @@ class HeadlessBrowserTest {
                 .hasMessageContaining("still alive").hasMessageContaining("pid " + Long.MAX_VALUE);
     }
 
-    // TODO-CASE The stand-in child is told apart from shells.
     @Test
+    @VeridgerCase("CF-TC-INT-0060")
     @DisplayName("isStandInChild matches standalone sleep, BusyBox sleep on Alpine, and Windows ping.exe while ignoring shells")
     void isStandInChildMatchesBusyBoxSleepAndIgnoresShell() {
         assertThat(isStandInChild(false, "/usr/bin/sleep", null, null)).isTrue();

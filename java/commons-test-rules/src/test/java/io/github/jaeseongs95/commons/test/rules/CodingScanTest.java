@@ -16,6 +16,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 
 /** The rule scans themselves: a scan that finds nothing in a bad source lets every module pass. */
@@ -33,8 +34,8 @@ class CodingScanTest {
         return CodingScan.catchProblems(Set.of("Boundary.java"), "driver", ADVICE, root);
     }
 
-    // TODO-CASE A catch that hides a failure is reported however it is written.
     @ParameterizedTest
+    @VeridgerCase("CF-TC-UNIT-0084")
     @ValueSource(strings = {
         "try { a(); } catch (Exception e) { log(e); }",
         "try { a(); } catch (final Throwable e) { log(e); }",
@@ -83,8 +84,8 @@ class CodingScanTest {
         assertThat(problemsOf("service", tryStatement)).hasSize(1);
     }
 
-    // TODO-CASE A named type, a cleanup that rethrows or keeps the failure, and text in literals are accepted.
     @ParameterizedTest
+    @VeridgerCase("CF-TC-UNIT-0085")
     @ValueSource(strings = {
         "try { a(); } catch (IOException e) { log(e); }",
         "try { a(); } catch (IOException | RuntimeException e) { if (x) { close(); } throw e; }",
@@ -108,8 +109,8 @@ class CodingScanTest {
         assertThat(problemsOf("service", tryStatement)).isEmpty();
     }
 
-    // TODO-CASE SQLException in the driver folder and a broad type in a named boundary file are accepted there alone.
     @Test
+    @VeridgerCase("CF-TC-UNIT-0086")
     @DisplayName("the catch rule accepts SQLException in the driver directory, and a broad type in a named boundary file, there alone")
     void theBoundariesAreAccepted() throws IOException {
         assertThat(problemsOf("driver", "try { a(); } catch (SQLException e) { log(e); }")).isEmpty();
@@ -118,8 +119,8 @@ class CodingScanTest {
         assertThat(CodingScan.catchProblems(Set.of(), "driver", ADVICE, root)).hasSize(1);
     }
 
-    // TODO-CASE An empty block of a broad type is reported for both, also when a failure of the same name follows.
     @Test
+    @VeridgerCase("CF-TC-UNIT-0087")
     @DisplayName("an empty block of a broad type is reported for both, also when the code behind it throws a failure of the same name")
     void anEmptyBlockEndsAtItsOwnBrace() throws IOException {
         assertThat(problemsOf("service", "try { a(); } catch (Exception e) {} throw e;"))
@@ -127,8 +128,8 @@ class CodingScanTest {
                         broad -> assertThat(broad).contains("catches Exception"));
     }
 
-    // TODO-CASE In test code SQLException may be the cause of the thrown failure on every way, and nothing less.
     @Test
+    @VeridgerCase("CF-TC-UNIT-0088")
     @DisplayName("in the code of tests SQLException may be the cause of the failure that is thrown on every way, and nothing less")
     void testsMaySayWhatAStatementWasFor() throws IOException {
         Path file = root.resolve("Sample.java");
@@ -150,8 +151,8 @@ class CodingScanTest {
         assertThat(CodingScan.catchProblemsOfTests(Set.of(), root)).hasSize(4);
     }
 
-    // TODO-CASE A source the parser refuses is an error of the scan and not a clean file.
     @Test
+    @VeridgerCase("CF-TC-UNIT-0089")
     @DisplayName("a source that the parser refuses is an error of the scan and not a file without problems")
     void aSourceThatIsNoJavaIsAnError() throws IOException {
         Files.writeString(root.resolve("Broken.java"), "class Broken { void run() { try { } catch ( } }");
@@ -166,8 +167,8 @@ class CodingScanTest {
         return CodingScan.stringProblems(root);
     }
 
-    // TODO-CASE A comparison that fails on null or compares objects is reported.
     @ParameterizedTest
+    @VeridgerCase("CF-TC-UNIT-0090")
     @ValueSource(strings = {
         "value.equals(\"literal\")",
         "myObjects.equals(\"literal\")",
@@ -185,8 +186,8 @@ class CodingScanTest {
         assertThat(stringProblemsOf(condition)).hasSize(1);
     }
 
-    // TODO-CASE A safe string comparison and text in literals are accepted.
     @ParameterizedTest
+    @VeridgerCase("CF-TC-UNIT-0091")
     @ValueSource(strings = {
         "\"literal\".equals(value)",
         "Objects.equals(\"literal\", value) && java.util.Objects.equals(\"a\" + value, value)",
@@ -197,8 +198,8 @@ class CodingScanTest {
         assertThat(stringProblemsOf(condition)).isEmpty();
     }
 
-    // TODO-CASE A text block ends at unescaped quotes so the code behind it is read.
     @Test
+    @VeridgerCase("CF-TC-UNIT-0092")
     @DisplayName("a text block ends at the quotes that no backslash stands before, so the code behind it is read")
     void anEscapedQuoteEndsNoTextBlock() throws IOException {
         Path file = root.resolve("Sample.java");
@@ -207,8 +208,8 @@ class CodingScanTest {
         assertThat(CodingScan.strip(file)).isEqualTo("String a = \"\"; code();  \nmore();\n");
     }
 
-    // TODO-CASE A finding of SQLException carries the advice of the caller and its file and line.
     @Test
+    @VeridgerCase("CF-TC-UNIT-0093")
     void theAdviceOfTheCallerEndsTheFindingOfSqlException() throws IOException {
         Path file = root.resolve("Sample.java");
         Files.writeString(file, "class Sample {\n    void run() {\n        try { a(); } catch (SQLException e) { log(e); }\n    }\n}\n");
@@ -218,8 +219,8 @@ class CodingScanTest {
         assertThat(CodingScan.catchProblems(Set.of(), null, "", root)).containsExactly(file + ":3: catches SQLException");
     }
 
-    // TODO-CASE A catch or string scan with no file fails instead of passing.
     @Test
+    @VeridgerCase("CF-TC-UNIT-0094")
     void aScanWithoutAFileToReadFails() {
         assertThatThrownBy(() -> CodingScan.catchProblems(Set.of(), null, ADVICE, root))
                 .isInstanceOf(IllegalArgumentException.class);

@@ -170,8 +170,8 @@ class CatalogMessageSourceTest {
         assertEquals(1, resolverCalls.get(), "unknown valid locales must never invoke getResources() again");
     }
 
-    // TODO-CASE a catalog that is no object, has a value that is no string or has a key twice in one file is refused with the file and the key
     @ParameterizedTest
+    @VeridgerCase("CF-TC-SEC-0113")
     @CsvSource(delimiter = ';', textBlock = """
             {"greeting":null}                  ; greeting
             {"greeting":{"nested":"x"}}        ; greeting
@@ -189,8 +189,8 @@ class CatalogMessageSourceTest {
         assertTrue(refused.getMessage().contains("messages.json") && refused.getMessage().contains(named), refused.getMessage());
     }
 
-    // TODO-CASE a key in two catalog files of one language is refused with a file and the key instead of the last one winning
     @Test
+    @VeridgerCase("CF-TC-SEC-0114")
     void aKeyInTwoFilesOfOneLanguageIsRefused(@TempDir Path root) throws IOException {
         CatalogMessageSource source = source(root, "{\"greeting\":\"Hello\"}");
         Files.writeString(root.resolve("en/more.json"), "{\"greeting\":\"Hi\"}", StandardCharsets.UTF_8);

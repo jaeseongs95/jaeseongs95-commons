@@ -163,8 +163,8 @@ class UtcTimestampConversionsTest {
         }
     }
 
-    // TODO-CASE the conversions of the entities are not made where the application states no precision of its columns
     @Test
+    @VeridgerCase("CF-TC-UNIT-0512")
     void aContextThatStatesNoPrecisionDoesNotStart() {
         new ApplicationContextRunner()
                 .withUserConfiguration(AutoConfigurationPackageAlone.class)

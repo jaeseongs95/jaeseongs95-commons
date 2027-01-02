@@ -26,6 +26,7 @@ import javax.sql.DataSource;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 
 /** The settings of the test database and the ends of its resources, on nothing but fakes. */
@@ -35,8 +36,8 @@ class DatabasePlumbingUnitTest {
         return new TestDatabaseSettings(url, "owner", Path.of("password"), Path.of("driver"), Optional.empty(), Optional.empty());
     }
 
-    // TODO-CASE another database of a PostgreSQL URL keeps the URL's options, and a URL that is not plain is not rewritten
     @Test
+    @VeridgerCase("CF-TC-UNIT-0421")
     void theDatabaseOfAUrlIsReplacedOnlyInAPlainPostgresqlUrl() {
         TestDatabaseSettings plain = settings("jdbc:postgresql://h:5432/db?sslmode=require");
         assertEquals(Optional.of("db"), plain.baseDatabase());
@@ -49,8 +50,8 @@ class DatabasePlumbingUnitTest {
         }
     }
 
-    // TODO-CASE the application account and its password file are given together and the account is a plain name
     @Test
+    @VeridgerCase("CF-TC-UNIT-0422")
     void theApplicationAccountIsCompleteAndPlain() {
         Path file = Path.of("password");
         assertThrows(IllegalStateException.class, () -> new TestDatabaseSettings("u", "o", file, file, Optional.of("app"), Optional.empty()));
@@ -59,8 +60,8 @@ class DatabasePlumbingUnitTest {
         assertDoesNotThrow(() -> new TestDatabaseSettings("u", "o", file, file, Optional.of("app_1"), Optional.of(file)));
     }
 
-    // TODO-CASE a password file that is not a file is refused by its property and path
     @Test
+    @VeridgerCase("CF-TC-UNIT-0423")
     void aMissingPasswordFileIsNamed(@TempDir Path folder) throws IOException {
         Path missing = folder.resolve("absent");
         Map<String, String> values = Map.of("p.url", "jdbc:postgresql://h/db", "p.user", "owner", "p.passwordFile", missing.toString(), "p.driverPath", folder.toString());
@@ -83,8 +84,8 @@ class DatabasePlumbingUnitTest {
         }));
     }
 
-    // TODO-CASE a connection whose schema cannot be chosen is closed and the failure of the choice is what is thrown
     @Test
+    @VeridgerCase("CF-TC-UNIT-0424")
     void aFailedChoiceOfTheSchemaIsNotHiddenByTheClose() {
         SQLException choice = new SQLException("no such schema");
         SQLException close = new SQLException("close failed");
@@ -99,8 +100,8 @@ class DatabasePlumbingUnitTest {
         assertEquals(List.of("setSchema", "close"), calls);
     }
 
-    // TODO-CASE a failed release of a lock is added to the failure of the work
     @Test
+    @VeridgerCase("CF-TC-UNIT-0425")
     void aFailedReleaseDoesNotReplaceTheFailureOfTheWork() {
         SQLException release = new SQLException("release failed");
         Connection connection = fake(Connection.class, Map.of("prepareStatement", release), new ArrayList<>());
@@ -116,16 +117,16 @@ class DatabasePlumbingUnitTest {
         assertArrayEquals(new Throwable[] {release}, thrown.getSuppressed());
     }
 
-    // TODO-CASE a query that has to answer a row and answers none fails
     @Test
+    @VeridgerCase("CF-TC-UNIT-0426")
     void aMissingRowIsAFailure() {
         ResultSet none = fake(ResultSet.class, Map.of(), new ArrayList<>());
 
         assertEquals("the query returned no row", assertThrows(SQLException.class, () -> SessionLock.requireRow(none)).getMessage());
     }
 
-    // TODO-CASE every resource is closed although one fails, and the first failure carries the later ones
     @Test
+    @VeridgerCase("CF-TC-UNIT-0427")
     void everyStepRunsAndTheFirstFailureCarriesTheLaterOnes() {
         List<String> ran = new ArrayList<>();
         RuntimeException first = new RuntimeException("first");
@@ -144,8 +145,8 @@ class DatabasePlumbingUnitTest {
         assertEquals(List.of("a", "b", "c"), ran);
     }
 
-    // TODO-CASE closing a lease gives the database back although a resource of it does not close, and only once
     @Test
+    @VeridgerCase("CF-TC-UNIT-0428")
     void aLeaseIsGivenBackAlthoughAResourceDoesNotClose() {
         List<String> ran = new ArrayList<>();
         RuntimeException stuck = new RuntimeException("pool stuck");

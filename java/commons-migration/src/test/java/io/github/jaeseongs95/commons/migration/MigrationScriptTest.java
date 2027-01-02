@@ -21,9 +21,12 @@ import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.core.io.support.PathMatchingResourcePatternResolver;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 import io.github.jaeseongs95.commons.base.Digests;
 
+@VeridgerKind("MIG")
 class MigrationScriptTest {
     private static final String SQL = "CREATE TABLE demo (\n    id BIGINT NOT NULL\n);\n";
 
@@ -80,8 +83,8 @@ class MigrationScriptTest {
         assertEquals(10, withRoot(() -> MigrationScript.latestVersion(new PathMatchingResourcePatternResolver(), "classpath:db/order/")));
     }
 
-    // TODO-CASE a file in the script folder without a script name is refused by name, not passed over
     @ParameterizedTest
+    @VeridgerCase("CF-TC-MIG-0027")
     @ValueSource(strings = {"Vnext__draft.sql", "V0__zero.sql", "V01__zero_led.sql", "V9999999999999999999999999__huge.sql", "V2__Upper.sql", "V2_one_line.sql",
         "V2__second.sql.bak", "notes.txt"})
     void aFileThatIsNoScriptIsRefusedByItsName(String file) throws IOException {
@@ -93,8 +96,8 @@ class MigrationScriptTest {
         assertTrue(refused.getMessage().contains(file), refused.getMessage());
     }
 
-    // TODO-CASE a folder that is not there or holds no script is a failure and not an empty migration
     @Test
+    @VeridgerCase("CF-TC-MIG-0028")
     void aFolderWithoutAScriptIsAFailure() throws IOException {
         Files.createDirectories(root.resolve("db/empty"));
         for (String folder : List.of("db/empty", "db/absent")) {
@@ -102,8 +105,8 @@ class MigrationScriptTest {
         }
     }
 
-    // TODO-CASE an empty file without an extension is passed over, an empty script is kept, and a folder may be named with its own prefix
     @Test
+    @VeridgerCase("CF-TC-MIG-0029")
     void anEntryThatIsNoFileIsPassedOver() throws IOException {
         write("db/entries/V1__first.sql", "SELECT 1;\r\nSELECT 2;\r\n");
         write("db/entries/V2__empty.sql", "");
