@@ -6,6 +6,7 @@ package io.github.jaeseongs95.commons.spring.web;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 
+import java.io.Serial;
 import java.util.List;
 
 import org.junit.jupiter.api.Test;
@@ -33,6 +34,7 @@ class StrictRequestBodiesTest {
     }
 
     static class Refused extends RuntimeException {
+        @Serial
         private static final long serialVersionUID = 1L;
 
         Refused(String message, Exception cause) {

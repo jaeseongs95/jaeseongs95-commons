@@ -31,7 +31,7 @@ class UnreadableSettingsReporterTest {
 
     /** Loads the file named by the argument and reports the refusal, wrapped as a start wraps it. */
     public static final class Start {
-        public static void main(String[] args) {
+        static void main(String[] args) {
             Locale.setDefault(Locale.ENGLISH);
             try {
                 new SettingsFileLoader().load("local.yaml", new FileSystemResource(args[0]));
