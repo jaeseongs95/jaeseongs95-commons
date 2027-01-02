@@ -27,7 +27,6 @@ import java.util.HashSet;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Set;
-import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.LongSupplier;
 import java.util.function.Predicate;
 
@@ -90,8 +89,10 @@ class EntrancePartsTest {
         assertTrue(challenges.consume(text, "token", _ -> true).isEmpty(), "the end itself is past the challenge");
     }
 
-    private static <T> T nullValue() {
-        return new AtomicReference<T>().get();
+    /** A null where the signature forbids it: the one slot of a copy that is longer than its empty source. */
+    @SafeVarargs
+    private static <T> T nullValue(T... none) {
+        return Arrays.copyOf(none, 1)[0];
     }
 
     @Test
@@ -116,7 +117,10 @@ class EntrancePartsTest {
         String text = challenges.issue("token");
         Set<String> used = new HashSet<>();
         List<String> asked = new ArrayList<>();
-        Predicate<Challenges.Challenge> firstUse = challenge -> asked.add(challenge.nonceHash()) && used.add(challenge.nonceHash());
+        Predicate<Challenges.Challenge> firstUse = challenge -> {
+            asked.add(challenge.nonceHash());
+            return used.add(challenge.nonceHash());
+        };
 
         assertTrue(challenges.consume(text, "enroll", firstUse).isEmpty());
         assertTrue(asked.isEmpty(), "what is not valid is not spent");

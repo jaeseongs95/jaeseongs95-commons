@@ -52,8 +52,8 @@ class BodyGuardFilterFormTest {
     private static final class Raised extends BodyGuardFilter {
         private final long raised;
 
-        Raised(long maxBytes, long raised, Refusals refusals) {
-            super(any(maxBytes), refusals);
+        Raised(long raised, Refusals refusals) {
+            super(any(8), refusals);
             this.raised = raised;
         }
 
@@ -357,7 +357,7 @@ class BodyGuardFilterFormTest {
     @Test
     @VeridgerCase("CF-TC-UNIT-0116")
     void aRaisedLimitHolds() throws Exception {
-        BodyGuardFilter filter = new Raised(8, 16, refusals);
+        BodyGuardFilter filter = new Raised(16, refusals);
 
         filter.doFilter(unknownLength("application/json", new byte[16]), new MockHttpServletResponse(), chain);
         assertThat(passedRequest().getContentLength()).isEqualTo(16);
@@ -378,7 +378,7 @@ class BodyGuardFilterFormTest {
     @VeridgerCase("CF-TC-UNIT-0117")
     @ValueSource(longs = {4L, BodyGuardFilter.MAX_LIMIT + 1})
     void aRaisedLimitOutOfRangeIsAFault(long raised) {
-        BodyGuardFilter filter = new Raised(8, raised, refusals);
+        BodyGuardFilter filter = new Raised(raised, refusals);
 
         assertThatThrownBy(() -> filter.doFilter(unknownLength("application/json", new byte[9]), new MockHttpServletResponse(), chain))
                 .isInstanceOf(IllegalStateException.class);

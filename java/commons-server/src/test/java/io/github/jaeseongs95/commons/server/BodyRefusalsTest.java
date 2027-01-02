@@ -6,8 +6,10 @@ package io.github.jaeseongs95.commons.server;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import java.io.Serial;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Set;
 
@@ -23,6 +25,7 @@ import org.veridger.adapter.junit5.VeridgerKind;
 @VeridgerKind("SEC")
 class BodyRefusalsTest {
     private static final class TooLarge extends Exception {
+        @Serial
         private static final long serialVersionUID = 1L;
     }
 
@@ -99,8 +102,14 @@ class BodyRefusalsTest {
     // TODO-CASE Refusals are not made without a resolver or without the exception of a large body.
     @Test
     void bothPartsAreNeeded() {
-        assertThatThrownBy(() -> BodyRefusals.resolving(null, TooLarge::new)).isInstanceOf(NullPointerException.class);
-        assertThatThrownBy(() -> BodyRefusals.resolving(errors, null)).isInstanceOf(NullPointerException.class);
+        assertThatThrownBy(() -> BodyRefusals.resolving(nullValue(), TooLarge::new)).isInstanceOf(NullPointerException.class);
+        assertThatThrownBy(() -> BodyRefusals.resolving(errors, nullValue())).isInstanceOf(NullPointerException.class);
+    }
+
+    /** A null where the signature forbids it: the one slot of a copy that is longer than its empty source. */
+    @SafeVarargs
+    private static <T> T nullValue(T... none) {
+        return Arrays.copyOf(none, 1)[0];
     }
 
     private MockHttpServletResponse refuse(MockHttpServletRequest request) throws Exception {

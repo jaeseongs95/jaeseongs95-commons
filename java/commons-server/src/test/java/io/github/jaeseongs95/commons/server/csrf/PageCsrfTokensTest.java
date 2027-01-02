@@ -5,6 +5,8 @@ package io.github.jaeseongs95.commons.server.csrf;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.util.Objects;
+
 import jakarta.servlet.http.HttpSession;
 import org.junit.jupiter.api.Test;
 import org.springframework.mock.web.MockHttpServletRequest;
@@ -47,7 +49,7 @@ class PageCsrfTokensTest {
 
         tokens.saveToken(token, request, refused);
 
-        assertThat(tokens.loadToken(request)).extracting(CsrfToken::getToken).isEqualTo(token.getToken());
+        assertThat(Objects.requireNonNull(tokens.loadToken(request)).getToken()).isEqualTo(token.getToken());
         tokens.saveToken(null, request, refused);
         assertThat(tokens.loadToken(request)).isNull();
     }

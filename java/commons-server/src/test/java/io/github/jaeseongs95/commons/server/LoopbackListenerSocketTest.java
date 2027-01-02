@@ -15,6 +15,7 @@ import java.net.Socket;
 import java.net.SocketException;
 import java.time.Duration;
 import java.util.List;
+import java.util.Objects;
 import java.util.concurrent.Callable;
 
 import org.junit.jupiter.api.Test;
@@ -53,7 +54,7 @@ class LoopbackListenerSocketTest {
         SpringApplication application = new SpringApplication(Server.class);
         application.setWebApplicationType(WebApplicationType.SERVLET);
         try (ConfigurableApplicationContext context = application.run("--server.address=0.0.0.0", "--server.port=0")) {
-            TomcatWebServer server = (TomcatWebServer) ((WebServerApplicationContext) context).getWebServer();
+            TomcatWebServer server = (TomcatWebServer) Objects.requireNonNull(((WebServerApplicationContext) context).getWebServer());
             assertThat(server.getTomcat().getConnector().getProperty("address")).isEqualTo(LoopbackListener.ipv4Loopback());
             connect(LoopbackListener.ipv4Loopback(), server.getPort());
 

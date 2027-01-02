@@ -36,9 +36,10 @@ class LoopbackListenerTest {
     private final List<InetAddress> addresses = new ArrayList<>();
     private final ConfigurableWebServerFactory factory = (ConfigurableWebServerFactory) Proxy.newProxyInstance(
             ConfigurableWebServerFactory.class.getClassLoader(), new Class<?>[] {ConfigurableWebServerFactory.class}, (_, method, arguments) -> {
-                if (method.getName().equals("setAddress")) {
-                    addresses.add((InetAddress) arguments[0]);
+                if (!method.getName().equals("setAddress")) {
+                    throw new UnsupportedOperationException(method.getName());
                 }
+                addresses.add((InetAddress) arguments[0]);
                 return null;
             });
 

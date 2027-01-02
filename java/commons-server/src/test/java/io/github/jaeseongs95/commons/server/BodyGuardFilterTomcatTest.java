@@ -7,6 +7,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
+import java.io.Serial;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -40,6 +41,7 @@ class BodyGuardFilterTomcatTest {
 
     /** The parameters of the request, sorted by name with the values in their order; 400 when Tomcat cannot parse them. */
     private static final class Parameters extends HttpServlet {
+        @Serial
         private static final long serialVersionUID = 1L;
 
         @Override
@@ -52,7 +54,7 @@ class BodyGuardFilterTomcatTest {
                 return;
             }
             response.setCharacterEncoding(StandardCharsets.UTF_8.name());
-            response.getWriter().write(sorted.toString());
+            response.getWriter().print(sorted);
         }
     }
 

@@ -16,6 +16,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.LongSupplier;
 
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 import org.veridger.adapter.junit5.VeridgerKind;
 
@@ -85,9 +86,10 @@ class SuccessLimiterTest {
     @Test
     void aSuccessCountsForExactlyOneWindow() {
         SuccessLimiter limiter = limiter(1, 4);
-        SuccessLimiter.Granted place = granted(limiter, "key", "one");
-        time.advance(Duration.ofSeconds(5));
-        place.succeeded();
+        try (SuccessLimiter.Granted place = granted(limiter, "key", "one")) {
+            time.advance(Duration.ofSeconds(5));
+            place.succeeded();
+        }
 
         time.advance(WINDOW.minusNanos(1));
         assertThat(limiter.enter("key", "two")).isEqualTo(new SuccessLimiter.Limited());
@@ -188,19 +190,16 @@ class SuccessLimiterTest {
             entries.add(() -> limiter.enter("key", operation));
         }
 
-        List<SuccessLimiter.Entry> answers = Parallel.values(Parallel.all(entries, STUCK));
+        List<SuccessLimiter.@Nullable Entry> answers = Parallel.values(Parallel.all(entries, STUCK));
 
         assertThat(answers).filteredOn(SuccessLimiter.Granted.class::isInstance).hasSize(5);
         assertThat(answers).filteredOn(SuccessLimiter.Limited.class::isInstance).hasSize(27);
     }
 
-    // TODO-CASE the time of an entry is read in its turn, so a call that waits behind another does not use a time read before it
-    @Test
-    void theTimeIsReadInTurn() throws Exception {
-        CountDownLatch reading = new CountDownLatch(1);
-        CountDownLatch release = new CountDownLatch(1);
+    /** A time source whose first call says that it is reading and waits to be released. */
+    private static LongSupplier heldAtFirstCall(CountDownLatch reading, CountDownLatch release) {
         AtomicBoolean first = new AtomicBoolean(true);
-        LongSupplier held = () -> {
+        return () -> {
             if (first.compareAndSet(true, false)) {
                 reading.countDown();
                 try {
@@ -211,6 +210,14 @@ class SuccessLimiterTest {
             }
             return 0;
         };
+    }
+
+    // TODO-CASE the time of an entry is read in its turn, so a call that waits behind another does not use a time read before it
+    @Test
+    void theTimeIsReadInTurn() throws Exception {
+        CountDownLatch reading = new CountDownLatch(1);
+        CountDownLatch release = new CountDownLatch(1);
+        LongSupplier held = heldAtFirstCall(reading, release);
         SuccessLimiter limiter = new SuccessLimiter(held, 2, WINDOW, 2);
         Thread one = Thread.ofPlatform().daemon().start(() -> limiter.enter("key", "one"));
         try {
