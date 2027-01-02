@@ -26,8 +26,8 @@ public final class DocumentRules {
 
     /**
      * The relative links of Markdown documents that lead nowhere: to a file or folder that is not there, or to an anchor that no
-     * heading of the target makes. Links with a scheme, such as {@code https:} or {@code mailto:}, and links in code spans and
-     * code blocks are not checked.
+     * heading of the target makes. An anchor on a link to a folder leads nowhere, as a folder has no heading. Links with a
+     * scheme, such as {@code https:} or {@code mailto:}, and links in code spans and code blocks are not checked.
      *
      * @param documents the Markdown files, at least one
      * @return one text per link, as {@code document: link (what)}
@@ -47,6 +47,8 @@ public final class DocumentRules {
                 Path target = path.isEmpty() ? document : document.resolveSibling(path).normalize();
                 if (!Files.exists(target)) {
                     broken.add(document + ": " + link + " (no such file)");
+                } else if (hash >= 0 && Files.isDirectory(target)) {
+                    broken.add(document + ": " + link + " (a folder has no heading)");
                 } else if (hash >= 0 && Files.isRegularFile(target) && target.toString().endsWith(".md")) {
                     String anchor = URLDecoder.decode(link.substring(hash + 1).replace("+", "%2B"), StandardCharsets.UTF_8)
                             .toLowerCase(Locale.ROOT);

@@ -23,6 +23,7 @@ import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.TreeMap;
@@ -32,6 +33,7 @@ import java.util.regex.Pattern;
 import java.util.stream.Stream;
 import lombok.AccessLevel;
 import lombok.NoArgsConstructor;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Rules of the way production code is written: what is done with an {@code Optional}, a transaction, a comparison and a wait.
@@ -42,6 +44,10 @@ import lombok.NoArgsConstructor;
  * <p>The bytecode rules see what ArchUnit sees: a call that is in the class files. A call through an interface, or a lambda is
  * not followed (the calls of a lambda body are attributed to the method that holds it). {@link #variableEquals} reads the
  * sources without their comments and the content of their string literals. A rule that has no class or file to read fails.
+ *
+ * <p>A source rule keys a finding by the path of its file, with {@code /} between the names, from the deepest folder that holds
+ * all roots of the call (with one folder as the root, the path below it; with one file, its name), so that one entry of an allow
+ * list never covers two files of one name. Roots without such a folder, on two drives, key by the whole path.
  */
 @NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class PrincipleRules {
@@ -64,7 +70,7 @@ public final class PrincipleRules {
      * One thing a rule found.
      *
      * @param key     what an allow list names it by: {@code Class.member} for the bytecode rules (the class without its package),
-     *                the file name for the source rules
+     *                the path of the file for the source rules (see the class)
      * @param message what was found, for the text of the failure
      */
     public record Finding(String key, String message) {
@@ -101,13 +107,15 @@ public final class PrincipleRules {
      * or through a sleeping method of another file.
      *
      * @param roots folders or single files
-     * @return the findings, keyed by file name
+     * @return the findings, keyed by the path of the file
      * @throws IllegalArgumentException when the roots hold no Java file or a file cannot be parsed
      */
     public static List<Finding> handMadeWaits(Path... roots) {
         List<Finding> found = new ArrayList<>();
-        for (JavaTrees.Source source : JavaTrees.parse(SourceFiles.requiredJavaUnder(roots))) {
-            new Waiting(source, found).check();
+        List<Path> files = SourceFiles.requiredJavaUnder(roots);
+        Path base = commonFolder(roots);
+        for (JavaTrees.Source source : JavaTrees.parse(files)) {
+            new Waiting(source, fileKey(base, source.file()), found).check();
         }
         return found;
     }
@@ -325,25 +333,50 @@ public final class PrincipleRules {
      * {@code a.equals(b)} where neither side is a literal, a constant or a class literal and the receiver is no type name.
      *
      * @param roots folders or single files
-     * @return the first finding of each file, keyed by file name
+     * @return the first finding of each file, keyed by the path of the file
      * @throws IllegalArgumentException when the roots hold no Java file
      */
     public static List<Finding> variableEquals(Path... roots) {
         Map<Path, Finding> found = new LinkedHashMap<>();
-        for (Path file : SourceFiles.requiredJavaUnder(roots)) {
+        List<Path> files = SourceFiles.requiredJavaUnder(roots);
+        Path base = commonFolder(roots);
+        for (Path file : files) {
             String text = CodingScan.blank(SourceFiles.read(file), true);
             Matcher matcher = EQUALS_CALL.matcher(text);
             while (matcher.find()) {
                 String receiver = receiverBefore(text, matcher.start());
                 String argument = argumentAfter(text, matcher.end());
                 if (variable(receiver) && variable(argument)) {
-                    found.putIfAbsent(file, new Finding(file.getFileName().toString(),
+                    found.putIfAbsent(file, new Finding(fileKey(base, file),
                             file + ":" + SourceFiles.lineOf(text, matcher.start()) + ": " + receiver + ".equals(" + argument
                                     + "): Objects.equals for two variables, == for an enum, a literal or a constant first"));
                 }
             }
         }
         return List.copyOf(found.values());
+    }
+
+    /** The deepest folder that holds every root (the folder of a root that is a file), or {@code null} when there is none. */
+    private static @Nullable Path commonFolder(Path[] roots) {
+        @Nullable Path common = null;
+        for (int i = 0; i < roots.length; i++) {
+            Path root = roots[i].toAbsolutePath().normalize();
+            Path folder = Files.isDirectory(root) ? root : Objects.requireNonNull(root.getParent(), "the folder of a file");
+            if (i == 0) {
+                common = folder;
+            }
+            while (common != null && !folder.startsWith(common)) {
+                common = common.getParent();
+            }
+        }
+        return common;
+    }
+
+    /** The path of the file below {@code base}, with {@code /} on every system; the whole path without a base. */
+    private static String fileKey(@Nullable Path base, Path file) {
+        Path absolute = file.toAbsolutePath().normalize();
+        Path below = base == null ? absolute : base.relativize(absolute);
+        return below.toString().replace(below.getFileSystem().getSeparator(), "/");
     }
 
     /** Whether {@code expression} is not a literal, null, a number, a constant, a class literal or a type name. */

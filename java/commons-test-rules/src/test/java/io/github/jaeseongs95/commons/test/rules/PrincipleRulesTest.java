@@ -153,6 +153,28 @@ class PrincipleRulesTest {
                 Planted.RequiresNew.class, "Planted$RequiresNew.run", Planted.Mandatory.class, "Planted$Mandatory.run"));
     }
 
+    // TODO-CASE two files of one name are keyed apart, so that an allow entry of one does not cover the other
+    @Test
+    void sourceFindingsAreKeyedByTheirPathBelowTheRoots() throws IOException {
+        String compared = "class Same { boolean a(Object x, Object y) { return x.equals(y); } }";
+        String waits = "class Same { void a() throws Exception { while (true) { Thread.sleep(1); } } }";
+        Path one = Files.createDirectories(sources.resolve("one/src/org"));
+        Path two = Files.createDirectories(sources.resolve("two/src/org"));
+        Files.writeString(one.resolve("Same.java"), compared);
+        Files.writeString(two.resolve("Same.java"), compared);
+        Path waiting = Files.createDirectories(sources.resolve("three/src/org")).resolve("Same.java");
+        Files.writeString(waiting, waits);
+
+        assertThat(keys(PrincipleRules.variableEquals(sources.resolve("one/src"), sources.resolve("two/src"))))
+                .containsExactly("one/src/org/Same.java", "two/src/org/Same.java");
+        assertThat(keys(PrincipleRules.variableEquals(sources.resolve("one/src")))).containsExactly("org/Same.java");
+        assertThat(keys(PrincipleRules.handMadeWaits(sources))).containsExactly("three/src/org/Same.java");
+        assertThat(keys(PrincipleRules.handMadeWaits(waiting))).containsExactly("Same.java");
+        assertThat(PrincipleRules.problems("variable-equals",
+                PrincipleRules.variableEquals(sources.resolve("one/src"), sources.resolve("two/src")),
+                Map.of("one/src/org/Same.java", "a reason"))).singleElement().asString().contains("two/src/org/Same.java");
+    }
+
     private void source(String name, String text) throws IOException {
         Files.writeString(sources.resolve(name), text);
     }
