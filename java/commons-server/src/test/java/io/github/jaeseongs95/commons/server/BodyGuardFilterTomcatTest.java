@@ -73,7 +73,7 @@ class BodyGuardFilterTomcatTest {
         mapping.addURLPattern("/*");
         context.addFilterMap(mapping);
         Tomcat.addServlet(context, "parameters", new Parameters());
-        context.addServletMappingDecoded("/*", "parameters");
+        context.addServletMapping("/*", "parameters");
         tomcat.start();
         return tomcat;
     }

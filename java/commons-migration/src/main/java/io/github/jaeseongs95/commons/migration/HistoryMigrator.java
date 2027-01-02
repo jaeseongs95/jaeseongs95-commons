@@ -288,7 +288,7 @@ public final class HistoryMigrator {
             if (!alreadyExists) {
                 throw failure;
             }
-            log.debug("The runner that came first made the object; this statement is not needed: {}", ddl, failure);
+            LOG.debug("The runner that came first made the object; this statement is not needed: {}", ddl, failure);
         }
     }
 
@@ -496,7 +496,7 @@ public final class HistoryMigrator {
                 throw new MigrationException(MigrationCode.FAILED,
                         "The migration " + script.file() + " (" + target.location() + ") was taken by another runner and it did not succeed there.", taken);
             }
-            log.debug("Another runner has applied the migration {} ({}).", script.file(), target.location(), taken);
+            LOG.debug("Another runner has applied the migration {} ({}).", script.file(), target.location(), taken);
         }
 
         /** Records the failed attempt in a transaction of its own; the failure that stops the run. */
@@ -511,7 +511,7 @@ public final class HistoryMigrator {
                     return true;
                 });
             } catch (DuplicateKeyException present) {
-                log.warn("The migration {} failed here and its attempt is in the history already (committed with a finished statement of the script, or taken by another runner); no row is added.",
+                LOG.warn("The migration {} failed here and its attempt is in the history already (committed with a finished statement of the script, or taken by another runner); no row is added.",
                         script.file(), failure);
             } catch (SQLException | RuntimeException unrecorded) {
                 failure.addSuppressed(unrecorded);
@@ -539,7 +539,7 @@ public final class HistoryMigrator {
                     throw new MigrationException(MigrationCode.COMMIT_OUTCOME_UNKNOWN, "It is not known whether the migration " + script.file() + " (" + target.location()
                             + ") was committed.", script.version(), script.file(), null, null, uncertain);
                 }
-                log.warn("The answer to the commit of the migration {} was lost; the history shows that it was committed.", script.file(), uncertain);
+                LOG.warn("The answer to the commit of the migration {} was lost; the history shows that it was committed.", script.file(), uncertain);
             }
         }
     }
