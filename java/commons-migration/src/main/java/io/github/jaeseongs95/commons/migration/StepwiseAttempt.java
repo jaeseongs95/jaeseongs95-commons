@@ -43,7 +43,7 @@ final class StepwiseAttempt implements ScriptStatements {
 
     /**
      * The progress of this attempt, taken up where an earlier one stopped, in the transaction of the claim. A count other than the one read before the claim means that another
-     * runner is at work on the script, and this one stops.
+     * runner is at work on the script, and this one stops. The run lock keeps other runners out; the counts still catch one that does not take it.
      */
     static StepwiseAttempt resume(AttemptTransaction transaction, JdbcClient jdbc, HistoryTable table, MigrationScript script, int attempt, @Untainted String text,
             ScriptSpelling spelling, SqlTarget sqlTarget, int finished) {

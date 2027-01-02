@@ -33,7 +33,10 @@ public enum MigrationCode {
     DUPLICATE_VERSION,
     /** A file in the folder of the scripts has no script name. */
     FILE_NAME,
-    /** Another runner is applying the statements of the same script at the same moment, on a database whose DDL commits at once. */
+    /**
+     * On a database whose DDL commits at once: another runner held the run lock longer than the database waits for a lock, or moved the statement count of the same script at the same
+     * moment. Nothing is recorded for a runner that did not get the lock.
+     */
     CONCURRENT_RUNNER,
     /** The database holds data of a version older than the oldest one an upgrade can start from; an upgrade through that version comes first. Nothing was applied. */
     UPGRADE_PATH

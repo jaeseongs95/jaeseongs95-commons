@@ -91,7 +91,7 @@ public final class Db2Ddl implements DdlSyntax {
         if (DdlSyntax.hasNotNull(changed.definition())) {
             return List.of();
         }
-        List<Column> columns = currentColumns.stream().map(each -> each.equals(changed) ? new Column(each.name(), each.definition() + " NOT NULL", each.type()) : each).toList();
+        List<Column> columns = currentColumns.stream().map(each -> each.equals(changed) ? new Column(each.name(), each.definition() + " NOT NULL", each.type(), each.trailing()) : each).toList();
         return rebuild(table, columns, currentIndexes);
     }
 

@@ -22,11 +22,13 @@ final class HistoryTable {
     private final MigrationTarget target;
     private final @Untainted String history;
     private final @Untainted String progress;
+    private final @Untainted String lock;
 
     HistoryTable(MigrationTarget target) {
         this.target = target;
         this.history = target.qualified();
         this.progress = target.schema() + "." + target.progressName();
+        this.lock = target.schema() + "." + target.lockName();
     }
 
     /** A script of which some statements are committed, applied or not. */
@@ -58,6 +60,25 @@ final class HistoryTable {
         return translator.translate("CREATE TABLE " + progress
                 + " (version BIGINT NOT NULL, attempt INTEGER NOT NULL, digest CHAR(64) NOT NULL, done_statements INTEGER NOT NULL, CONSTRAINT pk_" + target.progressName()
                 + " PRIMARY KEY (version))");
+    }
+
+    @Untainted String createLock(ScriptTranslator translator) {
+        return translator.translate("CREATE TABLE " + lock + " (id INTEGER NOT NULL, runs BIGINT NOT NULL, CONSTRAINT pk_" + target.lockName() + " PRIMARY KEY (id))");
+    }
+
+    /**
+     * Makes the one row of the lock table when it is not there. The row is counted first: an insert of a key that is there would wait, on some databases, for the run that holds
+     * the row. A runner that made the row at the same moment fails the insert with a duplicate key.
+     */
+    void seedLock(JdbcClient jdbc) {
+        if (jdbc.sql("SELECT COUNT(*) FROM " + lock).query(Integer.class).single() == 0) {
+            jdbc.sql("INSERT INTO " + lock + " (id, runs) VALUES (1, 0)").update();
+        }
+    }
+
+    /** The statement that locks the row until its transaction ends: a change, so that no database passes it over. */
+    @Untainted String takeLock() {
+        return "UPDATE " + lock + " SET runs = runs + 1 WHERE id = 1";
     }
 
     MigrationHistory read(JdbcClient jdbc) {

@@ -32,7 +32,6 @@ import org.slf4j.event.Level;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.jdbc.datasource.DataSourceTransactionManager;
-import org.springframework.jdbc.datasource.SingleConnectionDataSource;
 import org.springframework.jdbc.datasource.embedded.EmbeddedDatabase;
 import org.springframework.jdbc.datasource.embedded.EmbeddedDatabaseBuilder;
 import org.springframework.jdbc.datasource.embedded.EmbeddedDatabaseType;
@@ -54,14 +53,14 @@ class HistoryContractTest {
 
     private EmbeddedDatabase database;
     private Connection connection;
-    private SingleConnectionDataSource dataSource;
+    private DataSource dataSource;
     private JdbcClient jdbc;
 
     @BeforeEach
     void openDatabase() throws SQLException {
         database = new EmbeddedDatabaseBuilder().setName(UUID.randomUUID().toString()).setType(EmbeddedDatabaseType.H2).build();
         connection = database.getConnection();
-        dataSource = new SingleConnectionDataSource(connection, true);
+        dataSource = Migrators.sharing(connection);
         jdbc = JdbcClient.create(dataSource);
     }
 
@@ -238,11 +237,11 @@ class HistoryContractTest {
         assertEquals(1, count("SELECT COUNT(*) FROM app.a"));
     }
 
-    // TODO-CASE a new history table and its progress table name their primary keys after themselves
+    // TODO-CASE a new history table, its progress table and its lock table name their primary keys after themselves
     @Test
     void thePrimaryKeysOfNewHistoryTablesAreNamed() {
         migrator().prepare(TARGET);
-        assertEquals(List.of("pk_history", "pk_history_progress"), jdbc.sql("SELECT LOWER(constraint_name) FROM information_schema.table_constraints "
+        assertEquals(List.of("pk_history", "pk_history_lock", "pk_history_progress"), jdbc.sql("SELECT LOWER(constraint_name) FROM information_schema.table_constraints "
                 + "WHERE constraint_type = 'PRIMARY KEY' AND LOWER(table_schema) = 'app' ORDER BY 1").query(String.class).list());
     }
 

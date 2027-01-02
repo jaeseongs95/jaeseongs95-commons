@@ -65,10 +65,16 @@ public final class MySqlDdl implements DdlSyntax {
                 + " ELSE QUOTE(COLUMN_DEFAULT) END FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = ? AND TABLE_NAME = ?");
     }
 
-    /** The catalog says the clause in {@code EXTRA}, as {@code on update CURRENT_TIMESTAMP(6)}, maybe among other words. */
+    /**
+     * The catalog has what {@code MODIFY COLUMN} replaces (<a href="https://dev.mysql.com/doc/refman/8.4/en/information-schema-columns-table.html">COLUMNS</a>). The comment is
+     * written as a literal of doubled quotes, with doubled backslashes unless the session reads a backslash as a letter.
+     */
     @Override
-    public Optional<@Untainted String> columnOnUpdateQuery() {
-        return Optional.of("SELECT COLUMN_NAME, EXTRA FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = ? AND TABLE_NAME = ? AND LOWER(EXTRA) LIKE '%on update %'");
+    public Optional<@Untainted String> columnRestatementQuery() {
+        return Optional.of("SELECT COLUMN_NAME, COLUMN_TYPE, CHARACTER_SET_NAME, COLLATION_NAME, EXTRA,"
+                + " CASE WHEN CHAR_LENGTH(COLUMN_COMMENT) = 0 THEN NULL ELSE CONCAT('''', REPLACE(CASE WHEN @@SESSION.sql_mode LIKE '%NO_BACKSLASH_ESCAPES%' THEN COLUMN_COMMENT"
+                + " ELSE REPLACE(COLUMN_COMMENT, CHAR(92 USING utf8mb4), CONCAT(CHAR(92 USING utf8mb4), CHAR(92 USING utf8mb4))) END, '''', ''''''), '''') END,"
+                + " NULL, SRS_ID FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = ? AND TABLE_NAME = ?");
     }
 
     /**
@@ -80,7 +86,7 @@ public final class MySqlDdl implements DdlSyntax {
         if (DdlSyntax.hasNotNull(current.definition())) {
             return List.of();
         }
-        return List.of("ALTER TABLE " + table + " MODIFY COLUMN " + column + " " + current.definition() + " NOT NULL");
+        return List.of("ALTER TABLE " + table + " MODIFY COLUMN " + column + " " + current.definition() + " NOT NULL" + current.trailing());
     }
 
     @Override

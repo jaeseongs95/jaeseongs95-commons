@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import java.nio.charset.StandardCharsets;
 import java.sql.Connection;
@@ -17,7 +18,6 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Set;
 import java.util.concurrent.CountDownLatch;
-import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
@@ -27,6 +27,8 @@ import org.checkerframework.checker.tainting.qual.Untainted;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.dao.DataAccessException;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.jdbc.datasource.SingleConnectionDataSource;
@@ -77,7 +79,7 @@ class HistoryMigratorDatabaseTest {
     /** One run on a connection of its own, as a start-up of an application is: one of the product's pool, which commits nothing by itself. */
     private int run(MigrationTarget target, List<MigrationScript> scripts) throws SQLException {
         try (Connection own = lease.owner().getConnection()) {
-            return Migrators.on(own).migrate(target, scripts).size();
+            return Migrators.on(own, lease.owner()).migrate(target, scripts).size();
         }
     }
 
@@ -195,11 +197,12 @@ class HistoryMigratorDatabaseTest {
     }
 
     /**
-     * The first runner is held with its claim uncommitted until the database says the second one waits for it. Where DDL commits at once the second one may find the number not yet
-     * finished and stop; it never applies the script a second time.
+     * The first runner is held in its attempt, before or after the statements of the script, until the database says the second one waits for it. Where DDL is part of the
+     * transaction the second one waits for the claimed row; elsewhere for the run lock, which the statements do not release. The script is applied once either way.
      */
-    @Test
-    void aSecondRunnerWaitsForTheFirstAndTheScriptIsAppliedOnce() throws Exception {
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void aSecondRunnerWaitsForTheFirstAndTheScriptIsAppliedOnce(boolean heldAfterTheStatements) throws Exception {
         MigrationTarget target = target("mig_twice_history");
         List<MigrationScript> scripts = List.of(script(1, """
                 CREATE TABLE commons_test.mig_twice (amount INTEGER NOT NULL);
@@ -207,11 +210,16 @@ class HistoryMigratorDatabaseTest {
                 """));
         CountDownLatch claimed = new CountDownLatch(1);
         CountDownLatch mayGoOn = new CountDownLatch(1);
-        try (ExecutorService pool = Executors.newFixedThreadPool(2); Connection first = lease.owner().getConnection()) {
-            long holder = lease.lockWaits().backendOf(first);
+        try (ExecutorService pool = Executors.newFixedThreadPool(2); Connection first = lease.owner().getConnection(); Connection lock = lease.owner().getConnection()) {
+            long holder = lease.lockWaits().backendOf(lease.product().ddl().ddlCommitsImmediately() ? lock : first);
             // The question for the id began a transaction; the runner begins its own.
             first.rollback();
-            Future<Integer> firstRun = pool.submit(() -> Migrators.on(first).migrate(target, scripts, (_, script) -> {
+            lock.rollback();
+            HistoryMigrator firstRunner = Migrators.over(Migrators.sharing(first, new SingleConnectionDataSource(lock, true)), Migrators.OPTIONS);
+            Future<Integer> firstRun = pool.submit(() -> firstRunner.migrate(target, scripts, (_, script) -> {
+                if (heldAfterTheStatements) {
+                    script.run();
+                }
                 claimed.countDown();
                 try {
                     assertTrue(mayGoOn.await(LIMIT.toSeconds(), TimeUnit.SECONDS), "the test did not let the first runner go on");
@@ -219,7 +227,9 @@ class HistoryMigratorDatabaseTest {
                     Thread.currentThread().interrupt();
                     throw new IllegalStateException(interrupted);
                 }
-                script.run();
+                if (!heldAfterTheStatements) {
+                    script.run();
+                }
             }).size());
             Future<Integer> secondRun;
             try {
@@ -232,12 +242,7 @@ class HistoryMigratorDatabaseTest {
             }
 
             assertEquals(1, firstRun.get(LIMIT.toSeconds(), TimeUnit.SECONDS));
-            try {
-                assertEquals(0, secondRun.get(LIMIT.toSeconds(), TimeUnit.SECONDS));
-            } catch (ExecutionException stopped) {
-                assertTrue(lease.product().ddl().ddlCommitsImmediately(), () -> "the second runner failed: " + stopped.getCause());
-                assertEquals(MigrationCode.FAILED, ((MigrationException) stopped.getCause()).code());
-            }
+            assertEquals(0, secondRun.get(LIMIT.toSeconds(), TimeUnit.SECONDS));
         }
         assertEquals(List.of("1/1 SUCCEEDED"), attempts(target));
         assertEquals(List.of(1), jdbc.sql("SELECT amount FROM commons_test.mig_twice").query(Integer.class).list());
@@ -300,7 +305,7 @@ class HistoryMigratorDatabaseTest {
         }
 
         try (Connection own = lease.owner().getConnection()) {
-            HistoryMigrator old = Migrators.on(own, Migrators.OPTIONS.withAcceptedDigests(List.of(new AcceptedDigest(1, "V1__change.sql", earlier, false))));
+            HistoryMigrator old = Migrators.over(Migrators.sharing(own, lease.owner()), Migrators.OPTIONS.withAcceptedDigests(List.of(new AcceptedDigest(1, "V1__change.sql", earlier, false))));
             assertEquals(MigrationCode.PENDING, assertThrows(MigrationException.class, () -> old.verify(target, List.of(first, second))).code());
             assertEquals(List.of(second), old.migrate(target, List.of(first, second)));
             old.verify(target, List.of(first, second));
@@ -380,6 +385,49 @@ class HistoryMigratorDatabaseTest {
         }
     }
 
+    /** What the catalog says of each column, but for whether it takes null. */
+    private List<String> definitions(String table) {
+        return jdbc.sql("SELECT CONCAT_WS('|', COLUMN_NAME, COLUMN_TYPE, CHARACTER_SET_NAME, COLLATION_NAME, COLUMN_DEFAULT, EXTRA, COLUMN_COMMENT) "
+                + "FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = 'commons_test' AND TABLE_NAME = ? ORDER BY ORDINAL_POSITION").param(table).query(String.class).list();
+    }
+
+    // TODO-CASE setting NOT NULL on MariaDB and MySQL keeps the type, character set, collation, default, comment and other clauses of the column
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void setNotNullKeepsWhatTheColumnWasDefinedWith(boolean backslashIsALetter) throws SQLException {
+        assumeTrue(lease.product() == DatabaseProduct.MYSQL || lease.product() == DatabaseProduct.MARIADB, "only MariaDB and MySQL restate a column to change it");
+        String originalMode = jdbc.sql("SELECT @@SESSION.sql_mode").query(String.class).single();
+        jdbc.sql("CREATE TABLE commons_test.mig_kept ("
+                + "name VARCHAR(20) CHARACTER SET latin1 COLLATE latin1_general_cs DEFAULT 'x' COMMENT 'it''s NOT NULL \\ here', "
+                + "kind ENUM('a','b') COMMENT 'the kind', body TEXT COMMENT '한글', amount INT UNSIGNED, "
+                + "hidden INT DEFAULT 7 INVISIBLE" + (lease.product() == DatabaseProduct.MARIADB ? ", positive INT COMMENT 'p' CHECK (positive > 0)" : "") + ")").update();
+        if (backslashIsALetter) {
+            jdbc.sql("SET SESSION sql_mode = CONCAT(@@SESSION.sql_mode, ',NO_BACKSLASH_ESCAPES')").update();
+        }
+        try {
+            List<String> before = definitions("mig_kept");
+            List<String> columns = new java.util.ArrayList<>(List.of("name", "kind", "body", "amount", "hidden"));
+            if (lease.product() == DatabaseProduct.MARIADB) {
+                columns.add("positive");
+            }
+            StringBuilder changes = new StringBuilder();
+            columns.forEach(column -> changes.append("ALTER TABLE commons_test.mig_kept ALTER COLUMN ").append(column).append(" SET NOT NULL;\n"));
+
+            assertEquals(1, Migrators.over(Migrators.sharing(connection, lease.owner()), Migrators.OPTIONS)
+                    .migrate(target("mig_kept_history"), List.of(script(1, changes.toString()))).size());
+
+            assertEquals(before, definitions("mig_kept"));
+            assertEquals(0, jdbc.sql("SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = 'commons_test' AND TABLE_NAME = 'mig_kept' "
+                    + "AND IS_NULLABLE = 'YES'").query(Integer.class).single());
+            if (lease.product() == DatabaseProduct.MARIADB) {
+                assertThrows(DataAccessException.class, () -> jdbc.sql("INSERT INTO commons_test.mig_kept (name, kind, body, amount, hidden, positive) "
+                        + "VALUES ('a', 'a', 'b', 1, 1, -1)").update(), "the check of the column is still there");
+            }
+        } finally {
+            jdbc.sql("SET SESSION sql_mode = ?").param(originalMode).update();
+        }
+    }
+
     // TODO-CASE a last statement of several lines without its semicolon runs on the database of the run
     @Test
     void anUnterminatedStatementOfSeveralLinesApplies() throws SQLException {
@@ -394,9 +442,7 @@ class HistoryMigratorDatabaseTest {
 
     @Test
     void mysqlNoBackslashEscapesPreservesLiteralBackslashDefaultDuringSetNotNull() throws SQLException {
-        if (lease.product() != DatabaseProduct.MYSQL && lease.product() != DatabaseProduct.MARIADB) {
-            return;
-        }
+        assumeTrue(lease.product() == DatabaseProduct.MYSQL || lease.product() == DatabaseProduct.MARIADB, "NO_BACKSLASH_ESCAPES is a mode of MariaDB and MySQL");
         MigrationTarget target = target("mig_nbe_history");
         String originalMode = jdbc.sql("SELECT @@SESSION.sql_mode").query(String.class).single();
         jdbc.sql("SET SESSION sql_mode = CONCAT(@@SESSION.sql_mode, ',NO_BACKSLASH_ESCAPES')").update();
@@ -404,7 +450,7 @@ class HistoryMigratorDatabaseTest {
             List<MigrationScript> scripts = List.of(
                     script(1, "CREATE TABLE commons_test.mig_nbe (id ${bigint} NOT NULL PRIMARY KEY, p ${varchar(20)} DEFAULT 'C:\\');"),
                     script(2, "ALTER TABLE commons_test.mig_nbe ALTER COLUMN p SET NOT NULL;"));
-            assertEquals(2, Migrators.on(connection).migrate(target, scripts).size());
+            assertEquals(2, Migrators.over(Migrators.sharing(connection, lease.owner()), Migrators.OPTIONS).migrate(target, scripts).size());
             jdbc.sql("INSERT INTO commons_test.mig_nbe (id) VALUES (1)").update();
             assertEquals("C:\\", jdbc.sql("SELECT p FROM commons_test.mig_nbe WHERE id = 1").query(String.class).single());
         } finally {
