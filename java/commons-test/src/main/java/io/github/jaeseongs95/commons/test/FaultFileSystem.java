@@ -74,7 +74,22 @@ public final class FaultFileSystem extends FileSystem {
      * The operations a fault can be put on.
      */
     public enum Operation {
-        CREATE_DIRECTORY, LIST, READ, WRITE, MOVE, DELETE, ACCESS, READ_ATTRIBUTES
+        /** Making a folder. */
+        CREATE_DIRECTORY,
+        /** Listing a folder. */
+        LIST,
+        /** Reading a file. */
+        READ,
+        /** Writing a file. */
+        WRITE,
+        /** Moving or renaming. */
+        MOVE,
+        /** Deleting. */
+        DELETE,
+        /** Asking whether a path may be used. */
+        ACCESS,
+        /** Reading attributes. */
+        READ_ATTRIBUTES
     }
 
     /** What another program does on the real path in between. */

@@ -61,6 +61,10 @@ public final class ServiceStartHold {
     private final Set<String> keptOff = new LinkedHashSet<>();
     private @Nullable Path recordFile;
 
+    /** A hold that keeps no service yet. */
+    public ServiceStartHold() {
+    }
+
     /**
      * Disables a service, if it is installed, and remembers how it started, also in the folder of the programs.
      *

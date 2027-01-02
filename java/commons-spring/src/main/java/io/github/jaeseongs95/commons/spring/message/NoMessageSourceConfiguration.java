@@ -12,6 +12,10 @@ import org.springframework.context.support.AbstractApplicationContext;
 @Configuration(proxyBeanMethods = false)
 public class NoMessageSourceConfiguration {
 
+    /** Creates the configuration, which the context does. */
+    public NoMessageSourceConfiguration() {
+    }
+
     /** Named as the context looks for it ({@link AbstractApplicationContext#MESSAGE_SOURCE_BEAN_NAME}). */
     @Bean(AbstractApplicationContext.MESSAGE_SOURCE_BEAN_NAME)
     MessageSource messageSource() {

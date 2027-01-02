@@ -80,6 +80,7 @@ plugins {
 | `heap-ledger`, `heap-ledger-guard` | 한 기계의 빌드에 메모리 상한 하나. 기본은 꺼짐 | `<prefix>.heap.ledger`, `<prefix>.build.heapLimitMiB` |
 | `database-tests` | `test`와 `databaseTest` 작업. `databaseTests` 확장 참고 | `<prefix>.test.database.*`, `<prefix>.test.dbms.*` |
 | `mutation-testing` | PIT. `pitest`를 요청하거나 `-Ppitest=true`를 줄 때만. `id("info.solidsoft.pitest") version "..." apply false`를 직접 추가 | `mutationTesting` 확장, `<prefix>.pitest.classes`, `<prefix>.pitest.excludedTags` |
+| `script-assembly` | `assembleScripts`가 빌드의 모든 `AssembleScriptTask`를 돌려, 틀과 공용 조각으로 sh·cmd 설치 스크립트를 씀. `build`와 `check`에는 들지 않음 | `AssembleScriptTask` 속성 |
 
 `testSuites.suite("integrationTest")`는 소스 집합 `src/integrationTest`와 `check`에 드는 작업을 가진 묶음을 더합니다. `testSuites.split("test", "slowTest", "slow") { }`는 `test` 묶음에서 `slow` 태그가 붙은 시험을 따로 작업으로 돌립니다. 블록의 `alone()`은 그 작업이 다른 작업과 함께 돌지 않게 합니다. `-P<prefix>.test.forks`는 작업의 시험 JVM 수를 정합니다.
 

@@ -80,6 +80,7 @@ plugins {
 | `heap-ledger`, `heap-ledger-guard` | One memory limit for the builds of a machine. Off by default | `<prefix>.heap.ledger`, `<prefix>.build.heapLimitMiB` |
 | `database-tests` | `test` and `databaseTest` tasks; see `databaseTests` extension | `<prefix>.test.database.*`, `<prefix>.test.dbms.*` |
 | `mutation-testing` | PIT, only for a run that asks for `pitest` or passes `-Ppitest=true`. Add `id("info.solidsoft.pitest") version "..." apply false` yourself | `mutationTesting` extension, `<prefix>.pitest.classes`, `<prefix>.pitest.excludedTags` |
+| `script-assembly` | `assembleScripts` runs every `AssembleScriptTask` of the build, which writes sh and cmd installers from a template and shared fragments. Not part of `build` or `check` | `AssembleScriptTask` properties |
 
 `testSuites.suite("integrationTest")` adds a suite with its source set `src/integrationTest` and its task in `check`. `testSuites.split("test", "slowTest", "slow") { }` runs the tests tagged `slow` of the suite `test` in a task of their own; `alone()` in its block keeps that task from running beside others. `-P<prefix>.test.forks` sets the number of test JVMs of a task.
 

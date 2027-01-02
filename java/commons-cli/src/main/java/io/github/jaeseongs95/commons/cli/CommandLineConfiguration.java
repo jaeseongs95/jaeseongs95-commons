@@ -19,6 +19,10 @@ import org.springframework.context.annotation.Configuration;
 @Configuration(proxyBeanMethods = false)
 public class CommandLineConfiguration {
 
+    /** Creates the configuration, which the context does. */
+    public CommandLineConfiguration() {
+    }
+
     /** The messages in the language of the process and its thread. */
     @Bean
     CliMessages cliMessages(MessageSource messageSource, ArgumentPhrases phrases) {
