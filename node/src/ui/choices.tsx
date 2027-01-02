@@ -3,12 +3,12 @@
 import { Combobox } from "@base-ui/react/combobox";
 import { Check, X } from "lucide-react";
 import { type ReactElement, useState } from "react";
-import { useKit } from "@/devices/kit";
 import { t } from "../core/i18n.js";
 import { holdComposingEnter } from "../core/ime.js";
-import { Button } from "./button";
-import { cx } from "./cx";
-import { type Action, Menu } from "./menu";
+import { Button } from "./button.js";
+import { cx } from "./cx.js";
+import { type Action, Menu } from "./menu.js";
+import { useUi } from "./provider.js";
 
 /** A choice of this many is found faster by its name than by reading the list. */
 const MANY = 10;
@@ -23,7 +23,7 @@ interface Props {
 export const Choices = ({ label, trigger, choices }: Props) => (choices.length > MANY ? <Search label={label} trigger={trigger} choices={choices} /> : <Menu label={label} trigger={trigger} actions={choices} />);
 
 function Search({ label, trigger, choices }: Props) {
-  const { touch, sheet } = useKit();
+  const { touch, sheet } = useUi();
   const [open, setOpen] = useState(false);
   const chosen = choices.find((choice) => choice.checked) ?? null;
   return (

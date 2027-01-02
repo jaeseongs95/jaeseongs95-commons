@@ -1,8 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright (C) 2027 Jaeseong Song
 import { useState } from "react";
-import { t } from "../core/i18n.js";
-import { Input, Select } from "@/ui/field";
+import { Input, Select } from "./field.js";
 
 /** A duration as the server takes it: a whole number and its unit. */
 const DURATION = /^(\d*)([smhd])?$/;
@@ -17,11 +16,13 @@ interface Props {
   units: string[];
   /** Names the choice of the unit. */
   unitLabel: string;
+  /** The words of a unit ("s", "m", "h" or "d"). */
+  unitText: (unit: string) => string;
   required?: boolean;
 }
 
 /** A number and a choice of its unit, sent as the short form of the server ("15m"). A value of another form stays typed text. */
-export function DurationInput({ value, onChange, units, unitLabel, ...control }: Props) {
+export function DurationInput({ value, onChange, units, unitLabel, unitText, ...control }: Props) {
   const [chosen, setChosen] = useState(units[0]!);
   const parts = DURATION.exec(value.trim());
   if (!parts) return <Input {...control} value={value} onChange={(event) => onChange(event.target.value)} spellCheck={false} />;
@@ -47,7 +48,7 @@ export function DurationInput({ value, onChange, units, unitLabel, ...control }:
         className="w-28 shrink-0"
         value={unit}
         // a stored value may have a unit that is not offered
-        options={[...new Set([...units, unit])].map((one) => ({ value: one, label: t(`oauth.unit.${one}`) }))}
+        options={[...new Set([...units, unit])].map((one) => ({ value: one, label: unitText(one) }))}
         onChange={(event) => {
           setChosen(event.target.value);
           if (amount) onChange(`${amount}${event.target.value}`);

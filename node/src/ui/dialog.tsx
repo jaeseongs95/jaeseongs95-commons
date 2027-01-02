@@ -3,15 +3,15 @@
 import { Dialog as Base } from "@base-ui/react/dialog";
 import { X } from "lucide-react";
 import { Fragment, type ReactNode, useCallback, useLayoutEffect, useRef, useState } from "react";
-import { useKit } from "@/devices/kit";
 import { t } from "../core/i18n.js";
-import { Button } from "./button";
-import { cx } from "./cx";
-import { FooterPlace } from "./dialog-footer";
-import { DialogForms, keepFocus, wayBack } from "./dialog-state";
-import { useLeaveGuard } from "./leave-guard";
-import { Lock } from "./lock";
-import { useScrollStop } from "./scrolls";
+import { Button } from "./button.js";
+import { cx } from "./cx.js";
+import { FooterPlace } from "./dialog-footer.js";
+import { DialogForms, keepFocus, wayBack } from "./dialog-state.js";
+import { useLeaveGuard } from "./leave-guard.js";
+import { Lock } from "./lock.js";
+import { useScrollStop } from "./scrolls.js";
+import { useUi } from "./provider.js";
 
 /** Before something is destroyed the focus starts at the way out of it, else at the first field. */
 const WAY_OUT = "[data-way-out] button:not(:disabled)";
@@ -54,7 +54,7 @@ export function Dialog({
   wide?: boolean;
   children: ReactNode;
 }) {
-  const { sheet } = useKit();
+  const { sheet } = useUi();
   const last = useRef(now);
   const opening = useRef({ open, times: 0 });
   if (open) last.current = now;

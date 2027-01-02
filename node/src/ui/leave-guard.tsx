@@ -4,8 +4,8 @@
 import { AlertDialog } from "@base-ui/react/alert-dialog";
 import { type ReactNode, useRef, useState } from "react";
 import { t } from "../core/i18n.js";
-import { Button } from "./button";
-import type { DialogState, FormState } from "./dialog-state";
+import { Button } from "./button.js";
+import type { DialogState, FormState } from "./dialog-state.js";
 
 /**
  * `guard` is what the forms of the dialog are given (`DialogForms`), and its `leave` is every way out of the dialog: it stays

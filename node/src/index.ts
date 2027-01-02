@@ -9,6 +9,7 @@ export * from "./core/format.js";
 export * from "./core/names.js";
 export * from "./core/links.js";
 export * from "./core/forms.js";
+export * from "./core/text-file.js";
 export * from "./core/theme.js";
 export * from "./core/columns.js";
 export * from "./core/rows.js";

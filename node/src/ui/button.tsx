@@ -1,9 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright (C) 2027 Jaeseong Song
 import type { ComponentProps, ReactNode } from "react";
-import { useKit } from "@/devices/kit";
-import { cx } from "./cx";
-import { Link } from "@/ui/link";
+import { cx } from "./cx.js";
+import { Link, useUi } from "./provider.js";
 
 export type Look = "primary" | "secondary" | "ghost" | "danger";
 
@@ -25,7 +24,7 @@ interface Common {
 }
 
 function useClasses({ look = "secondary", label, className }: Common): string {
-  const { touch } = useKit();
+  const { touch } = useUi();
   return cx(
     // words that are wider than what holds the button take more lines, as large text makes them
     "inline-flex max-w-full shrink-0 items-center justify-center gap-2 rounded-md text-center font-medium transition-colors",

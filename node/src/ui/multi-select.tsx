@@ -4,9 +4,9 @@
 import { Menu } from "@base-ui/react/menu";
 import { Check } from "lucide-react";
 import type { ReactElement } from "react";
-import { useKit } from "@/devices/kit";
-import { cx } from "./cx";
-import type { Option } from "./field";
+import { cx } from "./cx.js";
+import type { Option } from "./field.js";
+import { useUi } from "./provider.js";
 
 /**
  * The values after `option` was pressed, in the order of the options. A value that is not among the options stays, so that what
@@ -24,7 +24,7 @@ function pressed(options: Option[], value: string[], option: Option): string[] {
 }
 
 export function MultiSelect({ label, options, value, onChange, onOpenChange, trigger }: { label: string; options: Option[]; value: string[]; onChange: (value: string[]) => void; onOpenChange?: (open: boolean) => void; trigger: ReactElement }) {
-  const { touch } = useKit();
+  const { touch } = useUi();
   const item = cx("flex items-center gap-2.5 rounded-sm px-2.5 item-highlight select-none", touch ? "min-h-11 py-1.5 text-base" : "min-h-8 py-1 text-sm");
   const mark = (checked: boolean) => (
     <span aria-hidden="true" className={cx("grid size-4 shrink-0 place-content-center rounded-sm border", checked ? "border-accent bg-accent text-surface" : "border-control")}>

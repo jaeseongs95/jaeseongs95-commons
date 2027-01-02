@@ -2,11 +2,10 @@
 // Copyright (C) 2027 Jaeseong Song
 // The parts of one page, one at a time.
 import { Tabs } from "@base-ui/react/tabs";
-import { router } from "@inertiajs/react";
 import { type ReactNode, useEffect, useState } from "react";
 import { flushSync } from "react-dom";
 import { t } from "../core/i18n.js";
-import { cx } from "./cx";
+import { cx } from "./cx.js";
 
 export interface Part {
   /** Stands in the address after the "#", so that a link or a reload opens the same part. */
@@ -29,6 +28,15 @@ const hash = () => {
     return written;
   }
 };
+
+/** How many rows of parts on the screen keep their choice in the address. */
+let addressed = 0;
+
+/**
+ * The "#" of the address while a row of parts on the screen keeps its choice there, else an empty text. A router that opens the
+ * same page anew, such as for its next rows or a filter, takes it along, so that the same part stays open.
+ */
+export const partInAddress = (): string => (addressed > 0 ? window.location.hash : "");
 
 /**
  * The address holds the part of the page after its "#". Parts `inside` one part divide it further and keep their choice to
@@ -53,15 +61,11 @@ export function Parts({
     if (inside) return;
     const moved = () => setChosen(hash());
     window.addEventListener("hashchange", moved);
-    return () => window.removeEventListener("hashchange", moved);
-  }, [inside]);
-  // the next rows or a filter of this page open it anew, with the same part
-  useEffect(() => {
-    if (inside) return;
-    return router.on("before", ({ detail: { visit } }) => {
-      if (visit.method === "get" && visit.url.pathname === window.location.pathname && !visit.url.hash)
-        visit.url.hash = window.location.hash;
-    });
+    addressed++;
+    return () => {
+      addressed--;
+      window.removeEventListener("hashchange", moved);
+    };
   }, [inside]);
   if (parts.length < 2) return <div className={className}>{parts[0]?.content}</div>;
   const choose = (key: string) => {

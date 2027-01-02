@@ -2,15 +2,15 @@
 // Copyright (C) 2027 Jaeseong Song
 import { ChevronDown } from "lucide-react";
 import { type ComponentProps, createContext, type ReactNode, useContext, useId } from "react";
-import { useKit } from "@/devices/kit";
 import { t } from "../core/i18n.js";
-import { cx } from "./cx";
+import { cx } from "./cx.js";
+import { useUi } from "./provider.js";
 
 const CONTROL =
   "w-full rounded-md border border-control bg-surface text-ink placeholder:text-muted aria-invalid:border-bad disabled:bg-sunken disabled:text-muted";
 
 /** 16px on touch devices, or the browser of a phone zooms into the input. */
-const useSize = () => (useKit().touch ? "h-11 px-3 text-md" : "h-8 px-2.5 text-sm");
+const useSize = () => (useUi().touch ? "h-11 px-3 text-md" : "h-8 px-2.5 text-sm");
 
 interface Described {
   id: string;
@@ -61,7 +61,7 @@ export function Input({ className, ...rest }: ComponentProps<"input">) {
 }
 
 export function Textarea({ className, ...rest }: ComponentProps<"textarea">) {
-  const { touch } = useKit();
+  const { touch } = useUi();
   return (
     <textarea rows={4} {...rest} className={cx(CONTROL, "block resize-y py-2", touch ? "px-3 text-md" : "px-2.5 text-sm", className)} />
   );
@@ -103,7 +103,7 @@ export function Choice({
   className,
   ...rest
 }: { label: ReactNode; hint?: ReactNode; error?: string } & ComponentProps<"input">) {
-  const { touch } = useKit();
+  const { touch } = useUi();
   const id = useId();
   const group = useContext(GroupError);
   const wrong = error ? id : group;

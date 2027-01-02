@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright (C) 2027 Jaeseong Song
 import { type RefObject, useEffect, useState } from "react";
-import { cx } from "./cx";
+import { cx } from "./cx.js";
 
 /**
  * A row wider than its room, such as a row of tabs, fades out on the side where more of it is hidden: without a scrollbar nothing

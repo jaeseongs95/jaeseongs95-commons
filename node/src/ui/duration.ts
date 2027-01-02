@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright (C) 2027 Jaeseong Song
-import { t } from "../core/i18n.js";
 
 const UNITS: [string, number][] = [["d", 86400], ["h", 3600], ["m", 60], ["s", 1]];
 
@@ -13,8 +12,8 @@ export function shortDuration(iso: string): string {
   return `${seconds / size}${unit}`;
 }
 
-/** The same duration in words, for reading. */
-export function wordedDuration(iso: string): string {
+/** The same duration in words, for reading; `words` gives those of an amount of a unit ("s", "m", "h" or "d"). */
+export function wordedDuration(iso: string, words: (unit: string, amount: number) => string): string {
   const short = /^(\d+)([dhms])$/.exec(shortDuration(iso));
-  return short ? t(`oauth.duration.${short[2]}`, Number(short[1])) : iso;
+  return short ? words(short[2]!, Number(short[1])) : iso;
 }

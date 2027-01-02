@@ -3,14 +3,14 @@
 // Long content that starts short: the first of many things, and the beginning of a long text.
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { type ComponentProps, createContext, type ReactNode, type RefObject, useContext, useLayoutEffect, useRef, useState } from "react";
-import type { RecordsProps } from "@/devices/kit";
 import { count } from "../core/format.js";
 import { t } from "../core/i18n.js";
-import { chosenRows, fittingRows, ROW_SIZES } from "../core/rows.js";
-import { Button } from "./button";
-import { cx } from "./cx";
-import { useEdges } from "./edges";
-import { useScrollStop } from "./scrolls";
+import { fittingRows } from "../core/rows.js";
+import { Button } from "./button.js";
+import { cx } from "./cx.js";
+import { useEdges } from "./edges.js";
+import { useUi } from "./provider.js";
+import { useScrollStop } from "./scrolls.js";
 
 /**
  * One page of `size` of the items, and the pager of the others. Every list of the console turns its pages the same way: a list
@@ -19,6 +19,12 @@ import { useScrollStop } from "./scrolls";
 export function useFew<T>(items: T[], size?: number): { shown: T[]; more: ReactNode } {
   const here = useContext(PageRows);
   return usePages(items, size ?? here);
+}
+
+/** The rows of a list, and whether the server divides it into pages. */
+export interface ListRows<T> {
+  rows: T[];
+  paged?: boolean;
 }
 
 /** The rows of one page of a list that the server sends whole. */
@@ -37,16 +43,17 @@ export const PART_ROWS = 10;
  * shorter, by a filter, shows its last page.
  */
 export function useRows<T>(
-  { rows, paged }: Pick<RecordsProps<T>, "rows" | "paged">,
+  { rows, paged }: ListRows<T>,
   list?: RefObject<Element | null>,
 ): { shown: T[]; more: ReactNode } {
   const here = useContext(PageRows);
+  const { rows: store } = useUi();
   // a list on a page of its own takes the rows that the person chose, or those that the window shows, as the server lists do
   const own = !paged && here === PAGE_ROWS;
-  const chosen = own ? chosenRows() : null;
+  const chosen = own ? store.chosenRows() : null;
   const [fitting, setFitting] = useState<number | null>(null);
   useLayoutEffect(() => {
-    if (own && chosen === null && fitting === null) setFitting(fittingRows(list?.current, ROW_SIZES, PAGE_ROWS));
+    if (own && chosen === null && fitting === null) setFitting(fittingRows(list?.current, store.sizes, PAGE_ROWS));
   });
   return usePages(rows, paged ? rows.length : (chosen ?? (own ? fitting : null) ?? here));
 }
@@ -101,12 +108,15 @@ export function useParts<T>(first: T[], total: number, fetchFrom: (from: number)
   const [waiting, setWaiting] = useState(false);
   const [failed, setFailed] = useState(false);
   const pager = useRef<HTMLElement>(null);
+  /** Counts the turns, so that the rows of an earlier one do not move a reader who has turned again meanwhile. */
+  const turns = useRef(0);
   if (held.first !== first) setHeld({ first, rows: first, page: 0 });
   const { rows, page } = held.first === first ? held : { rows: first, page: 0 };
   // a list with one or two rows more than a page is shown whole, once all of them are here
   const whole = total <= size + 2 && rows.length >= total;
   const shown = whole ? rows : rows.slice(page * size, (page + 1) * size);
   const turn = async (to: number) => {
+    const turned = ++turns.current;
     let next = rows;
     setFailed(false);
     if (next.length < Math.min((to + 1) * size, total)) {
@@ -115,7 +125,7 @@ export function useParts<T>(first: T[], total: number, fetchFrom: (from: number)
         next = [...next, ...(await fetchFrom(next.length))];
       } catch (failure) {
         console.error("the next rows could not be fetched", failure);
-        setFailed(true);
+        if (turned === turns.current) setFailed(true);
         return;
       } finally {
         setWaiting(false);
@@ -123,7 +133,10 @@ export function useParts<T>(first: T[], total: number, fetchFrom: (from: number)
     }
     // the scope may have become shorter meanwhile
     const last = Math.max(0, Math.ceil(next.length / size) - 1);
-    setHeld((now) => (now.first === first ? { first, rows: next, page: Math.min(to, last) } : now));
+    const latest = turned === turns.current;
+    // what was fetched is kept, whichever turn asked for it
+    setHeld((now) => (now.first === first ? { first, rows: next.length > now.rows.length ? next : now.rows, page: latest ? Math.min(to, last) : now.page } : now));
+    if (!latest) return;
     requestAnimationFrame(() => {
       const list = pager.current?.parentElement;
       if (list && list.getBoundingClientRect().top < 0) list.scrollIntoView({ block: "start" });
