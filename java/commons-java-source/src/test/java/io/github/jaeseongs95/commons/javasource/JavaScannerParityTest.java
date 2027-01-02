@@ -21,9 +21,11 @@ import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.stream.Collectors;
 import javax.tools.ToolProvider;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -189,7 +191,7 @@ class JavaScannerParityTest {
     private static final class Recording implements TestExecutionListener {
 
         private final Set<TestIdentifier> skipped = new HashSet<>();
-        private TestPlan plan;
+        private @Nullable TestPlan plan;
 
         @Override
         public void testPlanExecutionStarted(TestPlan testPlan) {
@@ -199,14 +201,18 @@ class JavaScannerParityTest {
         @Override
         public void executionSkipped(TestIdentifier identifier, String reason) {
             skipped.add(identifier);
-            skipped.addAll(plan.getDescendants(identifier));
+            skipped.addAll(plan().getDescendants(identifier));
+        }
+
+        private TestPlan plan() {
+            return Objects.requireNonNull(plan, "the run told no plan");
         }
 
         /** Each test method with its framework, its file and whether every run of it was skipped. */
         Map<String, String> methods() {
             Map<String, Boolean> disabled = new LinkedHashMap<>();
             Map<String, String> paths = new LinkedHashMap<>();
-            plan.getRoots().stream().flatMap(top -> plan.getDescendants(top).stream())
+            plan().getRoots().stream().flatMap(top -> plan().getDescendants(top).stream())
                     .filter(identifier -> METHOD_SEGMENTS.contains(identifier.getUniqueIdObject().getLastSegment().getType()))
                     .forEach(identifier -> {
                         MethodSource source = (MethodSource) identifier.getSource().orElseThrow();

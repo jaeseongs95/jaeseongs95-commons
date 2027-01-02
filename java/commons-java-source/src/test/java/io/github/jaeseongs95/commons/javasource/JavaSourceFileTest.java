@@ -218,7 +218,7 @@ class JavaSourceFileTest {
         assertThat(file.imports()).containsExactly("java.util.Map");
         assertThat(file.importStatements()).extracting(statement -> text(source, statement.span()))
                 .containsExactly("import static java.util.List.of;", "import java.util.Map;");
-        assertThat(file.importStatements()).extracting(statement -> statement.isStatic()).containsExactly(true, false);
+        assertThat(file.importStatements()).extracting(JavaSourceFile.Import::isStatic).containsExactly(true, false);
     }
 
     // TODO-CASE the values of an annotation that was read cannot be changed
