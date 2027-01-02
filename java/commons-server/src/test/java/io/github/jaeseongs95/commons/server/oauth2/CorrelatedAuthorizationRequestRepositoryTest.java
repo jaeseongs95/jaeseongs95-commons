@@ -7,6 +7,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import jakarta.servlet.http.Cookie;
+import java.io.Serial;
 import java.security.SecureRandom;
 import java.time.Clock;
 import java.time.Duration;
@@ -14,6 +15,7 @@ import java.time.Instant;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Base64;
 import java.util.Collections;
 import java.util.LinkedHashMap;
@@ -143,7 +145,8 @@ class CorrelatedAuthorizationRequestRepositoryTest {
 
     @ParameterizedTest
     @VeridgerCase("CF-TC-UNIT-0163")
-    @ValueSource(ints = {0, 1, 12, 13, -1})
+    // the version, the ends of the nonce of 16 bytes, the first byte of the ciphertext and the last of the tag
+    @ValueSource(ints = {0, 1, 16, 17, -1})
     void aChangedByteOpensNothing(int position) {
         CorrelatedAuthorizationRequestRepository repo = repository();
         Cookie made = begin(repo, "state-changed");
@@ -274,7 +277,7 @@ class CorrelatedAuthorizationRequestRepositoryTest {
         }
         StringBuilder header = new StringBuilder("Cookie: ");
         for (Cookie cookie : cookies) {
-            // measured 897 bytes with the parameters for the provider left out, 1,205 with them
+            // about 900 bytes with the parameters for the provider left out, about 1,200 with them
             assertThat(cookie.getName().length() + 1 + cookie.getValue().length()).as("one cookie").isLessThan(1024);
             header.append(cookie.getName()).append('=').append(cookie.getValue()).append("; ");
         }
@@ -361,6 +364,49 @@ class CorrelatedAuthorizationRequestRepositoryTest {
                 .isEqualTo("__Secure-" + plain.cookieName("state-1"));
         // The digest of the state, so that the name of a sign-in in progress does not change.
         assertThat(plain.cookieName("state-1")).isEqualTo(COOKIE_NAME + "_" + Digests.sha256Hex("state-1").substring(0, 32));
+    }
+
+    // TODO-CASE A correlation value too short to hold a nonce and a tag is no value and raises nothing, whatever its length.
+    @Test
+    void aValueTooShortToBeSealedFindsNothing() {
+        CorrelatedAuthorizationRequestRepository repo = repository();
+        for (int length = 1; length <= 33; length++) {
+            byte[] bytes = new byte[length];
+            bytes[0] = CorrelatedAuthorizationRequestRepository.VERSION;
+            Cookie cookie = new Cookie(repo.cookieName("state-short"), ENCODER.encodeToString(bytes));
+
+            assertThat(repo.loadAuthorizationRequest(callback("state-short", cookie))).as("%d bytes", length).isNull();
+        }
+    }
+
+    // TODO-CASE The key and the nonce of a sealed sign-in come from the given source of randomness, and the value holds the version, that nonce and the ciphertext.
+    @Test
+    void theKeyAndTheNonceComeFromTheGivenRandomness() {
+        CorrelatedAuthorizationRequestRepository.Settings settings = new CorrelatedAuthorizationRequestRepository.Settings(COOKIE_NAME, CALLBACK_PATH, TTL, true);
+        Clock clock = Clock.fixed(START, ZoneOffset.UTC);
+        JsonMapper json = JsonMapper.builder().build();
+        CorrelatedAuthorizationRequestRepository first = new CorrelatedAuthorizationRequestRepository(settings, clock, json, new Ones());
+        CorrelatedAuthorizationRequestRepository second = new CorrelatedAuthorizationRequestRepository(settings, clock, json, new Ones());
+
+        Cookie made = begin(first, "state-random");
+
+        assertThat(begin(second, "state-random").getValue()).isEqualTo(made.getValue());
+        byte[] bytes = DECODER.decode(made.getValue());
+        byte[] nonce = new byte[16];
+        Arrays.fill(nonce, (byte) 1);
+        assertThat(Arrays.copyOfRange(bytes, 1, 17)).isEqualTo(nonce);
+        assertThat(second.loadAuthorizationRequest(callback("state-random", made))).isNotNull();
+    }
+
+    /** Fills every array with ones, so a test knows the key and the nonces. */
+    private static final class Ones extends SecureRandom {
+        @Serial
+        private static final long serialVersionUID = 1L;
+
+        @Override
+        public void nextBytes(byte[] bytes) {
+            Arrays.fill(bytes, (byte) 1);
+        }
     }
 
     @Test
