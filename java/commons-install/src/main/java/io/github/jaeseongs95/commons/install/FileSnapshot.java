@@ -21,6 +21,7 @@ import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 
 import io.github.jaeseongs95.commons.base.Digests;
+import io.github.jaeseongs95.commons.files.ChecksumManifest;
 import io.github.jaeseongs95.commons.files.FileKind;
 import io.github.jaeseongs95.commons.files.FolderRemoval;
 import io.github.jaeseongs95.commons.files.FreeSpace;
@@ -290,11 +291,8 @@ public final class FileSnapshot implements AutoCloseable {
                 return;
             }
             // the digest is taken of the bytes written into the new file, which gets the name only when they are the saved ones
-            folder.writeAtomic(item.name(), item.restoredMode(), out -> {
-                if (!expected.equals(Digests.copy(sink -> copies.copySizedTo(item.name(), sink), out))) {
-                    throw new FileSystemException(copies.path().resolve(item.name()).toString(), null, "not the bytes that were saved");
-                }
-            });
+            folder.writeAtomic(item.name(), item.restoredMode(),
+                    out -> ChecksumManifest.verifyDigest(item.name(), Digests.copy(sink -> copies.copySizedTo(item.name(), sink), out), expected));
         }
     }
 }
