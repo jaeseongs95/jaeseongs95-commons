@@ -8,12 +8,16 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
+import java.util.concurrent.Callable;
 import java.util.concurrent.atomic.AtomicLong;
 
 import org.junit.jupiter.api.Test;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
+
+import io.github.jaeseongs95.commons.test.Parallel;
 
 /** The budget delays and never refuses: on a ticker the test moves. */
 @VeridgerKind("UNIT")
@@ -94,6 +98,40 @@ class DelayBudgetTest {
             nanos.addAndGet(31 * SECOND);
             assertThat(budget.admit().delay()).as("61 s later, start " + start).isEqualTo(Duration.ZERO);
         }
+    }
+
+    // TODO-CASE A window whose checks were all given back ends: the next check starts a new one, so no twice the budget passes around the old end.
+    @Test
+    void aWindowWithNothingCountedIsOver() {
+        DelayBudget budget = budget();
+        budget.admit().succeeded();
+
+        nanos.addAndGet(59 * SECOND);
+        assertThat(admitted(budget, 3)).containsOnly(Duration.ZERO);
+        nanos.addAndGet(2 * SECOND);
+        assertThat(budget.admit().delay()).as("the window began at 59 s").isEqualTo(DELAY);
+    }
+
+    // TODO-CASE Checks that run together cannot overshoot the budget: exactly the allowed number is not delayed.
+    @Test
+    void checksThatRunTogetherDoNotOvershootTheBudget() throws InterruptedException {
+        int threads = 16;
+        int each = 2_000;
+        int allowed = threads * each / 2;
+        DelayBudget budget = new DelayBudget(nanos::get, allowed, WINDOW, DELAY);
+        Callable<Integer> admissions = () -> {
+            int atOnce = 0;
+            for (int i = 0; i < each; i++) {
+                if (budget.admit().delay().isZero()) {
+                    atOnce++;
+                }
+            }
+            return atOnce;
+        };
+
+        List<Integer> atOnce = Parallel.values(Parallel.all(Collections.nCopies(threads, admissions), Duration.ofSeconds(60)));
+
+        assertThat(atOnce.stream().mapToInt(Integer::intValue).sum()).isEqualTo(allowed);
     }
 
     @Test
