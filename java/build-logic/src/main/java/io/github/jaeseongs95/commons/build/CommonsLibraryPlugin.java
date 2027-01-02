@@ -7,24 +7,20 @@ import java.io.File;
 import java.util.List;
 import java.util.stream.Stream;
 
+import io.github.jaeseongs95.commons.gradle.CoveragePlugin;
 import io.github.jaeseongs95.commons.gradle.DatabaseTestsPlugin;
 import io.github.jaeseongs95.commons.gradle.TestConventionsPlugin;
 import io.github.jaeseongs95.commons.gradle.TestIsolationPlugin;
 import io.github.jaeseongs95.commons.gradle.TestSuites;
-import org.gradle.api.Action;
 import org.gradle.api.file.RegularFile;
 import org.gradle.testing.jacoco.plugins.JacocoTaskExtension;
 import org.gradle.api.Plugin;
 import org.gradle.api.Project;
-import org.gradle.api.artifacts.Configuration;
 import org.gradle.api.artifacts.MinimalExternalModuleDependency;
 import org.gradle.api.artifacts.VersionCatalog;
 import org.gradle.api.artifacts.VersionCatalogsExtension;
 import org.gradle.api.artifacts.dsl.DependencyHandler;
-import org.gradle.api.attributes.Attribute;
-import org.gradle.api.attributes.Category;
 import org.gradle.api.credentials.PasswordCredentials;
-import org.gradle.api.model.ObjectFactory;
 import org.gradle.api.plugins.JavaBasePlugin;
 import org.gradle.api.plugins.JavaLibraryPlugin;
 import org.gradle.api.plugins.JavaPlugin;
@@ -34,14 +30,11 @@ import org.gradle.api.publish.PublishingExtension;
 import org.gradle.api.publish.VariantVersionMappingStrategy;
 import org.gradle.api.publish.maven.MavenPublication;
 import org.gradle.api.publish.maven.plugins.MavenPublishPlugin;
-import org.gradle.api.tasks.SourceSet;
-import org.gradle.api.tasks.SourceSetContainer;
 import org.gradle.api.tasks.PathSensitivity;
 import org.gradle.api.tasks.TaskProvider;
 import org.gradle.api.tasks.compile.JavaCompile;
 import org.gradle.api.tasks.testing.Test;
 import org.gradle.jvm.toolchain.JavaLanguageVersion;
-import org.gradle.testing.jacoco.plugins.JacocoPlugin;
 import org.gradle.testing.jacoco.plugins.JacocoPluginExtension;
 import org.gradle.testing.jacoco.tasks.JacocoReport;
 
@@ -65,13 +58,6 @@ public final class CommonsLibraryPlugin implements Plugin<Project> {
 
     /** The name of the local staging repository used by the release workflow before uploading verified artifacts. */
     static final String STAGING_REPOSITORY = "Staging";
-
-    /** The attribute and values of what {@link #offerCoverage} offers; the root build script asks for them by the same names. */
-    static final Attribute<String> COVERAGE_KIND = Attribute.of("io.github.jaeseongs95.commons.coverage", String.class);
-    static final String COVERAGE_CATEGORY = "commons-coverage";
-    static final String COVERAGE_DATA = "commons-coverage-data";
-    static final String COVERAGE_CLASSES = "commons-coverage-classes";
-    static final String COVERAGE_SOURCES = "commons-coverage-sources";
 
     /** The property with further compiler arguments, separated by spaces (the name the java-conventions plugin uses). */
     private static final String COMPILER_ARGS_PROPERTY = "commons.java.compilerArgs";
@@ -166,16 +152,18 @@ public final class CommonsLibraryPlugin implements Plugin<Project> {
         project.getTasks().withType(Test.class).configureEach(test -> test.useJUnitPlatform(platform -> platform.excludeTags(browsers ? new String[0] : new String[] {"browser"})));
     }
 
-    /** Line and branch coverage of the tests of the module, as XML and HTML. No minimum is enforced: the numbers are read, not gated. */
+    /**
+     * Line and branch coverage of the tests of the module, as XML and HTML. No minimum is enforced: the numbers are read, not gated. The coverage plugin of commons-gradle also offers the
+     * module's data, classes and sources to the root project's report of all modules ({@code coverage-aggregate}); gradle.properties has it measured in every run.
+     */
     private static void coverage(Project project) {
-        project.getPluginManager().apply(JacocoPlugin.class);
+        project.getPluginManager().apply(CoveragePlugin.class);
         VersionCatalog libs = project.getExtensions().getByType(VersionCatalogsExtension.class).named("libs");
         project.getExtensions().getByType(JacocoPluginExtension.class)
                 .setToolVersion(libs.findVersion("jacoco").orElseThrow(() -> new IllegalStateException("gradle/libs.versions.toml has no version jacoco")).getRequiredVersion());
         TaskProvider<JacocoReport> report = project.getTasks().named("jacocoTestReport", JacocoReport.class, task -> {
             task.dependsOn(project.getTasks().named(JavaPlugin.TEST_TASK_NAME));
-            // databaseTest is not run for a report; when it ran, its data counts too.
-            task.mustRunAfter("databaseTest");
+            // Every file of this module's folder: the runs on the six servers and the builds the tests start add up.
             task.getExecutionData().setFrom(project.getLayout().getBuildDirectory().dir("jacoco").map(folder -> folder.getAsFileTree().matching(files -> files.include("*.exec"))));
             task.getReports().getXml().getRequired().set(true);
             task.getReports().getHtml().getRequired().set(true);
@@ -186,33 +174,6 @@ public final class CommonsLibraryPlugin implements Plugin<Project> {
         project.getTasks().named("databaseTest", Test.class).configure(test -> test.getExtensions().getByType(JacocoTaskExtension.class)
                 .setDestinationFile(project.getLayout().getBuildDirectory().file("jacoco/databaseTest-" + product + ".exec").map(RegularFile::getAsFile)));
         project.getTasks().named(JavaBasePlugin.CHECK_TASK_NAME, check -> check.dependsOn(report));
-        offerCoverage(project);
-    }
-
-    /**
-     * What the root project's report of all modules takes of this one: the folder of its execution data files (of every test task, and of the builds its tests start), the folder of its
-     * compiled main classes and its source folders. Another project reads them through these configurations and never reaches into this project
-     * (<a href="https://docs.gradle.org/current/userguide/how_to_share_outputs_between_projects.html">Gradle, sharing outputs between projects</a>). Asking for the data runs {@code test}.
-     */
-    private static void offerCoverage(Project project) {
-        SourceSet main = project.getExtensions().getByType(SourceSetContainer.class).getByName(SourceSet.MAIN_SOURCE_SET_NAME);
-        offer(project, "coverageDataElements", COVERAGE_DATA, outgoing -> outgoing.getOutgoing().artifact(project.getLayout().getBuildDirectory().dir("jacoco"),
-                artifact -> artifact.builtBy(project.getTasks().named(JavaPlugin.TEST_TASK_NAME))));
-        offer(project, "coverageClassesElements", COVERAGE_CLASSES, outgoing -> outgoing.getOutgoing().artifact(
-                project.getTasks().named(main.getCompileJavaTaskName(), JavaCompile.class).flatMap(JavaCompile::getDestinationDirectory)));
-        offer(project, "coverageSourcesElements", COVERAGE_SOURCES, outgoing -> main.getJava().getSrcDirs().forEach(folder -> outgoing.getOutgoing().artifact(folder)));
-    }
-
-    private static void offer(Project project, String name, String kind, Action<? super Configuration> artifacts) {
-        project.getConfigurations().register(name, configuration -> {
-            configuration.setCanBeResolved(false);
-            configuration.setCanBeConsumed(true);
-            ObjectFactory objects = project.getObjects();
-            configuration.attributes(attributes -> attributes
-                    .attribute(Category.CATEGORY_ATTRIBUTE, objects.named(Category.class, COVERAGE_CATEGORY))
-                    .attribute(COVERAGE_KIND, kind));
-            artifacts.execute(configuration);
-        });
     }
 
     private static void publishing(Project project) {

@@ -15,7 +15,7 @@ repositories {
     }
 }
 
-description = "General-purpose Gradle plugins: Java conventions, coverage, test suites, the settings of test JVMs, test isolation, a machine-wide heap ledger, mutation testing, checks of compiler warnings, managed versions, third-party notices, trust rules and run time class paths, test time summaries, jar signing and database test lanes."
+description = "General-purpose Gradle plugins: Java conventions, coverage of a module and of the whole build, test suites, the settings of test JVMs, test isolation, a machine-wide heap ledger, mutation testing, checks of compiler warnings, managed versions, third-party notices, trust rules and run time class paths, test time summaries, jar signing and database test lanes."
 
 gradlePlugin {
     // Each plugin is registered here with the id io.github.jaeseongs95.commons.<name>.
@@ -39,6 +39,10 @@ gradlePlugin {
         register("coverage") {
             id = "io.github.jaeseongs95.commons.coverage"
             implementationClass = "io.github.jaeseongs95.commons.gradle.CoveragePlugin"
+        }
+        register("coverageAggregate") {
+            id = "io.github.jaeseongs95.commons.coverage-aggregate"
+            implementationClass = "io.github.jaeseongs95.commons.gradle.CoverageAggregatePlugin"
         }
         register("testTimeSummary") {
             id = "io.github.jaeseongs95.commons.test-time-summary"

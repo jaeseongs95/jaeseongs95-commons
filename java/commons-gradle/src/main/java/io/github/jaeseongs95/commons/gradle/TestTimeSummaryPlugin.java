@@ -10,8 +10,8 @@ import org.gradle.api.Project;
 
 /**
  * Registers {@code testTimeSummary} ({@link TestTimeSummaryTask}), usually on the root project: it reads the results of this project and of every project below it, and writes
- * {@code build/reports/test-times/summary.txt}. It starts no test; in a build that runs tests ({@code check testTimeSummary}) it runs after those of the modules that share their test tasks
- * ({@link CoveragePlugin}, which {@code java-conventions} applies).
+ * {@code build/reports/test-times/summary.txt}. It starts no test; in a build that runs tests ({@code check testTimeSummary}) it runs after those of every module that has test suites
+ * ({@link TestSuites}, which {@code test-conventions}, {@code coverage} and {@code database-tests} give it).
  */
 public abstract class TestTimeSummaryPlugin implements Plugin<Project> {
     /** Creates the plugin; instantiated by Gradle. */
@@ -35,7 +35,7 @@ public abstract class TestTimeSummaryPlugin implements Plugin<Project> {
             String folder = module.getProjectDirectory().getAsFile().getAbsolutePath();
             task.configure(summary -> summary.getModules().put(label, folder));
         });
-        var tested = ModuleOutputs.take(project, "testTimeSummaryTasks", ModuleOutputs.COVERAGE_TASKS, paths);
+        var tested = ModuleOutputs.take(project, "testTimeSummaryTasks", ModuleOutputs.TEST_TASKS, paths);
         var order = tested.get().getIncoming().artifactView(view -> view.lenient(true)).getFiles();
         task.configure(summary -> summary.mustRunAfter(order));
     }

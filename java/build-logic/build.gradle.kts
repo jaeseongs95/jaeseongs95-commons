@@ -37,6 +37,11 @@ gradlePlugin {
             id = "io.github.jaeseongs95.commons.library"
             implementationClass = "io.github.jaeseongs95.commons.build.CommonsLibraryPlugin"
         }
+        // The report of all modules that the root project makes is the plugin commons-gradle publishes, compiled from the same sources (sharedSources below).
+        register("coverageAggregate") {
+            id = "io.github.jaeseongs95.commons.coverage-aggregate"
+            implementationClass = "io.github.jaeseongs95.commons.gradle.CoverageAggregatePlugin"
+        }
         register("veridgerTestRepository") {
             id = "io.github.jaeseongs95.commons.veridger-test-repository"
             implementationClass = "io.github.jaeseongs95.commons.build.VeridgerTestRepositoryPlugin"
