@@ -5,7 +5,7 @@ plugins {
     id("io.github.jaeseongs95.commons.library")
 }
 
-description = "Test support for JUnit on a real database: one pool per test JVM, a migrated schema per test class and overlapping transactions."
+description = "Test support for JUnit on a real database: a database of its own for each test, and overlapping transactions."
 
 dependencies {
     api(project(":commons-test"))
@@ -13,5 +13,5 @@ dependencies {
     api(project(":commons-database"))
     api(project(":commons-migration"))
     api("org.junit.jupiter:junit-jupiter-api")
-    implementation("com.zaxxer:HikariCP")
+    api("com.zaxxer:HikariCP")
 }

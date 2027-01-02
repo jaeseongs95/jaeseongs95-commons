@@ -3,10 +3,10 @@
 
 package io.github.jaeseongs95.commons.test.database;
 
-import java.sql.Connection;
 import java.sql.SQLException;
 import java.util.List;
-import java.util.Set;
+import java.util.Optional;
+import java.util.OptionalInt;
 
 import org.springframework.transaction.annotation.Isolation;
 
@@ -16,20 +16,22 @@ import io.github.jaeseongs95.commons.database.jdbc.DatabaseConnectionConfig;
 import io.github.jaeseongs95.commons.database.jdbc.JdbcDrivers;
 
 /**
- * What a product says about its own database to {@link TestDatabase}. A product implements it once, in its test sources or test fixtures, and names the class in
- * {@code META-INF/services/io.github.jaeseongs95.commons.test.database.TestDatabaseProfile}; it is found by {@link java.util.ServiceLoader}, so the class is public with a public
- * constructor without arguments, and a class path has exactly one. A JVM that a test starts finds it the same way.
+ * What a product says about its own database to {@link TestDatabases}. A product implements it once, in its test sources or test fixtures. For {@link TestDatabases#shared()} it
+ * names the class in {@code META-INF/services/io.github.jaeseongs95.commons.test.database.TestDatabaseProfile}; it is found by {@link java.util.ServiceLoader}, so the class is
+ * public with a public constructor without arguments, and a class path has exactly one.
  */
 public interface TestDatabaseProfile {
     /**
-     * The start of the system properties of the connection, without the last dot: {@code <prefix>.url}, {@code .user}, {@code .passwordFile}, {@code .driverPath}.
+     * The start of the system properties of the connection, without the last dot: {@code <prefix>.url}, {@code .user}, {@code .passwordFile}, {@code .driverPath}, and optionally
+     * {@code .applicationUser}, {@code .applicationPasswordFile} and {@code .connections} (the most connections the leases of one JVM hold together).
      *
      * @return system property prefix without a trailing dot
      */
     String propertyPrefix();
 
     /**
-     * The start of the environment variables of the connection, without the last underscore: {@code <prefix>_URL}, {@code _USER}, {@code _PASSWORD_FILE}, {@code _DRIVER_PATH}.
+     * The start of the environment variables of the connection, without the last underscore: {@code <prefix>_URL}, {@code _USER}, {@code _PASSWORD_FILE}, {@code _DRIVER_PATH},
+     * {@code _APPLICATION_USER}, {@code _APPLICATION_PASSWORD_FILE}, {@code _CONNECTIONS}.
      *
      * @return environment variable prefix without a trailing underscore
      */
@@ -43,14 +45,7 @@ public interface TestDatabaseProfile {
     String schema();
 
     /**
-     * The tables of the schema, in lower case, whose rows {@link TestDatabase#clearData()} keeps: the migration histories and the rows the migrations load.
-     *
-     * @return set of lower-case table names preserved across test data clears
-     */
-    Set<String> keptTables();
-
-    /**
-     * A new set of the JDBC drivers the user gives, which lives as long as the test JVM and is closed with it.
+     * A new set of the JDBC drivers the user gives; the {@link TestDatabases} that asks for it closes it.
      *
      * @return newly created {@link JdbcDrivers} instance
      */
@@ -76,13 +71,71 @@ public interface TestDatabaseProfile {
     void migrate(DataSourceFactory dataSources, DatabaseConnectionConfig config) throws SQLException;
 
     /**
-     * Puts back the rows the schema cannot be without (rows a migration made that {@link TestDatabase#clearData()} removed). Called after the tables were emptied, when there
-     * was a table to empty.
+     * The options of the pools a lease opens. Keep them those of the product: a test pool that differs from the product's pool hides defects. By default the factory's own (auto-commit
+     * off, so a write outside a transaction is lost in a test as it is in the product).
      *
-     * @param connection a connection of the test pool with auto-commit on
-     * @param emptied the tables that were emptied, as {@code <schema>.<name>}
-     * @throws SQLException if restoring required rows fails
+     * @return pool options
      */
-    default void afterClear(Connection connection, List<String> emptied) throws SQLException {
+    default DataSourceFactory.PoolOptions poolOptions() {
+        return DataSourceFactory.PoolOptions.defaults();
+    }
+
+    /**
+     * A text that changes whenever the schema that {@link #migrate} makes changes (the digest of the migration files). With one, the migrated template database is reused by later
+     * runs; without one it is made anew by every JVM.
+     *
+     * @param upToVersion the newest version the template holds, or empty for all
+     * @return the fingerprint, or empty
+     */
+    default Optional<String> schemaFingerprint(OptionalInt upToVersion) {
+        return Optional.empty();
+    }
+
+    /**
+     * The version of the newest migration, where the product can stop after a version.
+     *
+     * @return the newest version, or empty when {@link #migrate(DataSourceFactory, DatabaseConnectionConfig, int)} is not supported
+     */
+    default OptionalInt newestVersion() {
+        return OptionalInt.empty();
+    }
+
+    /**
+     * Applies the migrations up to and including {@code upToVersion}.
+     *
+     * @param dataSources factory used to connect to the database
+     * @param config target database connection configuration
+     * @param upToVersion the last version to apply
+     * @throws SQLException if applying migrations fails
+     */
+    default void migrate(DataSourceFactory dataSources, DatabaseConnectionConfig config, int upToVersion) throws SQLException {
+        throw new UnsupportedOperationException("the profile cannot migrate up to a version");
+    }
+
+    /**
+     * Statements that every connection of the pools of a lease runs when it is opened (a session setting).
+     *
+     * @return statements, in order
+     */
+    default List<String> sessionInitStatements() {
+        return List.of();
+    }
+
+    /**
+     * The connections of {@link DatabaseLease#owner()}.
+     *
+     * @return pool size
+     */
+    default int poolSize() {
+        return 4;
+    }
+
+    /**
+     * The connections of {@link DatabaseLease#application()}.
+     *
+     * @return pool size
+     */
+    default int appPoolSize() {
+        return 2;
     }
 }

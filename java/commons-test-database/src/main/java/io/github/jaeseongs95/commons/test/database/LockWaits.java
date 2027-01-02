@@ -12,150 +12,153 @@ import java.sql.Statement;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.BooleanSupplier;
 
 import javax.sql.DataSource;
 
+import org.jspecify.annotations.Nullable;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
+import io.github.jaeseongs95.commons.database.DatabaseProduct;
+
 /**
- * How a test that makes two transactions overlap sees, from the database, that one of them waits for a row lock of the other. The question is always about the holder the test
- * itself made: the backend identifier of the holder's connection ({@link #backendOf}) is taken from that connection
- * (a connection the test holds, or the transaction the holder's code runs in), and the wait that counts is one that the database says this holder blocks. A wait of some other
- * connection on the same server (another test, another class) blocks on someone else and is not counted, so it can never make a test pass that has not seen its own wait.
+ * How a test that makes two transactions overlap sees, from the database, that one of them waits for a lock of the other. The question is always about the holder the test itself
+ * made: the session id of the holder's connection ({@link #backendOf}) is taken from that connection, and the wait that counts is one the database says this holder blocks. A wait
+ * of some other connection blocks on someone else and is not counted, so it can never make a test pass that has not seen its own wait.
  *
- * <p>The waiter's connection is borrowed by the service from the pool and its identifier is not known to the test; that is why the holder is what is named. The observing
- * statement runs on a connection of its own, borrowed from the shared pool for each look, which is neither the holder's nor the waiter's.
+ * <p>The waiter's connection is borrowed by the code under test and its id is not known to the test; that is why the holder is what is named. The observing statements run on a
+ * connection of their own, outside every pool, so a pool that the waiters exhaust cannot stop the observation.
  *
- * <p>The catalog that names who blocks whom is the database product's ({@code SessionQueries}). The loop waits on that condition, not on a clock: the pause between two looks is a short sleep
- * (no spinning: a test machine may have one CPU), and the deadline is only ever reached by a failure.
+ * <p>The catalog that names who blocks whom is the database product's. The loop waits on that condition, not on a clock: the pause between two looks is a short sleep (no spinning: a
+ * test machine may have one CPU), and the limit is only ever reached by a failure.
  */
 public final class LockWaits {
-    private static final Duration POLL = Duration.ofMillis(10);
+    private final DataSource observer;
+    private @Nullable DatabaseProduct product;
 
-    private LockWaits() {
+    private LockWaits(DataSource observer) {
+        this.observer = observer;
     }
 
     /**
-     * The short rest between two looks of a loop that waits for a condition (a sleep, not a spin: a test machine may have one CPU); an interrupt ends the wait.
+     * Observes through connections of {@code observer}, which is to be outside the pool of the code under test and connected to the same database.
      *
-     * @throws InterruptedException if the thread is interrupted while sleeping
+     * @param observer source of the observing connections
+     * @return the observer
      */
-    public static void pause() throws InterruptedException {
-        Thread.sleep(POLL);
+    public static LockWaits observing(DataSource observer) {
+        return new LockWaits(observer);
+    }
+
+    private synchronized DatabaseProduct product() throws SQLException {
+        DatabaseProduct current = product;
+        if (current == null) {
+            try (Connection connection = observer.getConnection()) {
+                current = DatabaseProduct.ofProductName(connection.getMetaData().getDatabaseProductName());
+            }
+            product = current;
+        }
+        return current;
     }
 
     /**
-     * The backend identifier of a connection the test holds itself (the holder of a lock the test took with it).
+     * The session id of a connection the test holds itself (the holder of a lock the test took with it).
      *
      * @param connection open JDBC connection held by the test
-     * @return database session/backend identifier for {@code connection}
-     * @throws SQLException if querying the session identifier fails
+     * @return database session id of {@code connection}
+     * @throws SQLException if querying the session id fails
      */
-    public static long backendOf(Connection connection) throws SQLException {
-        try (Statement statement = connection.createStatement(); ResultSet rows = statement.executeQuery(SessionQueries.ownSession(TestDatabase.product()))) {
-            assertTrue(rows.next(), "the database gave no backend identifier");
+    public long backendOf(Connection connection) throws SQLException {
+        try (Statement statement = connection.createStatement(); ResultSet rows = statement.executeQuery(SessionQueries.ownSession(product()))) {
+            assertTrue(rows.next(), "the database gave no session id");
             return rows.getLong(1);
         }
     }
 
     /**
-     * The backend identifier of the connection the transaction of the calling thread runs on: for a holder whose connection is the pool's, taken inside the transaction that holds
-     * the lock (the statement joins the transaction of {@code dataSource}, the one the transaction manager was made with, and runs on its connection). Called outside such a
-     * transaction it would answer for some other connection, so it fails instead.
+     * The session id of the connection the transaction of the calling thread runs on: for a holder whose connection is a pool's, taken inside the transaction that holds the lock.
+     * Called outside such a transaction it would answer for some other connection, so it fails instead.
      *
      * @param dataSource data source bound to the active transaction manager
-     * @return database session/backend identifier for the active transaction's connection
+     * @return database session id of the active transaction's connection
+     * @throws SQLException if the product cannot be asked
      */
-    public static long backendOfThisTransaction(DataSource dataSource) {
+    public long backendOfThisTransaction(DataSource dataSource) throws SQLException {
         if (!TransactionSynchronizationManager.isActualTransactionActive() || !TransactionSynchronizationManager.hasResource(dataSource)) {
             throw new IllegalStateException("the holder's backend is taken inside the transaction that holds the lock, on the data source of its transaction manager");
         }
-        Long backend = new JdbcTemplate(dataSource).queryForObject(SessionQueries.ownSession(TestDatabase.product()), Long.class);
+        Long backend = new JdbcTemplate(dataSource).queryForObject(SessionQueries.ownSession(product()), Long.class);
         if (backend == null) {
-            throw new IllegalStateException("the database gave no backend identifier");
+            throw new IllegalStateException("the database gave no session id");
         }
         return backend;
     }
 
     /**
-     * Waits, on the condition and not on a clock, until some statement waits for a lock the holder has (a deadline only a failure reaches: then the test fails with
-     * {@code failure}). Each look borrows a connection of its own from the shared pool, which is neither the holder's nor the waiter's.
+     * Waits until at least {@code waiters} statements wait for what the holder has (the limit is one only a failure reaches).
      *
-     * @param holder backend identifier of the session holding the lock
-     * @param limit maximum time to wait before failing the test
-     * @param failure assertion failure message if the deadline is reached
-     * @throws SQLException if querying the database lock views fails
-     * @throws InterruptedException if interrupted while waiting
-     */
-    public static void awaitWaiterBlockedBy(long holder, Duration limit, String failure) throws SQLException, InterruptedException {
-        awaitWaitersBlockedBy(holder, 1, limit, failure);
-    }
-
-    /**
-     * Waits as {@link #awaitWaiterBlockedBy} does until at least {@code waiters} statements wait for what the holder has.
-     *
-     * @param holder backend identifier of the session holding the lock
+     * @param holder session id of the session holding the lock
      * @param waiters minimum number of waiting sessions to observe
      * @param limit maximum time to wait before failing the test
-     * @param failure assertion failure message if the deadline is reached
      * @throws SQLException if querying the database lock views fails
      * @throws InterruptedException if interrupted while waiting
+     * @throws AssertionError if the database does not show that many waiters within the limit
      */
-    public static void awaitWaitersBlockedBy(long holder, int waiters, Duration limit, String failure) throws SQLException, InterruptedException {
-        String sql = SessionQueries.blockedBy(TestDatabase.product(), holder); // the product is asked once, not at every look
-        Duration between = SessionQueries.betweenLooks(TestDatabase.product());
-        long start = System.nanoTime();
-        while (backends(sql).size() < waiters) {
-            assertTrue(System.nanoTime() - start < limit.toNanos(), failure);
-            Thread.sleep(between);
-        }
+    public void awaitBlockedBy(long holder, int waiters, Duration limit) throws SQLException, InterruptedException {
+        waiters(holder, waiters, limit, () -> false);
     }
 
     /**
-     * For a waiter whose connection the test did not make (a runner that opens its own): waits, on the condition and not on a clock, until exactly one statement waits for a lock the
-     * holder has, and answers that statement's backend identifier, which the database names. The holder is the test's own connection, so the waiter found is one that the holder blocks and
-     * no other connection's; two waiters at once fail the test (a deadline only a failure reaches: then it fails with {@code failure}).
+     * For a waiter whose connection the test did not make: waits until the database shows a statement waiting for the holder, and answers its session id. Two waiters at once fail the
+     * test.
      *
-     * @param holder backend identifier of the session holding the lock
+     * @param holder session id of the session holding the lock
      * @param limit maximum time to wait before failing the test
-     * @param failure assertion failure message if the deadline is reached
-     * @return backend identifier of the single waiting session
+     * @return session id of the one waiting session
      * @throws SQLException if querying the database lock views fails
      * @throws InterruptedException if interrupted while waiting
      */
-    public static long awaitWaiterBackendBlockedBy(long holder, Duration limit, String failure) throws SQLException, InterruptedException {
-        String sql = SessionQueries.blockedBy(TestDatabase.product(), holder);
-        Duration between = SessionQueries.betweenLooks(TestDatabase.product());
+    public long awaitSoleWaiterBlockedBy(long holder, Duration limit) throws SQLException, InterruptedException {
+        List<Long> found = waiters(holder, 1, limit, () -> false);
+        assertTrue(found != null && found.size() == 1, () -> "one waiter was expected behind the holder " + holder + ", the database lists " + found);
+        return java.util.Objects.requireNonNull(found).getFirst();
+    }
+
+    /** Waits as {@link #awaitBlockedBy} does, but answers null as soon as {@code ended} says the awaited call is over: it will not come to wait. */
+    @Nullable List<Long> waiters(long holder, int waiters, Duration limit, BooleanSupplier ended) throws SQLException, InterruptedException {
+        String sql = SessionQueries.blockedBy(product(), holder);
+        Duration between = SessionQueries.betweenLooks(product());
         long start = System.nanoTime();
         while (true) {
-            List<Long> waiters = backends(sql);
-            if (waiters.size() == 1) {
-                return waiters.getFirst();
+            List<Long> found = backends(sql);
+            if (found.size() >= waiters) {
+                return found;
             }
-            assertTrue(waiters.isEmpty(), "one waiter was expected behind the holder " + holder + ", the database lists " + waiters);
-            assertTrue(System.nanoTime() - start < limit.toNanos(), failure);
+            if (ended.getAsBoolean()) {
+                return null;
+            }
+            assertTrue(System.nanoTime() - start < limit.toNanos(),
+                    () -> "the database did not show " + waiters + " waiter(s) behind the session " + holder + " within " + limit);
             Thread.sleep(between);
         }
     }
 
     /**
-     * The backends the holder blocks now, in one look.
+     * The sessions the holder blocks now, in one look.
      *
-     * @param holder backend identifier of the session holding the lock
-     * @return list of backend identifiers currently blocked by {@code holder}
+     * @param holder session id of the session holding the lock
+     * @return session ids currently blocked by {@code holder}
+     * @throws SQLException if querying the database lock views fails
      */
-    public static List<Long> blockedBy(long holder) {
-        try {
-            return backends(SessionQueries.blockedBy(TestDatabase.product(), holder));
-        } catch (SQLException failure) {
-            throw new IllegalStateException(failure);
-        }
+    public List<Long> blockedBy(long holder) throws SQLException {
+        return backends(SessionQueries.blockedBy(product(), holder));
     }
 
-    private static List<Long> backends(String sql) throws SQLException {
+    /** One connection may serve the looks of several threads, one at a time. */
+    private synchronized List<Long> backends(String sql) throws SQLException {
         List<Long> found = new ArrayList<>();
-        try (Connection observer = TestDatabase.connect(); Statement statement = observer.createStatement(); ResultSet rows = statement.executeQuery(sql)) {
+        try (Connection connection = observer.getConnection(); Statement statement = connection.createStatement(); ResultSet rows = statement.executeQuery(sql)) {
             while (rows.next()) {
                 found.add(rows.getLong(1));
             }

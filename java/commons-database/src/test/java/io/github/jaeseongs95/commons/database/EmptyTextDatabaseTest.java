@@ -15,13 +15,13 @@ import org.checkerframework.checker.tainting.qual.Untainted;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.simple.JdbcClient;
 
 import io.github.jaeseongs95.commons.database.syntax.ColumnTypes;
 import io.github.jaeseongs95.commons.database.syntax.DdlSyntax;
+import io.github.jaeseongs95.commons.test.database.DatabaseLease;
+import io.github.jaeseongs95.commons.test.database.TestSql;
 import io.github.jaeseongs95.commons.test.database.DatabaseTest;
-import io.github.jaeseongs95.commons.test.database.TestDatabase;
 
 /** The empty text on the database of the run: NULL through the pool's data source, and told apart from blanks by {@link DdlSyntax#emptyText} where it is stored. */
 @DatabaseTest
@@ -30,13 +30,16 @@ class EmptyTextDatabaseTest {
     private static final String QUALIFIED = TestTables.SCHEMA + "." + TABLE;
     private static final String INSERT = "INSERT INTO " + QUALIFIED + " (id, short_text, long_text) VALUES (?, ?, ?)";
 
-    private final ColumnTypes types = TestDatabase.product().columnTypes();
+    private DatabaseLease lease;
+    private ColumnTypes types;
     private Connection connection;
     private JdbcClient jdbc;
 
     @BeforeEach
-    void makeTable() throws SQLException {
-        connection = TestDatabase.connect();
+    void makeTable(DatabaseLease database) throws SQLException {
+        lease = database;
+        types = database.product().columnTypes();
+        connection = TestSql.connect(database.owner());
         TestTables.ensureSchema(connection);
         TestTables.drop(connection, TABLE);
         jdbc = TestTables.jdbc(connection);
@@ -73,7 +76,7 @@ class EmptyTextDatabaseTest {
     void thePoolWritesAnEmptyTextAsNullByPositionByNameAndInABatchAndKeepsBlanks() {
         jdbc.sql(INSERT).params(1, "", "").update();
         jdbc.sql("INSERT INTO " + QUALIFIED + " (id, short_text, long_text) VALUES (:id, :value, :value)").params(Map.of("id", 2, "value", "")).update();
-        new JdbcTemplate(TestDatabase.pool()).batchUpdate(INSERT, List.of(new Object[] {3, "", ""}, new Object[] {4, " ", " "}));
+        TestSql.template(lease.owner()).batchUpdate(INSERT, List.of(new Object[] {3, "", ""}, new Object[] {4, " ", " "}));
 
         assertEquals(List.of(both(null), both(null), both(null), both(" ")), rows());
     }
@@ -89,13 +92,13 @@ class EmptyTextDatabaseTest {
     /** Written without the pool's layer: an empty text the database holds (on Oracle as NULL) is the empty one, and a text of blanks is not. */
     @Test
     void theEmptyTextConditionMatchesAnEmptyTextAndNotABlankOne() throws SQLException {
-        try (Connection raw = TestDatabase.dataSources().direct(TestDatabase.config(1)).getConnection()) {
+        try (Connection raw = lease.dataSources().direct(lease.config(1)).getConnection()) {
             JdbcClient unwrapped = TestTables.jdbc(raw);
             unwrapped.sql(INSERT).params(1, "", "").update();
             unwrapped.sql(INSERT).params(2, "  ", "  ").update();
             unwrapped.sql(INSERT).params(3, "a", "a").update();
         }
-        DdlSyntax ddl = TestDatabase.product().ddl();
+        DdlSyntax ddl = lease.product().ddl();
         assertEquals(List.of(1), matching(ddl.emptyText("short_text")), "short_text");
         assertEquals(List.of(1), matching(ddl.emptyText("long_text")), "long_text");
     }

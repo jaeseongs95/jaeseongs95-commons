@@ -26,9 +26,9 @@ import org.springframework.transaction.annotation.Isolation;
 
 import com.zaxxer.hikari.HikariDataSource;
 
+import io.github.jaeseongs95.commons.test.database.DatabaseLease;
 import io.github.jaeseongs95.commons.test.database.DatabaseTest;
 import io.github.jaeseongs95.commons.database.DatabaseProduct;
-import io.github.jaeseongs95.commons.test.database.TestDatabase;
 
 /**
  * The pool is handed out with as many connections open as it lends and keeps them ({@link DataSourceFactory#pool}), so that a borrower's wait of one second is only ever a wait for a connection another
@@ -48,9 +48,9 @@ class PoolKeepsItsConnectionsTest {
     private static final int SHORT_BORROWERS = 5;
     /** Longer than a borrower's wait of 1 s ({@code connectionTimeout}). */
     private static final Duration OPENING = Duration.ofMillis(1_200);
-    /** Connections of the test JVM's one pool, each handed out {@link #OPENING} after it was asked for: the account's connection count does not grow. */
-    private static DataSource slowToOpen() {
-        return new DelegatingDataSource(TestDatabase.pool()) {
+    /** Connections of the lease's pool, each handed out {@link #OPENING} after it was asked for: the account's connection count does not grow. */
+    private static DataSource slowToOpen(DataSource owner) {
+        return new DelegatingDataSource(owner) {
             @Override
             @NullMarked
             public Connection getConnection() throws SQLException {
@@ -66,8 +66,8 @@ class PoolKeepsItsConnectionsTest {
     }
 
     @Test
-    void aBurstAfterAQuietTimeIsLentConnectionsTheShortWaitOfABorrowerCannotOpen() throws Exception {
-        try (HikariDataSource pool = DataSourceFactory.pool("kept-open", slowToOpen(), SIZE, Isolation.READ_COMMITTED, BORROW_WAIT, FIRST_CONNECTION.toMillis(), TestDatabase.product() == DatabaseProduct.ORACLE)) {
+    void aBurstAfterAQuietTimeIsLentConnectionsTheShortWaitOfABorrowerCannotOpen(DatabaseLease lease) throws Exception {
+        try (HikariDataSource pool = DataSourceFactory.pool("kept-open", slowToOpen(lease.owner()), SIZE, Isolation.READ_COMMITTED, BORROW_WAIT, FIRST_CONNECTION.toMillis(), lease.product() == DatabaseProduct.ORACLE)) {
             // Nothing is waited for: the burst comes as soon as the pool is handed out.
             int kept = pool.getHikariPoolMXBean().getTotalConnections();
             List<String> answers = burst(pool);

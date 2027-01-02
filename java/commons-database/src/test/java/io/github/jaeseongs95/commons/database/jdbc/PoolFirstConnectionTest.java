@@ -22,9 +22,9 @@ import org.springframework.transaction.annotation.Isolation;
 
 import com.zaxxer.hikari.HikariDataSource;
 
+import io.github.jaeseongs95.commons.test.database.DatabaseLease;
 import io.github.jaeseongs95.commons.test.database.DatabaseTest;
 import io.github.jaeseongs95.commons.database.DatabaseProduct;
-import io.github.jaeseongs95.commons.test.database.TestDatabase;
 
 import io.github.jaeseongs95.commons.database.DatabaseException;
 import io.github.jaeseongs95.commons.database.DatabaseFailure;
@@ -45,8 +45,8 @@ class PoolFirstConnectionTest {
     private static final Duration OPENING = Duration.ofMillis(1_500);
 
     /** The database of the run, where opening a connection takes {@link #OPENING} more. */
-    private static DataSource slowToOpen(AtomicInteger opened) {
-        DataSource direct = TestDatabase.dataSources().direct(TestDatabase.config(1));
+    private static DataSource slowToOpen(DatabaseLease lease, AtomicInteger opened) {
+        DataSource direct = lease.dataSources().direct(lease.config(1));
         return new DelegatingDataSource(direct) {
             @Override
             @NullMarked
@@ -68,11 +68,11 @@ class PoolFirstConnectionTest {
      * and not the borrow's. A create() that handed the pool another time, or none, would pass the cases that call pool() directly.
      */
     @Test
-    void theFactorysPoolIsOpenToItsSizeAndOpensItsFirstConnectionWithItsOwnTime() {
+    void theFactorysPoolIsOpenToItsSizeAndOpensItsFirstConnectionWithItsOwnTime(DatabaseLease lease) {
         try (JdbcDrivers drivers = new JdbcDrivers("test-jdbc-driver", JarCopier.temporaryFiles())) {
             DataSourceFactory factory = new DataSourceFactory(drivers, Isolation.READ_COMMITTED, new TestPrivateStorage(),
                     new DataSourceFactory.PoolSettings("test-pool", BORROW_WAIT, FIRST_CONNECTION));
-            try (HikariDataSource pool = factory.create(TestDatabase.config(3))) {
+            try (HikariDataSource pool = factory.create(lease.config(3))) {
                 assertEquals(FIRST_CONNECTION.toMillis(), pool.getInitializationFailTimeout(), "the first connection's own time");
                 assertEquals(3, pool.getMaximumPoolSize());
                 assertEquals(pool.getMaximumPoolSize(), pool.getMinimumIdle(), "a fixed size: a borrow never waits for a connection to be opened");
@@ -82,9 +82,9 @@ class PoolFirstConnectionTest {
     }
 
     @Test
-    void theFirstBorrowOfANewPoolGetsAConnectionHoweverLongOpeningOneTakes() throws Exception {
+    void theFirstBorrowOfANewPoolGetsAConnectionHoweverLongOpeningOneTakes(DatabaseLease lease) throws Exception {
         AtomicInteger opened = new AtomicInteger();
-        try (HikariDataSource pool = DataSourceFactory.pool("first-connection", slowToOpen(opened), 1, Isolation.READ_COMMITTED, BORROW_WAIT, FIRST_CONNECTION.toMillis(), TestDatabase.product() == DatabaseProduct.ORACLE)) {
+        try (HikariDataSource pool = DataSourceFactory.pool("first-connection", slowToOpen(lease, opened), 1, Isolation.READ_COMMITTED, BORROW_WAIT, FIRST_CONNECTION.toMillis(), lease.product() == DatabaseProduct.ORACLE)) {
             int held = pool.getHikariPoolMXBean().getTotalConnections();
             try (Connection first = pool.getConnection()) {
                 assertTrue(first.isValid(5));
@@ -95,8 +95,8 @@ class PoolFirstConnectionTest {
     }
 
     /** The database of the run, where the first {@code lost} connections are closed by the time the pool sets them up, as the driver closes one whose answer comes too late. */
-    private static DataSource losingTheFirst(int lost, AtomicInteger opened) {
-        return new DelegatingDataSource(TestDatabase.dataSources().direct(TestDatabase.config(1))) {
+    private static DataSource losingTheFirst(DatabaseLease lease, int lost, AtomicInteger opened) {
+        return new DelegatingDataSource(lease.dataSources().direct(lease.config(1))) {
             @Override
             @NullMarked
             public Connection getConnection() throws SQLException {
@@ -110,9 +110,9 @@ class PoolFirstConnectionTest {
     }
 
     @Test
-    void aFirstConnectionThatIsLostWhileItIsSetUpIsOpenedAgain() throws Exception {
+    void aFirstConnectionThatIsLostWhileItIsSetUpIsOpenedAgain(DatabaseLease lease) throws Exception {
         AtomicInteger opened = new AtomicInteger();
-        try (HikariDataSource pool = DataSourceFactory.pool("lost-once", losingTheFirst(1, opened), 1, Isolation.READ_COMMITTED, BORROW_WAIT, FIRST_CONNECTION.toMillis(), TestDatabase.product() == DatabaseProduct.ORACLE);
+        try (HikariDataSource pool = DataSourceFactory.pool("lost-once", losingTheFirst(lease, 1, opened), 1, Isolation.READ_COMMITTED, BORROW_WAIT, FIRST_CONNECTION.toMillis(), lease.product() == DatabaseProduct.ORACLE);
                 Connection borrowed = pool.getConnection()) {
             assertTrue(borrowed.isValid(5));
             assertEquals(2, opened.get(), "the lost connection and the one that took its place");
@@ -121,17 +121,17 @@ class PoolFirstConnectionTest {
 
     @Test
     @VeridgerCase("CF-TC-INT-0004")
-    void aPoolWhoseConnectionsAreAlwaysLostIsUnreachableAfterAFewAttempts() {
+    void aPoolWhoseConnectionsAreAlwaysLostIsUnreachableAfterAFewAttempts(DatabaseLease lease) {
         AtomicInteger opened = new AtomicInteger();
         DatabaseException failure = assertThrows(DatabaseException.class,
-                () -> DataSourceFactory.pool("always-lost", losingTheFirst(Integer.MAX_VALUE, opened), 1, Isolation.READ_COMMITTED, BORROW_WAIT, FIRST_CONNECTION.toMillis(), TestDatabase.product() == DatabaseProduct.ORACLE).close());
+                () -> DataSourceFactory.pool("always-lost", losingTheFirst(lease, Integer.MAX_VALUE, opened), 1, Isolation.READ_COMMITTED, BORROW_WAIT, FIRST_CONNECTION.toMillis(), lease.product() == DatabaseProduct.ORACLE).close());
         assertEquals(DatabaseFailure.STORE_UNREACHABLE, failure.code(), failure.toString());
         assertEquals(3, opened.get(), "the attempts are bounded");
     }
 
     @Test
-    void aDatabaseThatCannotBeReachedWithinTheFirstConnectionsTimeIsUnreachable() {
-        DataSource refusing = new DelegatingDataSource(TestDatabase.dataSources().direct(TestDatabase.config(1))) {
+    void aDatabaseThatCannotBeReachedWithinTheFirstConnectionsTimeIsUnreachable(DatabaseLease lease) {
+        DataSource refusing = new DelegatingDataSource(lease.dataSources().direct(lease.config(1))) {
             @Override
             @NullMarked
             public Connection getConnection() throws SQLException {
@@ -139,7 +139,7 @@ class PoolFirstConnectionTest {
             }
         };
         DatabaseException failure = assertThrows(DatabaseException.class,
-                () -> DataSourceFactory.pool("unreachable", refusing, 2, Isolation.READ_COMMITTED, BORROW_WAIT, 1_500, TestDatabase.product() == DatabaseProduct.ORACLE).close());
+                () -> DataSourceFactory.pool("unreachable", refusing, 2, Isolation.READ_COMMITTED, BORROW_WAIT, 1_500, lease.product() == DatabaseProduct.ORACLE).close());
         assertEquals(DatabaseFailure.STORE_UNREACHABLE, failure.code(), failure.toString());
     }
 }

@@ -1,0 +1,122 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright (C) 2027 Jaeseong Song
+
+package io.github.jaeseongs95.commons.test.database;
+
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.Objects;
+import java.util.Optional;
+import java.util.function.Function;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+import org.jspecify.annotations.Nullable;
+
+/**
+ * The database the person running the tests names. There is no default: the JDBC URL, the account, the file whose first line is its password and the JDBC driver (a jar or a folder
+ * of jars) are given. A second, less privileged account is optional.
+ *
+ * @param url JDBC URL of the database
+ * @param user the account that owns the schema
+ * @param passwordFile file whose first line is the password of {@code user}
+ * @param driverPath JDBC driver jar or folder of jars
+ * @param applicationUser the less privileged account, if any
+ * @param applicationPasswordFile the password file of that account; given exactly when the account is
+ */
+public record TestDatabaseSettings(String url, String user, Path passwordFile, Path driverPath, Optional<String> applicationUser, Optional<Path> applicationPasswordFile) {
+    /** An account that is written into a {@code GRANT} statement. */
+    private static final Pattern ACCOUNT = Pattern.compile("[A-Za-z][A-Za-z0-9_]{0,62}");
+    /** A PostgreSQL URL whose database can be replaced: its name leaves room for the suffixes of the copies and templates. */
+    private static final Pattern POSTGRES_URL = Pattern.compile("(jdbc:postgresql://[^/?]+/)([A-Za-z0-9_]{1,40})(\\?.*)?");
+    private static final Pattern PLAIN_NAME = Pattern.compile("[A-Za-z0-9_]{1,63}");
+
+    /** Checks that the settings are complete. */
+    public TestDatabaseSettings {
+        Objects.requireNonNull(url, "url");
+        Objects.requireNonNull(user, "user");
+        Objects.requireNonNull(passwordFile, "passwordFile");
+        Objects.requireNonNull(driverPath, "driverPath");
+        Objects.requireNonNull(applicationUser, "applicationUser");
+        Objects.requireNonNull(applicationPasswordFile, "applicationPasswordFile");
+        if (applicationUser.isPresent() != applicationPasswordFile.isPresent()) {
+            throw new IllegalStateException("The application account and its password file are given together or not at all.");
+        }
+        if (applicationUser.isPresent() && !ACCOUNT.matcher(applicationUser.get()).matches()) {
+            throw new IllegalStateException("The application account is a name of letters, digits and underscores that starts with a letter, not: " + applicationUser.get());
+        }
+    }
+
+    /**
+     * Reads the settings of {@code profile}: each one the system property, else the environment variable.
+     *
+     * @param profile the profile that names the properties and variables
+     * @return the settings
+     * @throws IllegalStateException if a setting is missing or a password file is not a file
+     */
+    public static TestDatabaseSettings from(TestDatabaseProfile profile) {
+        return from(profile.propertyPrefix(), profile.environmentPrefix(), System::getProperty, System::getenv);
+    }
+
+    static TestDatabaseSettings from(String properties, String variables, Function<String, @Nullable String> property, Function<String, @Nullable String> environment) {
+        String url = setting(properties + ".url", variables + "_URL", property, environment);
+        String user = setting(properties + ".user", variables + "_USER", property, environment);
+        String passwordProperty = properties + ".passwordFile";
+        Path passwordFile = passwordFile(passwordProperty, setting(passwordProperty, variables + "_PASSWORD_FILE", property, environment));
+        Path driverPath = Path.of(setting(properties + ".driverPath", variables + "_DRIVER_PATH", property, environment));
+        Optional<String> applicationUser = optional(properties + ".applicationUser", variables + "_APPLICATION_USER", property, environment);
+        String applicationProperty = properties + ".applicationPasswordFile";
+        Optional<Path> applicationPasswordFile = optional(applicationProperty, variables + "_APPLICATION_PASSWORD_FILE", property, environment)
+                .map(file -> passwordFile(applicationProperty, file));
+        return new TestDatabaseSettings(url, user, passwordFile, driverPath, applicationUser, applicationPasswordFile);
+    }
+
+    /** Only the product's own connection code reads the file; its content is in no message. */
+    private static Path passwordFile(String property, String value) {
+        Path file = Path.of(value);
+        if (!Files.isRegularFile(file)) {
+            throw new IllegalStateException("The password file of " + property + " is not a file: " + file);
+        }
+        return file;
+    }
+
+    static Optional<String> optional(String property, String variable, Function<String, @Nullable String> properties, Function<String, @Nullable String> environment) {
+        String value = properties.apply(property);
+        if (value == null || value.isBlank()) {
+            value = environment.apply(variable);
+        }
+        return value == null || value.isBlank() ? Optional.empty() : Optional.of(value);
+    }
+
+    /** A setting of the test database: the system property, else the environment variable; neither is an error, so that a run without a database never guesses one. */
+    static String setting(String property, String variable, Function<String, @Nullable String> properties, Function<String, @Nullable String> environment) {
+        return optional(property, variable, properties, environment).orElseThrow(() -> new IllegalStateException(
+                "The test database is not configured: " + property + " (or the environment variable " + variable + ") is not set. "
+                        + "Run the tests that need it with the Gradle wrapper (gradlew, or gradlew.bat on Windows): databaseTest, on the repository's test database "
+                        + "or on another one named by the -P properties of the same names for the JDBC URL, the account and the password file (the build gives the driver path)."));
+    }
+
+    /** The database of a PostgreSQL URL of the plain form, whose copies can be made beside it; empty for any other URL. */
+    Optional<String> baseDatabase() {
+        Matcher parts = POSTGRES_URL.matcher(url);
+        return parts.matches() ? Optional.of(parts.group(2)) : Optional.empty();
+    }
+
+    /** {@link #url} with another database, its options kept. */
+    String urlOf(String database) {
+        Matcher parts = POSTGRES_URL.matcher(url);
+        if (!parts.matches()) {
+            throw new IllegalStateException("The JDBC URL is not a PostgreSQL URL with one plain database name.");
+        }
+        if (!PLAIN_NAME.matcher(database).matches()) {
+            throw new IllegalArgumentException("not a plain database name: " + database);
+        }
+        return parts.group(1) + database + (parts.group(3) == null ? "" : parts.group(3));
+    }
+
+    /** The URL is left out: a URL that was not yet checked may carry a secret. */
+    @Override
+    public String toString() {
+        return "TestDatabaseSettings[user=" + user + ", applicationUser=" + applicationUser.orElse("none") + "]";
+    }
+}

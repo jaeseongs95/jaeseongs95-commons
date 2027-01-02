@@ -22,20 +22,20 @@ class TestDatabaseSettingsTest {
     @Test
     @VeridgerCase("CF-TC-UNIT-0006")
     void thePropertyComesBeforeTheVariableAndAMissingSettingIsNamed() {
-        assertEquals("of the property", TestDatabase.setting("a.property", "A_VARIABLE", _ -> "of the property", _ -> "of the environment"));
-        IllegalStateException failure = assertThrows(IllegalStateException.class, () -> TestDatabase.setting("a.property", "A_VARIABLE", _ -> null, _ -> null));
+        assertEquals("of the property", TestDatabaseSettings.setting("a.property", "A_VARIABLE", _ -> "of the property", _ -> "of the environment"));
+        IllegalStateException failure = assertThrows(IllegalStateException.class, () -> TestDatabaseSettings.setting("a.property", "A_VARIABLE", _ -> null, _ -> null));
         assertTrue(failure.getMessage().contains("a.property") && failure.getMessage().contains("A_VARIABLE"), failure.getMessage());
     }
 
     @Test
     void aSettingIsThePropertyAndElseTheEnvironmentVariable() {
-        assertEquals("of the property", TestDatabase.setting("a.property", "A_VARIABLE", _ -> "of the property", _ -> "of the environment"));
-        assertEquals("of the environment", TestDatabase.setting("a.property", "A_VARIABLE", _ -> " ", _ -> "of the environment"));
+        assertEquals("of the property", TestDatabaseSettings.setting("a.property", "A_VARIABLE", _ -> "of the property", _ -> "of the environment"));
+        assertEquals("of the environment", TestDatabaseSettings.setting("a.property", "A_VARIABLE", _ -> " ", _ -> "of the environment"));
     }
 
     @Test
     void aSettingThatIsNotGivenIsAnErrorThatNamesItAndTheTask() {
-        IllegalStateException failure = assertThrows(IllegalStateException.class, () -> TestDatabase.setting("a.property", "A_VARIABLE", _ -> null, _ -> ""));
+        IllegalStateException failure = assertThrows(IllegalStateException.class, () -> TestDatabaseSettings.setting("a.property", "A_VARIABLE", _ -> null, _ -> ""));
         for (String named : new String[] {"a.property", "A_VARIABLE", "databaseTest"}) {
             assertTrue(failure.getMessage().contains(named), failure.getMessage());
         }

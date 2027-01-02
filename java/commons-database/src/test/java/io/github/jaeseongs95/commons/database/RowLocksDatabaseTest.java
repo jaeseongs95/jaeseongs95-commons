@@ -24,11 +24,11 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 import io.github.jaeseongs95.commons.database.syntax.ColumnTypes;
+import io.github.jaeseongs95.commons.test.database.DatabaseLease;
+import io.github.jaeseongs95.commons.test.database.TestSql;
 import io.github.jaeseongs95.commons.test.database.DatabaseTest;
-import io.github.jaeseongs95.commons.test.database.LockWaits;
-import io.github.jaeseongs95.commons.test.database.TestDatabase;
 
-/** {@link RowLocks#lockedSelect} holds the rows it read until its transaction ends: another connection waits, as the database itself says ({@link LockWaits}). */
+/** {@link RowLocks#lockedSelect} holds the rows it read until its transaction ends: another connection waits, as the database itself says ({@link io.github.jaeseongs95.commons.test.database.LockWaits}). */
 @DatabaseTest
 class RowLocksDatabaseTest {
     private static final String TABLE = "row_locks";
@@ -36,12 +36,15 @@ class RowLocksDatabaseTest {
     /** Only a failure reaches it. */
     private static final Duration LIMIT = Duration.ofSeconds(60);
 
-    private final ConnectedDialect database = new ConnectedDialect(TestDatabase.pool());
+    private DatabaseLease lease;
+    private ConnectedDialect database;
 
     @BeforeEach
-    void twoRows() throws SQLException {
-        ColumnTypes types = TestDatabase.product().columnTypes();
-        try (Connection connection = TestDatabase.connect()) {
+    void twoRows(DatabaseLease leased) throws SQLException {
+        lease = leased;
+        database = new ConnectedDialect(leased.owner());
+        ColumnTypes types = leased.product().columnTypes();
+        try (Connection connection = TestSql.connect(leased.owner())) {
             TestTables.ensureSchema(connection);
             TestTables.drop(connection, TABLE);
             TestTables.execute(connection, "CREATE TABLE " + QUALIFIED + " (id " + types.bigintType() + " NOT NULL PRIMARY KEY, amount " + types.bigintType() + " NOT NULL)");
@@ -52,7 +55,7 @@ class RowLocksDatabaseTest {
 
     @AfterEach
     void dropTable() throws SQLException {
-        try (Connection connection = TestDatabase.connect()) {
+        try (Connection connection = TestSql.connect(lease.owner())) {
             TestTables.drop(connection, TABLE);
         }
     }
@@ -72,17 +75,17 @@ class RowLocksDatabaseTest {
 
     @Test
     void aWriterOfALockedRowWaitsForTheCommitAndWritesOnTopOfIt() throws Exception {
-        try (ExecutorService pool = Executors.newSingleThreadExecutor(); Connection holder = TestDatabase.connect()) {
+        try (ExecutorService pool = Executors.newSingleThreadExecutor(); Connection holder = TestSql.connect(lease.owner())) {
             holder.setAutoCommit(false);
             Future<Integer> writer;
             try {
                 assertEquals(List.of(0L), amounts(holder, database.lockedSelect("id, amount", QUALIFIED, "WHERE id = 1")));
                 writer = pool.submit(() -> {
-                    try (Connection other = TestDatabase.connect(); Statement statement = other.createStatement()) {
+                    try (Connection other = TestSql.connect(lease.owner()); Statement statement = other.createStatement()) {
                         return statement.executeUpdate("UPDATE " + QUALIFIED + " SET amount = amount + 1 WHERE id = 1");
                     }
                 });
-                LockWaits.awaitWaiterBlockedBy(LockWaits.backendOf(holder), LIMIT, "the writer did not come to wait for the locked row");
+                lease.lockWaits().awaitBlockedBy(lease.lockWaits().backendOf(holder), 1, LIMIT);
                 assertFalse(writer.isDone());
                 TestTables.execute(holder, "UPDATE " + QUALIFIED + " SET amount = 10 WHERE id = 1");
                 holder.commit();
@@ -98,13 +101,13 @@ class RowLocksDatabaseTest {
     /** Every row of an ordered locked read is held, and a second locked read of one of them waits and then reads what the first one committed. */
     @Test
     void aSecondLockedReadWaitsForEveryRowOfAnOrderedOne() throws Exception {
-        try (ExecutorService pool = Executors.newSingleThreadExecutor(); Connection holder = TestDatabase.connect()) {
+        try (ExecutorService pool = Executors.newSingleThreadExecutor(); Connection holder = TestSql.connect(lease.owner())) {
             holder.setAutoCommit(false);
             Future<List<Long>> reader;
             try {
                 assertEquals(List.of(0L, 0L), amounts(holder, database.lockedSelect("id, amount", QUALIFIED, "WHERE id IN (1, 2) ORDER BY id")));
                 reader = pool.submit(() -> {
-                    try (Connection other = TestDatabase.connect()) {
+                    try (Connection other = TestSql.connect(lease.owner())) {
                         other.setAutoCommit(false);
                         try {
                             return amounts(other, database.lockedSelect("id, amount", QUALIFIED, "WHERE id = 2"));
@@ -113,7 +116,7 @@ class RowLocksDatabaseTest {
                         }
                     }
                 });
-                LockWaits.awaitWaiterBlockedBy(LockWaits.backendOf(holder), LIMIT, "the second locked read did not come to wait");
+                lease.lockWaits().awaitBlockedBy(lease.lockWaits().backendOf(holder), 1, LIMIT);
                 assertFalse(reader.isDone());
                 TestTables.execute(holder, "UPDATE " + QUALIFIED + " SET amount = 7 WHERE id = 2");
                 holder.commit();

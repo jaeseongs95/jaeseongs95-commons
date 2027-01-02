@@ -31,9 +31,10 @@ import io.github.jaeseongs95.commons.database.content.EncryptedRecords;
 import io.github.jaeseongs95.commons.database.content.JsonRecords;
 import io.github.jaeseongs95.commons.database.content.StoredValues;
 import io.github.jaeseongs95.commons.database.syntax.ColumnTypes;
+import io.github.jaeseongs95.commons.test.database.DatabaseLease;
+import io.github.jaeseongs95.commons.test.database.TestSql;
 import io.github.jaeseongs95.commons.test.database.DatabaseTest;
 import io.github.jaeseongs95.commons.test.database.ReversedContent;
-import io.github.jaeseongs95.commons.test.database.TestDatabase;
 import io.github.jaeseongs95.commons.test.database.TestSealer;
 
 /** The columns of the {@code content} package through a real table: sealed values, encoded content, JSON documents and the bound parameters of {@link StoredValues}. */
@@ -55,13 +56,14 @@ public class ContentDatabaseTest {
         }
     }
 
-    private final ColumnTypes types = TestDatabase.product().columnTypes();
+    private ColumnTypes types;
     private Connection connection;
     private JdbcClient jdbc;
 
     @BeforeEach
-    void connect() throws SQLException {
-        connection = TestDatabase.connect();
+    void connect(DatabaseLease database) throws SQLException {
+        types = database.product().columnTypes();
+        connection = TestSql.connect(database.owner());
         TestTables.ensureSchema(connection);
         TestTables.drop(connection, TABLE);
         jdbc = TestTables.jdbc(connection);
