@@ -91,6 +91,24 @@ public final class UsedKeys {
     }
 
     /**
+     * Whether a use of {@code key} in {@code scope} is recorded, without recording one: also of a record that has expired and was not removed yet. The answer does not claim the
+     * key; only {@link #consume} decides who uses it.
+     *
+     * @param scope what the key belongs to
+     * @param key the key
+     * @return whether the key is recorded
+     * @throws NullPointerException when an argument is null
+     * @throws org.springframework.dao.DataAccessException when the statement fails
+     */
+    public boolean isUsed(String scope, String key) {
+        return client.sql("SELECT COUNT(*) FROM " + table.name() + " WHERE " + table.scopeColumn() + " = :scope AND " + table.keyColumn() + " = :used_key")
+                .param("scope", Objects.requireNonNull(scope, "scope"))
+                .param("used_key", Objects.requireNonNull(key, "key"))
+                .query(Integer.class)
+                .single() > 0;
+    }
+
+    /**
      * Removes records that expired before {@code now}, the oldest first.
      *
      * @param now records with an earlier expiry are removed
