@@ -30,6 +30,8 @@ import java.util.jar.JarOutputStream;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.transaction.annotation.Isolation;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 import io.github.jaeseongs95.commons.test.TestPrivateStorage;
 import io.github.jaeseongs95.commons.database.DatabaseFailure;
@@ -52,6 +54,7 @@ import io.github.jaeseongs95.commons.database.DatabaseException;
  * d10 a search after the close                      refused: a class loader opened then would never be closed
  * </pre>
  */
+@VeridgerKind("SEC")
 class JdbcDriversTest {
     private static final String LOADER_NAME = "test-jdbc-driver";
     private static final String CLASS_ENTRY = "io/github/jaeseongs95/commons/database/jdbc/FakeJdbcDriver.class";
@@ -76,6 +79,7 @@ class JdbcDriversTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-SEC-0267")
     void d1ADriverJarIsReadByAClassLoaderOfItsOwnAndTheDriverTakesItsUrl(@TempDir Path folder) throws Exception {
         Path jar = driverJar(folder, "fake-driver.jar", true);
         try (JdbcDrivers drivers = new JdbcDrivers(LOADER_NAME, JarCopier.temporaryFiles())) {
@@ -88,6 +92,7 @@ class JdbcDriversTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-SEC-0268")
     void d3AUrlNoDriverThereTakesIsRefusedAndTheDriversThatWereFoundAreNamed(@TempDir Path folder) throws IOException {
         Path jar = driverJar(folder, "fake-driver.jar", true);
         try (JdbcDrivers drivers = new JdbcDrivers(LOADER_NAME, JarCopier.temporaryFiles())) {
@@ -98,6 +103,7 @@ class JdbcDriversTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-SEC-0269")
     void d4NoDriverAtThePathIsRefusedWithTheReason(@TempDir Path folder) throws IOException {
         Path plainFile = folder.resolve("notes.txt");
         Files.writeString(plainFile, "not a jar");
@@ -114,6 +120,7 @@ class JdbcDriversTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-SEC-0270")
     void d5TheSamePathAskedTwiceIsReadOnce(@TempDir Path folder) throws IOException {
         Path jar = driverJar(folder, "fake-driver.jar", true);
         try (JdbcDrivers drivers = new JdbcDrivers(LOADER_NAME, JarCopier.temporaryFiles())) {
@@ -124,6 +131,7 @@ class JdbcDriversTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-SEC-0271")
     void d6TheConnectionOfTheProductRefusesAUrlTheDriverAtThePathDoesNotTake(@TempDir Path folder) throws IOException {
         Path jar = driverJar(folder, "fake-driver.jar", true);
         Path password = Files.writeString(folder.resolve("account.pw"), "secret\n");
@@ -148,6 +156,7 @@ class JdbcDriversTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-SEC-0272")
     void d7TheJarsOfAFolderAreReadInTheOrderOfTheirNamesCodeUnits(@TempDir Path folder) throws Exception {
         for (String name : List.of("a.jar", "B.jar", "_c.jar", "Z.jar", "B2.jar")) {
             driverJar(folder, name, true);
@@ -165,6 +174,7 @@ class JdbcDriversTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-SEC-0273")
     void d10ASearchAfterTheCloseOpensNothing(@TempDir Path folder) throws IOException {
         Path jar = driverJar(folder, "fake-driver.jar", true);
         JdbcDrivers drivers = new JdbcDrivers(LOADER_NAME, JarCopier.temporaryFiles());
@@ -174,6 +184,7 @@ class JdbcDriversTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-SEC-0274")
     void d9OnlyTheDriversOfTheClosedOneAreTakenOff(@TempDir Path folder) throws Exception {
         Path jar = driverJar(folder, "fake-driver.jar", true);
         try (JdbcDrivers staying = new JdbcDrivers(LOADER_NAME, JarCopier.temporaryFiles())) {

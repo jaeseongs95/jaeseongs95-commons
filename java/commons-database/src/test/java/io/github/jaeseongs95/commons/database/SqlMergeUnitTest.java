@@ -19,6 +19,7 @@ import org.veridger.adapter.junit5.VeridgerKind;
 @VeridgerKind("UNIT")
 class SqlMergeUnitTest {
     @Test
+    @VeridgerCase("CF-TC-UNIT-0803")
     void rejectsNullOrBlankIdentifiersAndNullKeyValue() {
         assertThrows(IllegalArgumentException.class, () -> SqlMerge.into(DatabaseProduct.H2, nullValue()));
         assertThrows(IllegalArgumentException.class, () -> SqlMerge.into(DatabaseProduct.H2, "  "));
@@ -36,6 +37,7 @@ class SqlMergeUnitTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0804")
     void requiresKeysAndUpdateValueColumns() {
         SqlMerge noKeys = SqlMerge.into(DatabaseProduct.H2, "app.t").set("v", 1);
         assertThrows(IllegalStateException.class, noKeys::existsSql);
@@ -80,6 +82,7 @@ class SqlMergeUnitTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0805")
     void acceptsNullableValuesInSetAndInsertOnly() {
         SqlMerge merge = SqlMerge.into(DatabaseProduct.H2, "app.t").key("id", "k1").set("note", null).insertOnly("extra", null);
         assertEquals("UPDATE app.t SET note = ? WHERE id = ?", merge.updateSql());

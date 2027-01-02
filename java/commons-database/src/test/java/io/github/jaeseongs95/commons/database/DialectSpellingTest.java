@@ -24,6 +24,7 @@ import io.github.jaeseongs95.commons.database.syntax.SqlDialect;
 @VeridgerKind("UNIT")
 class DialectSpellingTest {
     @ParameterizedTest
+    @VeridgerCase("CF-TC-UNIT-0753")
     @CsvSource({
             "H2, FETCH FIRST :count ROWS ONLY",
             "POSTGRESQL, FETCH FIRST :count ROWS ONLY",
@@ -38,6 +39,7 @@ class DialectSpellingTest {
     }
 
     @ParameterizedTest
+    @VeridgerCase("CF-TC-UNIT-0754")
     @CsvSource({
             "H2, OFFSET :skip ROWS",
             "POSTGRESQL, OFFSET :skip ROWS",
@@ -51,6 +53,7 @@ class DialectSpellingTest {
     }
 
     @ParameterizedTest
+    @VeridgerCase("CF-TC-UNIT-0755")
     @CsvSource({
             "H2, OFFSET 3 ROWS FETCH FIRST 7 ROWS ONLY",
             "POSTGRESQL, OFFSET 3 ROWS FETCH FIRST 7 ROWS ONLY",
@@ -64,6 +67,7 @@ class DialectSpellingTest {
     }
 
     @ParameterizedTest
+    @VeridgerCase("CF-TC-UNIT-0756")
     @EnumSource
     void theClauseOfDerivedQueriesIsTheOneOfHandWrittenSql(DatabaseProduct product) {
         SqlDialect dialect = product.dialect();
@@ -72,6 +76,7 @@ class DialectSpellingTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0757")
     void everyProductHasADialectOfItsOwn() {
         assertEquals(DatabaseProduct.values().length, Arrays.stream(DatabaseProduct.values()).map(DatabaseProduct::dialect).distinct().count());
     }
@@ -81,24 +86,28 @@ class DialectSpellingTest {
     }
 
     @ParameterizedTest
+    @VeridgerCase("CF-TC-UNIT-0758")
     @EnumSource(names = {"H2", "POSTGRESQL", "ORACLE", "MARIADB", "MYSQL"})
     void theLockStandsAtTheEndOfTheQuery(DatabaseProduct product) {
         assertEquals("SELECT revision FROM app.item WHERE id = ? ORDER BY id FOR UPDATE", locked(product));
     }
 
     @ParameterizedTest
+    @VeridgerCase("CF-TC-UNIT-0759")
     @EnumSource(names = "SQLSERVER")
     void sqlServerTakesTheLockAsAHintOfTheTable(DatabaseProduct product) {
         assertEquals("SELECT revision FROM app.item WITH (UPDLOCK, ROWLOCK) WHERE id = ? ORDER BY id", locked(product));
     }
 
     @ParameterizedTest
+    @VeridgerCase("CF-TC-UNIT-0760")
     @EnumSource(names = "DB2")
     void db2IsToldToKeepTheLock(DatabaseProduct product) {
         assertEquals("SELECT revision FROM app.item WHERE id = ? ORDER BY id FOR UPDATE WITH RS USE AND KEEP EXCLUSIVE LOCKS", locked(product));
     }
 
     @ParameterizedTest
+    @VeridgerCase("CF-TC-UNIT-0761")
     @EnumSource(mode = EnumSource.Mode.EXCLUDE, names = "SQLSERVER")
     void takesAPartOfATimeWithExtract(DatabaseProduct product) {
         for (SqlDialect.TimeField field : SqlDialect.TimeField.values()) {
@@ -107,6 +116,7 @@ class DialectSpellingTest {
     }
 
     @ParameterizedTest
+    @VeridgerCase("CF-TC-UNIT-0762")
     @CsvSource({
             "YEAR, 'DATEPART(YEAR, at)'",
             "MONTH, 'DATEPART(MONTH, at)'",
@@ -118,17 +128,20 @@ class DialectSpellingTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0763")
     void asksDb2ForThePageSizeOfTheDatabase() {
         assertEquals(Optional.of("SELECT PAGESIZE FROM SYSCAT.TABLESPACES WHERE TBSPACE = 'SYSCATSPACE'"), DatabaseProduct.DB2.dialect().pageSizeProbe());
     }
 
     @ParameterizedTest
+    @VeridgerCase("CF-TC-UNIT-0764")
     @EnumSource(mode = EnumSource.Mode.EXCLUDE, names = "DB2")
     void asksNoOtherProductForAPageSize(DatabaseProduct product) {
         assertEquals(Optional.empty(), product.dialect().pageSizeProbe());
     }
 
     @ParameterizedTest
+    @VeridgerCase("CF-TC-UNIT-0765")
     @CsvSource(delimiter = '|', value = {
             "H2         | SELECT CHAR_LENGTH(CAST(? AS VARCHAR(40))), CAST(? AS VARCHAR(40))",
             "POSTGRESQL | SELECT CHAR_LENGTH(CAST(? AS VARCHAR(40))), CAST(? AS VARCHAR(40))",
@@ -142,18 +155,21 @@ class DialectSpellingTest {
     }
 
     @ParameterizedTest
+    @VeridgerCase("CF-TC-UNIT-0766")
     @EnumSource
     void theEncodingProbeTakesTheTextTwiceForTheCountAndForTheValue(DatabaseProduct product) {
         assertEquals(2, product.dialect().encodingProbe().chars().filter(c -> c == '?').count());
     }
 
     @ParameterizedTest
+    @VeridgerCase("CF-TC-UNIT-0767")
     @EnumSource
     void judgesTheCountOfCodePointsOnEveryProductButH2(DatabaseProduct product) {
         assertEquals(product != DatabaseProduct.H2, product.dialect().countsCodePoints());
     }
 
     @ParameterizedTest
+    @VeridgerCase("CF-TC-UNIT-0768")
     @CsvSource(delimiter = '|', value = {
             "H2         | SELECT LOCALTIMESTAMP",
             "POSTGRESQL | SELECT CAST(STATEMENT_TIMESTAMP() AS TIMESTAMP)",
@@ -192,6 +208,7 @@ class DialectSpellingTest {
     }
 
     @ParameterizedTest
+    @VeridgerCase("CF-TC-UNIT-0769")
     @EnumSource(names = {"MARIADB", "MYSQL"})
     void asksTheSchemaCharacterSetOnMariaDbAndMySql(DatabaseProduct product) {
         // Third column: the database's own verdict, with the case of both names folded first (LOWER), so the code compares no name.
@@ -202,12 +219,14 @@ class DialectSpellingTest {
     }
 
     @ParameterizedTest
+    @VeridgerCase("CF-TC-UNIT-0770")
     @EnumSource(mode = EnumSource.Mode.EXCLUDE, names = {"MARIADB", "MYSQL"})
     void asksNoSchemaCharacterSetElsewhere(DatabaseProduct product) {
         assertEquals(Optional.empty(), product.dialect().schemaCharsetProbe());
     }
 
     @ParameterizedTest
+    @VeridgerCase("CF-TC-UNIT-0771")
     @EnumSource
     void rowLimitOffsetRejectsPositionalPlaceholdersOnEveryProduct(DatabaseProduct product) {
         SqlDialect dialect = product.dialect();

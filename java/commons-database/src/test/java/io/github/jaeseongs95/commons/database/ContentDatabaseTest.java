@@ -22,6 +22,8 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.support.StaticListableBeanFactory;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import tools.jackson.databind.json.JsonMapper;
 
 import io.github.jaeseongs95.commons.crypto.SecretSealer;
@@ -39,6 +41,7 @@ import io.github.jaeseongs95.commons.test.database.TestSealer;
 
 /** The columns of the {@code content} package through a real table: sealed values, encoded content, JSON documents and the bound parameters of {@link StoredValues}. */
 @DatabaseTest
+@VeridgerKind("INT")
 public class ContentDatabaseTest {
     private static final String TABLE = "content_round_trip";
     private static final String QUALIFIED = TestTables.SCHEMA + "." + TABLE;
@@ -80,6 +83,7 @@ public class ContentDatabaseTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-INT-0076")
     void aSealedComponentIsStoredSealedAndOpensFromTheRowThatWasRead() {
         jdbc.sql("CREATE TABLE " + QUALIFIED + " (id " + types.varcharType(36) + " NOT NULL PRIMARY KEY, fingerprint " + types.varcharType(64) + " NOT NULL, token "
                 + types.clobType() + ", created_at " + types.timestampType() + " NOT NULL)").update();
@@ -101,6 +105,7 @@ public class ContentDatabaseTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-INT-0077")
     void encodedContentAndARewrittenJsonDocumentKeepTheirText() {
         jdbc.sql("CREATE TABLE " + QUALIFIED + " (id INTEGER NOT NULL PRIMARY KEY, content " + types.clobType() + ", document " + types.clobType() + ")").update();
         ContentColumnCodec codec = new ReversedContent();
@@ -119,6 +124,7 @@ public class ContentDatabaseTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-INT-0078")
     void theParametersStoredValuesBindsAreTakenByTheDatabase() {
         jdbc.sql("CREATE TABLE " + QUALIFIED + " (state " + types.varcharType(16) + ", reference CHAR(36), happened_at " + types.timestampType() + ", missing "
                 + types.varcharType(16) + ")").update();

@@ -47,6 +47,7 @@ class StoredValuesTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0814")
     void aTimeKeepsItsThreeDigitsOfMillisecondsAndNullStaysNull() {
         assertEquals("1970-01-01T00:00:00.000Z", StoredValues.iso(0));
         assertEquals(1_000, StoredValues.parseIso("1970-01-01T00:00:01.000Z"));
@@ -58,6 +59,7 @@ class StoredValuesTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0815")
     void aTextThatIsNoTimeIsRefused() {
         assertThrows(DateTimeParseException.class, () -> StoredValues.parseIso("yesterday"));
         assertThrows(DateTimeParseException.class, () -> StoredValues.ts("2026-03-04 05:06:07"));

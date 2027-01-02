@@ -138,6 +138,7 @@ class DataSourceFactoryPoolOptionsTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0818")
     void poolOptionsValidatesRangesAndExposesExpectedDefaults() {
         DataSourceFactory.PoolOptions defaults = DataSourceFactory.PoolOptions.defaults();
         assertEquals(250L, defaults.validationTimeoutMillis());
@@ -170,6 +171,7 @@ class DataSourceFactoryPoolOptionsTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0824")
     void createAppliesCustomPoolOptionsIncludingMinimumIdleClampingAndWrapperToggle() throws Exception {
         Path pwFile = Files.writeString(tempDir.resolve("db.pw"), "secret\n");
         AtomicBoolean reportNonUtf8 = new AtomicBoolean(false);
@@ -242,6 +244,7 @@ class DataSourceFactoryPoolOptionsTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0825")
     void waitUntilFilledHandlesTimeoutInterruptAndEarlyExitOnFullPool() throws SQLException {
         AtomicInteger attempts = new AtomicInteger();
         String waitDb = "jdbc:h2:mem:pool_wait_" + UUID.randomUUID();

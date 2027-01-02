@@ -40,12 +40,14 @@ class DatabaseConnectionConfigTest {
 
     /** 127.1 is a literal the JDK reads as 127.0.0.1. */
     @ParameterizedTest
+    @VeridgerCase("CF-TC-SEC-0245")
     @ValueSource(strings = {"127.0.0.1", "127.255.255.254", "127.1.2.3", "[::1]", "127.1"})
     void anIpLiteralLoopbackAddressCountsAsLoopback(String host) {
         assertTrue(DatabaseConnectionConfig.isLoopbackHost(host));
     }
 
     @ParameterizedTest
+    @VeridgerCase("CF-TC-SEC-0246")
     @ValueSource(strings = {"localhost", "LOCALHOST", "127.0.0.1.evil.example", "10.0.0.5", "128.0.0.1", "0.0.0.0", "[::2]",
                 "999.0.0.1", "db.example.com", "[::ffff:10.0.0.1]", "10.1"})
     void aNameOrAnotherAddressDoesNotCountAsLoopback(String host) {
@@ -53,6 +55,7 @@ class DatabaseConnectionConfigTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-SEC-0247")
     void plainTextIsAcceptedForALoopbackAddress() {
         config("jdbc:postgresql://127.0.0.1:5432/app", TlsPolicy.LOOPBACK_PLAINTEXT);
         config("jdbc:postgresql://[::1]:5432/app", TlsPolicy.LOOPBACK_PLAINTEXT);
@@ -60,6 +63,7 @@ class DatabaseConnectionConfigTest {
     }
 
     @ParameterizedTest
+    @VeridgerCase("CF-TC-SEC-0248")
     @ValueSource(strings = {"jdbc:postgresql://localhost:5432/app", "jdbc:postgresql://10.1.2.3/app",
                 "jdbc:postgresql://db.example.com:5432/app?sslmode=disable", "jdbc:mariadb://localhost:3306/app", "jdbc:mariadb://db.example.com:3306/app?sslMode=disable",
                 "jdbc:mysql://10.1.2.3:3306/app"})
@@ -68,6 +72,7 @@ class DatabaseConnectionConfigTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-SEC-0249")
     void anyOtherHostNeedsTheServerVerifiedByTheDriversOwnOption() {
         // PostgreSQL: sslmode=verify-full and a root certificate. MariaDB: sslMode=verify-full. MySQL: sslMode=VERIFY_IDENTITY.
         config("jdbc:postgresql://db.example.com:5432/app?sslmode=verify-full&sslrootcert=/etc/app/root.crt", TlsPolicy.VERIFY_FULL);
@@ -81,6 +86,7 @@ class DatabaseConnectionConfigTest {
     }
 
     @ParameterizedTest
+    @VeridgerCase("CF-TC-SEC-0250")
     @ValueSource(strings = {
                 "jdbc:postgresql://db.example.com:5432/app?sslmode=require&sslrootcert=/etc/app/root.crt",
                 "jdbc:postgresql://db.example.com:5432/app?sslmode=verify-ca&sslrootcert=/etc/app/root.crt",
@@ -101,6 +107,7 @@ class DatabaseConnectionConfigTest {
 
     /** A driver leaves out an option it does not know, so a name it spells otherwise, or one that is not known, would leave the server unverified without a word. */
     @ParameterizedTest
+    @VeridgerCase("CF-TC-SEC-0251")
     @ValueSource(strings = {"jdbc:mariadb://db.example.com:3306/app?sslmode=verify-full", "jdbc:postgresql://db.example.com:5432/app?sslMode=verify-full&sslrootcert=/etc/app/root.crt",
             "jdbc:postgresql://db.example.com:5432/app?sslmode=verify-full&sslrootcert=/etc/app/root.crt&sslfactory=org.example.TrustsAll"})
     void aTlsOptionTheDriverOrTheRulesDoNotKnowIsRefused(String url) {
@@ -109,6 +116,7 @@ class DatabaseConnectionConfigTest {
 
     /** The address before the options is the one the TLS rule judges, so no option may name another. */
     @ParameterizedTest
+    @VeridgerCase("CF-TC-SEC-0252")
     @ValueSource(strings = {"host=db.example.com", "PORT=5433", "dbname=other", "PGHOST=db.example.com", "service=remote"})
     void noOptionNamesAnotherAddress(String option) {
         assertEquals(DatabaseFailure.INVALID_DATABASE_CONFIG,
@@ -125,6 +133,7 @@ class DatabaseConnectionConfigTest {
             DatabaseProduct.DB2, "jdbc:db2://db.example.com:50001/app:sslConnection=true;sslClientHostnameValidation=BASIC;"));
 
     @ParameterizedTest
+    @VeridgerCase("CF-TC-SEC-0253")
     @EnumSource(value = DatabaseProduct.class, names = "H2", mode = EnumSource.Mode.EXCLUDE)
     void everyProductHasAVerifiedRemoteUrl(DatabaseProduct product) {
         config(VERIFIED.get(product), TlsPolicy.VERIFY_FULL);
@@ -132,6 +141,7 @@ class DatabaseConnectionConfigTest {
     }
 
     @ParameterizedTest
+    @VeridgerCase("CF-TC-SEC-0254")
     @ValueSource(strings = {"jdbc:postgresql://127.0.0.1:5432/app", "jdbc:mariadb://127.0.0.1:3306/app", "jdbc:mysql://127.0.0.1:3306/app",
             "jdbc:oracle:thin:@//127.0.0.1:1521/app", "jdbc:sqlserver://127.0.0.1:1433;databaseName=app", "jdbc:db2://127.0.0.1:50000/app"})
     void everyProductTakesPlainTextOnALoopbackAddress(String url) {
@@ -140,6 +150,7 @@ class DatabaseConnectionConfigTest {
     }
 
     @ParameterizedTest
+    @VeridgerCase("CF-TC-SEC-0255")
     @ValueSource(strings = {
             "jdbc:oracle:thin:@//db.example.com:1521/app",
             "jdbc:oracle:thin:@//db.example.com:2484/app?ssl_server_dn_match=on",
@@ -156,6 +167,7 @@ class DatabaseConnectionConfigTest {
 
     /** Another host among the options, a second value of one option, braces the driver splits otherwise, an unknown TLS option and a connect descriptor. */
     @ParameterizedTest
+    @VeridgerCase("CF-TC-SEC-0256")
     @ValueSource(strings = {
             "jdbc:sqlserver://127.0.0.1:1433;databaseName=app;serverName=db.example.com",
             "jdbc:sqlserver://127.0.0.1:1433;databaseName=app;failoverPartner=db.example.com",
@@ -171,6 +183,7 @@ class DatabaseConnectionConfigTest {
     }
 
     @ParameterizedTest
+    @VeridgerCase("CF-TC-SEC-0257")
     @ValueSource(strings = {"jdbc:postgresql://127.0.0.1:5432/app?password=secret", "jdbc:postgresql://127.0.0.1:5432/app?user=x&passfile=/p",
                 "jdbc:postgresql://127.0.0.1:5432/app?%70assword=secret", "jdbc:postgresql://127.0.0.1:5432/app?%ZZ=1",
                 "jdbc:mariadb://127.0.0.1:3306/app?user=x&Password=secret", "jdbc:mariadb://app_owner:secret@127.0.0.1:3306/app", "jdbc:db2://127.0.0.1:50000/app:password=secret;",
@@ -183,6 +196,7 @@ class DatabaseConnectionConfigTest {
 
     /** The one database account (the owner) is required with its password file, and the user's driver with them, so no config can lack either. */
     @Test
+    @VeridgerCase("CF-TC-SEC-0258")
     void theUrlTheOneAccountItsPasswordFileAndTheDriverAreRequired() {
         String url = "jdbc:postgresql://127.0.0.1:5432/app";
         assertEquals(DatabaseFailure.INVALID_DATABASE_CONFIG, assertThrows(DatabaseException.class,
@@ -198,6 +212,7 @@ class DatabaseConnectionConfigTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-SEC-0259")
     void thePoolHoldsAtLeastOneConnection() {
         String url = "jdbc:postgresql://127.0.0.1:5432/app";
         assertEquals(DatabaseFailure.INVALID_DATABASE_CONFIG, assertThrows(DatabaseException.class,
@@ -207,6 +222,7 @@ class DatabaseConnectionConfigTest {
 
     /** A product the application refuses is refused by that reason; H2 that is not refused has no rule that verifies a server and stays unsupported. */
     @Test
+    @VeridgerCase("CF-TC-SEC-0260")
     void aRefusedProductIsRefusedAndH2WithoutARefusalIsUnsupported() {
         String h2 = "jdbc:h2:tcp://127.0.0.1:9092/app";
         String postgresql = "jdbc:postgresql://127.0.0.1:5432/app";
@@ -224,6 +240,7 @@ class DatabaseConnectionConfigTest {
     }
 
     @ParameterizedTest
+    @VeridgerCase("CF-TC-SEC-0261")
     @ValueSource(strings = {
             "jdbc:postgresql://127.0.0.1:5432/app#frag",
             "jdbc:postgresql://db.example.com:5432/app?sslmode=verify-full&sslrootcert=/ca.pem#sslmode=disable",
@@ -238,6 +255,7 @@ class DatabaseConnectionConfigTest {
     }
 
     @ParameterizedTest
+    @VeridgerCase("CF-TC-SEC-0262")
     @ValueSource(strings = {
             "jdbc:postgresql://db.example.com:5432/app?sslmode=verify-full&sslmode=disable&sslrootcert=/ca.pem",
             "jdbc:postgresql://db.example.com:5432/app?sslmode=verify-full&SSLMODE=disable&sslrootcert=/ca.pem",
@@ -347,6 +365,7 @@ class DatabaseConnectionConfigTest {
     }
 
     @ParameterizedTest
+    @VeridgerCase("CF-TC-SEC-0263")
     @ValueSource(strings = {
             "jdbc:mariadb://db.example.com:3306/app?sslMode=verify-full&serverSslCert=http://127.0.0.1/probe",
             "jdbc:mariadb://db.example.com:3306/app?sslMode=verify-full&serverSslCert=https://evil.example/ca.pem",
@@ -396,6 +415,7 @@ class DatabaseConnectionConfigTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-SEC-0264")
     void validLocalTlsPathsFileUrlsAndModernTlsVersionsAreAccepted() {
         config("jdbc:postgresql://db.example.com:5432/app?sslmode=verify-full&sslrootcert=system&sslNegotiation=direct", TlsPolicy.VERIFY_FULL);
         config("jdbc:mariadb://db.example.com:3306/app?sslMode=verify-full&serverSslCert=/etc/ca.crt&enabledSslProtocolSuites=TLSv1.2,TLSv1.3&enabledSslCipherSuites=TLS_AES_256_GCM_SHA384",
@@ -411,6 +431,7 @@ class DatabaseConnectionConfigTest {
     }
 
     @ParameterizedTest
+    @VeridgerCase("CF-TC-SEC-0265")
     @ValueSource(strings = {
             "jdbc:postgresql://127.0.0.1:5432/app?applicationName=app",
             "jdbc:mariadb://127.0.0.1:3306/app?characterEncoding=utf8",
@@ -448,6 +469,7 @@ class DatabaseConnectionConfigTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-SEC-0266")
     void oracleAcceptsExactCaseDriverPropertiesAndCaseInsensitiveEzConnectAliases() {
         config("jdbc:oracle:thin:@tcps://db.example.com:2484/app?SSL_SERVER_DN_MATCH=ON&WALLET_LOCATION=/etc/wallet"
                 + "&CONNECT_TIMEOUT=10&TRANSPORT_CONNECT_TIMEOUT=5&RETRY_COUNT=3&RETRY_DELAY=1",

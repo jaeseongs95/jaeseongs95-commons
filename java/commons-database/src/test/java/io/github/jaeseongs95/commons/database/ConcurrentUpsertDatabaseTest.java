@@ -71,6 +71,7 @@ class ConcurrentUpsertDatabaseTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-INT-0075")
     void twoFirstWritesOfOneKeyLeaveOneRow() throws Exception {
         DatabaseTransactionManager manager = new DatabaseTransactionManager(lease.owner());
         JdbcTemplate template = TestSql.template(lease.owner());

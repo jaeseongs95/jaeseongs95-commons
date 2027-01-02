@@ -17,6 +17,8 @@ import org.jspecify.annotations.NullMarked;
 import org.junit.jupiter.api.Test;
 import org.springframework.jdbc.datasource.DelegatingDataSource;
 import org.springframework.transaction.annotation.Isolation;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 import com.zaxxer.hikari.HikariDataSource;
 
@@ -33,6 +35,7 @@ import io.github.jaeseongs95.commons.database.DatabaseProduct;
  * <p>Here opening a connection takes longer than that second, so a borrow that has to wait for an opening fails every time; nothing else is timed.
  */
 @DatabaseTest
+@VeridgerKind("INT")
 class SchemaDropRefillsThePoolTest {
     private static final Duration BORROW_WAIT = Duration.ofSeconds(1);
     private static final Duration FIRST_CONNECTION = Duration.ofSeconds(10);
@@ -58,6 +61,7 @@ class SchemaDropRefillsThePoolTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-INT-0116")
     void theFirstBorrowAfterTheConnectionsAreReplacedIsLentAtOnce(DatabaseLease lease) throws Exception {
         AtomicInteger opened = new AtomicInteger();
         try (HikariDataSource pool = DataSourceFactory.pool("renewed", slowToOpen(lease.owner(), opened), 1, Isolation.READ_COMMITTED, BORROW_WAIT, FIRST_CONNECTION.toMillis(), lease.product() == DatabaseProduct.ORACLE)) {

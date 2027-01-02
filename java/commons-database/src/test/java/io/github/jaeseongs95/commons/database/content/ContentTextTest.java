@@ -12,12 +12,16 @@ import java.util.concurrent.atomic.AtomicReference;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.core.convert.converter.Converter;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 import io.github.jaeseongs95.commons.test.database.ReversedContent;
 
 /** {@link ContentText} holds the written text; its two converters pass it through the application's codec. */
+@VeridgerKind("UNIT")
 class ContentTextTest {
     @Test
+    @VeridgerCase("CF-TC-UNIT-0810")
     void theColumnHoldsTheEncodedFormAndTheValueIsTheWrittenText() {
         ContentColumnCodec codec = new ReversedContent();
 
@@ -32,6 +36,7 @@ class ContentTextTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0811")
     void noValueStaysNoValueAndIsNeverAnInstance() {
         assertNull(ContentText.of(nullValue()));
         assertNull(ContentText.textOf(nullValue()));

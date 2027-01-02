@@ -28,6 +28,7 @@ import io.github.jaeseongs95.commons.database.DatabaseProduct;
 class EncodingJudgmentTest {
     /** A count of UTF-16 units, a count of bytes, a lost emoji, and no text at all. */
     @ParameterizedTest
+    @VeridgerCase("CF-TC-UNIT-0867")
     @CsvSource(nullValues = "NULL", value = {"4, 한글😀", "10, 한글😀", "3, 한글?", "3, NULL"})
     void anAnswerThatIsNotTheTextIsRefused(int characters, String value) {
         DatabaseException refused = assertThrows(DatabaseException.class,
@@ -36,6 +37,7 @@ class EncodingJudgmentTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0868")
     void theCountIsNotJudgedWhereTheProductDoesNotCountCodePointsButTheTextIs() {
         assertDoesNotThrow(() -> DataSourceFactory.judgeEncoding(new DataSourceFactory.EncodingAnswer(3, "한글😀"), true));
         assertDoesNotThrow(() -> DataSourceFactory.judgeEncoding(new DataSourceFactory.EncodingAnswer(4, "한글😀"), false));
@@ -45,6 +47,7 @@ class EncodingJudgmentTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0869")
     void aCharacterSetThatIsNotUtf8mb4IsRefusedByItsNames() {
         DatabaseException refused = assertThrows(DatabaseException.class,
                 () -> DataSourceFactory.judgeCharacterSets(new DataSourceFactory.CharacterSets("utf8mb3", "utf8mb4", false)));

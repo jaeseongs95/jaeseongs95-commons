@@ -30,6 +30,7 @@ import io.github.jaeseongs95.commons.test.database.DatabaseTest;
 @VeridgerKind("INT")
 class StartupChecksDatabaseTest {
     @Test
+    @VeridgerCase("CF-TC-INT-0107")
     void theConnectedDialectIsThatOfTheServerAndTheSameObjectEveryTime(DatabaseLease lease) {
         ConnectedDialect database = new ConnectedDialect(lease.owner());
 
@@ -38,6 +39,7 @@ class StartupChecksDatabaseTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-INT-0108")
     void theTestServerKeepsUtf8TextAndHasPagesLargeEnough(DatabaseLease lease) {
         assertDoesNotThrow(() -> DataSourceFactory.verifyEncoding(lease.owner()));
         // The Db2 server of ../dev/test-db has 32K pages; a product without the probe is asked nothing.
@@ -45,6 +47,7 @@ class StartupChecksDatabaseTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-INT-0109")
     void aPageSizeTooSmallIsRefusedWhereTheProductHasPages(DatabaseLease lease) {
         if (lease.product().dialect().pageSizeProbe().isPresent()) {
             TestTables.assertRefused(DatabaseFailure.DB_PAGE_SIZE_TOO_SMALL, () -> DataSourceFactory.verifyPageSize(lease.owner(), 65_536));
@@ -62,6 +65,7 @@ class StartupChecksDatabaseTest {
 
     /** The test servers run in UTC, and every product answers with the local time of its session. */
     @Test
+    @VeridgerCase("CF-TC-INT-0110")
     void theDatabaseClockReadsUtc(DatabaseLease lease) {
         assertDoesNotThrow(() -> DatabaseClock.requireUtc(lease.owner(), Clock.systemUTC()));
         Clock nineHoursOn = Clock.offset(Clock.systemUTC(), Duration.ofHours(9));

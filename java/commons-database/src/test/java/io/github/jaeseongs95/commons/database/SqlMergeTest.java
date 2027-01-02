@@ -117,6 +117,7 @@ class SqlMergeTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-INT-0094")
     void anIdempotentReUpsertWithSameValuesAndStoredValuesBindSucceeds() {
         Row same = row("a", null, FIRST);
         assertEquals(1, upsert(merge(same), StoredValues::bind));
@@ -127,6 +128,7 @@ class SqlMergeTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-INT-0095")
     void anInsertIfAbsentLeavesTheRowThatIsThere() {
         assertTrue(insertIfAbsent(merge(row("a", "first", FIRST))));
         assertFalse(insertIfAbsent(merge(row("b", "second", FIRST.plusDays(1)))));
@@ -134,6 +136,7 @@ class SqlMergeTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-INT-0096")
     void anUpsertWithNothingToUpdateLeavesTheRowThatIsThere() {
         assertEquals(0, upsert(key("other").insertOnly("created_at", FIRST.plusDays(1)), UnaryOperator.identity()));
         assertEquals(List.of(OTHER), rows());

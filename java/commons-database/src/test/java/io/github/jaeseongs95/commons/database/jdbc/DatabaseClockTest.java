@@ -72,6 +72,7 @@ class DatabaseClockTest {
     private static final Duration ZONE_STEP = Duration.ofMinutes(15);
 
     @ParameterizedTest
+    @VeridgerCase("CF-TC-UNIT-0826")
     @ValueSource(strings = {"2026-03-04T14:06:07", "2026-03-04T00:06:07", "2026-03-04T05:21:07", "2026-03-04T04:51:07"})
     void aClockThatIsATimeZoneAwayIsRefused(String local) throws SQLException {
         try (Connection connection = database(LocalDateTime.parse(local))) {
@@ -83,6 +84,7 @@ class DatabaseClockTest {
     }
 
     @ParameterizedTest
+    @VeridgerCase("CF-TC-UNIT-0827")
     @ValueSource(strings = {"2026-03-04T05:06:07", "2026-03-04T05:07:07", "2026-03-04T05:21:06", "2026-03-04T04:51:08"})
     void aClockWithinFourteenMinutesFiftyNineSecondsIsAccepted(String local) throws SQLException {
         try (Connection connection = database(LocalDateTime.parse(local))) {
@@ -135,6 +137,7 @@ class DatabaseClockTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0828")
     void nullProbeValueIsRefusedAsStoreFailure() throws SQLException {
         try (Connection connection = database(null)) {
             DatabaseException failure = assertThrows(DatabaseException.class, () -> DatabaseClock.requireUtc(source(connection), NOW));
@@ -144,6 +147,7 @@ class DatabaseClockTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0829")
     void probeFailureRollsBackAndMapsViaSqlErrors() throws SQLException {
         Connection connection = mock(Connection.class);
         DatabaseMetaData meta = mock(DatabaseMetaData.class);

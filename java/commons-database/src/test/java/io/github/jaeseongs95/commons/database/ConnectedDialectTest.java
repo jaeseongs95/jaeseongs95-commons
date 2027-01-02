@@ -29,13 +29,17 @@ import org.junit.jupiter.api.Test;
 import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 import org.springframework.jdbc.datasource.DelegatingDataSource;
 import org.springframework.transaction.support.TransactionTemplate;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 import com.zaxxer.hikari.HikariDataSource;
 
 import io.github.jaeseongs95.commons.database.syntax.SqlDialect;
 
+@VeridgerKind("UNIT")
 class ConnectedDialectTest {
     @Test
+    @VeridgerCase("CF-TC-UNIT-0684")
     void theDialectOfAnH2DatabaseIsH2sAndTheSameObjectEveryTime() {
         try (HikariDataSource pool = poolOfOne()) {
             ConnectedDialect database = new ConnectedDialect(pool);
@@ -45,6 +49,7 @@ class ConnectedDialectTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0685")
     void takesAPartOfATimeInTheDialectOfTheConnectedDatabase() {
         try (HikariDataSource pool = poolOfOne()) {
             assertEquals("EXTRACT(HOUR FROM at)", new ConnectedDialect(pool).timeField(SqlDialect.TimeField.HOUR, "at"));
@@ -53,6 +58,7 @@ class ConnectedDialectTest {
 
     /** A matching product is accepted; a mismatch identifies both the configured and actual products. */
     @Test
+    @VeridgerCase("CF-TC-UNIT-0686")
     void checksTheConnectedProduct() {
         DatabaseProduct.requireSame("jdbc:postgresql://localhost/db", "PostgreSQL");
         var mismatch = assertThrows(DatabaseException.class, () -> DatabaseProduct.requireSame("jdbc:postgresql://localhost/db", "H2"));
@@ -63,6 +69,7 @@ class ConnectedDialectTest {
 
     /** The product does not change while the server runs: it is asked of the first connection, and a statement is built without one from then on. */
     @Test
+    @VeridgerCase("CF-TC-UNIT-0687")
     void theProductIsAskedOnceAndKnownFromThenOn() {
         HikariDataSource pool = poolOfOne();
         ConnectedDialect builder = new ConnectedDialect(pool);
@@ -73,6 +80,7 @@ class ConnectedDialectTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0688")
     void transactionHoldingOnlyConnectionCanResolveWhileAnotherThreadWaits() throws Exception {
         try (HikariDataSource pool = poolOfOne(); var executor = Executors.newSingleThreadExecutor()) {
             ObservedDataSource source = new ObservedDataSource(pool);
@@ -108,6 +116,7 @@ class ConnectedDialectTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0689")
     void aProductWithNoSqlIsRefused() {
         try (HikariDataSource pool = poolOfOne()) {
             ObservedDataSource source = new ObservedDataSource(pool);
@@ -119,6 +128,7 @@ class ConnectedDialectTest {
 
     /** A connection that was lost while the product was asked is no answer: the next statement asks again. */
     @Test
+    @VeridgerCase("CF-TC-UNIT-0690")
     void aFailedLookAtTheProductIsNotRemembered() {
         try (HikariDataSource pool = poolOfOne()) {
             ObservedDataSource source = new ObservedDataSource(pool);

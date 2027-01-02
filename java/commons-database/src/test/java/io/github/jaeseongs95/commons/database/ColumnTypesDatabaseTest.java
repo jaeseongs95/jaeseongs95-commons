@@ -97,6 +97,7 @@ class ColumnTypesDatabaseTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-INT-0072")
     void surrogatePairsAcross8kStreamBoundariesRoundTripViaClobAndReaderBindings() throws SQLException {
         // Place a surrogate pair straddling the 8192-char boundary (indices 8191..8192) inside a >32766-char text and a >4000-char text.
         String longWithBoundaryEmoji = "a".repeat(8191) + "😀" + "b".repeat(30_000);
@@ -142,6 +143,7 @@ class ColumnTypesDatabaseTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-INT-0073")
     void theBooleanLiteralsAreTheDefaultsTheyName() throws SQLException {
         TestTables.drop(connection, TABLE);
         jdbc.sql("CREATE TABLE " + QUALIFIED + " (id " + types.bigintType() + " NOT NULL PRIMARY KEY, enabled " + types.booleanType() + " DEFAULT "
@@ -153,6 +155,7 @@ class ColumnTypesDatabaseTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-INT-0074")
     void anIdentityColumnCountsOnPastARowThatBroughtItsOwnNumber() throws SQLException {
         TestTables.drop(connection, TABLE);
         jdbc.sql("CREATE TABLE " + QUALIFIED + " (id " + types.bigintType() + " " + types.identityClause() + " NOT NULL PRIMARY KEY, code " + types.varcharType(LENGTH) + ")").update();

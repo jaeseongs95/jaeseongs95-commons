@@ -66,6 +66,7 @@ class EmptyTextAsNullDataSourceTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0830")
     void anEmptyTextBoundByNameByPositionOrInABatchIsStoredAsNull() {
         Object empty = "";
         client.sql("INSERT INTO note (id, body) VALUES (1, :body)").param("body", "").update();
@@ -78,6 +79,7 @@ class EmptyTextAsNullDataSourceTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0831")
     void aTextOfOneBlankIsAValueAndStaysOne() {
         Object space = " ";
         client.sql("INSERT INTO note (id, body) VALUES (1, ?)").param(space).update();
@@ -86,6 +88,7 @@ class EmptyTextAsNullDataSourceTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0832")
     void longTextBoundaryBindsDirectAt32766AndClobAt32767() throws SQLException {
         DataSource rawSource = mock(DataSource.class);
         Connection rawConnection = mock(Connection.class);
@@ -140,6 +143,7 @@ class EmptyTextAsNullDataSourceTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0833")
     void emptySetObjectPreservesExplicitTargetSqlTypeAndReaderIoErrorsThrowSqlException() throws SQLException, IOException {
         DataSource rawSource = mock(DataSource.class);
         Connection rawConnection = mock(Connection.class);
@@ -170,6 +174,7 @@ class EmptyTextAsNullDataSourceTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0834")
     void partialLengthReaderNegativeLengthReaderCallableStatementAndNonOracleEmptyReaderWorkConsistently() throws SQLException, IOException {
         DataSource rawSource = mock(DataSource.class);
         Connection rawConnection = mock(Connection.class);
@@ -259,6 +264,7 @@ class EmptyTextAsNullDataSourceTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0835")
     void closeReportsFirstFreeFailureAndStillFreesRemainingClobs() throws SQLException {
         DataSource rawSource = mock(DataSource.class);
         Connection rawConnection = mock(Connection.class);
@@ -431,6 +437,7 @@ class EmptyTextAsNullDataSourceTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0836")
     void streamsReadersAcrossSurrogateBoundariesAndFreesClobOnFailure() throws SQLException {
         DataSource rawSource = mock(DataSource.class);
         Connection rawConnection = mock(Connection.class);
@@ -513,6 +520,7 @@ class EmptyTextAsNullDataSourceTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0837")
     void bindAsClobAndBindAsNClobFreeTemporaryObjectsAndPreserveSuppressedFailures() throws SQLException {
         DataSource rawSource = mock(DataSource.class);
         Connection rawConnection = mock(Connection.class);

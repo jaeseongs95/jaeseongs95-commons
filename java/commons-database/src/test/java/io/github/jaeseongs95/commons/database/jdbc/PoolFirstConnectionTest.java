@@ -68,6 +68,7 @@ class PoolFirstConnectionTest {
      * and not the borrow's. A create() that handed the pool another time, or none, would pass the cases that call pool() directly.
      */
     @Test
+    @VeridgerCase("CF-TC-INT-0111")
     void theFactorysPoolIsOpenToItsSizeAndOpensItsFirstConnectionWithItsOwnTime(DatabaseLease lease) {
         try (JdbcDrivers drivers = new JdbcDrivers("test-jdbc-driver", JarCopier.temporaryFiles())) {
             DataSourceFactory factory = new DataSourceFactory(drivers, Isolation.READ_COMMITTED, new TestPrivateStorage(),
@@ -82,6 +83,7 @@ class PoolFirstConnectionTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-INT-0112")
     void theFirstBorrowOfANewPoolGetsAConnectionHoweverLongOpeningOneTakes(DatabaseLease lease) throws Exception {
         AtomicInteger opened = new AtomicInteger();
         try (HikariDataSource pool = DataSourceFactory.pool("first-connection", slowToOpen(lease, opened), 1, Isolation.READ_COMMITTED, BORROW_WAIT, FIRST_CONNECTION.toMillis(), lease.product() == DatabaseProduct.ORACLE)) {
@@ -110,6 +112,7 @@ class PoolFirstConnectionTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-INT-0113")
     void aFirstConnectionThatIsLostWhileItIsSetUpIsOpenedAgain(DatabaseLease lease) throws Exception {
         AtomicInteger opened = new AtomicInteger();
         try (HikariDataSource pool = DataSourceFactory.pool("lost-once", losingTheFirst(lease, 1, opened), 1, Isolation.READ_COMMITTED, BORROW_WAIT, FIRST_CONNECTION.toMillis(), lease.product() == DatabaseProduct.ORACLE);
@@ -130,6 +133,7 @@ class PoolFirstConnectionTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-INT-0114")
     void aDatabaseThatCannotBeReachedWithinTheFirstConnectionsTimeIsUnreachable(DatabaseLease lease) {
         DataSource refusing = new DelegatingDataSource(lease.dataSources().direct(lease.config(1))) {
             @Override

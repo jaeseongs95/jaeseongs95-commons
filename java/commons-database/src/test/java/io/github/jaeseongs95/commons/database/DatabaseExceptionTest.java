@@ -15,11 +15,15 @@ import java.util.Map;
 import java.util.Optional;
 
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /** The reason read from a failure's chain of causes. */
+@VeridgerKind("UNIT")
 class DatabaseExceptionTest {
     /** Changed requirement: an arbitrary depth limit was removed. The whole chain is read: a reason under many wrappers is still found. */
     @Test
+    @VeridgerCase("CF-TC-UNIT-0691")
     void aReasonDeepInTheChainIsFound() {
         Throwable failure = new SQLTimeoutException();
         for (int wrapper = 0; wrapper < 40; wrapper++) {
@@ -30,6 +34,7 @@ class DatabaseExceptionTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0692")
     void aChainThatLeadsBackIntoItselfHasNoReason() {
         RuntimeException first = new RuntimeException();
         RuntimeException second = new RuntimeException(first);
@@ -39,6 +44,7 @@ class DatabaseExceptionTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0693")
     void deserializationRestoresNonNullEmptyDetailsMap() throws Exception {
         DatabaseException original = new DatabaseException(DatabaseFailure.STORE_PREPARING, "08006",
                 DatabaseException.Effect.UNKNOWN, "preparing", null, Map.of("phase", "migrate"));

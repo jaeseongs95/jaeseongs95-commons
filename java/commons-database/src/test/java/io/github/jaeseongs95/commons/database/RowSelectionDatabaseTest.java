@@ -15,6 +15,8 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.data.relational.core.dialect.LimitClause;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 import io.github.jaeseongs95.commons.database.syntax.ColumnTypes;
 import io.github.jaeseongs95.commons.database.syntax.DdlSyntax;
@@ -25,6 +27,7 @@ import io.github.jaeseongs95.commons.test.database.DatabaseTest;
 
 /** The row limits, offsets, parts of a time and text functions the dialect spells, answered by the database of the run. */
 @DatabaseTest
+@VeridgerKind("INT")
 class RowSelectionDatabaseTest {
     private static final String TABLE = "row_selection";
     private static final String QUALIFIED = TestTables.SCHEMA + "." + TABLE;
@@ -66,6 +69,7 @@ class RowSelectionDatabaseTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-INT-0090")
     void theRowLimitAsAParameterAndAsDigitsReadsTheFirstRows() {
         SqlDialect dialect = database.dialect();
         String ordered = "SELECT id FROM " + QUALIFIED + " ORDER BY id ";
@@ -77,6 +81,7 @@ class RowSelectionDatabaseTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-INT-0091")
     void theOffsetsSkipRowsAlikeInHandWrittenAndDerivedQueries() {
         SqlDialect dialect = database.dialect();
         LimitClause derived = dialect.limit();
@@ -89,6 +94,7 @@ class RowSelectionDatabaseTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-INT-0092")
     void thePartsOfAStoredTimeAreTheFieldsThatWereWritten() {
         List<Integer> parts = java.util.Arrays.stream(SqlDialect.TimeField.values())
                 .map(field -> jdbc.sql("SELECT " + database.timeField(field, "made_at") + " FROM " + QUALIFIED + " WHERE id = 1").query(Integer.class).single())
@@ -97,6 +103,7 @@ class RowSelectionDatabaseTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-INT-0093")
     void theTextFunctionsOfOldScriptsCountAsTheAnsiOnesDo() {
         DdlSyntax ddl = product.ddl();
         String from = " FROM " + QUALIFIED + " WHERE id = 1";
