@@ -23,6 +23,14 @@ https://github.com/jaeseongs95/jaeseongs95-commons/releases/download/python-vX.Y
 python -m pip install --require-hashes -r requirements.txt
 ```
 
+A `commit-msg` hook runs on the machine of a developer, outside the pipeline. Pin its install to one commit of this repository by the full commit hash in the git address, and write that line down in the development guide of your repository:
+
+```sh
+python -m pip install "jaeseongs95-commons-repo @ git+https://github.com/jaeseongs95/jaeseongs95-commons.git@<40-digit commit hash>#subdirectory=python"
+```
+
+This needs Git, and pip fetches the build requirement `setuptools` from the package index. Keep the line out of a `--require-hashes` file: pip cannot check the hash of a Git address and refuses such a file. Use the same commit hash where the workflows of the repository use the actions of commons, and change them together.
+
 ## Commands
 
 Run each with `python -m commons_repo.<name>`; `--help` lists every option.

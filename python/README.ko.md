@@ -23,6 +23,14 @@ https://github.com/jaeseongs95/jaeseongs95-commons/releases/download/python-vX.Y
 python -m pip install --require-hashes -r requirements.txt
 ```
 
+`commit-msg` 훅은 파이프라인 밖의 개발자 PC에서 돕니다. 훅을 위한 설치는 git 주소에 전체 커밋 해시를 적어 이 저장소의 커밋 하나에 고정하고, 그 줄을 자기 저장소의 개발 안내에 적습니다.
+
+```sh
+python -m pip install "jaeseongs95-commons-repo @ git+https://github.com/jaeseongs95/jaeseongs95-commons.git@<40자리 커밋 해시>#subdirectory=python"
+```
+
+Git이 필요하고, pip이 빌드 의존 `setuptools`를 패키지 색인에서 받습니다. 이 줄은 `--require-hashes` 파일에 넣지 않습니다. pip은 Git 주소의 해시를 확인할 수 없어 그런 파일을 거절합니다. 저장소의 워크플로가 commons의 action을 부를 때도 같은 커밋 해시를 쓰고 함께 바꿉니다.
+
 ## 명령
 
 `python -m commons_repo.<이름>`으로 실행한다. `--help`가 모든 옵션을 보여 준다.
