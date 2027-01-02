@@ -67,6 +67,26 @@ class PinnedJdbcDriverTest {
         }
     }
 
+    // TODO-CASE two that hold the same driver share one copy, which stays until the second of them closes
+    @Test
+    void aSharedDriverEndsWithItsLastHolder(@TempDir Path folder) throws IOException {
+        Path jar = JdbcDriversTest.driverJar(folder, "driver.jar", true);
+        Recording copier = new Recording();
+        try (JdbcDrivers drivers = new JdbcDrivers("pinned", copier)) {
+            DriverRequest request = new DriverRequest(List.of(new PinnedJar(jar, drivers.digestOf(jar))), null, URL);
+            LoadedJdbcDriver first = drivers.load(request);
+            LoadedJdbcDriver second = drivers.load(request);
+            Path copy = copier.copies.getFirst();
+
+            first.close();
+            first.close();
+            assertTrue(Files.exists(copy));
+
+            second.close();
+            assertFalse(Files.exists(copy));
+        }
+    }
+
     // TODO-CASE a jar without the pinned digest is refused and its copy removed
     @Test
     void anotherDigestIsRefused(@TempDir Path folder) throws IOException {

@@ -4,14 +4,16 @@
 package io.github.jaeseongs95.commons.database.jdbc;
 
 import java.sql.Driver;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
- * A driver loaded by {@link JdbcDrivers}, and the hold on its class loader and jar copies. Those who ask for the same jars and class share one: closing it ends the driver for
- * all of them, and closing the {@link JdbcDrivers} closes every one.
+ * A driver loaded by {@link JdbcDrivers}, and the hold on its class loader and jar copies. Those who ask for the same jars and class share one, which ends when the last
+ * of them closes; closing the {@link JdbcDrivers} closes every one.
  */
 public final class LoadedJdbcDriver implements AutoCloseable {
     private final Driver driver;
     private final Runnable release;
+    private final AtomicBoolean closed = new AtomicBoolean();
 
     LoadedJdbcDriver(Driver driver, Runnable release) {
         this.driver = driver;
@@ -28,12 +30,15 @@ public final class LoadedJdbcDriver implements AutoCloseable {
     }
 
     /**
-     * Takes the driver's registrations off {@link java.sql.DriverManager}, closes the class loader and removes the jar copies. A second call does nothing.
+     * Gives this hold up. The last one takes the driver's registrations off {@link java.sql.DriverManager}, closes the class loader and removes the jar copies. A second call does
+     * nothing.
      *
      * @throws io.github.jaeseongs95.commons.database.DatabaseException when one of these fails
      */
     @Override
     public void close() {
-        release.run();
+        if (closed.compareAndSet(false, true)) {
+            release.run();
+        }
     }
 }

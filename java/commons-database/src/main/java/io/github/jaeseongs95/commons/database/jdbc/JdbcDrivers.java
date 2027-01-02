@@ -54,6 +54,7 @@ public class JdbcDrivers implements AutoCloseable {
         private final List<Path> copies = new ArrayList<>();
         private @Nullable DriverLoader loader;
         private List<Driver> drivers = List.of();
+        private int holds;
     }
 
     /** Guarded, with {@link #closed}, by this object's monitor: no driver is looked for while the loaders are being closed, nor after. */
@@ -146,6 +147,7 @@ public class JdbcDrivers implements AutoCloseable {
         }
         Driver driver = accepting(known.drivers, request.url());
         Loaded held = known;
+        held.holds++;
         return new LoadedJdbcDriver(driver, () -> release(key, held));
     }
 
@@ -265,7 +267,8 @@ public class JdbcDrivers implements AutoCloseable {
     }
 
     private synchronized void release(Key key, Loaded held) {
-        if (loaded.remove(key, held)) {
+        held.holds--;
+        if (held.holds == 0 && loaded.remove(key, held)) {
             close(held);
         }
     }
