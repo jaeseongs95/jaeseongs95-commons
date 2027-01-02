@@ -135,8 +135,10 @@ class ManagedFilesTest {
         Path unit = Files.writeString(tmp.resolve("x.service"), large);
 
         write(unit, OURS);
+        Files.writeString(unit, large);
+        write(unit, OURS);
 
-        assertThat(how).containsExactly(ManagedFiles.Backup.MADE);
+        assertThat(how).containsExactly(ManagedFiles.Backup.MADE, ManagedFiles.Backup.KEPT);
         assertThat(tmp.resolve("x.service" + SUFFIX)).hasContent(large);
     }
 

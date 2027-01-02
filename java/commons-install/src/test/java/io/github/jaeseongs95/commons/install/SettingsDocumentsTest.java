@@ -100,6 +100,20 @@ class SettingsDocumentsTest {
         assertThat(entries(tmp)).isOne();
     }
 
+    // TODO-CASE a path without a folder, a missing folder, a file as the folder and a link above the folder are refused
+    @Test
+    void anUnsafeFolderIsRefused() throws IOException {
+        assertThatThrownBy(() -> append(tmp.toAbsolutePath().getRoot(), PRIVATE, 1024)).hasMessageContaining("without parent directory");
+        assertThatThrownBy(() -> append(tmp.resolve("missing/local.yaml"), PRIVATE, 1024)).hasMessageContaining("unsafe settings directory");
+        Path notFolder = Files.writeString(tmp.resolve("file"), "x");
+        assertThatThrownBy(() -> append(notFolder.resolve("local.yaml"), PRIVATE, 1024)).hasMessageContaining("unsafe settings directory");
+
+        Path real = Files.createDirectories(tmp.resolve("real/etc"));
+        LinkFixtures.directoryLink(tmp.resolve("linked"), tmp.resolve("real"));
+        assertThatThrownBy(() -> append(tmp.resolve("linked/etc/local.yaml"), PRIVATE, 1024)).hasMessageContaining("ancestor");
+        assertThat(real).isEmptyDirectory();
+    }
+
     // TODO-CASE a file above the limit, one that is no UTF-8, a folder at the name and a linked folder are refused and unchanged
     @Test
     void anUnsafeFileIsRefused() throws IOException {
