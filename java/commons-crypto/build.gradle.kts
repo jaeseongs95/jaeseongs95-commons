@@ -5,7 +5,7 @@ plugins {
     id("io.github.jaeseongs95.commons.library")
 }
 
-description = "Sealing of stored secrets (AES-GCM with a key file), a private secret storage, segment encryption, Ed25519 signatures and signed jar checks."
+description = "Sealing of stored secrets (AES-GCM with a key file), a private secret storage, key files, segment encryption, Ed25519 signatures and signed jar checks."
 
 dependencies {
     api(project(":commons-base"))

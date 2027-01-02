@@ -20,6 +20,9 @@ import java.nio.file.StandardOpenOption;
 import java.security.SecureRandom;
 import java.util.Arrays;
 
+import javax.crypto.SecretKey;
+import javax.crypto.spec.SecretKeySpec;
+
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.veridger.adapter.junit5.VeridgerCase;
@@ -36,7 +39,13 @@ class SegmentFilesTest {
 
     private final SecureRandom random = new SecureRandom();
     private final SegmentCipher cipher = new SegmentCipher(random);
-    private final byte[] key = new byte[32];
+    private final SecretKey key = randomKey();
+
+    private SecretKey randomKey() {
+        byte[] bytes = new byte[32];
+        random.nextBytes(bytes);
+        return new SecretKeySpec(bytes, "AES");
+    }
 
     private static void assertCorrupted(String reason, org.junit.jupiter.api.function.Executable read) {
         SegmentException failure = assertThrows(SegmentException.class, read);
@@ -48,7 +57,6 @@ class SegmentFilesTest {
     @Test
     @VeridgerCase("CF-TC-SEC-0237")
     void segmentsWrittenOneAfterTheOtherAreReadAndOpenedAtTheirPlaces() throws IOException {
-        random.nextBytes(key);
         byte[] plain = "first chunk".getBytes(StandardCharsets.UTF_8);
         byte[] first = cipher.seal(key, STORAGE_KEY, 0, false, plain);
         byte[] mark = cipher.seal(key, STORAGE_KEY, 1, true, new byte[0]);
@@ -117,7 +125,7 @@ class SegmentFilesTest {
     @Test
     @VeridgerCase("CF-TC-SEC-0242")
     void aKeyTheCipherCannotUseIsACipherFailureAndNotACorruptedFile() {
-        byte[] wrongSize = new byte[5];
+        SecretKey wrongSize = new SecretKeySpec(new byte[5], "AES");
         byte[] body = new byte[SegmentCipher.IV_BYTES + SegmentCipher.TAG_BYTES];
 
         for (SegmentException failure : Arrays.asList(assertThrows(SegmentException.class, () -> cipher.seal(wrongSize, STORAGE_KEY, 0, false, new byte[1])),

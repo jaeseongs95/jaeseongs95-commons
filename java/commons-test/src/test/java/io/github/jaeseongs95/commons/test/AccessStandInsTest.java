@@ -40,7 +40,7 @@ class AccessStandInsTest {
     @VeridgerCase("CF-TC-SEC-0033")
     void aPrivateFileIsOwnerOnlyAndAnOpenedOneIsNot() throws IOException {
         Path file = work.resolve("private");
-        new LocalPrivateStorage(new OwnerOnly(AccessPolicy.ownedBy(OwnerOnly.ownerOfNewFiles(file, ".probe-"), AccessPolicy.OwnerCheck.ONE_OF_OWNERS), OwnerOnly.AdministratorEntries.KEEP_EXISTING), LocalPrivateStorage.ReadCheck.NONE, 1024).createFile(file);
+        new LocalPrivateStorage(new OwnerOnly(AccessPolicy.ownedBy(OwnerOnly.ownerOfNewFiles(file, ".probe-"), AccessPolicy.OwnerCheck.ONE_OF_OWNERS), OwnerOnly.AdministratorEntries.KEEP_EXISTING), LocalPrivateStorage.ReadCheck.NONE, 1024).writeSecret(file, new byte[] {1}, AtomicFiles.Existing.NOTHING);
         assertTrue(ForeignAccess.isOwnerOnly(file));
 
         ForeignAccess.grantReadWrite(file);
@@ -141,7 +141,7 @@ class AccessStandInsTest {
 
     private Path privateFile(String name) throws IOException {
         Path file = work.resolve(name);
-        new LocalPrivateStorage(new OwnerOnly(AccessPolicy.ownedBy(OwnerOnly.ownerOfNewFiles(file, ".probe-"), AccessPolicy.OwnerCheck.ONE_OF_OWNERS), OwnerOnly.AdministratorEntries.KEEP_EXISTING), LocalPrivateStorage.ReadCheck.NONE, 1024).createFile(file);
+        new LocalPrivateStorage(new OwnerOnly(AccessPolicy.ownedBy(OwnerOnly.ownerOfNewFiles(file, ".probe-"), AccessPolicy.OwnerCheck.ONE_OF_OWNERS), OwnerOnly.AdministratorEntries.KEEP_EXISTING), LocalPrivateStorage.ReadCheck.NONE, 1024).writeSecret(file, new byte[] {1}, AtomicFiles.Existing.NOTHING);
         return file;
     }
 

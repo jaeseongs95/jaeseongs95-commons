@@ -13,11 +13,13 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
+import java.nio.channels.FileChannel;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.FileSystems;
 import java.nio.file.Files;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
 import java.security.SecureRandom;
 import java.util.ArrayList;
 import java.util.Base64;
@@ -136,6 +138,36 @@ class LocalFileSealerTest {
         cipher.updateAAD("test.seal\u0000v1\u0000provider.key\u0000a\u00001\u0000b\u00002".getBytes(StandardCharsets.UTF_8));
 
         assertArrayEquals("value".getBytes(StandardCharsets.UTF_8), cipher.doFinal(Base64.getUrlDecoder().decode(parts[2])));
+    }
+
+    /**
+     * The key file is the 32 random bytes as they are, and the stored form of a value for that key and IV is this text: a key file and a sealed value that exist keep opening as long
+     * as both hold. The text was computed apart from this class with the JDK's cipher.
+     */
+    // TODO-CASE The bytes of the key file and of a sealed value are fixed.
+    @Test
+    void theBytesOfTheKeyFileAndOfASealedValueAreFixed() throws Exception {
+        Path file = keyFile();
+        SecureRandom counting = new SecureRandom() {
+            @Override
+            public void nextBytes(byte[] bytes) {
+                int from = bytes.length == 32 ? 0 : 100;
+                for (int i = 0; i < bytes.length; i++) {
+                    bytes[i] = (byte) (from + i);
+                }
+            }
+        };
+        byte[] key = new byte[32];
+        for (int i = 0; i < key.length; i++) {
+            key[i] = (byte) i;
+        }
+        String stored = "v1.ZGVmZ2hpamtsbW5v.PnqyExwcTKxOnMgHO_WQCnIiRlNg";
+
+        SealedValue sealed = new LocalFileSealer(file, counting, storageAt(file), PREFIX).seal(NAME, "value".getBytes(StandardCharsets.UTF_8), Map.of("a", "1", "b", "2"));
+
+        assertArrayEquals(key, Files.readAllBytes(file));
+        assertEquals(stored, sealed.text());
+        assertArrayEquals("value".getBytes(StandardCharsets.UTF_8), sealerAt(file).open(new SealedValue(stored), NAME, Map.of("a", "1", "b", "2")));
     }
 
     @Test
@@ -338,6 +370,36 @@ class LocalFileSealerTest {
         assertEquals(0, write.sizeBefore(), "nothing was in the file before the owner-only state: " + write);
         assertTrue(write.ownerOnly(), "the key file allows others when its bytes are written: " + write.access());
         assertTrue(ObservedFileSystem.ownerOnly(file), "the finished key file: " + ObservedFileSystem.describeAccess(file));
+    }
+
+    /**
+     * A key that is only in the cache of the system is lost by a power cut, and every value sealed with it with it. The bytes are forced before the file gets the key's name, and the
+     * folder's entry after it where the system opens a folder as a channel.
+     */
+    // TODO-CASE The bytes of a new key and then its folder entry are forced to the device.
+    @ParameterizedTest(name = "hard links: {0}")
+    @ValueSource(booleans = {true, false})
+    void aNewKeyIsForcedToTheDeviceBeforeAndAfterItGetsItsName(boolean hardLinks) throws Exception {
+        ObservedFileSystem observing = new ObservedFileSystem(FileSystems.getDefault());
+        if (!hardLinks) {
+            observing.withoutHardLinks();
+        }
+        Path real = Files.createTempDirectory(folder, "seal-");
+        sealerAt(observing.wrap(real).resolve("service").resolve("data.key")).seal(NAME, new byte[] {1}, AAD);
+
+        List<String> expected = new ArrayList<>(List.of("force 32", "name data.key"));
+        if (foldersOpenAsChannels(real)) {
+            expected.add("force folder service");
+        }
+        assertEquals(expected, observing.durability());
+    }
+
+    private static boolean foldersOpenAsChannels(Path folder) {
+        try (FileChannel _ = FileChannel.open(folder, StandardOpenOption.READ)) {
+            return true;
+        } catch (IOException notOpenable) {
+            return false;
+        }
     }
 
     /** A file system without hard links (FAT, exFAT) is no reason to have no key: the draft is moved into the name. */

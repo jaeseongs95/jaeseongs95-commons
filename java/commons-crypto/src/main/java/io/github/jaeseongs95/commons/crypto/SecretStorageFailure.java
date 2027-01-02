@@ -16,5 +16,7 @@ public enum SecretStorageFailure {
     /** The path is open to more than allowed; {@link SecretStorageException#exposures()} says to what. */
     PRIVATE_STORAGE_EXPOSED,
     /** The secret is larger than the storage takes. */
-    PRIVATE_STORAGE_TOO_LARGE
+    PRIVATE_STORAGE_TOO_LARGE,
+    /** A secret file that has a fixed length, such as a key file, has another one. */
+    PRIVATE_STORAGE_WRONG_LENGTH
 }

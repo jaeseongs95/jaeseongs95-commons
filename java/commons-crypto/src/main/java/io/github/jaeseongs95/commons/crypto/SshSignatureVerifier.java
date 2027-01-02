@@ -3,7 +3,6 @@
 
 package io.github.jaeseongs95.commons.crypto;
 
-import java.io.IOException;
 import java.math.BigInteger;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
@@ -76,23 +75,23 @@ public final class SshSignatureVerifier {
      *
      * @param message what was signed
      * @param armoredSignature the signature file
-     * @throws IOException when the signature is missing, too large, malformed, from another key or namespace, or does not match; the message says which
+     * @throws SshSignatureException when the signature is missing, too large, malformed, from another key or namespace, or does not match; its reason and its message say which
      */
-    public void verify(byte[] message, byte[] armoredSignature) throws IOException {
+    public void verify(byte[] message, byte[] armoredSignature) throws SshSignatureException {
         if (armoredSignature.length == 0 || armoredSignature.length > maxSignatureBytes) {
-            throw new IOException("SSH signature is missing or has an unusable size");
+            throw new SshSignatureException(SshSignatureException.Reason.UNUSABLE_SIZE);
         }
         try {
             check(message, decodeArmor(armoredSignature));
         } catch (IllegalArgumentException | GeneralSecurityException malformed) {
-            throw new IOException("SSH signature is malformed or invalid", malformed);
+            throw new SshSignatureException(SshSignatureException.Reason.MALFORMED, malformed);
         }
     }
 
-    private void check(byte[] message, byte[] blob) throws GeneralSecurityException, IOException {
+    private void check(byte[] message, byte[] blob) throws GeneralSecurityException, SshSignatureException {
         Reader in = new Reader(blob);
         if (!Arrays.equals(MAGIC, in.fixed(MAGIC.length)) || in.integer() != SIGNATURE_VERSION) {
-            throw new IOException("SSH signature has an unknown magic or version");
+            throw new SshSignatureException(SshSignatureException.Reason.MAGIC_VERSION);
         }
         byte[] signer = in.string();
         byte[] signedNamespace = in.string();
@@ -100,26 +99,26 @@ public final class SshSignatureVerifier {
         String hashAlgorithm = ascii(in.string());
         byte[] signature = in.string();
         if (in.hasMore()) {
-            throw new IOException("SSH signature has data after the signature");
+            throw new SshSignatureException(SshSignatureException.Reason.TRAILING_DATA);
         }
         if (reserved.length != 0) {
-            throw new IOException("SSH signature has data in the reserved field");
+            throw new SshSignatureException(SshSignatureException.Reason.RESERVED);
         }
         if (!MessageDigest.isEqual(publicKeyBlob, signer)) {
-            throw new IOException("SSH signature is not from the pinned key");
+            throw new SshSignatureException(SshSignatureException.Reason.OTHER_KEY);
         }
         if (!Arrays.equals(namespace, signedNamespace)) {
-            throw new IOException("SSH signature is not in the expected namespace");
+            throw new SshSignatureException(SshSignatureException.Reason.OTHER_NAMESPACE);
         }
         MessageDigest digest = MessageDigest.getInstance(jcaName(hashAlgorithm));
         Reader inner = new Reader(signature);
         String type = ascii(inner.string());
         byte[] raw = inner.string();
         if (!KEY_TYPE.equals(type) || raw.length != ED25519_SIGNATURE_BYTES || inner.hasMore()) {
-            throw new IOException("SSH signature is not an Ed25519 signature");
+            throw new SshSignatureException(SshSignatureException.Reason.NOT_ED25519);
         }
         if (!Ed25519.verifies(publicKey, signedData(hashAlgorithm, digest.digest(message)), raw)) {
-            throw new IOException("SSH signature does not match the message");
+            throw new SshSignatureException(SshSignatureException.Reason.MISMATCH);
         }
     }
 
@@ -127,11 +126,11 @@ public final class SshSignatureVerifier {
         return StandardCharsets.US_ASCII.decode(ByteBuffer.wrap(bytes)).toString();
     }
 
-    private static String jcaName(String hashAlgorithm) throws IOException {
+    private static String jcaName(String hashAlgorithm) throws SshSignatureException {
         return switch (hashAlgorithm) {
             case "sha512" -> "SHA-512";
             case "sha256" -> "SHA-256";
-            default -> throw new IOException("SSH signature uses an unsupported hash");
+            default -> throw new SshSignatureException(SshSignatureException.Reason.UNSUPPORTED_HASH);
         };
     }
 

@@ -10,11 +10,12 @@ import java.nio.charset.StandardCharsets;
 import java.security.GeneralSecurityException;
 import java.security.InvalidKeyException;
 import java.security.SecureRandom;
+import java.util.Arrays;
 import java.util.Objects;
 
 import javax.crypto.Cipher;
+import javax.crypto.SecretKey;
 import javax.crypto.spec.GCMParameterSpec;
-import javax.crypto.spec.SecretKeySpec;
 
 /**
  * One segment of an encrypted file: AES-256-GCM through the JDK's {@code AES/GCM/NoPadding}, no vendor library. A caller writes one chunk as one segment. A segment on disk is
@@ -80,7 +81,7 @@ public final class SegmentCipher {
     /**
      * Seals one chunk into a length-prefixed encrypted segment.
      *
-     * @param key the 32-byte AES-256 key
+     * @param key the AES key of 32 bytes (AES-256), whose encoded form can be read
      * @param prefix the bytes that name the file in the additional data ({@link #aadPrefix})
      * @param number the zero-based segment sequence number bound in AAD
      * @param last whether this segment is the final end-mark segment
@@ -89,15 +90,15 @@ public final class SegmentCipher {
      * @throws NullPointerException when {@code key}, {@code prefix}, or {@code plain} is {@code null}
      * @throws SegmentException with {@link SegmentFailure#CIPHER_FAILED} when {@code key} is not 32 bytes or encryption fails
      */
-    public byte[] seal(byte[] key, byte[] prefix, long number, boolean last, byte[] plain) {
-        SecretKeySpec secretKey = aes256Key(key);
+    public byte[] seal(SecretKey key, byte[] prefix, long number, boolean last, byte[] plain) {
+        requireAes256(key);
         Objects.requireNonNull(prefix, "prefix");
         Objects.requireNonNull(plain, "plain");
         byte[] iv = new byte[IV_BYTES];
         random.nextBytes(iv);
         try {
             Cipher cipher = Cipher.getInstance(TRANSFORMATION);
-            cipher.init(Cipher.ENCRYPT_MODE, secretKey, new GCMParameterSpec(TAG_BITS, iv));
+            cipher.init(Cipher.ENCRYPT_MODE, key, new GCMParameterSpec(TAG_BITS, iv));
             cipher.updateAAD(additionalData(prefix, number, last));
             byte[] sealed = cipher.doFinal(plain);
             long bodyLength = (long) IV_BYTES + sealed.length;
@@ -116,7 +117,7 @@ public final class SegmentCipher {
     /**
      * Opens a segment body (without its 4-byte length prefix) and verifies its authentication tag.
      *
-     * @param key the 32-byte AES-256 key
+     * @param key the AES key of 32 bytes (AES-256), whose encoded form can be read
      * @param prefix the bytes that name the file in the additional data ({@link #aadPrefix})
      * @param number the zero-based segment sequence number bound in AAD
      * @param last whether this segment is expected to be the final end-mark segment
@@ -126,8 +127,8 @@ public final class SegmentCipher {
      * @throws SegmentException with {@link SegmentFailure#CIPHER_FAILED} when {@code key} is not 32 bytes or cipher setup fails,
      *     or {@link SegmentFailure#CORRUPTED} when {@code body} is too short or the tag does not verify under this place
      */
-    public byte[] open(byte[] key, byte[] prefix, long number, boolean last, byte[] body) {
-        SecretKeySpec secretKey = aes256Key(key);
+    public byte[] open(SecretKey key, byte[] prefix, long number, boolean last, byte[] body) {
+        requireAes256(key);
         Objects.requireNonNull(prefix, "prefix");
         Objects.requireNonNull(body, "body");
         if (body.length < IV_BYTES + TAG_BYTES) {
@@ -135,7 +136,7 @@ public final class SegmentCipher {
         }
         try {
             Cipher cipher = Cipher.getInstance(TRANSFORMATION);
-            cipher.init(Cipher.DECRYPT_MODE, secretKey, new GCMParameterSpec(TAG_BITS, body, 0, IV_BYTES));
+            cipher.init(Cipher.DECRYPT_MODE, key, new GCMParameterSpec(TAG_BITS, body, 0, IV_BYTES));
             cipher.updateAAD(additionalData(prefix, number, last));
             return cipher.doFinal(body, IV_BYTES, body.length - IV_BYTES);
         } catch (InvalidKeyException | java.security.InvalidAlgorithmParameterException | javax.crypto.NoSuchPaddingException | java.security.NoSuchAlgorithmException setup) {
@@ -160,12 +161,18 @@ public final class SegmentCipher {
         return length - IV_BYTES - TAG_BYTES;
     }
 
-    private static SecretKeySpec aes256Key(byte[] key) {
+    /** The JDK's cipher takes a key of 16 or 24 bytes as a weaker AES, so the length is looked at here. The copy that is looked at is overwritten. */
+    private static void requireAes256(SecretKey key) {
         Objects.requireNonNull(key, "key");
-        if (key.length != KEY_BYTES) {
-            throw SegmentException.cipherFailed(new InvalidKeyException("AES-256 requires a " + KEY_BYTES + "-byte key, got " + key.length));
+        byte[] encoded = key.getEncoded();
+        int length = 0;
+        if (encoded != null) {
+            length = encoded.length;
+            Arrays.fill(encoded, (byte) 0);
         }
-        return new SecretKeySpec(key, "AES");
+        if (length != KEY_BYTES) {
+            throw SegmentException.cipherFailed(new InvalidKeyException("AES-256 requires a " + KEY_BYTES + "-byte key, got " + length));
+        }
     }
 
     private static byte[] additionalData(byte[] prefix, long number, boolean last) {
