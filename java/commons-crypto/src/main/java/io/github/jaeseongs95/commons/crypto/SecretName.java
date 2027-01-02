@@ -5,6 +5,8 @@ package io.github.jaeseongs95.commons.crypto;
 
 import java.util.regex.Pattern;
 
+import org.jspecify.annotations.Nullable;
+
 /**
  * The name a sealed value is bound to, so a value cannot be moved to another name unnoticed.
  *
@@ -18,7 +20,7 @@ public record SecretName(String value) {
      * @throws IllegalArgumentException when {@code value} is {@code null}, blank, or contains a NUL character
      */
     public SecretName {
-        if (value == null || value.isBlank()) {
+        if (lacksText(value)) {
             throw new IllegalArgumentException("A secret name is required");
         }
         if (value.indexOf('\u0000') >= 0) {
@@ -40,5 +42,10 @@ public record SecretName(String value) {
             throw new IllegalArgumentException("A secret name does not have the required form");
         }
         return name;
+    }
+
+    /** A caller without null checks can still pass null, which the contract refuses like an empty text. */
+    private static boolean lacksText(@Nullable String text) {
+        return text == null || text.isBlank();
     }
 }

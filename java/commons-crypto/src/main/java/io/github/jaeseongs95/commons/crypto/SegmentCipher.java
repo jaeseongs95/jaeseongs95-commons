@@ -132,7 +132,7 @@ public final class SegmentCipher {
         Objects.requireNonNull(prefix, "prefix");
         Objects.requireNonNull(body, "body");
         if (body.length < IV_BYTES + TAG_BYTES) {
-            throw SegmentException.corrupted("segment-short");
+            throw SegmentException.corrupted("segment-short", null);
         }
         try {
             Cipher cipher = Cipher.getInstance(TRANSFORMATION);
