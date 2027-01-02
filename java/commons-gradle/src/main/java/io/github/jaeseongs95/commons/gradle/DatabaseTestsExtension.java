@@ -44,6 +44,9 @@ import org.jspecify.annotations.Nullable;
  * </ul>
  * Without a stated default, a run must name its database.
  *
+ * <p>{@code -P<prefix>.test.database.connections=<number>} limits the connections that the leased databases of one test JVM hold together; it reaches every database task as the system
+ * property of that name, and names no database.
+ *
  * <p>A run that names a database passes {@code .applicationUser} and {@code .applicationPasswordFile} only when it names them too. A relative password file is read from the root folder of the build.
  *
  * <p>Unless the build says otherwise, the database is one resource whose schemas the test classes drop and migrate anew, so the work that uses it is one at a time: a build service allows one
@@ -198,10 +201,15 @@ public abstract class DatabaseTestsExtension {
         }
         test.setMaxParallelForks(forks);
         neverReplayed(test);
-        // The one database pool of the test JVM is made by a JUnit extension of the test fixtures, which the engine finds by its META-INF/services
-        // entry once extension autodetection is on (JUnit User Guide, "Extension Registration", "Automatic Extension Registration").
-        test.systemProperty("junit.jupiter.extensions.autodetection.enabled", "true");
+        limitConnections(test);
         lane.connection().forEach((setting, value) -> test.systemProperty(property + setting, value));
+    }
+
+    private void limitConnections(Test test) {
+        String connections = project.getProviders().gradleProperty(property + "connections").getOrNull();
+        if (connections != null) {
+            test.systemProperty(property + "connections", connections);
+        }
     }
 
     /** What the tests read is a database, not a file of this build: a run with nothing changed still has to ask it, and no cache holds its answer. */
@@ -225,12 +233,13 @@ public abstract class DatabaseTestsExtension {
             test.setDescription("Runs the migrations on the test server of " + name + " and compares the schema with that of the database of databaseTest.");
             test.useJUnitPlatform(platform -> platform.includeTags(DatabaseTestsPlugin.DBMS_TAG));
             test.getInputs().files(other.drivers()).withPropertyName("dbmsDrivers");
-            // The other side of the comparison is the database of lane 1, which this task then holds as databaseTest does. The fixtures' shared pool is not used.
+            // The other side of the comparison is the database of lane 1, which this task then holds as databaseTest does.
             Lane lane = lane(1);
             hold(test, lane);
             lane.connection().forEach((setting, value) -> test.systemProperty(property + setting, value));
             test.systemProperty(property + "driverPath", providers.gradleProperty(property + "driverPath")
                     .getOrElse(driverFolder(project).get().getAsFile().getAbsolutePath()));
+            limitConnections(test);
             test.systemProperty(dbmsProperty, name);
             other.settings().forEach((setting, value) -> test.systemProperty(dbmsProperty + "." + setting, value));
             test.setMaxParallelForks(1);
