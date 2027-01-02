@@ -396,7 +396,7 @@ class LocalFileSealerTest {
     void aKeyFileThatOthersMayReadIsStillReadAndNotRepaired() throws Exception {
         Path file = keyFile();
         SealedValue sealed = sealerAt(file).seal(NAME, "value".getBytes(StandardCharsets.UTF_8), AAD);
-        ForeignAccess.grant(file);
+        ForeignAccess.grantRead(file);
         String opened = ObservedFileSystem.describeAccess(file);
         assertArrayEquals("value".getBytes(StandardCharsets.UTF_8), sealerAt(file).open(sealed, NAME, AAD));
         assertEquals(opened, ObservedFileSystem.describeAccess(file), "nothing is repaired");

@@ -130,6 +130,29 @@ public final class TestHttp implements AutoCloseable {
     }
 
     /**
+     * Adds a header to a request that another client is about to send, for a customizer of that client.
+     *
+     * @param request the request being built
+     * @param name header name
+     * @param value header value
+     */
+    public static void addHeader(HttpRequest.Builder request, String name, String value) {
+        request.header(name, value);
+    }
+
+    /**
+     * Whether a client of the code under test has ended: waits for it at most {@code within}.
+     *
+     * @param client a client that was told to shut down or close
+     * @param within how long to wait
+     * @return whether it has ended
+     * @throws InterruptedException if interrupted
+     */
+    public static boolean ended(HttpClient client, Duration within) throws InterruptedException {
+        return client.awaitTermination(within);
+    }
+
+    /**
      * A header of a request that another client is about to send; the builder stays as it is.
      *
      * @param request the request being built

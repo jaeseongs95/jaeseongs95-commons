@@ -9,6 +9,7 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
+import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -126,15 +127,18 @@ public final class TlsStandIn implements AutoCloseable {
         }
         HttpsServer started = null;
         try {
-            Path store = folder.resolve("stand-in.p12");
+            // keytool gets the name and not the path: a path with a letter outside the code page of the machine is not taken from its command line.
+            String storeName = "stand-in.p12";
+            Path store = folder.resolve(storeName);
             this.trustStore = store;
             Process keytool = new ProcessBuilder(keytoolExecutable().toString(), "-genkeypair", "-keyalg", "EC", "-groupname", "secp256r1",
-                    "-alias", "server", "-dname", "CN=localhost", "-ext", "SAN=" + String.join(",", subjectAlternativeNames), "-validity", "2", "-storetype", "PKCS12", "-keystore", store.toString(),
-                    "-storepass", PASSWORD, "-keypass", PASSWORD).redirectErrorStream(true).redirectOutput(folder.resolve("keytool.out").toFile()).start();
+                    "-alias", "server", "-dname", "CN=localhost", "-ext", "SAN=" + String.join(",", subjectAlternativeNames), "-validity", "2", "-storetype", "PKCS12", "-keystore", storeName,
+                    "-storepass", PASSWORD, "-keypass", PASSWORD).directory(folder.toFile()).redirectErrorStream(true).redirectOutput(folder.resolve("keytool.out").toFile()).start();
             try {
                 if (!keytool.waitFor(60, TimeUnit.SECONDS) || keytool.exitValue() != 0) {
                     keytool.destroyForcibly();
-                    throw new IOException("keytool made no key: " + Files.readString(folder.resolve("keytool.out")));
+                    // Decoded leniently: the console text is in the code page of the machine.
+                    throw new IOException("keytool made no key: " + new String(Files.readAllBytes(folder.resolve("keytool.out")), Charset.forName(System.getProperty("native.encoding"))));
                 }
             } catch (Throwable failure) {
                 keytool.destroyForcibly();

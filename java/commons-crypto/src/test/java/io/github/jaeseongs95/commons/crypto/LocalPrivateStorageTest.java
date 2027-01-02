@@ -200,13 +200,13 @@ class LocalPrivateStorageTest {
     void aFileAnotherAccountMayReadIsReadAndAFolderAnotherAccountMayWriteIsAccepted() throws Exception {
         assumeTrue(hasAccessListOnly(), "needs a file store with an access list and no permission bits");
         Path file = fileWithSecret("key");
-        ForeignAccess.grant(file);
+        ForeignAccess.grantRead(file);
         AclFileAttributeView fileAcl = Files.getFileAttributeView(file, AclFileAttributeView.class);
         List<AclEntry> fileEntries = fileAcl.getAcl();
         assertArrayEquals(SECRET, storage.readSecret(file).revealBytes());
         Path directory = folder.resolve("a-folder");
         storage.createFolder(directory);
-        ForeignAccess.grant(directory);
+        ForeignAccess.grantReadWrite(directory);
         storage.requireSafeFolder(directory);
         assertEquals(fileEntries.size(), fileAcl.getAcl().size(), "nothing is repaired");
     }

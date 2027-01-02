@@ -40,7 +40,7 @@ class SecureFilesLinkTest {
 
     private static void openToEveryone(Path target) throws IOException {
         if (FilesFixtures.hostKind() == FileKind.ACL) {
-            ForeignAccess.grant(target);
+            ForeignAccess.grantRead(target);
         } else {
             Files.setPosixFilePermissions(target, PosixFilePermissions.fromString("rwxr-xr-x"));
         }

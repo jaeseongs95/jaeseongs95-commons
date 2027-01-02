@@ -362,7 +362,7 @@ class ToolProcessTest {
     void anOutputFileThatOthersMayUseIsMadeAnew() throws Exception {
         Path output = Files.writeString(temporary.resolve("open.out"), "before");
         Path held = Files.createLink(temporary.resolve("open.held"), output);
-        ForeignAccess.grant(output);
+        ForeignAccess.grantRead(output);
         var run = command("say", "0").withOutput(ToolProcess.Capture.file(output), ToolProcess.Capture.discard());
 
         ToolProcess.run(run);

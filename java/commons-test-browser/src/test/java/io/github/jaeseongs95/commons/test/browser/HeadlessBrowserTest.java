@@ -30,6 +30,7 @@ import java.util.stream.Stream;
 
 import io.github.jaeseongs95.commons.process.ProcessTree;
 import io.github.jaeseongs95.commons.test.Awaiting;
+import io.github.jaeseongs95.commons.test.FaultFileSystem;
 import io.github.jaeseongs95.commons.test.HostShells;
 import io.github.jaeseongs95.commons.test.LinkFixtures;
 import org.jspecify.annotations.Nullable;
@@ -304,6 +305,19 @@ class HeadlessBrowserTest {
 
         assertThat(profile).doesNotExist();
         assertThat(outside.resolve("keep.txt")).hasContent("keep");
+    }
+
+    // TODO-CASE A failure of the run that is no IOException stays the failure when removing the profile fails too.
+    @Test
+    void aRuntimeFailureIsNotHiddenByAFailedCleanUp() throws Exception {
+        Path profile = profile();
+        FaultFileSystem faults = new FaultFileSystem(dir.getFileSystem()).failing(FaultFileSystem.Operation.DELETE, path -> path.endsWith("Cookies"));
+
+        // A command with no program fails in the start with an exception that is neither of those the run declares.
+        assertThatThrownBy(() -> HeadlessBrowser.run(List.of(), false, dir.resolve("out.txt"), dir.resolve("err.txt"), faults.wrap(profile), STUCK, END_WAIT))
+                .isInstanceOf(IndexOutOfBoundsException.class)
+                .satisfies(failure -> assertThat(failure.getSuppressed()).singleElement().isInstanceOf(IOException.class));
+        assertThat(profile).exists();
     }
 
     /** Whether a file open for writing (as the run opens its output files) cannot be deleted until it is closed. */

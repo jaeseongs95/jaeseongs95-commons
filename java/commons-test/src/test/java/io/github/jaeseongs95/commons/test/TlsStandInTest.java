@@ -93,6 +93,19 @@ class TlsStandInTest {
         }
     }
 
+    // TODO-CASE The key is made in a folder whose name the code page of the machine cannot spell.
+    @Test
+    void theKeyIsMadeInAFolderWithLettersOutsideTheCodePage() throws Exception {
+        String name = "\uD83D\uDD11-\u2603";
+        MakeableNames.assumeMakeable(name);
+        Path folder = Files.createDirectory(work.resolve(name));
+
+        try (TlsStandIn server = new TlsStandIn(folder, _ -> new TlsStandIn.Reply(200, "{}"))) {
+            assertTrue(Files.isRegularFile(server.trustStore()));
+            assertEquals(folder, server.trustStore().getParent());
+        }
+    }
+
     @Test
     @VeridgerCase("CF-TC-UNIT-0802")
     void keytoolExecutableDetectsPlainOrExeAndRejectsMissing() throws IOException {

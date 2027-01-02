@@ -47,7 +47,6 @@ public final class LinkFixtures {
     }
 
     private static final long MKLINK_SECONDS = 30;
-    private static final String CMD = "cmd.exe";
 
     /**
      * Makes {@code link} an alias of the existing folder {@code target}: a symbolic link, or, where that is refused, a junction.
@@ -59,7 +58,7 @@ public final class LinkFixtures {
      */
     public static Kind directoryLink(Path link, Path target) throws IOException {
         requireFolder(target);
-        return directoryLink(CMD, link, target, true);
+        return directoryLink(commandInterpreter(), link, target, true);
     }
 
     /**
@@ -73,7 +72,7 @@ public final class LinkFixtures {
     public static Kind directoryLinkOrSkip(Path link, Path target) throws IOException {
         requireFolder(target);
         try {
-            return directoryLink(CMD, link, target, true);
+            return directoryLink(commandInterpreter(), link, target, true);
         } catch (NoLinkException none) {
             return skip(none);
         }
@@ -122,7 +121,7 @@ public final class LinkFixtures {
      */
     public static Path junction(Path link, Path target) throws IOException {
         requireFolder(target);
-        String failure = tryJunction(CMD, link, target, true);
+        String failure = tryJunction(commandInterpreter(), link, target, true);
         if (failure != null) {
             throw new NoLinkException("this machine makes no junction (an NTFS reparse point only Windows makes): " + failure, null);
         }
@@ -154,7 +153,7 @@ public final class LinkFixtures {
      * @throws IOException if neither can be made, or creating the link fails otherwise
      */
     public static void danglingDirectoryLink(Path link, Path target) throws IOException {
-        directoryLink(CMD, link, target, false);
+        directoryLink(commandInterpreter(), link, target, false);
     }
 
     /**
@@ -166,7 +165,7 @@ public final class LinkFixtures {
      */
     public static void danglingDirectoryLinkOrSkip(Path link, Path target) throws IOException {
         try {
-            directoryLink(CMD, link, target, false);
+            directoryLink(commandInterpreter(), link, target, false);
         } catch (NoLinkException none) {
             skip(none);
         }
@@ -190,7 +189,7 @@ public final class LinkFixtures {
         return refused.getClass().getSimpleName() + ": " + refused.getMessage();
     }
 
-    static Kind directoryLink(String shell, Path link, Path target, boolean leads) throws IOException {
+    static Kind directoryLink(@Nullable String shell, Path link, Path target, boolean leads) throws IOException {
         IOException refused = trySymbolicLink(link, target);
         if (refused == null) {
             return Kind.SYMBOLIC_LINK;
@@ -200,6 +199,11 @@ public final class LinkFixtures {
             return Kind.JUNCTION;
         }
         throw new NoLinkException("this machine makes no link to a folder: symbolic link refused (" + described(refused) + "), junction: " + junctionFailure, refused);
+    }
+
+    /** The absolute path of {@code cmd.exe}, or {@code null} where there is none; a program started by its name alone could be one that lies in the folder the test runs in. */
+    static @Nullable String commandInterpreter() {
+        return HostShells.cmd().map(Path::toString).orElse(null);
     }
 
     /** A target that is no folder is a mistake of the test itself: skipping the test would hide it. */
@@ -234,7 +238,10 @@ public final class LinkFixtures {
     }
 
     /** Makes a junction; returns why it could not be made, or {@code null} when it was. {@code leads}: the junction must lead to a folder (otherwise it only has to exist). */
-    private static @Nullable String tryJunction(String shell, Path link, Path target, boolean leads) throws IOException {
+    private static @Nullable String tryJunction(@Nullable String shell, Path link, Path target, boolean leads) throws IOException {
+        if (shell == null) {
+            return "there is no cmd.exe on this host, which makes junctions";
+        }
         String linkText = requireSafeJunctionPath("link", Objects.requireNonNull(link, "link"));
         String targetText = requireSafeJunctionPath("target", Objects.requireNonNull(target, "target"));
         Path output = Files.createTempFile("mklink-", ".out");

@@ -46,7 +46,7 @@ class OwnerOnlyCheckTest {
         OwnerOnly protection = userAlone(file);
         protection.repair(file);
         assertEquals(List.of(), protection.inspect(file));
-        ForeignAccess.grant(file);
+        ForeignAccess.grantRead(file);
 
         assertFalse(protection.inspect(file).isEmpty());
         assertTrue(ForeignAccess.isOpenToOthers(file), "looking changes nothing");
@@ -62,7 +62,7 @@ class OwnerOnlyCheckTest {
     @VeridgerCase("CF-TC-UNIT-0656")
     void aFolderThatAnotherAccountWasGivenAccessToIsSetBackToTheUserAlone() throws IOException {
         Path folder = Files.createDirectory(temporary.resolve("state"));
-        ForeignAccess.grant(folder);
+        ForeignAccess.grantReadWrite(folder);
 
         userAlone(folder.resolve("any")).repair(folder);
 

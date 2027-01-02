@@ -6,6 +6,7 @@ package io.github.jaeseongs95.commons.test;
 import java.io.IOException;
 import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.attribute.BasicFileAttributes;
 import java.util.List;
@@ -16,6 +17,7 @@ import io.github.jaeseongs95.commons.crypto.PrivateStorage;
 import io.github.jaeseongs95.commons.crypto.SecretStorageException;
 import io.github.jaeseongs95.commons.crypto.SecretStorageFailure;
 import io.github.jaeseongs95.commons.files.AtomicFiles;
+import io.github.jaeseongs95.commons.files.PathGuards;
 
 /**
  * The stand-in of the port {@link PrivateStorage} for the tests of code that takes the port and has no real storage of secrets. It keeps what every implementation keeps of the
@@ -88,7 +90,9 @@ public final class TestPrivateStorage implements PrivateStorage {
         if (content.length == 0) {
             throw new IllegalArgumentException("A secret has at least one byte");
         }
-        if (existing == AtomicFiles.Existing.PLAIN_FILE && Files.exists(file) && !Files.isRegularFile(file)) {
+        // The entry itself is looked at: a link, also one that leads nowhere, is not a plain file.
+        if (existing == AtomicFiles.Existing.PLAIN_FILE
+                && PathGuards.attributesIfPresent(file, LinkOption.NOFOLLOW_LINKS).filter(there -> !there.isRegularFile()).isPresent()) {
             throw refusal(SecretStorageFailure.PRIVATE_STORAGE_NOT_PLAIN, file);
         }
         Path draft = AtomicFiles.createDraft(file);

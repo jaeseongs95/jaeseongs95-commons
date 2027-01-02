@@ -8,9 +8,11 @@ import java.lang.annotation.Retention;
 import java.lang.annotation.RetentionPolicy;
 import java.lang.annotation.Target;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 
 import ch.qos.logback.classic.Level;
 import ch.qos.logback.classic.Logger;
@@ -35,17 +37,25 @@ import org.slf4j.LoggerFactory;
  */
 public final class LogCapture implements AutoCloseable {
     private final ListAppender<ILoggingEvent> appender = new ListAppender<>();
+    /** Each logger whose level was changed, with the level it had before the first change. */
     private final Map<Logger, @Nullable Level> levelsBefore = new LinkedHashMap<>();
+    private final Set<Logger> appendedTo = new LinkedHashSet<>();
 
-    private LogCapture(org.slf4j.event.Level level, Class<?>[] sources) {
-        Level from = Level.toLevel(level.name());
+    private LogCapture() {
         appender.start();
-        for (Class<?> source : sources) {
-            Logger logger = logger(source.getName());
+    }
+
+    private void level(Logger logger, org.slf4j.event.Level level) {
+        // A logger named twice keeps the level it had at first: the second look would see the level just set.
+        if (!levelsBefore.containsKey(logger)) {
             levelsBefore.put(logger, logger.getLevel());
-            logger.setLevel(from);
-            logger.addAppender(appender);
         }
+        logger.setLevel(Level.toLevel(level.name()));
+    }
+
+    private void append(Logger logger) {
+        appendedTo.add(logger);
+        logger.addAppender(appender);
     }
 
     /**
@@ -56,11 +66,38 @@ public final class LogCapture implements AutoCloseable {
      * @return the open capture
      */
     public static LogCapture of(org.slf4j.event.Level level, Class<?>... sources) {
-        return new LogCapture(Objects.requireNonNull(level, "level"), sources);
+        Objects.requireNonNull(level, "level");
+        LogCapture capture = new LogCapture();
+        for (Class<?> source : sources) {
+            Logger logger = logger(source.getName());
+            capture.level(logger, level);
+            capture.append(logger);
+        }
+        return capture;
     }
 
-    /** While one thread starts the logging, SLF4J hands other threads a stand-in that is no Logback logger; the lock of the factory waits for the start. */
-    private static Logger logger(String name) {
+    /**
+     * Sets a level on each named logger and keeps what reaches the root logger: what those loggers and every other logger that passes its events on write. For a test of what a
+     * whole program logs, such as that no log line holds a secret.
+     *
+     * @param levels the level of each logger by its name, such as a package
+     * @return the open capture
+     */
+    public static LogCapture ofLoggers(Map<String, org.slf4j.event.Level> levels) {
+        LogCapture capture = new LogCapture();
+        levels.forEach((name, level) -> capture.level(logger(name), level));
+        capture.append(logger(org.slf4j.Logger.ROOT_LOGGER_NAME));
+        return capture;
+    }
+
+    /**
+     * The Logback logger of this name. While one thread starts the logging, SLF4J hands other threads a stand-in that is no Logback logger; it starts the logging holding the
+     * lock of {@link LoggerFactory}, so taking that lock waits for the start.
+     *
+     * @param name the logger name
+     * @return the logger
+     */
+    public static Logger logger(String name) {
         synchronized (LoggerFactory.class) {
             return (Logger) LoggerFactory.getLogger(name);
         }
@@ -95,10 +132,8 @@ public final class LogCapture implements AutoCloseable {
 
     @Override
     public void close() {
-        levelsBefore.forEach((logger, before) -> {
-            logger.detachAppender(appender);
-            logger.setLevel(before);
-        });
+        appendedTo.forEach(logger -> logger.detachAppender(appender));
+        levelsBefore.forEach(Logger::setLevel);
         appender.stop();
     }
 
@@ -132,8 +167,19 @@ public final class LogCapture implements AutoCloseable {
 
         @Override
         public void beforeEach(ExtensionContext context) {
-            Of request = Objects.requireNonNull(context.getRequiredTestClass().getAnnotation(Of.class));
-            context.getStore(NAMESPACE).put(LogCapture.class, new LogCapture(request.level(), request.value()));
+            Of request = annotation(context.getRequiredTestClass());
+            context.getStore(NAMESPACE).put(LogCapture.class, LogCapture.of(request.level(), request.value()));
+        }
+
+        /** The annotation of the class, or of a class around it: a nested test class is a test of the one that is annotated. */
+        private static Of annotation(Class<?> testClass) {
+            for (Class<?> type = testClass; type != null; type = type.getEnclosingClass()) {
+                Of found = type.getAnnotation(Of.class);
+                if (found != null) {
+                    return found;
+                }
+            }
+            throw new IllegalStateException("no @LogCapture.Of on " + testClass + " or a class around it");
         }
 
         @Override

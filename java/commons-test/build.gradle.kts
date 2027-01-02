@@ -12,8 +12,15 @@ dependencies {
     api(project(":commons-files"))
     api(project(":commons-crypto"))
     implementation(project(":commons-process"))
+    // ForeignAccess names the group of everyone by its security identifier.
+    implementation(project(":commons-secure-files"))
     api("org.junit.jupiter:junit-jupiter-api")
     // LogCapture reads the log through Logback; only a test that uses it needs Logback, which it brings itself.
     compileOnly("ch.qos.logback:logback-classic")
     testImplementation("ch.qos.logback:logback-classic")
+}
+
+tasks.withType<Test>().configureEach {
+    // The names of well-known accounts are asked of the system through JNA.
+    jvmArgs("--enable-native-access=ALL-UNNAMED")
 }

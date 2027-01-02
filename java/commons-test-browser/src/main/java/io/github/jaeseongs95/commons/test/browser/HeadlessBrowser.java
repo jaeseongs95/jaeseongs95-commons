@@ -219,7 +219,7 @@ public final class HeadlessBrowser {
                     helper.onExit().completeOnTimeout(helper, endWait.toNanos(), TimeUnit.NANOSECONDS).join();
                 }
             }
-        } catch (IOException | InterruptedException | AssertionError thrown) {
+        } catch (Throwable thrown) {
             failure = thrown;
             throw thrown;
         } finally {
