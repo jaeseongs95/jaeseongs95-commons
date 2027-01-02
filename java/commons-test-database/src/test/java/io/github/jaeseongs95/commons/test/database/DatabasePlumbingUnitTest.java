@@ -16,6 +16,7 @@ import java.lang.reflect.Proxy;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.sql.Connection;
+import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Duration;
@@ -121,6 +122,47 @@ class DatabasePlumbingUnitTest {
         assertSame(choice, thrown);
         assertArrayEquals(new Throwable[] {close}, thrown.getSuppressed());
         assertEquals(List.of("setSchema", "close"), calls);
+    }
+
+    // TODO-CASE 계정을 준 getConnection에서도 스키마 거절이 그대로 던져지고 연결을 닫음
+    @Test
+    void aRefusedSchemaIsThrownForAConnectionOfAnotherAccountToo() {
+        SQLException choice = new SQLException("no such schema");
+        List<String> calls = new ArrayList<>();
+        DataSource target = fake(DataSource.class, (_, _) -> fake(Connection.class, Map.of("setSchema", choice), calls));
+
+        assertSame(choice, assertThrows(SQLException.class, () -> SchemaDataSource.of(target, "s").getConnection("another", "word")));
+        assertEquals(List.of("setSchema", "close"), calls);
+    }
+
+    // TODO-CASE 데이터베이스 목록을 읽지 못한 청소는 아무것도 버리지 않고 그 실패를 던짐
+    @Test
+    void aSweepThatCannotReadTheListDropsNothing() {
+        SQLException unread = new SQLException("the list cannot be read");
+        List<String> calls = new ArrayList<>();
+        // One name is read, of a copy that a sweep would drop, and then the list fails.
+        int[] rows = {0};
+        ResultSet names = fake(ResultSet.class, (method, _) -> switch (method.getName()) {
+            case "next" -> {
+                if (rows[0]++ == 0) {
+                    yield true;
+                }
+                throw unread;
+            }
+            case "getString" -> "db_c0000000000000001";
+            default -> null;
+        });
+        PreparedStatement query = fake(PreparedStatement.class, (method, _) -> "executeQuery".equals(method.getName()) ? names : null);
+        Connection connection = fake(Connection.class, (method, _) -> {
+            calls.add(method.getName());
+            return "prepareStatement".equals(method.getName()) ? query : null;
+        });
+        try (TestDatabases databases = new TestDatabases(new LeaseTestProfile(), settings("jdbc:postgresql://h/db"))) {
+            assertSame(unread, assertThrows(SQLException.class, () -> new PostgresClones(databases, "db").sweep(connection)));
+        }
+
+        // The one call on the connection asked for the list: no lock was taken and nothing was dropped.
+        assertEquals(List.of("prepareStatement"), calls);
     }
 
     // TODO-CASE 스키마를 고를 때의 unchecked 실패도 연결을 닫고 원래 실패를 던짐

@@ -15,8 +15,11 @@ import java.util.regex.Pattern;
 
 import org.jspecify.annotations.Nullable;
 
+import io.github.jaeseongs95.commons.base.SecretValue;
 import io.github.jaeseongs95.commons.database.DatabaseException;
 import io.github.jaeseongs95.commons.database.DatabaseProduct;
+import io.github.jaeseongs95.commons.database.jdbc.Credentials;
+import io.github.jaeseongs95.commons.test.TestPrivateStorage;
 
 /**
  * The database the person running the tests names. There is no default: the JDBC URL, the account, the file whose first line is its password and the JDBC driver (a jar or a folder
@@ -108,8 +111,39 @@ public record TestDatabaseSettings(String url, String user, @Nullable Path passw
     }
 
     /**
-     * Only the product's own connection code reads the password; here only the first byte is looked at, so that a wrong setting is named at once, and nothing of the content is
-     * in a message.
+     * The password of {@link #user}, for a test that hands it to a program or a driver. Read from the file at each call, as the connection code of the product reads it: the
+     * first line without the blanks at its ends and without a byte order mark. It is in no message and not in {@link #toString()}.
+     *
+     * @return the password; empty for an H2 memory database whose settings name no password file
+     * @throws DatabaseException if the file can no longer be read, or is not UTF-8 text
+     */
+    public String password() {
+        return passwordFile == null ? "" : firstLine(passwordFile);
+    }
+
+    /**
+     * The password of {@link #applicationUser}, read as {@link #password()} reads.
+     *
+     * @return the password, or empty when the settings name no application account
+     * @throws DatabaseException if the file can no longer be read, or is not UTF-8 text
+     */
+    public Optional<String> applicationPassword() {
+        return applicationPasswordFile.map(TestDatabaseSettings::firstLine);
+    }
+
+    private static String firstLine(Path file) {
+        SecretValue secret = Credentials.read(file, new TestPrivateStorage());
+        char[] text = secret.reveal();
+        try {
+            return new String(text);
+        } finally {
+            SecretValue.clear(text);
+            secret.destroy();
+        }
+    }
+
+    /**
+     * When the settings are made only the first byte of a password file is looked at, so that a wrong setting is named at once, and nothing of the content is in a message.
      */
     private static Path passwordFile(String property, String value) {
         Path file = Path.of(value);

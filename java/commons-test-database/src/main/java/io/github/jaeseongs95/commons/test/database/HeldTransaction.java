@@ -9,10 +9,7 @@ import java.sql.SQLException;
 import java.sql.Statement;
 import java.time.Duration;
 import java.util.concurrent.Callable;
-import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Future;
-import java.util.concurrent.TimeUnit;
-import java.util.concurrent.TimeoutException;
 
 import javax.sql.DataSource;
 
@@ -21,7 +18,6 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.jdbc.datasource.SingleConnectionDataSource;
 
 import io.github.jaeseongs95.commons.database.DatabaseProduct;
-import io.github.jaeseongs95.commons.test.Parallel;
 
 /**
  * A transaction on a connection of its own that a test holds open across the work of others, such as to take a lock that the product then waits for. The test says when it commits or
@@ -123,18 +119,7 @@ public final class HeldTransaction implements AutoCloseable {
      * @throws AssertionError if the task ends without waiting, or does not come to wait within the limit
      */
     public <T> Future<T> startBehind(LockWaits locks, Duration limit, Callable<T> task) throws SQLException, InterruptedException {
-        long holder = backend();
-        Future<T> started = Parallel.start(task);
-        if (locks.waiters(holder, 1, limit, started::isDone) == null) {
-            try {
-                throw new AssertionError("the task ended without waiting for the held transaction; it answered " + started.get(limit.toNanos(), TimeUnit.NANOSECONDS));
-            } catch (ExecutionException failed) {
-                throw new AssertionError("the task failed without waiting for the held transaction: " + failed.getCause(), failed.getCause());
-            } catch (TimeoutException impossible) {
-                throw new AssertionError("a finished task has no result", impossible);
-            }
-        }
-        return started;
+        return locks.startBehind(backend(), task, limit);
     }
 
     /**

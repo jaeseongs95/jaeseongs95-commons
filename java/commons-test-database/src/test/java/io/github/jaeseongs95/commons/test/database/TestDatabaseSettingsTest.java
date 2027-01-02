@@ -15,6 +15,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.Optional;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -80,6 +81,26 @@ class TestDatabaseSettingsTest {
         assertFalse(settings.toString().contains("jdbc:") || settings.toString().contains(file.toString()), settings.toString());
     }
 
+    // TODO-CASE 암호는 제품의 연결 코드처럼 첫 줄을 읽어 주고 설정의 글에는 싣지 않음
+    @Test
+    void thePasswordsAreReadForATestThatHandsThemOn(@TempDir Path folder) throws IOException {
+        Path owner = Files.writeString(folder.resolve("owner.pw"), "\uFEFF owner-word \r\nsecond line", StandardCharsets.UTF_8);
+        Path application = Files.writeString(folder.resolve("app.pw"), "app-word\n", StandardCharsets.UTF_8);
+        Map<String, String> values = values(folder, owner);
+
+        TestDatabaseSettings alone = TestDatabaseSettings.from("p", "P", values::get, _ -> null);
+        assertEquals("owner-word", alone.password());
+        assertEquals(Optional.empty(), alone.applicationPassword());
+
+        values.put("p.applicationUser", "app");
+        values.put("p.applicationPasswordFile", application.toString());
+        TestDatabaseSettings both = TestDatabaseSettings.from("p", "P", values::get, _ -> null);
+
+        assertEquals("owner-word", both.password());
+        assertEquals(Optional.of("app-word"), both.applicationPassword());
+        assertFalse(both.toString().contains("owner-word") || both.toString().contains("app-word"), both.toString());
+    }
+
     // TODO-CASE 암호 파일이 폴더면 속성을 알려 거절
     @Test
     void aPasswordFileThatIsNoFileIsRefused(@TempDir Path folder) {
@@ -97,6 +118,8 @@ class TestDatabaseSettingsTest {
 
         assertNull(settings.passwordFile());
         assertNull(settings.driverPath());
+        assertEquals("", settings.password());
+        assertEquals(Optional.empty(), settings.applicationPassword());
         assertTrue(refusal(Map.of("p.url", "jdbc:postgresql://h/db", "p.user", "owner")).contains("p.passwordFile"));
     }
 

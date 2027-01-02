@@ -13,6 +13,11 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
+import java.util.concurrent.Callable;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.function.BooleanSupplier;
 
 import javax.sql.DataSource;
@@ -22,6 +27,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import io.github.jaeseongs95.commons.database.DatabaseProduct;
+import io.github.jaeseongs95.commons.test.Parallel;
 
 /**
  * How a test that makes two transactions overlap sees, from the database, that one of them waits for a lock of the other. The question is always about the holder the test itself
@@ -128,6 +134,39 @@ public final class LockWaits {
         List<Long> found = waiters(holder, 1, limit, () -> false);
         assertTrue(found != null && found.size() == 1, () -> "one waiter was expected behind the holder " + holder + ", the database lists " + found);
         return Objects.requireNonNull(found).getFirst();
+    }
+
+    /**
+     * Starts {@code task} on its own thread and returns when the database shows it waiting for the transaction that the calling thread has open on {@code transactional}. The
+     * task goes on when the caller ends that transaction; it does not take part in it.
+     *
+     * @param <T> return type of the task
+     * @param transactional data source bound to the active transaction manager
+     * @param task what to run
+     * @param limit the longest the wait may take
+     * @return the future of the task
+     * @throws SQLException if the database cannot be asked
+     * @throws InterruptedException if interrupted while waiting
+     * @throws IllegalStateException if the calling thread has no transaction open on {@code transactional}; the task is not started
+     * @throws AssertionError if the task ends without waiting, or does not come to wait within the limit
+     */
+    public <T> Future<T> startBehind(DataSource transactional, Callable<T> task, Duration limit) throws SQLException, InterruptedException {
+        return startBehind(backendOfThisTransaction(transactional), task, limit);
+    }
+
+    /** Starts {@code task} and returns when the session {@code holder} blocks it; a task that ends without waiting fails. */
+    <T> Future<T> startBehind(long holder, Callable<T> task, Duration limit) throws SQLException, InterruptedException {
+        Future<T> started = Parallel.start(task);
+        if (waiters(holder, 1, limit, started::isDone) == null) {
+            try {
+                throw new AssertionError("the task ended without waiting for the held transaction; it answered " + started.get(limit.toNanos(), TimeUnit.NANOSECONDS));
+            } catch (ExecutionException failed) {
+                throw new AssertionError("the task failed without waiting for the held transaction: " + failed.getCause(), failed.getCause());
+            } catch (TimeoutException impossible) {
+                throw new AssertionError("a finished task has no result", impossible);
+            }
+        }
+        return started;
     }
 
     /** Waits as {@link #awaitBlockedBy} does, but answers null as soon as {@code ended} says the awaited call is over: it will not come to wait. */

@@ -86,17 +86,14 @@ final class PostgresClones implements AutoCloseable {
         });
     }
 
-    /** A lease on a copy of the database {@code source}, which its own lease holds and nothing is connected to. */
+    /** A lease on a copy of the database {@code source}, which nothing is connected to and which stays as it is. */
     Lease copyOf(String source) throws SQLException {
         return leased((connection, name) -> copyFiles(connection, name, source));
     }
 
     /** A copy of {@code source} that stays: its name is none that a sweep takes. The server refuses a name it has, and that database is not touched. */
     void keepCopy(String source, String name) throws SQLException {
-        if (!KEPT_NAME.matcher(name).matches() || SWEPT_NAME.matcher(name).matches()) {
-            throw new IllegalArgumentException("the name of a kept database has letters, digits and underscores, at most " + MAX_IDENTIFIER
-                    + ", and is not one the sweep of the test databases drops, not: " + name);
-        }
+        requireKeptName(name);
         try (Connection connection = named()) {
             copyFiles(connection, name, source);
             try {
@@ -110,6 +107,14 @@ final class PostgresClones implements AutoCloseable {
                 }
                 throw failure;
             }
+        }
+    }
+
+    /** A name of a database that stays: letters, digits and underscores, and none of the names that a sweep takes. */
+    static void requireKeptName(String name) {
+        if (!KEPT_NAME.matcher(name).matches() || SWEPT_NAME.matcher(name).matches()) {
+            throw new IllegalArgumentException("the name of a kept database has letters, digits and underscores, at most " + MAX_IDENTIFIER
+                    + ", and is not one the sweep of the test databases drops, not: " + name);
         }
     }
 
@@ -279,45 +284,50 @@ final class PostgresClones implements AutoCloseable {
      * one is copying (a worktree that still wants one builds it again). A database that cannot be dropped is logged and stays; it does not keep the others or a lease back.
      */
     List<String> sweep() throws SQLException {
+        try (Connection connection = named()) {
+            return sweep(connection);
+        }
+    }
+
+    /** The sweep over a connection of the named database. The list of the databases is read whole first: where it cannot be read, nothing is dropped. */
+    List<String> sweep(Connection connection) throws SQLException {
         Pattern owned = Pattern.compile(Pattern.quote(base) + SWEPT);
         List<String> current = new ArrayList<>();
         current.add(templateName(null));
         List<String> dropped = new ArrayList<>();
-        try (Connection connection = named()) {
-            List<String> names = new ArrayList<>();
-            try (PreparedStatement query = connection.prepareStatement("SELECT datname FROM pg_database WHERE datname LIKE ? ESCAPE '!' ORDER BY datname")) {
-                query.setString(1, base.replace("_", "!_") + "!_%");
-                try (ResultSet rows = query.executeQuery()) {
-                    while (rows.next()) {
-                        names.add(rows.getString(1));
-                    }
+        List<String> names = new ArrayList<>();
+        try (PreparedStatement query = connection.prepareStatement("SELECT datname FROM pg_database WHERE datname LIKE ? ESCAPE '!' ORDER BY datname")) {
+            query.setString(1, base.replace("_", "!_") + "!_%");
+            try (ResultSet rows = query.executeQuery()) {
+                while (rows.next()) {
+                    names.add(rows.getString(1));
                 }
             }
-            Pattern versioned = Pattern.compile(Pattern.quote(base) + "_tpv(\\d{1,4})_[0-9a-f]{12}");
-            for (String name : names) {
-                if (!owned.matcher(name).matches() || current.contains(name)) {
+        }
+        Pattern versioned = Pattern.compile(Pattern.quote(base) + "_tpv(\\d{1,4})_[0-9a-f]{12}");
+        for (String name : names) {
+            if (!owned.matcher(name).matches() || current.contains(name)) {
+                continue;
+            }
+            Matcher version = versioned.matcher(name);
+            if (version.matches() && isCurrent(name, Integer.parseInt(version.group(1)))) {
+                continue;
+            }
+            // A build is locked by the name it gets.
+            long key = SessionLock.keyOf(name.replace("_tpb_", "_tpl_").replace("_tpq_", "_tpr_").replaceFirst("_tpw(\\d+)_", "_tpv$1_"));
+            try {
+                if (!SessionLock.isAcquiredAtOnce(connection, key)) {
                     continue;
                 }
-                Matcher version = versioned.matcher(name);
-                if (version.matches() && isCurrent(name, Integer.parseInt(version.group(1)))) {
-                    continue;
-                }
-                // A build is locked by the name it gets.
-                long key = SessionLock.keyOf(name.replace("_tpb_", "_tpl_").replace("_tpq_", "_tpr_").replaceFirst("_tpw(\\d+)_", "_tpv$1_"));
-                try {
-                    if (!SessionLock.isAcquiredAtOnce(connection, key)) {
-                        continue;
+                try (SessionLock _ = new SessionLock(connection, key, false)) {
+                    if (exists(connection, name)) {
+                        drop(connection, name);
+                        dropped.add(name);
+                        LOG.info("dropped the test database {}, which nobody held", name);
                     }
-                    try (SessionLock _ = new SessionLock(connection, key, false)) {
-                        if (exists(connection, name)) {
-                            drop(connection, name);
-                            dropped.add(name);
-                            LOG.info("dropped the test database {}, which nobody held", name);
-                        }
-                    }
-                } catch (SQLException failure) {
-                    LOG.warn("the test database {} could not be dropped and stays", name, failure);
                 }
+            } catch (SQLException failure) {
+                LOG.warn("the test database {} could not be dropped and stays", name, failure);
             }
         }
         return dropped;
