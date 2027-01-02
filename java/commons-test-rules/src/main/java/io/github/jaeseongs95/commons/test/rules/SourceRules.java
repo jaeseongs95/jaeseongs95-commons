@@ -5,9 +5,13 @@ package io.github.jaeseongs95.commons.test.rules;
 
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.stream.Stream;
 import lombok.AccessLevel;
 import lombok.NoArgsConstructor;
 
@@ -22,6 +26,12 @@ public final class SourceRules {
             .compile("\\b(?:isWindows|isLinux|isMac|isMacOs|isPosix|isUnix|windowsPaths)\\s*\\(");
     private static final Pattern PATH_SEPARATOR_SNIFF = Pattern.compile(
             "pathSeparator(?:Char)?\\s*(?:==|!=|\\.equals)|[\"';:]\\s*(?:==|!=|\\.equals\\s*\\()\\s*(?:java\\.io\\.)?File\\.pathSeparator");
+
+    private static final Pattern SCRIPT_OS = Pattern.compile("\\b(?:os\\.name|sys\\.platform|process\\.platform)\\b"
+            + "|\\b(?:os\\.platform|os\\.type|platform\\.system|platform\\.platform)\\s*\\(");
+    private static final List<String> SCRIPTS = List.of(".js", ".mjs", ".ts", ".py");
+    /** Folders that hold what the tools of a script install or cache, and no source of the build. */
+    private static final Set<String> NOT_SOURCES = Set.of("node_modules", "__pycache__", ".pytest_cache");
 
     private static final Pattern INJECTION = Pattern.compile("@(?:.*\\.)?(?:Autowired|Inject)");
 
@@ -40,8 +50,10 @@ public final class SourceRules {
      * Java does not need to know the operating system. No source reads the OS name, decides by the path separator, switches a
      * test by operating system or reads {@code /proc}. Paths, {@code Files.isSameFile}, {@code PathMatcher},
      * {@code ProcessHandle} and file system capabilities ({@code supportedFileAttributeViews()}) replace them. The same holds for
-     * the build scripts ({@code *.gradle.kts}): a program is found by looking for it in the folders of the PATH. The text is read
-     * as it stands, comments and literals included.
+     * the build scripts ({@code *.gradle.kts}): a program is found by looking for it in the folders of the PATH. A script
+     * ({@code *.js}, {@code *.mjs}, {@code *.ts}, {@code *.py}) does not ask for the name of the platform either; the folders
+     * {@code node_modules}, {@code __pycache__} and {@code .pytest_cache} are not entered. The text is read as it stands,
+     * comments and literals included.
      *
      * @param roots folders or single files
      * @return one text per kind of detection in a file, at its first line
@@ -49,9 +61,18 @@ public final class SourceRules {
      * @throws java.io.UncheckedIOException when a root does not exist or cannot be read
      */
     public static List<String> operatingSystemDetection(Path... roots) {
+        String[] endings = Stream.concat(Stream.of(".java", ".gradle.kts"), SCRIPTS.stream()).toArray(String[]::new);
+        List<Path> files = Stream.of(roots).flatMap(root -> SourceFiles.under(root, NOT_SOURCES, endings).stream()).toList();
         List<String> problems = new ArrayList<>();
-        for (Path file : SourceFiles.requiredUnder(roots, ".java", ".gradle.kts")) {
+        for (Path file : SourceFiles.required(files, Arrays.toString(roots))) {
             String text = SourceFiles.read(file);
+            if (SCRIPTS.stream().anyMatch(file.toString()::endsWith)) {
+                Matcher script = SCRIPT_OS.matcher(text);
+                if (script.find()) {
+                    problems.add(place(file, text, script.start()) + "operating system detection '" + script.group().strip() + "'");
+                }
+                continue;
+            }
             for (String token : OS_TOKENS) {
                 int at = text.indexOf(token);
                 if (at >= 0) {
@@ -86,25 +107,29 @@ public final class SourceRules {
     }
 
     /**
-     * Build files carry none of the switches, such as one that opens a package of the JDK or turns preview features on.
+     * No file holds a text that the pattern matches, such as a switch of the build that opens a package of the JDK or the name of
+     * a vendor. The text is read as it stands, comments and literals included. A file that may hold it is left out of the list by
+     * the caller.
      *
-     * @param buildFiles the build files, at least one
-     * @param switches   the texts that a build file must not contain, at least one
-     * @return one text per switch in a file, at its first line
-     * @throws IllegalArgumentException when no file or no switch is given
+     * @param files     the files to read, at least one
+     * @param forbidden the pattern of what no file may hold, not empty
+     * @return one text per line and matched text, which begins with the file and the line
+     * @throws IllegalArgumentException when no file is given or the pattern is empty
      * @throws java.io.UncheckedIOException when a file does not exist or cannot be read
      */
-    public static List<String> forbiddenBuildSwitches(List<Path> buildFiles, List<String> switches) {
-        if (switches.isEmpty()) {
-            throw new IllegalArgumentException("no switch to look for");
+    public static List<String> forbiddenText(List<Path> files, Pattern forbidden) {
+        if (forbidden.pattern().isEmpty()) {
+            throw new IllegalArgumentException("no text to look for");
         }
         List<String> problems = new ArrayList<>();
-        for (Path file : SourceFiles.required(buildFiles, "the list of build files")) {
+        for (Path file : SourceFiles.required(files, "the list of files")) {
             String text = SourceFiles.read(file);
-            for (String token : switches) {
-                int at = text.indexOf(token);
-                if (at >= 0) {
-                    problems.add(place(file, text, at) + "contains " + token);
+            Set<String> found = new HashSet<>();
+            Matcher matcher = forbidden.matcher(text);
+            while (matcher.find()) {
+                String problem = place(file, text, matcher.start()) + "contains " + matcher.group();
+                if (found.add(problem)) {
+                    problems.add(problem);
                 }
             }
         }

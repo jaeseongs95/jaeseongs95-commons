@@ -16,7 +16,6 @@ import com.tngtech.archunit.core.domain.JavaClass;
 import com.tngtech.archunit.core.domain.JavaCodeUnit;
 import com.tngtech.archunit.core.domain.JavaConstructor;
 import com.tngtech.archunit.core.domain.JavaConstructorCall;
-import com.tngtech.archunit.core.domain.JavaFieldAccess;
 import com.tngtech.archunit.core.domain.JavaMethod;
 import com.tngtech.archunit.core.domain.JavaMethodCall;
 import com.tngtech.archunit.core.importer.ClassFileImporter;
@@ -31,10 +30,8 @@ import com.tngtech.archunit.lang.ConditionEvents;
 import com.tngtech.archunit.lang.SimpleConditionEvent;
 import java.nio.file.Path;
 import java.time.Clock;
-import java.util.ArrayDeque;
 import java.util.Collections;
 import java.util.Date;
-import java.util.Deque;
 import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.List;
@@ -54,7 +51,7 @@ import lombok.NoArgsConstructor;
  * it; each rule is chosen by itself. ArchUnit fails a rule that has no class to check, unless it is configured otherwise.
  *
  * <p>A rule names no framework class in its own code: Spring and Jackson types are named as texts, so a consumer needs them only
- * when its classes do. A rule that has to know the own code of a build takes its package.
+ * when its classes do. A rule that has to know the own code of a build takes an {@link OwnCode}.
  */
 @NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class ArchitectureRules {
@@ -65,9 +62,6 @@ public final class ArchitectureRules {
     // imported classes do not change, so what is worked out from them is kept: several rules ask the same of the same classes
     // by identity: two imports of classes with the same names are equal, but their class objects are not
     private static final Map<JavaClasses, Set<JavaClass>> BEAN_TYPES = Collections.synchronizedMap(new IdentityHashMap<>());
-    private static final Map<JavaCodeUnit, List<JavaCodeUnit>> NEXT_UNITS = new ConcurrentHashMap<>();
-    private static final Map<Called, List<JavaCodeUnit>> OVERRIDES = new ConcurrentHashMap<>();
-    private static final Map<JavaClass, Map<String, JavaMethod>> DECLARED_METHODS = new ConcurrentHashMap<>();
     private static final Map<JavaCodeUnit, Boolean> ASKS_A_CONTAINER = new ConcurrentHashMap<>();
 
     /**
@@ -199,8 +193,10 @@ public final class ArchitectureRules {
      * Which kind of file system the process works on (POSIX modes, ACLs, DOS attributes) and what makes a file or a folder
      * private are decided in the allowed packages only. No other class asks {@code FileSystem.supportedFileAttributeViews()},
      * names a view or a set of attributes of a kind of file system (the argument of {@code Files.getFileAttributeView} and
-     * {@code Files.readAttributes}), makes a permission attribute or a mode string ({@code PosixFilePermissions}) or reads and
-     * sets the permissions of a file with {@code Files.getPosixFilePermissions} and {@code Files.setPosixFilePermissions}.
+     * {@code Files.readAttributes}), makes a permission attribute or a mode string ({@code PosixFilePermissions}), reads and
+     * sets the permissions of a file with {@code Files.getPosixFilePermissions} and {@code Files.setPosixFilePermissions}, reads
+     * or sets an attribute by its name ({@code Files.getAttribute}, {@code Files.setAttribute}) or sets the owner of a file
+     * ({@code Files.setOwner}).
      *
      * @param allowedPackages the package identifiers (ArchUnit syntax, such as {@code "com.example.files.."}) that may, at least one
      * @return the rule
@@ -220,12 +216,18 @@ public final class ArchitectureRules {
                 .orShould().callMethod(java.nio.file.Files.class, "getPosixFilePermissions", java.nio.file.Path.class,
                         java.nio.file.LinkOption[].class)
                 .orShould().callMethod(java.nio.file.Files.class, "setPosixFilePermissions", java.nio.file.Path.class,
-                        java.util.Set.class);
+                        java.util.Set.class)
+                .orShould().callMethod(java.nio.file.Files.class, "getAttribute", java.nio.file.Path.class, String.class,
+                        java.nio.file.LinkOption[].class)
+                .orShould().callMethod(java.nio.file.Files.class, "setAttribute", java.nio.file.Path.class, String.class,
+                        Object.class, java.nio.file.LinkOption[].class)
+                .orShould().callMethod(java.nio.file.Files.class, "setOwner", java.nio.file.Path.class,
+                        java.nio.file.attribute.UserPrincipal.class);
     }
 
     /**
-     * Every class with a {@code main} method calls the named method (with no parameters), such as one that pins the time zone
-     * of the JVM before anything reads it.
+     * Every class with a {@code main} method that starts a program ({@code main()} or {@code main(String[])}) calls the named
+     * method (with no parameters), such as one that pins the time zone of the JVM before anything reads it.
      *
      * @param ownerType the binary name of the class that declares the method
      * @param methodName the name of the method
@@ -234,8 +236,7 @@ public final class ArchitectureRules {
     public static ArchRule mainMethodsCall(String ownerType, String methodName) {
         return classes()
                 .that(DescribedPredicate.describe("have a main method",
-                        (JavaClass type) -> type.getMethods().stream().anyMatch(method -> "main".equals(method.getName())
-                                && method.getRawParameterTypes().size() == 1 && method.getRawParameterTypes().getFirst().isArray())))
+                        (JavaClass type) -> type.getMethods().stream().anyMatch(ArchitectureRules::startsAProgram)))
                 .should().callMethod(ownerType, methodName);
     }
 
@@ -308,7 +309,8 @@ public final class ArchitectureRules {
                 .filter(type -> type.isAnnotatedWith(COMPONENT) || type.isMetaAnnotatedWith(COMPONENT));
         Stream<JavaClass> made = all.stream().flatMap(type -> type.getMethods().stream())
                 .filter(method -> method.isAnnotatedWith(BEAN))
-                .flatMap(method -> Stream.concat(Stream.of(method.getRawReturnType()), reachedFrom(method).stream()
+                .flatMap(method -> Stream.concat(Stream.of(method.getRawReturnType()),
+                        CallReach.byAnyCode(_ -> true).reached(method).stream()
                         .flatMap(unit -> unit.getAccessesFromSelf().stream()).filter(ArchitectureRules::makesAnInstance)
                         .map(JavaAccess::getTargetOwner)
                         .filter(type -> type.isAssignableTo(method.getRawReturnType().getName()))));
@@ -332,24 +334,25 @@ public final class ArchitectureRules {
         return withEnclosing(inner).noneMatch(outer::equals);
     }
 
-    private static String ownPrefix(String ownPackage) {
-        if (ownPackage.isEmpty()) {
-            throw new IllegalArgumentException("no package of the own classes");
-        }
-        return ownPackage + ".";
-    }
-
-    /** The programs that use Spring: the packages directly below the own one with a class that depends on it. */
-    private static Set<String> springPrograms(JavaClasses all, String ownPrefix) {
-        return all.stream().filter(type -> type.getDirectDependenciesFromSelf().stream()
+    /** The programs that use Spring ({@link OwnCode#program}): those with a class that depends on it. */
+    private static Set<String> springPrograms(OwnCode code) {
+        return code.classes().stream().filter(type -> type.getDirectDependenciesFromSelf().stream()
                         .anyMatch(dependency -> dependency.getTargetClass().getPackageName().startsWith("org.springframework.")))
-                .map(type -> program(type, ownPrefix)).collect(Collectors.toSet());
+                .map(code::program).collect(Collectors.toSet());
     }
 
-    private static String program(JavaClass type, String ownPrefix) {
-        String name = type.getPackageName();
-        int end = name.indexOf('.', ownPrefix.length());
-        return end < 0 ? name : name.substring(0, end);
+    /**
+     * Whether the Java launcher starts a program with the method: {@code main()} or {@code main(String[])}, not private; one that
+     * is not static needs a constructor without parameters that is not private either.
+     */
+    private static boolean startsAProgram(JavaMethod method) {
+        List<JavaClass> parameters = method.getRawParameterTypes();
+        return "main".equals(method.getName()) && method.getRawReturnType().isEquivalentTo(void.class)
+                && !method.getModifiers().contains(JavaModifier.PRIVATE)
+                && (parameters.isEmpty() || parameters.size() == 1 && parameters.getFirst().isEquivalentTo(String[].class))
+                && (method.getModifiers().contains(JavaModifier.STATIC) || method.getOwner().getConstructors().stream()
+                        .anyMatch(constructor -> constructor.getRawParameterTypes().isEmpty()
+                                && !constructor.getModifiers().contains(JavaModifier.PRIVATE)));
     }
 
     /**
@@ -359,9 +362,7 @@ public final class ArchitectureRules {
      */
     private static boolean mustBeGivenItsParts(JavaClass type) {
         return withEnclosing(type).noneMatch(each -> isConfiguration(each) || BEFORE_THE_CONTAINER.stream().anyMatch(each::isAssignableTo)
-                || each.getMethods().stream().anyMatch(method -> "main".equals(method.getName())
-                        && method.getModifiers().contains(JavaModifier.STATIC) && method.getRawParameterTypes().size() == 1
-                        && method.getRawParameterTypes().getFirst().isEquivalentTo(String[].class)));
+                || each.getMethods().stream().anyMatch(ArchitectureRules::startsAProgram));
     }
 
     /** What Spring makes or calls while there is no container that could give it its parts. */
@@ -383,22 +384,20 @@ public final class ArchitectureRules {
      * A type that is a bean is made by the container. One made by hand elsewhere is a second object that the settings, the
      * proxies (transaction) and a replacement in the configuration do not reach. Configurations, conditions, code that runs before
      * the container and a type that makes itself (a factory method) are what builds objects; a static method elsewhere is no such
-     * place. A program without Spring has no container and is left out (a program is a package directly below the own one); a
+     * place. A program without Spring has no container and is left out (a program is a package directly below an own one); a
      * record is a value, whoever else makes one.
      * <b>Not found:</b> a type that no bean method and no component names, such as a helper that was never a bean.
      *
-     * @param all the classes of the application
-     * @param ownPackage the package with those below it whose beans the rule is about
+     * @param code the classes of the application, and the packages whose beans the rule is about
      * @return the rule
      */
-    public static ArchRule beansAreMadeByTheContainerOnly(JavaClasses all, String ownPackage) {
-        String own = ownPrefix(ownPackage);
-        Set<JavaClass> beans = beanTypes(all);
-        Set<String> spring = springPrograms(all, own);
+    public static ArchRule beansAreMadeByTheContainerOnly(OwnCode code) {
+        Set<JavaClass> beans = beanTypes(code.classes());
+        Set<String> spring = springPrograms(code);
         return classes().should(makeNo("make no bean by hand", access -> {
             JavaClass made = access.getTargetOwner();
-            return makesAnInstance(access) && made.getName().startsWith(own) && beans.contains(made) && !made.isRecord()
-                    && isOutside(access.getOriginOwner(), made) && spring.contains(program(access.getOriginOwner(), own))
+            return makesAnInstance(access) && code.owns(made.getName()) && beans.contains(made) && !made.isRecord()
+                    && isOutside(access.getOriginOwner(), made) && spring.contains(code.program(access.getOriginOwner()))
                     && mustBeGivenItsParts(access.getOriginOwner());
         }));
     }
@@ -409,20 +408,18 @@ public final class ArchitectureRules {
      * constructor takes no own bean (only values, types of the JDK or of a library, or nothing). By the types alone it cannot be told
      * from a value that is made for one call.
      *
-     * @param all the classes of the application
-     * @param ownPackage the package with those below it of the own classes
+     * @param code the classes of the application, and the packages of the own classes
      * @return the rule
      */
-    public static ArchRule beansDoNotMakeTheirCollaborators(JavaClasses all, String ownPackage) {
-        String prefix = ownPrefix(ownPackage);
-        Set<JavaClass> beans = beanTypes(all);
-        Set<JavaClass> own = beans.stream().filter(type -> type.getName().startsWith(prefix)).collect(Collectors.toSet());
+    public static ArchRule beansDoNotMakeTheirCollaborators(OwnCode code) {
+        Set<JavaClass> beans = beanTypes(code.classes());
+        Set<JavaClass> own = beans.stream().filter(type -> code.owns(type.getName())).collect(Collectors.toSet());
         Set<JavaClass> injected = Stream.concat(own.stream(), own.stream().flatMap(type -> type.getAllRawInterfaces().stream())
-                .filter(type -> type.getName().startsWith(prefix))).collect(Collectors.toSet());
+                .filter(type -> code.owns(type.getName()))).collect(Collectors.toSet());
         return classes().should(makeNo("make no collaborator of their own", access -> {
             JavaClass made = access.getTargetOwner();
             JavaClass origin = access.getOriginOwner();
-            return makesAnInstance(access) && made.getName().startsWith(prefix) && !beans.contains(made)
+            return makesAnInstance(access) && code.owns(made.getName()) && !beans.contains(made)
                     && !made.isRecord() && !made.isEnum() && !made.isAssignableTo(Throwable.class)
                     && isOutside(made, origin) && isOutside(origin, made) && withEnclosing(origin).anyMatch(beans::contains)
                     && mustBeGivenItsParts(origin)
@@ -604,16 +601,15 @@ public final class ArchitectureRules {
      * one hands on. Also refused, although it may assemble nothing: a class that makes the two, or calls {@code getBean} for one, in
      * different tests.
      *
-     * @param all every class, main and test code
-     * @param ownPackage the package with those below it of the own classes
+     * @param code every class, main and test code, and the packages of the own classes
      * @return the rule
      */
-    public static ArchRule testsAssembleNoBeans(JavaClasses all, String ownPackage) {
-        String own = ownPrefix(ownPackage);
+    public static ArchRule testsAssembleNoBeans(OwnCode code) {
+        JavaClasses all = code.classes();
         Set<JavaClass> beans = beanTypes(all).stream()
-                .filter(type -> type.getName().startsWith(own) && !type.isRecord())
+                .filter(type -> code.owns(type.getName()) && !type.isRecord())
                 .collect(Collectors.toSet());
-        Set<String> spring = springPrograms(all, own);
+        Set<String> spring = springPrograms(code);
         Set<JavaClass> present = new HashSet<>(all);
         Map<JavaClass, List<JavaClass>> families = all.stream()
                 .collect(Collectors.groupingBy(type -> outermost(type, present)));
@@ -626,7 +622,7 @@ public final class ArchitectureRules {
                 List<JavaAccess<?>> made = families.getOrDefault(item, List.of()).stream()
                         .flatMap(member -> member.getAccessesFromSelf().stream())
                         .filter(access -> makesAnInstance(access) && beans.contains(access.getTargetOwner())
-                                && spring.contains(program(access.getTargetOwner(), own))
+                                && spring.contains(code.program(access.getTargetOwner()))
                                 && mustBeGivenItsParts(access.getOriginOwner()))
                         .toList();
                 Set<JavaClass> wholes = made.stream().map(JavaAccess::getTargetOwner).collect(Collectors.toSet());
@@ -635,14 +631,14 @@ public final class ArchitectureRules {
                         .flatMap(unit -> fetchedBy(unit, beans)).collect(Collectors.toSet());
                 made.forEach(whole -> Stream.concat(fetched.stream(), askedFor(whole.getOrigin(), beans))
                         .filter(part -> !java.util.Objects.equals(part, whole.getTargetOwner())
-                                && takes(whole.getTargetOwner(), part, own))
+                                && takes(whole.getTargetOwner(), part, code))
                         .findFirst()
                         .ifPresent(part -> events.add(SimpleConditionEvent.violated(whole, whole.getDescription()
                                 + ": takes " + part.getSimpleName() + " that the test fetched from a container"))));
                 made.forEach(part -> wholes.stream().filter(whole -> !java.util.Objects.equals(whole, part.getTargetOwner()))
                         // a fake is a class of the tests that is given to a bean of the product
                         .filter(whole -> (!isTestCode(part.getTargetOwner()) || isTestCode(whole))
-                                && takes(whole, part.getTargetOwner(), own))
+                                && takes(whole, part.getTargetOwner(), code))
                         .findFirst()
                         .ifPresent(whole -> events.add(SimpleConditionEvent.violated(part, part.getDescription()
                                 + ": a part of " + whole.getSimpleName() + ", which the container assembles"))));
@@ -708,10 +704,10 @@ public final class ArchitectureRules {
     }
 
     /** Whether a constructor of the whole asks for the part, as itself, as an interface of it or inside a generic type. */
-    private static boolean takes(JavaClass whole, JavaClass part, String own) {
+    private static boolean takes(JavaClass whole, JavaClass part, OwnCode code) {
         return whole.getConstructors().stream().flatMap(constructor -> constructor.getParameterTypes().stream())
                 .flatMap(parameter -> parameter.getAllInvolvedRawTypes().stream())
-                .anyMatch(asked -> asked.getName().startsWith(own) && part.isAssignableTo(asked.getName()));
+                .anyMatch(asked -> code.owns(asked.getName()) && part.isAssignableTo(asked.getName()));
     }
 
     /** The outermost of the class and the classes that it is declared in, as far as they are among the classes given. */
@@ -778,60 +774,6 @@ public final class ArchitectureRules {
     private static boolean makesAnInstance(JavaAccess<?> access) {
         return JavaConstructor.CONSTRUCTOR_NAME.equals(access.getTarget().getName())
                 && !(access.getOrigin().isConstructor() && access.getOriginOwner().isAssignableTo(access.getTargetOwner().getName()));
-    }
-
-    /**
-     * The code that may run when the unit runs: what it calls or refers to, the methods that override those, and what gave a field
-     * that it reads its value.
-     */
-    private static Set<JavaCodeUnit> reachedFrom(JavaCodeUnit start) {
-        Set<JavaCodeUnit> reached = new HashSet<>(Set.of(start));
-        Deque<JavaCodeUnit> open = new ArrayDeque<>(reached);
-        while (!open.isEmpty()) {
-            nextUnits(open.pop()).stream().filter(reached::add).forEach(open::push);
-        }
-        return reached;
-    }
-
-    /** The code that may run directly from the unit, worked out once however many starts reach it. */
-    private static List<JavaCodeUnit> nextUnits(JavaCodeUnit unit) {
-        return NEXT_UNITS.computeIfAbsent(unit,
-                from -> from.getAccessesFromSelf().stream().flatMap(ArchitectureRules::codeBehind).distinct().toList());
-    }
-
-    private static Stream<JavaCodeUnit> codeBehind(JavaAccess<?> access) {
-        return switch (access.getTarget()) {
-            case AccessTarget.FieldAccessTarget field -> field.resolveMember().stream()
-                    .flatMap(read -> read.getAccessesToSelf().stream())
-                    .filter(write -> write.getAccessType() == JavaFieldAccess.AccessType.SET).map(JavaAccess::getOrigin);
-            case AccessTarget.CodeUnitAccessTarget unit -> Stream.concat(unit.resolveMember().stream(),
-                    JavaConstructor.CONSTRUCTOR_NAME.equals(unit.getName()) ? Stream.of()
-                            : overrides(unit).stream());
-            default -> Stream.of();
-        };
-    }
-
-    /** A method as a call names it: the type that it is called on, and its name with the types of its parameters. */
-    private record Called(JavaClass owner, String signature) {
-    }
-
-    /** The methods of the subclasses that may run instead of the called one. */
-    private static List<JavaCodeUnit> overrides(AccessTarget.CodeUnitAccessTarget target) {
-        Called called = new Called(target.getOwner(), signature(target.getName(), target.getRawParameterTypes()));
-        return OVERRIDES.computeIfAbsent(called, asked -> asked.owner().getAllSubclasses().stream()
-                .<JavaCodeUnit>flatMap(type -> Optional.ofNullable(declaredMethods(type).get(asked.signature())).stream())
-                .toList());
-    }
-
-    /** The methods of the class by their signature, so that looking one up does not go through them all. */
-    private static Map<String, JavaMethod> declaredMethods(JavaClass type) {
-        return DECLARED_METHODS.computeIfAbsent(type, declaring -> declaring.getMethods().stream()
-                .collect(Collectors.toMap(method -> signature(method.getName(), method.getRawParameterTypes()),
-                        method -> method, (first, _) -> first)));
-    }
-
-    private static String signature(String name, List<JavaClass> parameterTypes) {
-        return parameterTypes.stream().map(JavaClass::getName).collect(Collectors.joining(",", name + "(", ")"));
     }
 
     private static final Set<String> JSON_MAPPERS = Set.of("tools.jackson.databind.json.JsonMapper",

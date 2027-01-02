@@ -5,33 +5,63 @@ package io.github.jaeseongs95.commons.test.rules;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.nio.file.FileVisitResult;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.SimpleFileVisitor;
+import java.nio.file.attribute.BasicFileAttributes;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Set;
 import java.util.stream.Stream;
 import lombok.AccessLevel;
 import lombok.NoArgsConstructor;
 
 /** The files that the source rules read. */
 @NoArgsConstructor(access = AccessLevel.PRIVATE)
-final class SourceFiles {
+public final class SourceFiles {
 
     /**
-     * The regular files under each root, or a root that is itself such a file, whose names end with one of the endings, sorted
-     * within their root. A root that does not exist is an error.
+     * The regular files under the root, or the root that is itself such a file, whose names end with one of the endings, sorted.
+     * A folder with a skipped name is never entered (one that is the root is): a build or a test run that goes on at the same time
+     * makes and deletes files in such folders, and a walk that entered one would fail on a file that has gone. A file with a
+     * skipped name is left out too. Links to folders are not followed.
+     *
+     * @param root           the folder, or one file
+     * @param skippedFolders the names of the folders that are not entered
+     * @param endings        the endings of the names that are wanted; none for every file
+     * @return the files
+     * @throws UncheckedIOException when the root does not exist or a folder cannot be read
      */
-    static List<Path> under(List<Path> roots, String... endings) {
-        return roots.stream().flatMap(root -> under(root, endings).stream()).toList();
-    }
+    public static List<Path> under(Path root, Set<String> skippedFolders, String... endings) {
+        List<Path> found = new ArrayList<>();
+        try {
+            Files.walkFileTree(root, new SimpleFileVisitor<>() {
+                @Override
+                public FileVisitResult preVisitDirectory(Path directory, BasicFileAttributes attributes) {
+                    return !directory.equals(root) && skippedFolders.contains(String.valueOf(directory.getFileName()))
+                            ? FileVisitResult.SKIP_SUBTREE : FileVisitResult.CONTINUE;
+                }
 
-    private static List<Path> under(Path root, String... endings) {
-        try (Stream<Path> walk = Files.walk(root)) {
-            return walk.filter(Files::isRegularFile).filter(file -> Stream.of(endings).anyMatch(file.toString()::endsWith))
-                    .sorted().toList();
+                @Override
+                public FileVisitResult visitFile(Path file, BasicFileAttributes attributes) {
+                    if (!skippedFolders.contains(String.valueOf(file.getFileName())) && Files.isRegularFile(file)
+                            && (endings.length == 0 || Stream.of(endings).anyMatch(file.toString()::endsWith))) {
+                        found.add(file);
+                    }
+                    return FileVisitResult.CONTINUE;
+                }
+            });
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         }
+        return found.stream().sorted().toList();
+    }
+
+    /** As {@link #under(Path, Set, String...)} for each root in turn, with no folder skipped. */
+    static List<Path> under(List<Path> roots, String... endings) {
+        return roots.stream().flatMap(root -> under(root, Set.of(), endings).stream()).toList();
     }
 
     /** The files that a rule reads: a rule without a file to read has checked nothing, so that is an error and no success. */

@@ -11,6 +11,7 @@ import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.regex.Pattern;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -99,11 +100,37 @@ class SourceRulesTest {
     void aBuildFileWithASwitchIsFoundAndOneWithoutIsNot(@TempDir Path dir) throws IOException {
         Path opening = Files.writeString(dir.resolve("build.gradle.kts"), "plugins { }\n// jvmArgs(\"--add-opens\")\n");
         Path plain = Files.writeString(dir.resolve("settings.gradle.kts"), "rootProject.name = \"x\"\n");
-        List<String> switches = List.of("--add-opens", "--enable-preview");
+        Pattern switches = Pattern.compile("--add-opens|--enable-preview");
 
-        assertThat(SourceRules.forbiddenBuildSwitches(List.of(opening, plain), switches))
+        assertThat(SourceRules.forbiddenText(List.of(opening, plain), switches))
                 .containsExactly(opening + ":2: contains --add-opens");
-        assertThat(SourceRules.forbiddenBuildSwitches(List.of(plain), switches)).isEmpty();
+        assertThat(SourceRules.forbiddenText(List.of(plain), switches)).isEmpty();
+    }
+
+    // TODO-CASE every line that holds a forbidden text is reported once for each text on it
+    @Test
+    void everyLineWithAForbiddenTextIsFound(@TempDir Path dir) throws IOException {
+        Path file = Files.writeString(dir.resolve("notes.md"), "Acme and acme\nplain\nAcme, Acme\n");
+
+        assertThat(SourceRules.forbiddenText(List.of(file), Pattern.compile("(?i)\\bacme\\b"))).containsExactly(
+                file + ":1: contains Acme", file + ":1: contains acme", file + ":3: contains Acme");
+    }
+
+    // TODO-CASE a script that asks for the platform is found and what is installed beside it is not read
+    @Test
+    void theOperatingSystemRuleReadsScripts(@TempDir Path dir) throws IOException {
+        // joined at run time so that this source file does not trip the rule it tests
+        Path python = Files.writeString(dir.resolve("a.py"), "import sys\nx = sys." + "platform\n");
+        Path module = Files.writeString(dir.resolve("b.mjs"), "const x = process." + "platform;\n");
+        Path typed = Files.writeString(dir.resolve("c.ts"), "const x = os." + "type();\n");
+        Path script = Files.writeString(dir.resolve("d.js"), "const x = os." + "platform ();\n");
+        Files.writeString(dir.resolve("e.js"), "const macos = { name: 1 }; const y = macos." + "name;\n");
+        Files.writeString(Files.createDirectories(dir.resolve("node_modules")).resolve("f.js"),
+                "process." + "platform;\n");
+
+        assertThat(SourceRules.operatingSystemDetection(dir)).hasSize(4)
+                .anyMatch(p -> p.startsWith(python + ":2: ")).anyMatch(p -> p.startsWith(module + ":1: "))
+                .anyMatch(p -> p.startsWith(typed + ":1: ")).anyMatch(p -> p.startsWith(script + ":1: "));
     }
 
     @Test
@@ -121,9 +148,9 @@ class SourceRulesTest {
     void aRuleWithoutAFileToReadFails(@TempDir Path dir) {
         assertThatThrownBy(() -> SourceRules.operatingSystemDetection(dir)).isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(() -> SourceRules.injectionAnnotations(dir)).isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> SourceRules.forbiddenBuildSwitches(List.of(), List.of("--add-opens")))
+        assertThatThrownBy(() -> SourceRules.forbiddenText(List.of(), Pattern.compile("--add-opens")))
                 .isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> SourceRules.forbiddenBuildSwitches(List.of(dir.resolve("build.gradle.kts")), List.of()))
+        assertThatThrownBy(() -> SourceRules.forbiddenText(List.of(dir.resolve("build.gradle.kts")), Pattern.compile("")))
                 .isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(() -> SourceRules.operatingSystemDetection(dir.resolve("missing")))
                 .isInstanceOf(UncheckedIOException.class);

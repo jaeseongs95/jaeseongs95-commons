@@ -12,7 +12,10 @@ import io.github.jaeseongs95.commons.test.rules.filekindfixture.AsksTheViews;
 import io.github.jaeseongs95.commons.test.rules.filekindfixture.ChangesThePermissions;
 import io.github.jaeseongs95.commons.test.rules.filekindfixture.MakesAPermissionAttribute;
 import io.github.jaeseongs95.commons.test.rules.filekindfixture.NamesTheViews;
+import io.github.jaeseongs95.commons.test.rules.filekindfixture.ReadsAnAttribute;
 import io.github.jaeseongs95.commons.test.rules.filekindfixture.ReadsTheAttributes;
+import io.github.jaeseongs95.commons.test.rules.filekindfixture.SetsAnAttribute;
+import io.github.jaeseongs95.commons.test.rules.filekindfixture.SetsTheOwner;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
@@ -27,7 +30,7 @@ class FileSystemKindRuleTest {
 
     static Stream<Class<?>> theCallersTheRuleRefuses() {
         return Stream.of(AsksTheViews.class, NamesTheViews.class, ReadsTheAttributes.class, MakesAPermissionAttribute.class,
-                ChangesThePermissions.class);
+                ChangesThePermissions.class, ReadsAnAttribute.class, SetsAnAttribute.class, SetsTheOwner.class);
     }
 
     @ParameterizedTest

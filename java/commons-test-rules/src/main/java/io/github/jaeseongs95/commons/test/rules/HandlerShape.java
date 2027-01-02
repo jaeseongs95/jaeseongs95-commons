@@ -11,6 +11,7 @@ import java.lang.classfile.ClassFile;
 import java.lang.classfile.ClassModel;
 import java.lang.classfile.CodeElement;
 import java.lang.classfile.MethodModel;
+import java.lang.classfile.Opcode;
 import java.lang.classfile.constantpool.LoadableConstantEntry;
 import java.lang.classfile.constantpool.MethodHandleEntry;
 import java.lang.classfile.instruction.BranchInstruction;
@@ -19,7 +20,9 @@ import java.lang.classfile.instruction.InvokeInstruction;
 import java.lang.classfile.instruction.LineNumber;
 import java.lang.classfile.instruction.LookupSwitchInstruction;
 import java.lang.classfile.instruction.TableSwitchInstruction;
+import java.lang.invoke.MethodHandleInfo;
 import java.lang.invoke.MethodType;
+import java.lang.reflect.AccessFlag;
 import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -31,6 +34,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.function.Predicate;
+import java.util.stream.Stream;
 import lombok.AccessLevel;
 import lombok.NoArgsConstructor;
 import org.jspecify.annotations.Nullable;
@@ -46,8 +50,9 @@ import org.jspecify.annotations.Nullable;
  * <p>What is looked at, starting from the handler method: its own body; the bodies of the lambdas it holds and of the methods
  * it names by a method reference (a lambda is followed by its synthetic name, so a lambda inside a lambda is followed too);
  * with {@link Options#followHelpers()} also the other methods of the same class that it calls (a private helper, so that a
- * second service call or a branch cannot be moved there); and, for each class that {@link Options#collaborator()} names (the
- * presentation classes of the same module), the methods that are called, to any depth. A collaborator may branch (a
+ * second service call or a branch cannot be moved there), those that it inherits from a superclass or as a default method of an
+ * interface among them (not those of the JDK, of Jakarta or of Spring); and, for each class that
+ * {@link Options#collaborator()} names (the presentation classes of the same module), the methods that are called, to any depth. A collaborator may branch (a
  * presentation choice such as the name of a flash key is no business decision), but it must not reach an application service:
  * a handler that goes through such a class to a service would call the service where the rule cannot count it.
  *
@@ -56,6 +61,9 @@ import org.jspecify.annotations.Nullable;
  */
 @NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class HandlerShape {
+
+    /** The supertypes whose methods are no code of the build. */
+    private static final List<String> LIBRARIES = List.of("java.", "javax.", "jdk.", "jakarta.", "org.springframework.");
 
     /**
      * How far the walk goes.
@@ -124,6 +132,8 @@ public final class HandlerShape {
         private final String typeName;
         private final Predicate<String> service;
         private final Options options;
+        /** The supertypes of the handler class whose methods it may run as its own. */
+        private final Set<String> inherited = new HashSet<>();
         private final Map<String, @Nullable ClassModel> models = new HashMap<>();
         private List<String> calls = List.of();
         private List<String> branches = List.of();
@@ -135,6 +145,15 @@ public final class HandlerShape {
             this.typeName = type.getName();
             this.service = service;
             this.options = options;
+            addSupertypes(type);
+        }
+
+        private void addSupertypes(Class<?> of) {
+            Stream.concat(Stream.ofNullable(of.getSuperclass()), Arrays.stream(of.getInterfaces()))
+                    .filter(parent -> !isOfALibrary(parent.getName())).forEach(parent -> {
+                        inherited.add(parent.getName());
+                        addSupertypes(parent);
+                    });
         }
 
         List<String> problemsOf(String label, Method handler) {
@@ -177,12 +196,16 @@ public final class HandlerShape {
 
         /** Walks one method; {@code path} holds the methods of the handler class that are being walked (a cycle ends). */
         private void visit(String owner, String name, String descriptor, Set<String> path) {
-            boolean own = Objects.equals(typeName, owner);
-            String key = owner + "." + name + descriptor;
+            String declaring = declaring(owner, name, descriptor);
+            if (declaring == null) {
+                return;
+            }
+            boolean own = Objects.equals(typeName, declaring) || inherited.contains(declaring);
+            String key = declaring + "." + name + descriptor;
             if (own ? !path.add(key) : !followed.add(key)) {
                 return;
             }
-            MethodModel method = find(model(owner), name, descriptor);
+            MethodModel method = find(model(declaring), name, descriptor);
             if (method != null) {
                 method.code().ifPresent(code -> {
                     int line = 0;
@@ -190,7 +213,7 @@ public final class HandlerShape {
                         if (element instanceof LineNumber number) {
                             line = number.line();
                         }
-                        element(element, owner, name, line, own, path);
+                        element(element, declaring, name, line, own, path);
                     }
                 });
             }
@@ -199,15 +222,35 @@ public final class HandlerShape {
             }
         }
 
+        /**
+         * The class that holds the method that a lookup from {@code owner} finds: itself, a superclass or, for a default method,
+         * an interface; null when none of the code of the build does.
+         */
+        private @Nullable String declaring(String owner, String name, String descriptor) {
+            ClassModel model = isOfALibrary(owner) ? null : model(owner);
+            if (model == null) {
+                return null;
+            }
+            if (find(model, name, descriptor) != null) {
+                return owner;
+            }
+            return Stream.concat(model.superclass().stream(), model.interfaces().stream())
+                    .map(parent -> declaring(parent.asInternalName().replace('/', '.'), name, descriptor))
+                    .filter(Objects::nonNull).findFirst().orElse(null);
+        }
+
         private void element(CodeElement element, String owner, String method, int line, boolean own, Set<String> path) {
             if (element instanceof InvokeInstruction call) {
                 target(call.owner().asInternalName().replace('/', '.'), call.name().stringValue(),
-                        call.type().stringValue(), owner, method, line, own, path);
+                        call.type().stringValue(), call.opcode() == Opcode.INVOKEVIRTUAL
+                                || call.opcode() == Opcode.INVOKEINTERFACE, owner, method, line, own, path);
             } else if (element instanceof InvokeDynamicInstruction dynamic) {
                 for (LoadableConstantEntry argument : dynamic.invokedynamic().bootstrap().arguments()) {
                     if (argument instanceof MethodHandleEntry handle) {
                         target(handle.reference().owner().asInternalName().replace('/', '.'),
                                 handle.reference().name().stringValue(), handle.reference().type().stringValue(),
+                                handle.kind() == MethodHandleInfo.REF_invokeVirtual
+                                        || handle.kind() == MethodHandleInfo.REF_invokeInterface,
                                 owner, method, line, own, path);
                     }
                 }
@@ -218,8 +261,8 @@ public final class HandlerShape {
             }
         }
 
-        private void target(String targetOwner, String targetName, String descriptor, String owner, String method,
-                int line, boolean own, Set<String> path) {
+        private void target(String targetOwner, String targetName, String descriptor, boolean dispatched, String owner,
+                String method, int line, boolean own, Set<String> path) {
             boolean constructor = Objects.equals("<init>", targetName);
             if (!constructor && service.test(targetOwner)) {
                 String call = simple(targetOwner) + "." + targetName;
@@ -228,13 +271,28 @@ public final class HandlerShape {
                 } else {
                     reaches.add(simple(owner) + "." + method + " calls " + call + " at line " + line);
                 }
-            } else if (Objects.equals(typeName, targetOwner)) {
+            } else if (Objects.equals(typeName, targetOwner) || !constructor && inherited.contains(targetOwner)) {
                 if (options.followHelpers() || targetName.startsWith("lambda$")) {
-                    visit(targetOwner, targetName, descriptor, path);
+                    visit(dispatched ? dispatchedFrom(targetOwner, targetName, descriptor) : targetOwner, targetName,
+                            descriptor, path);
                 }
             } else if (options.collaborator().test(targetOwner)) {
                 visit(targetOwner, targetName, descriptor, path);
             }
+        }
+
+        /**
+         * Where the lookup of a virtual call on the handler begins: at the handler class, for it may override what a superclass
+         * calls; a private method is the one that is named.
+         */
+        private String dispatchedFrom(String targetOwner, String name, String descriptor) {
+            String named = declaring(targetOwner, name, descriptor);
+            MethodModel method = named == null ? null : find(model(named), name, descriptor);
+            return method != null && method.flags().has(AccessFlag.PRIVATE) ? targetOwner : typeName;
+        }
+
+        private static boolean isOfALibrary(String binaryName) {
+            return LIBRARIES.stream().anyMatch(binaryName::startsWith);
         }
 
         private @Nullable ClassModel model(String binaryName) {

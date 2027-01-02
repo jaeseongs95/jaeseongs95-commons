@@ -13,6 +13,7 @@ import java.util.function.Predicate;
 import io.github.jaeseongs95.commons.test.rules.handlerfixture.FatHandler;
 import io.github.jaeseongs95.commons.test.rules.handlerfixture.FixtureService;
 import io.github.jaeseongs95.commons.test.rules.handlerfixture.Handler;
+import io.github.jaeseongs95.commons.test.rules.handlerfixture.InheritingHandler;
 import org.junit.jupiter.api.Test;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
@@ -53,6 +54,26 @@ class HandlerShapeTest {
                 .noneMatch(problem -> problem.startsWith("FatHandler.clean "))
                 .noneMatch(problem -> problem.startsWith("FatHandler.cleanPresenter "))
                 .noneMatch(problem -> problem.startsWith("FatHandler.cleanHelper "));
+    }
+
+    // TODO-CASE a second service call or a branch in what a handler or its presenter inherits is found
+    @Test
+    void whatIsInheritedCounts() {
+        List<String> problems = problems(InheritingHandler.class);
+
+        assertThat(problems.stream().map(problem -> problem.substring(0, problem.indexOf(' '))).distinct().toList())
+                .containsExactlyInAnyOrder("InheritingHandler.inheritedCalls", "InheritingHandler.superCalls",
+                        "InheritingHandler.inheritedReference", "InheritingHandler.inheritedBranch",
+                        "InheritingHandler.overriddenBranch", "InheritingHandler.defaultCalls",
+                        "InheritingHandler.collaboratorInherited");
+        assertThat(problems).anyMatch(problem -> problem.startsWith("InheritingHandler.inheritedCalls calls 2 "))
+                .anyMatch(problem -> problem.startsWith("InheritingHandler.superCalls calls 2 "))
+                .anyMatch(problem -> problem.startsWith("InheritingHandler.inheritedReference calls 2 "))
+                .anyMatch(problem -> problem.startsWith("InheritingHandler.defaultCalls calls 2 "))
+                .anyMatch(problem -> problem.startsWith("InheritingHandler.inheritedBranch branches "))
+                .anyMatch(problem -> problem.startsWith("InheritingHandler.overriddenBranch branches "))
+                .anyMatch(problem -> problem.startsWith(
+                        "InheritingHandler.collaboratorInherited reaches an application service "));
     }
 
     @Test

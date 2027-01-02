@@ -112,6 +112,20 @@ public final class CleanSpring {
         }
     }
 
+    /** A program whose entry point takes no arguments and is not static. */
+    public static class BareProgram {
+        void main() {
+            new SampleBean();
+        }
+    }
+
+    /** The same with a static one. */
+    public static class BareStaticProgram {
+        static void main() {
+            new SampleBean();
+        }
+    }
+
     /** Calls within the class that keep what the called method declares. */
     @Service
     public static class Transactions implements Runnable, Supplier<String> {
