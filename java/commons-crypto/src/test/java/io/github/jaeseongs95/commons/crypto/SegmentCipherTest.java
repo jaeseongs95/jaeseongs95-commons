@@ -14,8 +14,10 @@ import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.security.InvalidKeyException;
 import java.security.SecureRandom;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HexFormat;
+import java.util.List;
 
 import javax.crypto.AEADBadTagException;
 import javax.crypto.SecretKey;
@@ -132,9 +134,10 @@ class SegmentCipherTest {
     @VeridgerCase("CF-TC-SEC-0231")
     void theAdditionalDataBindsTheStorageKeyTheNumberAndTheLastMark() {
         SecretKey key = key();
-        byte[] body = body(cipher.seal(key, STORAGE_KEY, 2, false, plain(40)));
+        byte[] plain = plain(40);
+        byte[] body = body(cipher.seal(key, STORAGE_KEY, 2, false, plain));
 
-        assertArrayEquals(cipher.open(key, STORAGE_KEY, 2, false, body), cipher.open(key, STORAGE_KEY, 2, false, body), "control: its own place opens it");
+        assertArrayEquals(plain, cipher.open(key, STORAGE_KEY, 2, false, body), "control: its own place opens it");
         assertCorrupted("segment-tag", () -> cipher.open(key, SegmentCipher.aadPrefix("fedcba9876543210fedcba9876543210"), 2, false, body)); // another file's place
         assertCorrupted("segment-tag", () -> cipher.open(key, STORAGE_KEY, 3, false, body)); // another number: segments in another order
         assertCorrupted("segment-tag", () -> cipher.open(key, STORAGE_KEY, 1, false, body));
@@ -220,17 +223,34 @@ class SegmentCipherTest {
         }
     }
 
-    // TODO-CASE A key whose bytes cannot be read is a cipher failure, and a key that was used is not overwritten.
+    // TODO-CASE A key whose bytes cannot be read is a cipher failure, and the copy of a key that is looked at is overwritten.
     @Test
-    void aKeyWithoutAnEncodedFormIsRefusedAndAUsedKeyStaysAsItWas() {
+    void aKeyWithoutAnEncodedFormIsRefusedAndTheCopyThatIsLookedAtIsOverwritten() {
         SecretKey hidden = new EncodedKey(null);
         assertEquals(SegmentFailure.CIPHER_FAILED, assertThrows(SegmentException.class, () -> cipher.seal(hidden, STORAGE_KEY, 0, false, new byte[1])).failure());
 
-        SecretKey key = key();
-        byte[] before = key.getEncoded();
-        byte[] body = body(cipher.seal(key, STORAGE_KEY, 0, false, new byte[1]));
-        assertArrayEquals(new byte[1], cipher.open(key, STORAGE_KEY, 0, false, body));
-        assertArrayEquals(before, key.getEncoded());
+        byte[] raw = key().getEncoded();
+        List<byte[]> handedOut = new ArrayList<>();
+        SecretKey key = new SecretKey() {
+            @Override
+            public String getAlgorithm() {
+                return "AES";
+            }
+
+            @Override
+            public String getFormat() {
+                return "RAW";
+            }
+
+            @Override
+            public byte[] getEncoded() {
+                byte[] copy = raw.clone();
+                handedOut.add(copy);
+                return copy;
+            }
+        };
+        cipher.seal(key, STORAGE_KEY, 0, false, new byte[1]);
+        assertArrayEquals(new byte[KEY_BYTES], handedOut.getFirst(), "the first copy is the one the length is read from");
     }
 
     @Test

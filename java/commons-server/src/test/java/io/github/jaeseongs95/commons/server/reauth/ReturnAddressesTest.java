@@ -10,6 +10,8 @@ import jakarta.servlet.http.Cookie;
 import java.security.SecureRandom;
 import java.time.Clock;
 import java.time.Duration;
+import java.time.Instant;
+import java.time.ZoneOffset;
 import java.util.Collections;
 import java.util.Locale;
 import java.util.Map;
@@ -40,7 +42,7 @@ class ReturnAddressesTest {
         MockHttpSession session = new MockHttpSession();
         String key = addresses.keep(session, LONG_ADDRESS);
         CorrelatedAuthorizationRequestRepository repository = new CorrelatedAuthorizationRequestRepository(
-                new CorrelatedAuthorizationRequestRepository.Settings("APP_AUTH_REQ", "/login/oauth2/code", Duration.ofMinutes(5), true), Clock.systemUTC(),
+                new CorrelatedAuthorizationRequestRepository.Settings("APP_AUTH_REQ", "/login/oauth2/code", Duration.ofMinutes(5), true), Clock.fixed(Instant.parse("2026-12-13T10:00:00Z"), ZoneOffset.UTC),
                 JsonMapper.builder().build(), new SecureRandom());
         OAuth2AuthorizationRequest request = OAuth2AuthorizationRequest.authorizationCode().authorizationUri("https://idp.example/authorize").clientId("client")
                 .redirectUri("https://app.example/login/oauth2/code/mock").state("state-1").attributes(Map.of("return", key)).build();

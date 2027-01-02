@@ -439,12 +439,15 @@ class StreamableHttpTransportEdgeTest {
         // 6. POST SSE async onError callback marks transport closed before completion.
         MockHttpServletRequest asyncErrReq = postRequest("{\"jsonrpc\":\"2.0\",\"id\":25,\"method\":\"tools/call\"}", "s-post");
         asyncErrReq.setAsyncSupported(true);
+        AtomicBoolean asyncErrorRaised = new AtomicBoolean();
         doAnswer(_ -> {
             invokeAsyncError(asyncErrReq, new IOException("socket closed"));
+            asyncErrorRaised.set(true);
             throw McpError.builder(McpSchema.ErrorCodes.INVALID_REQUEST).message("suppressed after error").build();
         }).when(session).responseStream(any());
         MockHttpServletResponse asyncErrResp = new MockHttpServletResponse();
         dispatch(transport, asyncErrReq).writeTo(asyncErrReq, asyncErrResp, sseContext);
+        assertThat(asyncErrorRaised).as("the stream failed while the request was handled").isTrue();
         assertThat(asyncErrResp.getContentAsString()).doesNotContain("suppressed after error");
     }
 

@@ -15,6 +15,7 @@ import java.security.KeyPair;
 import java.security.KeyPairGenerator;
 import java.security.NoSuchAlgorithmException;
 import java.util.Base64;
+import java.util.concurrent.atomic.AtomicReference;
 
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
@@ -44,8 +45,13 @@ class Ed25519JwsTest {
     @Test
     @VeridgerCase("CF-TC-SEC-0042")
     void signAndVerifyKeepHeaderAndPayload() {
-        Ed25519Jws.Verified verified = Ed25519Jws.verify(SIGNED, MAX, _ -> SIGNER.getPublic());
+        AtomicReference<byte[]> asked = new AtomicReference<>();
+        Ed25519Jws.Verified verified = Ed25519Jws.verify(SIGNED, MAX, header -> {
+            asked.set(header);
+            return SIGNER.getPublic();
+        });
 
+        assertArrayEquals(HEADER, asked.get(), "the key is looked up by the header");
         String[] parts = SIGNED.split("\\.", -1);
         assertEquals(3, parts.length);
         assertEquals(segment(HEADER), parts[0]);

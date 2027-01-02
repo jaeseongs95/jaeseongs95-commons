@@ -57,7 +57,7 @@ class StreamableHttpTransportUnitTest {
 
     // TODO-CASE computeSweepInterval clamps to [50ms, 60s]
     @Test
-    @DisplayName("TRN-01 computeSweepInterval clamps to [50ms, 60s]")
+    @DisplayName("computeSweepInterval clamps to [50ms, 60s]")
     void sweepIntervalClamping() {
         assertThat(StreamableHttpTransport.computeSweepInterval(Duration.ofMillis(40)))
                 .isEqualTo(Duration.ofMillis(50));
@@ -69,7 +69,7 @@ class StreamableHttpTransportUnitTest {
 
     // TODO-CASE full session lifecycle: init, parse error, factory failures, notifications, responses, SSE requests, eviction, delete, and shutdown
     @Test
-    @DisplayName("TRN-03 full session lifecycle: init, parse error, factory failures, notifications, responses, SSE requests, eviction, delete, and shutdown")
+    @DisplayName("full session lifecycle: init, parse error, factory failures, notifications, responses, SSE requests, eviction, delete, and shutdown")
     void fullSessionLifecycleAndFailurePaths() throws Exception {
         JsonMapper rawMapper = JsonMapper.builder().build();
         AtomicReference<Instant> now = new AtomicReference<>(Instant.parse("2026-11-27T00:00:00Z"));
