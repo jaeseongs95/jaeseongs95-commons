@@ -35,6 +35,7 @@ import org.junit.jupiter.api.Test;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 
+import io.github.jaeseongs95.commons.files.OwnerOnly;
 import io.github.jaeseongs95.commons.files.AccessPolicy;
 import io.github.jaeseongs95.commons.test.InMemoryFileSystem;
 
@@ -57,8 +58,8 @@ class FixedValuesTest {
     @VeridgerCase("CF-TC-UNIT-0321")
     void theEntriesOfANewPrivatePath() throws IOException {
         AccessPolicy policy = new AccessPolicy(Set.of(FilesFixtures.OWNER),
-                new LinkedHashSet<>(List.of(FilesFixtures.OTHER, FilesFixtures.OWNER)), Set.of());
-        FileProtection protection = new FileProtection.Restricted(policy);
+                new LinkedHashSet<>(List.of(FilesFixtures.OTHER, FilesFixtures.OWNER)), Set.of(), AccessPolicy.OwnerCheck.ONE_OF_OWNERS);
+        FileProtection protection = new FileProtection.Restricted(policy, OwnerOnly.AdministratorEntries.KEEP_EXISTING);
         try (InMemoryFileSystem files = new InMemoryFileSystem(InMemoryFileSystem.ACL)) {
             FileAttribute<?>[] folder = protection.creation(files.path("/folder"), true);
             FileAttribute<?>[] file = protection.creation(files.path("/file"), false);
@@ -75,7 +76,7 @@ class FixedValuesTest {
     @Test
     @VeridgerCase("CF-TC-UNIT-0322")
     void theModesOfANewPrivatePath() throws IOException {
-        FileProtection protection = new FileProtection.Restricted(AccessPolicy.ownedBy(FilesFixtures.OWNER));
+        FileProtection protection = new FileProtection.Restricted(AccessPolicy.ownedBy(FilesFixtures.OWNER, AccessPolicy.OwnerCheck.ONE_OF_OWNERS), OwnerOnly.AdministratorEntries.KEEP_EXISTING);
         try (InMemoryFileSystem files = new InMemoryFileSystem(InMemoryFileSystem.POSIX)) {
             assertThat(protection.creation(files.path("/folder"), true)[0].value())
                     .isEqualTo(PosixFilePermissions.fromString("rwx------"));

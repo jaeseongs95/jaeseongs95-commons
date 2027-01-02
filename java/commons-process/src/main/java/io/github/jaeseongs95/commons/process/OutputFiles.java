@@ -30,7 +30,9 @@ final class OutputFiles {
         if (PathGuards.attributesIfPresent(file).filter(there -> !there.isRegularFile()).isPresent()) {
             return;
         }
-        OwnerOnly protection = new OwnerOnly(AccessPolicy.ownedBy(OwnerOnly.ownerOfNewFiles(file, ".output-")));
+        OwnerOnly protection = new OwnerOnly(
+                AccessPolicy.ownedBy(OwnerOnly.ownerOfNewFiles(file, ".output-"), AccessPolicy.OwnerCheck.ONE_OF_OWNERS),
+                OwnerOnly.AdministratorEntries.KEEP_EXISTING);
         Optional<BasicFileAttributes> entry = PathGuards.attributesIfPresent(file, LinkOption.NOFOLLOW_LINKS);
         if (entry.filter(BasicFileAttributes::isRegularFile).isPresent() && protection.inspect(file).isEmpty()) {
             return;

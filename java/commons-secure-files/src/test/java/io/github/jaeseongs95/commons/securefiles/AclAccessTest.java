@@ -41,13 +41,13 @@ class AclAccessTest {
                 InMemoryFileSystem posix = new InMemoryFileSystem(InMemoryFileSystem.POSIX)) {
             Path folder = files.path("C:/folder");
             Node node = files.add(folder, true);
-            List<AclEntry> original = AccessPolicy.ownedBy(OWNER).entries(true);
+            List<AclEntry> original = AccessPolicy.ownedBy(OWNER, AccessPolicy.OwnerCheck.ONE_OF_OWNERS).entries(true);
             Path plain = posix.path("/plain");
             posix.add(plain, false);
 
             AclAccess.set(folder, original);
             List<AclEntry> saved = AclAccess.read(folder);
-            AclAccess.set(folder, AccessPolicy.ownedBy(OTHER).entries(true));
+            AclAccess.set(folder, AccessPolicy.ownedBy(OTHER, AccessPolicy.OwnerCheck.ONE_OF_OWNERS).entries(true));
             AclAccess.restore(folder, saved);
             int changes = node.aclChanges;
             AclAccess.restore(folder, saved);
@@ -69,8 +69,8 @@ class AclAccessTest {
         List<AclEntry> before = AclAccess.read(folder);
         UserPrincipal owner = Files.getOwner(folder);
 
-        AclAccess.set(folder, AccessPolicy.ownedBy(owner).entries(true));
-        assertThat(new FileProtection.Restricted(AccessPolicy.ownedBy(owner)).inspect(folder)).isEmpty();
+        AclAccess.set(folder, AccessPolicy.ownedBy(owner, AccessPolicy.OwnerCheck.ONE_OF_OWNERS).entries(true));
+        assertThat(new FileProtection.Restricted(AccessPolicy.ownedBy(owner, AccessPolicy.OwnerCheck.ONE_OF_OWNERS), OwnerOnly.AdministratorEntries.KEEP_EXISTING).inspect(folder, true)).isEmpty();
         assertThat(AclAccess.read(folder)).isNotEmpty().allSatisfy(entry -> assertThat(entry.principal()).isEqualTo(owner));
         AclAccess.restore(folder, before);
         assertThat(AclAccess.read(folder)).isEqualTo(before);
@@ -91,7 +91,7 @@ class AclAccessTest {
             writer.write(file, AclAccess.read(file));
 
             assertThat(AclAccess.keepsOutInherited(folder)).isTrue();
-            assertThat(WindowsPinnedDirectory.keepsOutInherited(file)).isTrue();
+            assertThat(WindowsPinnedDirectory.keepsOutInherited(file)).as("a file goes on inheriting").isFalse();
         } else {
             assertThatThrownBy(() -> writer.write(folder, List.of())).isInstanceOf(IOException.class).hasMessageContaining("no ACLs");
             assertThatThrownBy(() -> AclAccess.keepsOutInherited(folder)).isInstanceOf(IOException.class)
@@ -123,7 +123,7 @@ class AclAccessTest {
     void aReparsePointAndAMissingViewAreRefused() {
         try (InMemoryFileSystem files = new InMemoryFileSystem(InMemoryFileSystem.ACL);
                 InMemoryFileSystem noAclView = new InMemoryFileSystem(InMemoryFileSystem.ACL).withoutView("acl")) {
-            List<AclEntry> entries = AccessPolicy.ownedBy(FilesFixtures.OWNER).entries(true);
+            List<AclEntry> entries = AccessPolicy.ownedBy(FilesFixtures.OWNER, AccessPolicy.OwnerCheck.ONE_OF_OWNERS).entries(true);
             Path junction = files.path("C:/junction");
             InMemoryFileSystem.Node node = files.add(junction, true);
             node.other = true;

@@ -185,7 +185,7 @@ class DataSourceFactoryPoolOptionsTest {
             DataSourceFactory factory = new DataSourceFactory(
                     drivers,
                     Isolation.DEFAULT,
-                    new LocalPrivateStorage(new OwnerOnly(AccessPolicy.ownedBy(OwnerOnly.ownerOfNewFiles(pwFile, ".probe-"))), LocalPrivateStorage.ReadCheck.NONE, 1024),
+                    new LocalPrivateStorage(new OwnerOnly(AccessPolicy.ownedBy(OwnerOnly.ownerOfNewFiles(pwFile, ".probe-"), AccessPolicy.OwnerCheck.ONE_OF_OWNERS), OwnerOnly.AdministratorEntries.KEEP_EXISTING), LocalPrivateStorage.ReadCheck.NONE, 1024),
                     new DataSourceFactory.PoolSettings("opts-pool-" + UUID.randomUUID(), Duration.ofSeconds(2), Duration.ofSeconds(2)));
             DatabaseConnectionConfig config = new DatabaseConnectionConfig(
                     "jdbc:postgresql://127.0.0.1:55450/commons_test",

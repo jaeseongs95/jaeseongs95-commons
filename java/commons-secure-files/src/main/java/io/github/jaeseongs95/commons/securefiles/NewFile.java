@@ -17,6 +17,7 @@ import org.jspecify.annotations.Nullable;
 import io.github.jaeseongs95.commons.files.AccessPolicy;
 import io.github.jaeseongs95.commons.files.AtomicFiles;
 import io.github.jaeseongs95.commons.files.FileKind;
+import io.github.jaeseongs95.commons.files.OwnerOnly;
 import io.github.jaeseongs95.commons.files.PathProtection;
 import io.github.jaeseongs95.commons.files.PosixAccess;
 import io.github.jaeseongs95.commons.process.ProcessAccount;
@@ -93,8 +94,8 @@ public record NewFile(String permissions, boolean exact, @Nullable UserPrincipal
             return file;
         }
         FileSystem fileSystem = directory.getFileSystem();
-        AccessPolicy policy = new AccessPolicy(Set.of(ProcessAccount.principal(fileSystem)), readers, Set.of());
-        return file.protectedBy(new FileProtection.Restricted(policy));
+        AccessPolicy policy = new AccessPolicy(Set.of(ProcessAccount.principal(fileSystem)), readers, Set.of(), AccessPolicy.OwnerCheck.ONE_OF_OWNERS);
+        return file.protectedBy(new FileProtection.Restricted(policy, OwnerOnly.AdministratorEntries.REPLACE_WITH_POLICY));
     }
 
     /**

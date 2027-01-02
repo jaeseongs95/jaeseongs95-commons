@@ -107,7 +107,7 @@ class LocalPrivateStorageProtectionTest {
         assertEquals(SecretStorageFailure.PRIVATE_STORAGE_EXPOSED, refused.failure());
         assertInstanceOf(Exposure.Mode.class, refused.exposures().getFirst());
         assertEquals("rw-r-----", mode(file), "reading changes nothing");
-        assertEquals(refused.exposures(), storage.repair(file).removed());
+        assertEquals(refused.exposures(), storage.repair(file, false).removed());
         assertEquals("rw-------", mode(file));
         assertArrayEquals(SECRET, storage.readSecret(file).revealBytes());
     }
@@ -147,7 +147,7 @@ class LocalPrivateStorageProtectionTest {
         Files.setPosixFilePermissions(file, PosixFilePermissions.fromString("rw-r-----"));
         Path link = Files.createSymbolicLink(work.resolve("link"), file);
 
-        assertEquals(SecretStorageFailure.PRIVATE_STORAGE_NOT_PLAIN, failure(() -> storage(REFUSE, MAX_BYTES).repair(link)));
+        assertEquals(SecretStorageFailure.PRIVATE_STORAGE_NOT_PLAIN, failure(() -> storage(REFUSE, MAX_BYTES).repair(link, false)));
         assertEquals("rw-r-----", mode(file));
     }
 
@@ -160,8 +160,8 @@ class LocalPrivateStorageProtectionTest {
         storage(NONE, MAX_BYTES).writeSecret(other, SECRET, Existing.NOTHING);
         PathProtection swapping = new Delegating(ownerOnly) {
             @Override
-            public List<Exposure> inspect(Path path) throws IOException {
-                List<Exposure> found = super.inspect(path);
+            public List<Exposure> inspect(Path path, boolean directory) throws IOException {
+                List<Exposure> found = super.inspect(path, directory);
                 Files.delete(path);
                 Files.createSymbolicLink(path, other);
                 return found;
@@ -256,13 +256,23 @@ class LocalPrivateStorageProtectionTest {
         }
 
         @Override
-        public List<Exposure> inspect(Path path) throws IOException {
-            return real.inspect(path);
+        public List<Exposure> inspect(Path path, boolean directory) throws IOException {
+            return real.inspect(path, directory);
         }
 
         @Override
-        public Settlement repair(Path path) throws IOException {
-            return real.repair(path);
+        public Settlement repair(Path path, boolean directory) throws IOException {
+            return real.repair(path, directory);
+        }
+
+        @Override
+        public Settlement enforce(Path path, boolean directory) throws IOException {
+            return real.enforce(path, directory);
+        }
+
+        @Override
+        public Settlement settleNewKeepingOwner(Path justMade) throws IOException {
+            return real.settleNewKeepingOwner(justMade);
         }
 
         @Override

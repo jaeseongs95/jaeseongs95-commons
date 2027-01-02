@@ -20,6 +20,7 @@ import org.junit.jupiter.api.io.TempDir;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 
+import io.github.jaeseongs95.commons.files.OwnerOnly;
 import io.github.jaeseongs95.commons.files.AccessPolicy;
 import io.github.jaeseongs95.commons.process.ProcessAccount;
 import io.github.jaeseongs95.commons.test.ChildJvm;
@@ -36,7 +37,7 @@ class NativeBoundaryTest {
         public static void main(String[] arguments) throws IOException {
             Path folder = Path.of(arguments[0]).toRealPath();
             FileProtection protection = FileProtection.select(folder,
-                    (fileSystem, _) -> AccessPolicy.ownedBy(ProcessAccount.principal(fileSystem))).orElseThrow();
+                    (fileSystem, _) -> AccessPolicy.ownedBy(ProcessAccount.principal(fileSystem), AccessPolicy.OwnerCheck.ONE_OF_OWNERS), OwnerOnly.AdministratorEntries.KEEP_EXISTING).orElseThrow();
             PrivateFolder.ensure(folder.resolve("private"), protection);
             Path file = PrivateTemp.file(folder.resolve("private"), "child-", ".tmp");
             OwnedPath.require(file);

@@ -89,10 +89,10 @@ class FilesLinkTest {
     void theProtectionRefusesALink(@TempDir Path temp) throws IOException {
         Path target = openFolder(temp);
         Path link = link(temp, target);
-        OwnerOnly protection = new OwnerOnly(AccessPolicy.ownedBy(OwnerOnly.ownerOfNewFiles(target.resolve("any"), ".link-probe-")));
+        OwnerOnly protection = new OwnerOnly(AccessPolicy.ownedBy(OwnerOnly.ownerOfNewFiles(target.resolve("any"), ".link-probe-"), AccessPolicy.OwnerCheck.ONE_OF_OWNERS), OwnerOnly.AdministratorEntries.KEEP_EXISTING);
 
-        assertRefusedAndTargetUnchanged(target, () -> protection.inspect(link), () -> protection.repair(link), () -> protection.settleNew(link));
-        assertFalse(protection.inspect(target).isEmpty());
+        assertRefusedAndTargetUnchanged(target, () -> protection.inspect(link, true), () -> protection.repair(link, true), () -> protection.settleNew(link));
+        assertFalse(protection.inspect(target, true).isEmpty());
     }
 
     @Test

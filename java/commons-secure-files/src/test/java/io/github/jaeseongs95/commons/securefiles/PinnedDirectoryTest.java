@@ -48,6 +48,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 
+import io.github.jaeseongs95.commons.files.OwnerOnly;
 import io.github.jaeseongs95.commons.files.AccessPolicy;
 import io.github.jaeseongs95.commons.files.AtomicFiles;
 import io.github.jaeseongs95.commons.files.FileModes;
@@ -704,7 +705,7 @@ class PinnedDirectoryTest {
         Path file = Files.writeString(root.resolve("secret"), "old");
         NewFile ownerOnly = NewFile.ownerOnly(root);
         FileProtection expected = FileProtection.select(root,
-                (fileSystem, _) -> AccessPolicy.ownedBy(ProcessAccount.principal(fileSystem))).orElseThrow();
+                (fileSystem, _) -> AccessPolicy.ownedBy(ProcessAccount.principal(fileSystem), AccessPolicy.OwnerCheck.ONE_OF_OWNERS), OwnerOnly.AdministratorEntries.KEEP_EXISTING).orElseThrow();
         try (PinnedDirectory pinned = PinnedDirectory.open(root)) {
             IOException refusal = new IOException("open to another account");
             assertThatThrownBy(() -> pinned.writeAtomic("secret",
@@ -718,12 +719,12 @@ class PinnedDirectoryTest {
             pinned.writeAtomic("secret", ownerOnly.protectedBy(new Settling(protectionOf(ownerOnly), created -> {
                 assertThat(created).isEmptyFile();
                 assertThat(created.getFileName().toString()).startsWith("..");
-                assertThat(expected.inspect(created)).isEmpty();
+                assertThat(expected.inspect(created, false)).isEmpty();
                 settled.set(true);
             })), out -> out.write("new".getBytes(StandardCharsets.UTF_8)));
             assertThat(settled).isTrue();
             assertThat(file).hasContent("new");
-            assertThat(expected.inspect(file)).isEmpty();
+            assertThat(expected.inspect(file, false)).isEmpty();
             assertThat(pinned.listNames()).containsExactly("secret");
         }
     }

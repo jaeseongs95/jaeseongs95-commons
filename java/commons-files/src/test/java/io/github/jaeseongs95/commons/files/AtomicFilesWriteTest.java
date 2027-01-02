@@ -39,7 +39,7 @@ class AtomicFilesWriteTest {
     Path work;
 
     private PathProtection userAlone() throws IOException {
-        return new OwnerOnly(AccessPolicy.ownedBy(OwnerOnly.ownerOfNewFiles(work.resolve("any"), ".write-probe-")));
+        return new OwnerOnly(AccessPolicy.ownedBy(OwnerOnly.ownerOfNewFiles(work.resolve("any"), ".write-probe-"), AccessPolicy.OwnerCheck.ONE_OF_OWNERS), OwnerOnly.AdministratorEntries.KEEP_EXISTING);
     }
 
     private List<Path> files() throws IOException {
@@ -58,7 +58,7 @@ class AtomicFilesWriteTest {
         AtomicFiles.write(target, BYTES, protection, AtomicFiles.Existing.PLAIN_FILE, AtomicFiles.Durability.NONE);
 
         assertArrayEquals(BYTES, Files.readAllBytes(target));
-        assertEquals(List.of(), protection.inspect(target));
+        assertEquals(List.of(), protection.inspect(target, false));
         assertEquals(List.of(target), files());
     }
 
@@ -75,13 +75,23 @@ class AtomicFilesWriteTest {
             }
 
             @Override
-            public List<Exposure> inspect(Path path) throws IOException {
-                return real.inspect(path);
+            public List<Exposure> inspect(Path path, boolean directory) throws IOException {
+                return real.inspect(path, directory);
             }
 
             @Override
-            public Settlement repair(Path path) throws IOException {
-                return real.repair(path);
+            public Settlement repair(Path path, boolean directory) throws IOException {
+                return real.repair(path, directory);
+            }
+
+            @Override
+            public Settlement enforce(Path path, boolean directory) throws IOException {
+                return real.enforce(path, directory);
+            }
+
+            @Override
+            public Settlement settleNewKeepingOwner(Path justMade) throws IOException {
+                return real.settleNewKeepingOwner(justMade);
             }
 
             @Override

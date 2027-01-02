@@ -11,11 +11,11 @@ import java.nio.file.Path;
 
 import lombok.AccessLevel;
 import lombok.NoArgsConstructor;
-import org.jspecify.annotations.Nullable;
 
 import io.github.jaeseongs95.commons.files.AccessPolicy;
 import io.github.jaeseongs95.commons.files.FileKind;
 import io.github.jaeseongs95.commons.files.FileModes;
+import io.github.jaeseongs95.commons.files.OwnerOnly;
 import io.github.jaeseongs95.commons.files.PathGuards;
 import io.github.jaeseongs95.commons.process.ProcessAccount;
 
@@ -102,7 +102,8 @@ public final class PrivateTemp {
     }
 
     private static FileProtection ownerOnlyAcl(FileSystem fileSystem) throws IOException {
-        return new FileProtection.Restricted(AccessPolicy.ownedBy(ProcessAccount.principal(fileSystem)));
+        return new FileProtection.Restricted(AccessPolicy.ownedBy(ProcessAccount.principal(fileSystem), AccessPolicy.OwnerCheck.ONE_OF_OWNERS),
+                OwnerOnly.AdministratorEntries.REPLACE_WITH_POLICY);
     }
 
     private static Path settleOrDelete(Path created, FileProtection protection) throws IOException {
@@ -110,26 +111,6 @@ public final class PrivateTemp {
             protection.settleNew(created);
             cleanup.keep();
             return created;
-        }
-    }
-
-    private static final class PendingCleanup implements AutoCloseable {
-
-        private @Nullable Path path;
-
-        private PendingCleanup(Path path) {
-            this.path = path;
-        }
-
-        private void keep() {
-            this.path = null;
-        }
-
-        @Override
-        public void close() throws IOException {
-            if (path != null) {
-                PinnedDirectory.discard(path);
-            }
         }
     }
 }

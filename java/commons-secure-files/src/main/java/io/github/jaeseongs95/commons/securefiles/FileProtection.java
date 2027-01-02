@@ -12,6 +12,7 @@ import java.util.Objects;
 import java.util.Optional;
 
 import io.github.jaeseongs95.commons.files.AccessPolicy;
+import io.github.jaeseongs95.commons.files.ExposedPathException;
 import io.github.jaeseongs95.commons.files.Exposure;
 import io.github.jaeseongs95.commons.files.FileKind;
 import io.github.jaeseongs95.commons.files.OwnerOnly;
@@ -45,36 +46,40 @@ public sealed interface FileProtection extends PathProtection {
      *
      * @param path the path, which need not be there yet
      * @param policy who may use it
+     * @param administratorEntries what becomes of the entries of the administrators when an access list is written
      * @return the protection, or empty when the volume has neither permission bits nor access lists
      * @throws IOException when the volume cannot be found or the policy cannot be made
      */
-    static Optional<FileProtection> select(Path path, PolicyChoice policy) throws IOException {
+    static Optional<FileProtection> select(Path path, PolicyChoice policy, OwnerOnly.AdministratorEntries administratorEntries) throws IOException {
+        Objects.requireNonNull(administratorEntries, "administratorEntries");
         Optional<FileKind> kind = FileKind.of(path);
         if (kind.isEmpty()) {
             return Optional.empty();
         }
-        return Optional.of(new Restricted(policy.on(path.getFileSystem(), kind.get())));
+        return Optional.of(new Restricted(policy.on(path.getFileSystem(), kind.get()), administratorEntries));
     }
 
     /**
      * A path that only the accounts of {@code policy} can use. What it creates, how it judges and repairs is {@link OwnerOnly};
-     * an access list that it writes takes nothing from the folders above ({@link AclAccess#keepingOutInherited}).
+     * a folder whose access list it writes takes nothing from the folders above ({@link AclAccess#keepingOutInherited}).
      *
      * @param policy who may use the paths
+     * @param administratorEntries what becomes of the entries of the administrators when an access list is written
      */
-    record Restricted(AccessPolicy policy) implements FileProtection {
+    record Restricted(AccessPolicy policy, OwnerOnly.AdministratorEntries administratorEntries) implements FileProtection {
 
         /**
-         * Checks the policy.
+         * Checks the choices.
          *
-         * @throws NullPointerException when {@code policy} is {@code null}
+         * @throws NullPointerException when {@code policy} or {@code administratorEntries} is {@code null}
          */
         public Restricted {
             Objects.requireNonNull(policy, "policy");
+            Objects.requireNonNull(administratorEntries, "administratorEntries");
         }
 
         private OwnerOnly delegate() {
-            return new OwnerOnly(policy, AclAccess.keepingOutInherited());
+            return new OwnerOnly(policy, AclAccess.keepingOutInherited(), administratorEntries);
         }
 
         @Override
@@ -83,22 +88,32 @@ public sealed interface FileProtection extends PathProtection {
         }
 
         @Override
-        public List<Exposure> inspect(Path path) throws IOException {
-            return delegate().inspect(path);
+        public List<Exposure> inspect(Path path, boolean directory) throws IOException {
+            return delegate().inspect(path, directory);
         }
 
         @Override
-        public Settlement repair(Path path) throws IOException {
-            return delegate().repair(path);
+        public Settlement repair(Path path, boolean directory) throws IOException {
+            return delegate().repair(path, directory);
+        }
+
+        @Override
+        public Settlement enforce(Path path, boolean directory) throws IOException {
+            return delegate().enforce(path, directory);
         }
 
         @Override
         public Settlement settleNew(Path justMade) throws IOException {
             return delegate().settleNew(justMade);
         }
+
+        @Override
+        public Settlement settleNewKeepingOwner(Path justMade) throws IOException {
+            return delegate().settleNewKeepingOwner(justMade);
+        }
     }
 
-    /** No protection: nothing is given at creation and nothing is judged. A link is refused all the same. */
+    /** No protection: nothing is given at creation and no access is judged. A link and a path of the other kind are refused all the same. */
     record Unprotected() implements FileProtection {
 
         @Override
@@ -107,19 +122,33 @@ public sealed interface FileProtection extends PathProtection {
         }
 
         @Override
-        public List<Exposure> inspect(Path path) throws IOException {
-            PathGuards.requireNotLink(path);
-            return List.of();
+        public List<Exposure> inspect(Path path, boolean directory) throws IOException {
+            return PathGuards.requireNotLink(path).isDirectory() == directory ? List.of() : List.of(new Exposure.WrongKind(directory));
         }
 
         @Override
-        public Settlement repair(Path path) throws IOException {
-            return new Settlement(inspect(path), false);
+        public Settlement repair(Path path, boolean directory) throws IOException {
+            List<Exposure> found = inspect(path, directory);
+            if (!found.isEmpty()) {
+                throw new ExposedPathException(path, found);
+            }
+            return new Settlement(found, false);
+        }
+
+        @Override
+        public Settlement enforce(Path path, boolean directory) throws IOException {
+            return repair(path, directory);
         }
 
         @Override
         public Settlement settleNew(Path justMade) throws IOException {
-            return repair(justMade);
+            PathGuards.requireNotLink(justMade);
+            return new Settlement(List.of(), false);
+        }
+
+        @Override
+        public Settlement settleNewKeepingOwner(Path justMade) throws IOException {
+            return settleNew(justMade);
         }
     }
 }

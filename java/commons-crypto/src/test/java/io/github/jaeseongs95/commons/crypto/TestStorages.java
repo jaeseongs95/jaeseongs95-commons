@@ -21,7 +21,7 @@ final class TestStorages {
     static final int MAX_BYTES = 64 * 1024;
 
     static OwnerOnly ownerOnly(Path inside) throws IOException {
-        return new OwnerOnly(AccessPolicy.ownedBy(OwnerOnly.ownerOfNewFiles(inside, PROBE)));
+        return new OwnerOnly(AccessPolicy.ownedBy(OwnerOnly.ownerOfNewFiles(inside, PROBE), AccessPolicy.OwnerCheck.ONE_OF_OWNERS), OwnerOnly.AdministratorEntries.KEEP_EXISTING);
     }
 
     /** A storage that reads what exists as it is. */

@@ -19,6 +19,7 @@ import org.junit.jupiter.api.io.TempDir;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 
+import io.github.jaeseongs95.commons.files.OwnerOnly;
 import io.github.jaeseongs95.commons.files.AccessPolicy;
 import io.github.jaeseongs95.commons.files.ExposedPathException;
 import io.github.jaeseongs95.commons.files.FileKind;
@@ -35,7 +36,7 @@ class PrivateTempTest {
 
     /** The protection a private temporary path of this process has on the host. */
     static FileProtection hostProtection() throws IOException {
-        return new FileProtection.Restricted(AccessPolicy.ownedBy(ProcessAccount.principal(HOST)));
+        return new FileProtection.Restricted(AccessPolicy.ownedBy(ProcessAccount.principal(HOST), AccessPolicy.OwnerCheck.ONE_OF_OWNERS), OwnerOnly.AdministratorEntries.KEEP_EXISTING);
     }
 
     @Test
@@ -84,7 +85,7 @@ class PrivateTempTest {
             clean.add(link, true).link = true;
             Path exposedParent = exposed.path("/exposed-parent");
             exposed.add(exposedParent, true);
-            AccessPolicy expected = AccessPolicy.ownedBy(new InMemoryFileSystem.Account(processUser));
+            AccessPolicy expected = AccessPolicy.ownedBy(new InMemoryFileSystem.Account(processUser), AccessPolicy.OwnerCheck.ONE_OF_OWNERS);
 
             Path createdFile = PrivateTemp.file(parent, "acl-", ".tmp");
             Path createdDir = PrivateTemp.directory(parent, "acl-dir-");
@@ -138,7 +139,7 @@ class PrivateTempTest {
 
         assertThat(file).isRegularFile().hasParent(folder).isEmptyFile();
         assertThat(file.getFileName().toString()).startsWith("private-").endsWith(".tmp");
-        assertThat(protection.inspect(file)).isEmpty();
+        assertThat(protection.inspect(file, false)).isEmpty();
         if (FilesFixtures.hostKind() == FileKind.POSIX) {
             assertThat(PosixFilePermissions.toString(Files.getPosixFilePermissions(file))).isEqualTo(FileModes.PRIVATE);
         }
@@ -164,7 +165,7 @@ class PrivateTempTest {
 
         assertThat(folder).isEmptyDirectory().hasParent(parent);
         assertThat(folder.getFileName().toString()).startsWith("seed-");
-        assertThat(protection.inspect(folder)).isEmpty();
+        assertThat(protection.inspect(folder, true)).isEmpty();
         if (FilesFixtures.hostKind() == FileKind.POSIX) {
             assertThat(PosixFilePermissions.toString(Files.getPosixFilePermissions(folder))).isEqualTo(FileModes.PRIVATE_DIRECTORY);
         }
@@ -177,7 +178,7 @@ class PrivateTempTest {
         try {
             assertThat(folder).isEmptyDirectory();
             assertThat(folder.getFileName().toString()).startsWith("test-private");
-            assertThat(hostProtection().inspect(folder)).isEmpty();
+            assertThat(hostProtection().inspect(folder, true)).isEmpty();
         } finally {
             Files.deleteIfExists(folder);
         }

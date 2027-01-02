@@ -24,6 +24,7 @@ public sealed interface Exposure {
             case Mode(Set<PosixFilePermission> mode) -> PosixFilePermissions.toString(mode);
             case Principal(String name, Set<AclEntryPermission> _) -> "an ACL that allows " + name;
             case Unprotectable() -> "a file store with neither permission bits nor access lists";
+            case WrongKind(boolean directory) -> directory ? "a file where a folder is expected" : "a folder where a file is expected";
         };
     }
 
@@ -71,5 +72,13 @@ public sealed interface Exposure {
 
     /** The file store says nothing about who may use a path. */
     record Unprotectable() implements Exposure {
+    }
+
+    /**
+     * The path is not of the kind that the caller asked about.
+     *
+     * @param directoryExpected whether a folder was asked about; a file otherwise
+     */
+    record WrongKind(boolean directoryExpected) implements Exposure {
     }
 }

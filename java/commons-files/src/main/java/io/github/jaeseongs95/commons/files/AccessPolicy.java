@@ -20,21 +20,33 @@ import java.util.Set;
 /**
  * Who may use a folder or a file, and the one judgment of whether a path keeps to it. The accounts are the caller's: this class looks none up and names none.
  *
+ * <p>Whether the owner of a path is looked at is the caller's choice ({@link OwnerCheck}) and has no default. It is the same for both judgments.
+ *
  * <p>An owner may do anything. A reader may read: the content of a file ({@link #READ_FILE}), the listing and traversal of a folder ({@link #READ_FOLDER}). An administrator is an
- * account that can take the ownership of any file, so no access list keeps it out: its entries are left as they are, whatever rights they hold, and a path with an access list may
+ * account that can take the ownership of any file, so no access list keeps it out: its entries are not judged, whatever rights they hold, and a path with an access list may
  * belong to it, as one that a program with its rights made does. Every other account may have no more
  * than the rights that show no content ({@link #HARMLESS}).
  *
- * <p>Permission bits name no account: there the owner must be one of {@code owners}, and no bit for the group or for others may be set, whatever readers the policy has. An access
+ * <p>Permission bits name no account: there the owner must be one of {@code owners} (with {@link OwnerCheck#ONE_OF_OWNERS}), and no bit for the group or for others may be set, whatever readers the policy has. An access
  * list of the POSIX kind shows in the group bits, so it is refused with them.
  *
- * <p>With no owner nothing is accepted (every path has an owner that is not among them) and no access list can be made.
+ * <p>With no owner no access list can be made, and with {@link OwnerCheck#ONE_OF_OWNERS} nothing is accepted (every path has an owner that is not among them).
  *
- * @param owners the accounts one of which must own the path
+ * @param owners the accounts that may do anything, and one of which must own the path where the owner is checked
  * @param readers the accounts that may read and nothing more
  * @param administrators the accounts whose entries are not judged and that may own a path with an access list
+ * @param ownerCheck whether the owner of a path is judged
  */
-public record AccessPolicy(Set<UserPrincipal> owners, Set<UserPrincipal> readers, Set<UserPrincipal> administrators) {
+public record AccessPolicy(Set<UserPrincipal> owners, Set<UserPrincipal> readers, Set<UserPrincipal> administrators, OwnerCheck ownerCheck) {
+
+    /** Whether the owner of a path is judged. */
+    public enum OwnerCheck {
+        /** The owner must be one of the owners of the policy; for a path with an access list it may also be one of the administrators. */
+        ONE_OF_OWNERS,
+        /** Whoever owns the path is accepted; only what its mode or access list allows is judged. An owner can open its path again at any time. */
+        ANY
+    }
+
     /** The rights that let another account look at metadata or wait on a handle without reading content: they expose nothing. */
     public static final Set<AclEntryPermission> HARMLESS = Collections.unmodifiableSet(
             EnumSet.of(AclEntryPermission.READ_ATTRIBUTES, AclEntryPermission.READ_ACL, AclEntryPermission.SYNCHRONIZE));
@@ -48,22 +60,24 @@ public record AccessPolicy(Set<UserPrincipal> owners, Set<UserPrincipal> readers
     /**
      * Copies the sets, keeping their order, which is the order of the entries of {@link #entries(boolean)}.
      *
-     * @throws NullPointerException when a set or an account is {@code null}
+     * @throws NullPointerException when a set, an account or the check is {@code null}
      */
     public AccessPolicy {
         owners = copy(owners);
         readers = copy(readers);
         administrators = copy(administrators);
+        Objects.requireNonNull(ownerCheck, "ownerCheck");
     }
 
     /**
      * Returns the policy of a path that one account alone may use.
      *
      * @param owner the owner
+     * @param ownerCheck whether the owner of a path is judged
      * @return a policy with that owner, no reader and no administrator
      */
-    public static AccessPolicy ownedBy(UserPrincipal owner) {
-        return new AccessPolicy(Set.of(owner), Set.of(), Set.of());
+    public static AccessPolicy ownedBy(UserPrincipal owner, OwnerCheck ownerCheck) {
+        return new AccessPolicy(Set.of(owner), Set.of(), Set.of(), ownerCheck);
     }
 
     private static Set<UserPrincipal> copy(Set<UserPrincipal> accounts) {
@@ -111,7 +125,7 @@ public record AccessPolicy(Set<UserPrincipal> owners, Set<UserPrincipal> readers
      * @param owner the owner of the path
      * @param acl the entries of the path
      * @param directory whether the path is a folder
-     * @return everything that does not keep to the policy, a wrong owner first; empty when the path keeps to it
+     * @return everything that does not keep to the policy, a wrong owner (where the owner is checked) first; empty when the path keeps to it
      */
     public List<Exposure> judge(UserPrincipal owner, List<AclEntry> acl, boolean directory) {
         Objects.requireNonNull(acl, "acl");
@@ -138,7 +152,7 @@ public record AccessPolicy(Set<UserPrincipal> owners, Set<UserPrincipal> readers
      *
      * @param owner the owner of the path
      * @param mode the permission bits of the path
-     * @return a wrong owner first, then the mode when it has a bit for the group or for others; empty when the path keeps to the policy
+     * @return a wrong owner (where the owner is checked) first, then the mode when it has a bit for the group or for others; empty when the path keeps to the policy
      */
     public List<Exposure> judge(UserPrincipal owner, Set<PosixFilePermission> mode) {
         Objects.requireNonNull(mode, "mode");
@@ -152,7 +166,7 @@ public record AccessPolicy(Set<UserPrincipal> owners, Set<UserPrincipal> readers
     private List<Exposure> ownerExposure(UserPrincipal owner) {
         Objects.requireNonNull(owner, "owner");
         List<Exposure> found = new ArrayList<>();
-        if (!owners.contains(owner)) {
+        if (ownerCheck == OwnerCheck.ONE_OF_OWNERS && !owners.contains(owner)) {
             found.add(new Exposure.NotOwner(owner.getName()));
         }
         return found;
