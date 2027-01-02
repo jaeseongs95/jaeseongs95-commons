@@ -154,8 +154,8 @@ public record MigrationScript(long version, String file, byte @Untainted [] byte
     }
 
     /**
-     * Every script in {@code folder}, a folder of the classpath, in number order. Every file in the folder is a script: one whose name is not {@code V<number>__<name>.sql}
-     * (a number from 1 without a leading zero; lower-case letters, digits and underscores) is refused, not passed over. Folders inside it are not read.
+     * Every script in {@code folder}, a folder of the classpath, and in the folders inside it, in number order. The folders share one numbering. Every file there is a script: one
+     * whose name is not {@code V<number>__<name>.sql} (a number from 1 without a leading zero; lower-case letters, digits and underscores) is refused, not passed over.
      *
      * @param resolver finds the resources
      * @param folder a folder without wildcards: a classpath folder, or a location with a prefix of its own such as {@code classpath:} or {@code file:}
@@ -173,9 +173,9 @@ public record MigrationScript(long version, String file, byte @Untainted [] byte
         List<MigrationScript> scripts = new ArrayList<>();
         Map<Long, String> numbers = new HashMap<>();
         try {
-            for (Resource resource : resolver.getResources(location + "*")) {
+            for (Resource resource : resolver.getResources(location + "**/*")) {
                 String file = resource.getFilename();
-                // A folder inside the folder is not readable, or is an empty entry without an extension in a jar.
+                // A folder is not readable, or is an empty entry without an extension in a jar.
                 if (file == null || !resource.isReadable() || resource.contentLength() == 0 && file.indexOf('.') < 0) {
                     continue;
                 }

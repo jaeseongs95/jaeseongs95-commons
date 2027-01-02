@@ -37,16 +37,23 @@ final class AttemptTransaction {
         return new AttemptTransaction(manager, dataSource, definition, manager.getTransaction(definition));
     }
 
-    /** The connection of the transaction; a manager of another data source is refused here, with the transaction rolled back. */
+    /**
+     * The connection of the transaction. A manager of another data source, and a connection that cannot be had, are refused here, with the transaction rolled back: a transaction
+     * left open would stay bound to the thread.
+     */
     private Connection boundConnection() {
-        Connection bound = DataSourceUtils.getConnection(dataSource);
-        boolean transactional = DataSourceUtils.isConnectionTransactional(bound, dataSource);
-        DataSourceUtils.releaseConnection(bound, dataSource);
-        if (!transactional) {
-            manager.rollback(status);
-            throw new IllegalStateException("The transaction manager does not bind its transactions to the data source of the migration.");
+        try {
+            Connection bound = DataSourceUtils.getConnection(dataSource);
+            boolean transactional = DataSourceUtils.isConnectionTransactional(bound, dataSource);
+            DataSourceUtils.releaseConnection(bound, dataSource);
+            if (!transactional) {
+                throw new IllegalStateException("The transaction manager does not bind its transactions to the data source of the migration.");
+            }
+            return bound;
+        } catch (Throwable failure) {
+            rollbackAfter(failure);
+            throw failure;
         }
-        return bound;
     }
 
     Connection connection() {

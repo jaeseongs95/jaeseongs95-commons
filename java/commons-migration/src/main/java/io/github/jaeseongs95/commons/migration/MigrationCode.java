@@ -14,7 +14,7 @@ public enum MigrationCode {
     MISSING,
     /** A script that is not applied has a number below the highest applied one. */
     OUT_OF_ORDER,
-    /** The numbers of the scripts are not 1, 2, 3 ... one after the other: a number is left out (or used twice). */
+    /** The numbers of the scripts are not 1, 2, 3 ... one after the other: a number is left out. */
     GAP,
     /**
      * A script that stopped part way, on a database whose DDL commits at once, is not the file it was: the statements already done cannot be matched with the new text. Nothing was
@@ -34,5 +34,7 @@ public enum MigrationCode {
     /** A file in the folder of the scripts has no script name. */
     FILE_NAME,
     /** Another runner is applying the statements of the same script at the same moment, on a database whose DDL commits at once. */
-    CONCURRENT_RUNNER
+    CONCURRENT_RUNNER,
+    /** The database holds data of a version older than the oldest one an upgrade can start from; an upgrade through that version comes first. Nothing was applied. */
+    UPGRADE_PATH
 }

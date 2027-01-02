@@ -21,11 +21,14 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
+import javax.sql.DataSource;
+
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.slf4j.event.Level;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.jdbc.datasource.DataSourceTransactionManager;
@@ -33,11 +36,15 @@ import org.springframework.jdbc.datasource.SingleConnectionDataSource;
 import org.springframework.jdbc.datasource.embedded.EmbeddedDatabase;
 import org.springframework.jdbc.datasource.embedded.EmbeddedDatabaseBuilder;
 import org.springframework.jdbc.datasource.embedded.EmbeddedDatabaseType;
+import org.springframework.transaction.CannotCreateTransactionException;
+import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 
 import io.github.jaeseongs95.commons.base.Timestamps;
+import io.github.jaeseongs95.commons.database.DatabaseProduct;
+import io.github.jaeseongs95.commons.test.LogCapture;
 
 /** What the caller of {@link HistoryMigrator} relies on beyond applying scripts, on H2. */
 @VeridgerKind("MIG")
@@ -229,6 +236,76 @@ class HistoryContractTest {
         HistoryMigrator same = migrator(Migrators.OPTIONS.withAcceptedDigests(List.of(new AcceptedDigest(1, "V1__a.sql", first.digest(), true))));
         assertEquals(List.of(reworded), same.migrate(TARGET, List.of(reworded)));
         assertEquals(1, count("SELECT COUNT(*) FROM app.a"));
+    }
+
+    // TODO-CASE a new history table and its progress table name their primary keys after themselves
+    @Test
+    void thePrimaryKeysOfNewHistoryTablesAreNamed() {
+        migrator().prepare(TARGET);
+        assertEquals(List.of("pk_history", "pk_history_progress"), jdbc.sql("SELECT LOWER(constraint_name) FROM information_schema.table_constraints "
+                + "WHERE constraint_type = 'PRIMARY KEY' AND LOWER(table_schema) = 'app' ORDER BY 1").query(String.class).list());
+    }
+
+    // TODO-CASE every applied script is logged once at info level and a run that applies nothing logs none
+    @Test
+    void anAppliedScriptIsLoggedOnce() {
+        List<MigrationScript> scripts = List.of(MigrationScript.of(1, "V1__logged_once.sql", "CREATE TABLE app.logged (id INTEGER);"));
+        try (LogCapture log = LogCapture.of(Level.INFO, HistoryMigrator.class)) {
+            migrator().migrate(TARGET, scripts);
+            migrator().migrate(TARGET, scripts);
+            assertEquals(List.of("applied V1 V1__logged_once.sql (attempt 1)"),
+                    log.messages().stream().filter(message -> message.contains("V1__logged_once.sql")).toList());
+        }
+    }
+
+    // TODO-CASE the text a body is given is the one with the placeholders filled and translated
+    @Test
+    void theTextOfTheStatementsIsTheOneTheDatabaseIsGiven() {
+        List<String> seen = new ArrayList<>();
+        migrator(Migrators.OPTIONS.withPlaceholders(Map.of("long_text", "VARCHAR(4000)"))).migrate(TARGET,
+                List.of(MigrationScript.of(1, "V1__a.sql", "CREATE TABLE app.q (v ${long_text}, b ${clob});\r\n")), (_, statements) -> {
+                    seen.add(statements.sql());
+                    statements.run();
+                });
+        assertEquals(List.of("CREATE TABLE app.q (v VARCHAR(4000), b " + DatabaseProduct.H2.columnTypes().clobType() + ");\n"), seen);
+    }
+
+    // TODO-CASE a failure of one script carries its number and file whether it is the translation, the transaction or the claim
+    @Test
+    void aFailureOfAScriptNamesIt() {
+        MigrationScript untranslatable = MigrationScript.of(1, "V1__a.sql", "CREATE TABLE app.a (id ${nothing});");
+        assertNames(untranslatable, assertThrows(MigrationException.class, () -> migrator().migrate(TARGET, List.of(untranslatable))));
+
+        MigrationScript script = MigrationScript.of(1, "V1__a.sql", "CREATE TABLE app.a (id INTEGER);");
+        HistoryMigrator unable = new HistoryMigrator(dataSource, new NoAttemptTransactions(dataSource), Migrators.CLOCK, Migrators.OPTIONS);
+        assertNames(script, assertThrows(MigrationException.class, () -> unable.migrate(TARGET, List.of(script))));
+
+        jdbc.sql("ALTER TABLE app.history ADD CONSTRAINT nothing_is_claimed CHECK (version < 0)").update();
+        assertNames(script, assertThrows(MigrationException.class, () -> migrator().migrate(TARGET, List.of(script))));
+    }
+
+    /** Begins every transaction but that of an attempt. */
+    private static final class NoAttemptTransactions extends DataSourceTransactionManager {
+        private static final long serialVersionUID = 1L;
+
+        private NoAttemptTransactions(DataSource dataSource) {
+            super(dataSource);
+        }
+
+        @Override
+        protected void doBegin(Object transaction, TransactionDefinition definition) {
+            String name = definition.getName();
+            if (name != null && name.startsWith("migration V")) {
+                throw new CannotCreateTransactionException("no transaction");
+            }
+            super.doBegin(transaction, definition);
+        }
+    }
+
+    private static void assertNames(MigrationScript script, MigrationException failed) {
+        assertEquals(MigrationCode.FAILED, failed.code(), failed.getMessage());
+        assertEquals(script.version(), failed.version().orElseThrow(), failed.getMessage());
+        assertEquals(script.file(), failed.file().orElseThrow(), failed.getMessage());
     }
 
     @Test

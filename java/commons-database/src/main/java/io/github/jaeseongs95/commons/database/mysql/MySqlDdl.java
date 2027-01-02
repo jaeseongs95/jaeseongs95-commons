@@ -57,6 +57,12 @@ public final class MySqlDdl implements DdlSyntax {
                 + " ELSE QUOTE(COLUMN_DEFAULT) END FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = ? AND TABLE_NAME = ?");
     }
 
+    /** The catalog says the clause in {@code EXTRA}, as {@code on update CURRENT_TIMESTAMP(6)}, maybe among other words. */
+    @Override
+    public Optional<@Untainted String> columnOnUpdateQuery() {
+        return Optional.of("SELECT COLUMN_NAME, EXTRA FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = ? AND TABLE_NAME = ? AND LOWER(EXTRA) LIKE '%on update %'");
+    }
+
     /**
      * Restates the column definition with {@code NOT NULL} using {@code MODIFY COLUMN}; returns an empty list when the column is already {@code NOT NULL}.
      */

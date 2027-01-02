@@ -34,8 +34,10 @@ class MigrationHistoryTest {
         return new HistoryRow(script.version(), attempt, script.file(), script.digest(), T0.plusSeconds(attempt), outcome);
     }
 
+    private static final String LOCATION = "db/judged";
+
     private static MigrationHistory history(HistoryRow... rows) {
-        return new MigrationHistory(List.of(rows));
+        return new MigrationHistory(LOCATION, List.of(rows));
     }
 
     private record Case(String name, MigrationHistory history, MigrationScript script, MigrationHistory.Verdict verdict) {
@@ -53,6 +55,8 @@ class MigrationHistoryTest {
                 new Case("failed once, then applied", history(row(TWO, 1, Outcome.FAILED), row(TWO, 2, Outcome.SUCCEEDED)), TWO, MigrationHistory.Verdict.INTACT),
                 new Case("the applied file was edited", history(row(TWO, 1, Outcome.SUCCEEDED)), EDITED_TWO, MigrationHistory.Verdict.CHANGED),
                 new Case("failed only, edited since", history(row(TWO, 1, Outcome.FAILED)), EDITED_TWO, MigrationHistory.Verdict.FAILED_ONLY),
+                new Case("failed with the old text, applied, then the file was edited",
+                        history(row(script(2, "old"), 1, Outcome.FAILED), row(TWO, 2, Outcome.SUCCEEDED)), EDITED_TWO, MigrationHistory.Verdict.CHANGED),
                 new Case("applied, then a later attempt failed", history(row(TWO, 1, Outcome.SUCCEEDED), row(TWO, 2, Outcome.FAILED)), TWO,
                         MigrationHistory.Verdict.LATEST_FAILED));
     }
@@ -106,10 +110,78 @@ class MigrationHistoryTest {
         MigrationException missing = refusal(history(row(ONE, 1, Outcome.SUCCEEDED), row(TWO, 1, Outcome.FAILED)), ONE);
         assertEquals(MigrationCode.MISSING, missing.code(), "an attempt without a script, failed or not");
         assertEquals(2, missing.version().orElseThrow());
+        assertEquals(TWO.file(), missing.file().orElseThrow());
 
         assertEquals(MigrationCode.OUT_OF_ORDER, refusal(history(row(TWO, 1, Outcome.SUCCEEDED)), ONE, TWO).code());
         assertEquals(MigrationCode.RECORDED_FAILED, refusal(history(row(ONE, 1, Outcome.SUCCEEDED), row(ONE, 2, Outcome.FAILED)), ONE).code());
         assertEquals(MigrationCode.GAP, refusal(history(), TWO).code());
+    }
+
+    // TODO-CASE every refusal names the history it judged
+    @Test
+    void everyRefusalNamesTheHistory() {
+        MigrationScript three = script(3, "three");
+        for (MigrationException refused : List.of(
+                refusal(history(), TWO),
+                refusal(history(row(TWO, 1, Outcome.FAILED)), ONE),
+                refusal(history(row(ONE, 1, Outcome.SUCCEEDED), row(TWO, 1, Outcome.SUCCEEDED)), ONE, EDITED_TWO),
+                refusal(history(row(ONE, 1, Outcome.SUCCEEDED), row(ONE, 2, Outcome.FAILED)), ONE),
+                refusal(history(row(TWO, 1, Outcome.SUCCEEDED)), ONE, TWO),
+                assertThrows(MigrationException.class, () -> history().requireUpToDate(List.of(ONE, TWO, three), List.of())))) {
+            assertTrue(refused.getMessage().contains(LOCATION), refused.code() + ": " + refused.getMessage());
+        }
+    }
+
+    // TODO-CASE a gap names the number expected and an order refusal the lowest number applied above
+    @Test
+    void theSecondNumberOfAGapAndOfAnOrderRefusalIsGiven() {
+        MigrationScript three = script(3, "three");
+        MigrationScript four = script(4, "four");
+
+        MigrationException gap = refusal(history(), ONE, three);
+        assertEquals(MigrationCode.GAP, gap.code());
+        assertEquals(3, gap.version().orElseThrow());
+        assertEquals(2, gap.relatedVersion().orElseThrow());
+
+        MigrationException order = refusal(history(row(ONE, 1, Outcome.SUCCEEDED), row(three, 1, Outcome.SUCCEEDED), row(four, 1, Outcome.SUCCEEDED)), ONE, TWO,
+                three, four);
+        assertEquals(MigrationCode.OUT_OF_ORDER, order.code());
+        assertEquals(2, order.version().orElseThrow());
+        assertEquals(TWO.file(), order.file().orElseThrow());
+        assertEquals(3, order.relatedVersion().orElseThrow());
+
+        assertTrue(refusal(history(row(TWO, 1, Outcome.FAILED)), ONE).relatedVersion().isEmpty());
+    }
+
+    // TODO-CASE a check reports a script that lacks below an applied one as pending, failed or changed, not as out of order
+    @Test
+    void aCheckAsksNoOrderAndTakesTheFirstScriptThatIsNotIntact() {
+        MigrationScript three = script(3, "three");
+        List<MigrationScript> scripts = List.of(ONE, TWO, three);
+        assertEquals(MigrationCode.PENDING, upToDate(history(row(ONE, 1, Outcome.SUCCEEDED), row(three, 1, Outcome.SUCCEEDED)), scripts).code());
+        assertEquals(MigrationCode.RECORDED_FAILED,
+                upToDate(history(row(ONE, 1, Outcome.SUCCEEDED), row(TWO, 1, Outcome.FAILED), row(three, 1, Outcome.SUCCEEDED)), scripts).code());
+        MigrationException first = upToDate(history(row(TWO, 1, Outcome.SUCCEEDED)), List.of(ONE, EDITED_TWO, three));
+        assertEquals(MigrationCode.PENDING, first.code(), "the lowest number is told first");
+        assertEquals(1, first.version().orElseThrow());
+    }
+
+    private static MigrationException upToDate(MigrationHistory history, List<MigrationScript> scripts) {
+        return assertThrows(MigrationException.class, () -> history.requireUpToDate(scripts, List.of()));
+    }
+
+    // TODO-CASE the scripts without a success of an accepted text are pending, in number order
+    @Test
+    void thePendingScriptsAreThoseWithoutASuccess() {
+        MigrationScript three = script(3, "three");
+        MigrationHistory history = history(row(ONE, 1, Outcome.SUCCEEDED), row(TWO, 1, Outcome.FAILED));
+        assertEquals(List.of(TWO, three), history.pending(List.of(three, TWO, ONE), List.of()));
+
+        assertTrue(history(row(TWO, 1, Outcome.FAILED), row(TWO, 2, Outcome.SUCCEEDED)).applied(TWO, List.of()));
+        assertFalse(history(row(TWO, 1, Outcome.SUCCEEDED)).applied(EDITED_TWO, List.of()), "another digest");
+        assertTrue(history(row(TWO, 1, Outcome.SUCCEEDED)).applied(EDITED_TWO, List.of(new AcceptedDigest(2, TWO.file(), TWO.digest(), false))));
+        assertFalse(history(row(TWO, 1, Outcome.FAILED)).applied(TWO, List.of()), "only a failure");
+        assertFalse(history().applied(TWO, List.of()));
     }
 
     @Test

@@ -13,6 +13,7 @@ dependencies {
     implementation("org.slf4j:slf4j-api")
     testImplementation("com.h2database:h2")
     testImplementation("org.mockito:mockito-core")
+    testImplementation("ch.qos.logback:logback-classic")
     testImplementation(project(":commons-test"))
     testImplementation(project(":commons-test-database"))
 }

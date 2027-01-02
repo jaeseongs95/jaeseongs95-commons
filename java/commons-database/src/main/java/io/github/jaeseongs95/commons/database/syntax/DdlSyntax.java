@@ -715,6 +715,17 @@ public interface DdlSyntax {
     }
 
     /**
+     * A query of the columns of a table that the database sets anew when their row changes ({@code ON UPDATE}), each a row of its name and what the catalog says of it, with two
+     * positional {@code ?} bind parameters ({@code schema}, {@code table}, the stored names). A statement that restates a column has to say the clause again or it is dropped.
+     * Empty: the product has no such columns.
+     *
+     * @return the parameterized query, or empty
+     */
+    default Optional<@Untainted String> columnOnUpdateQuery() {
+        return Optional.empty();
+    }
+
+    /**
      * The statement that lets a row be written with its own value of the identity column, or ends that; empty where the product needs none. It is a session setting: run it as a
      * plain statement ({@link java.sql.Statement#execute}) on the connection that writes the rows. SQL Server runs a prepared statement in a batch of its own (sp_executesql), and
      * a SET made there ends with it (<a href="https://learn.microsoft.com/en-us/sql/relational-databases/system-stored-procedures/sp-executesql-transact-sql">sp_executesql</a>).
