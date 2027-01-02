@@ -6,6 +6,7 @@ package io.github.jaeseongs95.commons.spring.database.store;
 import java.util.List;
 import java.util.Objects;
 
+import org.checkerframework.checker.tainting.qual.Untainted;
 import org.springframework.jdbc.core.simple.JdbcClient;
 
 import io.github.jaeseongs95.commons.database.Statements;
@@ -25,7 +26,7 @@ public final class ByteQuota {
      * @param staging the bytes of open uploads
      * @param kept the bytes kept
      */
-    public record Table(String name, String id, String revision, String staging, String kept) {
+    public record Table(@Untainted String name, @Untainted String id, @Untainted String revision, @Untainted String staging, @Untainted String kept) {
         /**
          * Checks the names.
          *

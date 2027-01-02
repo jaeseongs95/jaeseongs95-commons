@@ -57,7 +57,7 @@ public class H2Dialect extends JdbcH2Dialect implements SqlDialect {
 
     // https://h2database.com/html/systemtables.html : INFORMATION_SCHEMA.SESSIONS.BLOCKER_ID
     @Override
-    public @Untainted String blockedSessionsQuery(long holder) {
+    public @Untainted String blockedSessionsQuery(@Untainted long holder) {
         return "SELECT SESSION_ID FROM INFORMATION_SCHEMA.SESSIONS WHERE BLOCKER_ID = " + holder;
     }
 
