@@ -28,14 +28,13 @@ import org.apache.tomcat.util.descriptor.web.FilterDef;
 import org.apache.tomcat.util.descriptor.web.FilterMap;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
-import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
  * A real Tomcat with the filter before one servlet that writes the parameters it sees. The same form is sent with a length, which Tomcat parses itself, and in chunks, which the filter
  * decodes: both must answer the same.
  */
-@VeridgerKind("UNIT")
+@VeridgerKind("INT")
 class BodyGuardFilterTomcatTest {
     private static final String UTF_8_FORM = "application/x-www-form-urlencoded; charset=UTF-8";
 
@@ -87,8 +86,8 @@ class BodyGuardFilterTomcatTest {
         return response.statusCode() == 200 ? response.body() : "status " + response.statusCode();
     }
 
+    // TODO-CASE A form sent in chunks through a running Tomcat is read as the same form sent with a length.
     @Test
-    @VeridgerCase("CF-TC-UNIT-0119")
     void aChunkedFormIsReadAsTomcatReadsTheSameFormWithALength(@TempDir Path base) throws Exception {
         String[] forms = {
             "a=1&b=2", "a=1&&a=2&", "flag", "flag&x=", "a==b", "a=x+y&b+c=%2B%3D%26", "k=%EA%B0%80&%ED%95%9C=1", "a=%00", "a=%2F%5C%25",

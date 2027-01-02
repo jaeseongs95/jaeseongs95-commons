@@ -15,7 +15,9 @@ import java.util.function.LongSupplier;
  * {@link AttemptLimiter}.
  *
  * <p>A check is counted when it is admitted, in one atomic step with the decision about the delay, so checks that run together cannot overshoot the budget. A success gives its count back, to
- * the window it was counted in only, once. Time is read from a monotonic source, never from the wall clock; ends are compared by their difference, as {@link System#nanoTime} asks.
+ * the window it was counted in only, once. A window starts with its first check; when none is left counted, because every one was given back or none was made yet, the next check starts a new
+ * window, so that successes just before an end do not let twice the budget pass without a delay. Time is read from
+ * a monotonic source, never from the wall clock; ends are compared by their difference, as {@link System#nanoTime} asks.
  *
  * <p>The waiting is the caller's: this class only says how long.
  */
@@ -48,7 +50,7 @@ public final class DelayBudget {
      *
      * @param nanos the monotonic time in nanoseconds, {@code System::nanoTime} in a server
      * @param allowed the checks within a window that are not delayed; at least 1
-     * @param window the length of a window, from its first check; strictly positive and fit in nanoseconds in a {@code long}
+     * @param window the length of a window, from its first counted check; strictly positive and fit in nanoseconds in a {@code long}
      * @param delay the wait of a check beyond the budget; not negative
      * @throws NullPointerException when an argument is null
      * @throws IllegalArgumentException when a value is outside its range
@@ -70,7 +72,7 @@ public final class DelayBudget {
      */
     public Admission admit() {
         long now = nanos.getAsLong();
-        Budget counted = budget.updateAndGet(current -> current.window() == 0 || current.end() - now <= 0
+        Budget counted = budget.updateAndGet(current -> current.used() == 0 || current.end() - now <= 0
                 ? new Budget(current.window() + 1, 1, now + window)
                 : new Budget(current.window(), current.used() + 1, current.end()));
         Duration wait = counted.used() > allowed ? delay : Duration.ZERO;

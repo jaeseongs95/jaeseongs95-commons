@@ -16,19 +16,24 @@ dependencies {
     api("org.springframework.boot:spring-boot-http-client")
     api("jakarta.validation:jakarta.validation-api")
     implementation("org.slf4j:slf4j-api")
-    // Optional: an application declares what the classes it uses need (AccessTokens the jose module, server.oauth2 the OAuth client and Jackson, LoopbackListener the web server).
+    // Optional: an application declares what the classes it uses need (AccessTokens the jose module, server.oauth2 the OAuth client and Jackson,
+    // SealedTickets Jackson, LoopbackListener the web server, BodyGuardFilter Tomcat for a form of undeclared length).
     compileOnly("org.springframework.security:spring-security-oauth2-jose")
     compileOnly("org.springframework.security:spring-security-oauth2-client")
     compileOnly("org.springframework.boot:spring-boot-web-server")
     compileOnly("tools.jackson.core:jackson-databind")
     compileOnly("jakarta.servlet:jakarta.servlet-api")
+    compileOnly("org.apache.tomcat.embed:tomcat-embed-core")
     testImplementation("org.springframework.security:spring-security-oauth2-jose")
     testImplementation("org.springframework.security:spring-security-oauth2-client")
     testImplementation("org.springframework.boot:spring-boot-web-server")
     testImplementation("tools.jackson.core:jackson-databind")
     testImplementation("jakarta.servlet:jakarta.servlet-api")
-    // The container the form decoding is compared with.
+    // The form decoding and the container it is compared with.
     testImplementation("org.apache.tomcat.embed:tomcat-embed-core")
+    // A server started by Boot, for the address it listens on.
+    testImplementation("org.springframework.boot:spring-boot-autoconfigure")
+    testImplementation("org.springframework.boot:spring-boot-tomcat")
     testImplementation("org.springframework:spring-test")
     testImplementation(project(":commons-test"))
 }

@@ -21,15 +21,14 @@ import org.springframework.boot.http.client.HttpRedirects;
 import org.springframework.web.client.ResourceAccessException;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.util.UriComponentsBuilder;
-import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 
 /** The client that gives the headers of an answer a time and the exchange as a whole none. */
-@VeridgerKind("UNIT")
+@VeridgerKind("SEC")
 class HeaderTimeoutRestClientsTest {
     /** The headers that come too late end the request, although the client has no time limit over the whole exchange. */
+    // TODO-CASE Headers that do not arrive in time end the request of a client without a limit over the whole exchange.
     @Test
-    @VeridgerCase("CF-TC-UNIT-0590")
     @Timeout(60)
     void headersThatDoNotArriveInTimeEndTheRequest() throws IOException {
         HttpServer server = HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0);
@@ -48,8 +47,8 @@ class HeaderTimeoutRestClientsTest {
     }
 
     /** What the client sends and follows is what the size limit of a reader counts on: no compressed answer is asked for, and a redirect is the answer itself. */
+    // TODO-CASE The client asks for no compressed answer and follows no redirect it was not told to.
     @Test
-    @VeridgerCase("CF-TC-UNIT-0591")
     @Timeout(60)
     void theClientAsksForNoCompressionAndFollowsNoRedirectItWasNotToldTo() throws IOException {
         List<String> asked = new CopyOnWriteArrayList<>();
@@ -77,8 +76,8 @@ class HeaderTimeoutRestClientsTest {
         return new AtomicReference<T>().get();
     }
 
+    // TODO-CASE A null argument or a time that is not positive is refused.
     @Test
-    @VeridgerCase("CF-TC-UNIT-0772")
     void refusesNullAndNonPositiveArguments() {
         Duration ok = Duration.ofSeconds(1);
 
@@ -90,5 +89,21 @@ class HeaderTimeoutRestClientsTest {
         assertThrows(IllegalArgumentException.class, () -> HeaderTimeoutRestClients.restClient(RestClient.builder(), HttpRedirects.DONT_FOLLOW, Duration.ofMillis(-1), ok));
         assertThrows(IllegalArgumentException.class, () -> HeaderTimeoutRestClients.restClient(RestClient.builder(), HttpRedirects.DONT_FOLLOW, ok, Duration.ZERO));
         assertThrows(IllegalArgumentException.class, () -> HeaderTimeoutRestClients.restClient(RestClient.builder(), HttpRedirects.DONT_FOLLOW, ok, Duration.ofMillis(-1)));
+    }
+
+    // TODO-CASE A time that is not positive is refused by the factory itself, before it makes a client that nothing would close.
+    @Test
+    void aRefusedTimeMakesNoClient() {
+        Duration ok = Duration.ofSeconds(1);
+
+        for (Duration refused : List.of(Duration.ZERO, Duration.ofMillis(-1))) {
+            for (Duration[] times : new Duration[][] {{refused, ok}, {ok, refused}}) {
+                IllegalArgumentException refusal = assertThrows(IllegalArgumentException.class,
+                        () -> HeaderTimeoutRestClients.restClient(RestClient.builder(), HttpRedirects.DONT_FOLLOW, times[0], times[1]));
+
+                // Thrown from the factory's own check: a refusal that comes out of the client's constructor means the inner client was made first.
+                assertEquals(HeaderTimeoutRestClients.class.getName(), refusal.getStackTrace()[0].getClassName());
+            }
+        }
     }
 }

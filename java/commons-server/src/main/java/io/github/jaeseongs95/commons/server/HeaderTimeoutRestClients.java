@@ -34,14 +34,20 @@ public final class HeaderTimeoutRestClients {
     public static RestClient restClient(RestClient.Builder builder, HttpRedirects redirects, Duration connect, Duration headers) {
         Objects.requireNonNull(builder, "builder");
         Objects.requireNonNull(redirects, "redirects");
-        Objects.requireNonNull(headers, "headers");
-        if (connect.isZero() || connect.isNegative()) {
-            throw new IllegalArgumentException("connect must be strictly positive: " + connect);
-        }
+        // Both times are judged before a client is made: a refused call leaves no client behind that nothing closes.
+        requirePositive("connect", connect);
+        requirePositive("headers", headers);
         HttpClient client = new JdkHttpClientBuilder().build(HttpClientSettings.defaults().withRedirects(redirects).withConnectTimeout(connect));
         JdkClientHttpRequestFactory requests = new JdkClientHttpRequestFactory(new HeaderTimeoutHttpClient(client, headers));
         // the answer is read as the server sends it, so that the size limit is of the bytes that arrived
         requests.enableCompression(false);
         return builder.requestFactory(requests).build();
+    }
+
+    private static void requirePositive(String name, Duration time) {
+        Objects.requireNonNull(time, name);
+        if (time.isZero() || time.isNegative()) {
+            throw new IllegalArgumentException(name + " must be strictly positive: " + time);
+        }
     }
 }

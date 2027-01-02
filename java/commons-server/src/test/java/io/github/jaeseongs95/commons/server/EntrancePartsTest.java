@@ -185,6 +185,10 @@ class EntrancePartsTest {
 
         time.advance(Duration.ofMinutes(1));
         assertTrue(limiter.tryAcquire("one-too-many"), "ended windows make room");
+        for (int key = 1; key < maxKeys; key++) {
+            assertTrue(limiter.tryAcquire("new-" + key));
+        }
+        assertFalse(limiter.tryAcquire("one-too-many-again"), "the bound holds again once the table is refilled");
     }
 
     @Test

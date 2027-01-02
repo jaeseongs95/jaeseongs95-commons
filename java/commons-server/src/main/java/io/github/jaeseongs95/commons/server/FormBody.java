@@ -3,95 +3,49 @@
 
 package io.github.jaeseongs95.commons.server;
 
-import java.io.ByteArrayOutputStream;
-import java.nio.ByteBuffer;
-import java.nio.charset.CharacterCodingException;
 import java.nio.charset.Charset;
-import java.nio.charset.CodingErrorAction;
-import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
+import lombok.extern.slf4j.Slf4j;
+import org.apache.tomcat.util.http.InvalidParameterException;
+import org.apache.tomcat.util.http.Parameters;
 import org.jspecify.annotations.Nullable;
 
 /**
- * The parameters of an {@code application/x-www-form-urlencoded} body, decoded by the rules of Tomcat ({@code org.apache.tomcat.util.http.Parameters}), so that a form sent in chunks is read
- * as the same form sent with a length. Pairs are split on {@code &} and {@code =} in the bytes, an empty pair ({@code &&}) is skipped, and a name without {@code =} has the empty value.
- * {@code +} is a space and {@code %XY} the byte {@code XY}. A broken escape, an empty name with {@code =}, bytes that are not text in the charset, or more pairs than are still allowed make
- * the whole body invalid; decoding stops at the first pair past the allowed number.
+ * The parameters of an {@code application/x-www-form-urlencoded} body, decoded by Tomcat's own {@link Parameters}, so that a form sent in chunks is read as the same form sent with a length:
+ * an empty pair ({@code &&}) is skipped, a name without {@code =} has the empty value, and a broken escape, an empty name with {@code =}, bytes that are not text in the charset, or more
+ * pairs than are still allowed make the whole body invalid.
+ *
+ * <p>Needs {@code org.apache.tomcat.embed:tomcat-embed-core}, which this module does not bring. {@link Parameters} is in a package of Tomcat's own, so a new Tomcat version is checked by
+ * the tests that compare the filter with a running Tomcat.
  */
+@Slf4j
 final class FormBody {
     private FormBody() {
     }
 
-    /** The parameters in the order of the body, the values of a repeated name in their order; null when the body is invalid. */
+    /** The parameters in the order of the body, the values of a repeated name in their order; null when the body is invalid. The body is left as it is. */
     static @Nullable Map<String, List<String>> parse(byte[] body, Charset charset, int maxPairs) {
-        Map<String, List<String>> parameters = new LinkedHashMap<>();
-        int pairs = 0;
-        int start = 0;
-        while (start <= body.length) {
-            int end = indexOf(body, (byte) '&', start, body.length);
-            if (start != end) {
-                pairs++;
-                if (pairs > maxPairs || !addPair(parameters, body, start, end, charset)) {
-                    return null;
-                }
-            }
-            start = end + 1;
-        }
-        return parameters;
-    }
-
-    private static boolean addPair(Map<String, List<String>> into, byte[] body, int start, int end, Charset charset) {
-        int equals = indexOf(body, (byte) '=', start, end);
-        if (equals == start) {
-            return false;
-        }
-        String name = decode(body, start, equals, charset);
-        String value = equals == end ? "" : decode(body, equals + 1, end, charset);
-        if (name == null || value == null) {
-            return false;
-        }
-        into.computeIfAbsent(name, _ -> new ArrayList<>()).add(value);
-        return true;
-    }
-
-    private static int indexOf(byte[] body, byte wanted, int from, int to) {
-        for (int index = from; index < to; index++) {
-            if (body[index] == wanted) {
-                return index;
-            }
-        }
-        return to;
-    }
-
-    private static @Nullable String decode(byte[] body, int from, int to, Charset charset) {
-        ByteArrayOutputStream bytes = new ByteArrayOutputStream(to - from);
-        int index = from;
-        while (index < to) {
-            byte current = body[index];
-            if (current == '%') {
-                if (index + 2 >= to) {
-                    return null;
-                }
-                int high = Character.digit(body[index + 1], 16);
-                int low = Character.digit(body[index + 2], 16);
-                if (high < 0 || low < 0) {
-                    return null;
-                }
-                bytes.write((high << 4) | low);
-                index += 3;
-            } else {
-                bytes.write(current == '+' ? ' ' : current);
-                index++;
-            }
-        }
+        Parameters parameters = new Parameters();
+        parameters.setCharset(charset);
+        parameters.setLimit(maxPairs);
+        // Tomcat decodes the escapes in the array it is given, and the body is read again after this.
+        byte[] decoded = body.clone();
         try {
-            return charset.newDecoder().onMalformedInput(CodingErrorAction.REPORT).onUnmappableCharacter(CodingErrorAction.REPORT)
-                    .decode(ByteBuffer.wrap(bytes.toByteArray())).toString();
-        } catch (CharacterCodingException notText) {
+            parameters.processParameters(decoded, 0, decoded.length);
+        } catch (InvalidParameterException invalid) {
+            // The body is the client's input and Tomcat has no parse that reports an invalid one as a value.
+            LOG.debug("The form body is not a valid form", invalid);
             return null;
         }
+        Map<String, List<String>> parsed = new LinkedHashMap<>();
+        for (String name : Collections.list(parameters.getParameterNames())) {
+            parsed.put(name, Arrays.asList(parameters.getParameterValues(name)));
+        }
+        return parsed;
     }
 }
