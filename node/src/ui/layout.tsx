@@ -3,7 +3,7 @@
 import { ChevronRight } from "lucide-react";
 import { shouldIntercept } from "@inertiajs/core";
 import { type ReactNode, useState } from "react";
-import { t } from "@/lib/i18n";
+import { t } from "../core/i18n.js";
 import { cx } from "./cx";
 import { Link } from "@/ui/link";
 

@@ -3,7 +3,7 @@
 // What keeps a dialog from closing over its forms, for every dialog that holds one.
 import { AlertDialog } from "@base-ui/react/alert-dialog";
 import { type ReactNode, useRef, useState } from "react";
-import { t } from "@/lib/i18n";
+import { t } from "../core/i18n.js";
 import { Button } from "./button";
 import type { DialogState, FormState } from "./dialog-state";
 

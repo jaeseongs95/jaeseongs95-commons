@@ -3,7 +3,7 @@
 // The head of a page on a tablet and a desktop.
 import { Head } from "@inertiajs/react";
 import { ChevronRight } from "lucide-react";
-import { t } from "@/lib/i18n";
+import { t } from "../core/i18n.js";
 import { Button, ButtonLink, type Look } from "@/ui/button";
 import { cx } from "@/ui/cx";
 import { type Action, Menu } from "@/ui/menu";

@@ -3,7 +3,7 @@
 // The review guidelines as they are read: drawn from their Markdown, one page at a time.
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { useState } from "react";
-import { t } from "@/lib/i18n";
+import { t } from "../core/i18n.js";
 import { Button } from "@/ui/button";
 import { Select } from "@/ui/field";
 import { Markdown } from "@/ui/markdown";

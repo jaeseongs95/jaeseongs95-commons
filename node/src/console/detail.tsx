@@ -3,7 +3,7 @@
 // The body of the page of one record, the same on every device: its content over the whole width, and what belongs to it behind buttons.
 import { Info } from "lucide-react";
 import { useState } from "react";
-import { t } from "@/lib/i18n";
+import { t } from "../core/i18n.js";
 import { Button } from "@/ui/button";
 import { Dialog } from "@/ui/dialog";
 import { PART_ROWS, PageRows } from "@/ui/more";

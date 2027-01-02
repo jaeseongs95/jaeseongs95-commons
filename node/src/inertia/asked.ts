@@ -4,7 +4,7 @@
 // does not drop the first one, whose request the second one cancels.
 import { router } from "@inertiajs/react";
 import { useSyncExternalStore } from "react";
-import type { Query } from "./links";
+import type { Query } from "../core/links.js";
 
 /** The visit that takes the place of the page and has not ended. */
 let underWay: { id: string; method: string; url: URL } | null = null;

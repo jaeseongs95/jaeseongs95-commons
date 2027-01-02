@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright (C) 2027 Jaeseong Song
-import { t } from "@/lib/i18n";
+import { t } from "../core/i18n.js";
 
 const UNITS: [string, number][] = [["d", 86400], ["h", 3600], ["m", 60], ["s", 1]];
 

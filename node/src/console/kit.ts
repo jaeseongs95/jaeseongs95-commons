@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright (C) 2027 Jaeseong Song
 import { type ComponentType, createContext, type ReactNode, useContext } from "react";
-import type { Device, Paging } from "@/lib/types";
+import type { Device, Paging } from "../core/types.js";
 import type { Action } from "@/ui/menu";
 import type { Option } from "@/ui/field";
 

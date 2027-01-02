@@ -4,7 +4,7 @@
 // another version of the server brings its own scripts and styles.
 import { useEffect, useState } from "react";
 import { ask } from "@/lib/ask";
-import { t } from "@/lib/i18n";
+import { t } from "../core/i18n.js";
 
 const POLL_MS = 2000;
 const MAX_MS = 15000;

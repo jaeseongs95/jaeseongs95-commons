@@ -3,14 +3,14 @@
 import { veridgerKind } from "@jaeseongs95/veridger-test-adapter/veridger-sdk.js";
 import { beforeEach, expect, test } from "vitest";
 import type { Filter } from "@/devices/kit";
-import { loadMessages } from "@/lib/i18n";
-import { href } from "@/lib/links";
+import { href } from "../src/core/links.js";
 import { isActive, parametersOf, valueText } from "@/records/filters";
+import { texts } from "./texts.js";
 
 veridgerKind("UI");
 
 // without the texts a text is told by its key, which a broken key would look like as well
-beforeEach(() => loadMessages("ko"));
+beforeEach(() => texts("ko"));
 
 const filter: Filter = {
   type: "select",

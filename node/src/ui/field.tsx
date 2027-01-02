@@ -3,7 +3,7 @@
 import { ChevronDown } from "lucide-react";
 import { type ComponentProps, createContext, type ReactNode, useContext, useId } from "react";
 import { useKit } from "@/devices/kit";
-import { t } from "@/lib/i18n";
+import { t } from "../core/i18n.js";
 import { cx } from "./cx";
 
 const CONTROL =

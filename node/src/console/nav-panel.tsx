@@ -4,7 +4,7 @@
 import { Dialog as Base } from "@base-ui/react/dialog";
 import { X } from "lucide-react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
-import { t } from "@/lib/i18n";
+import { t } from "../core/i18n.js";
 import { Button } from "@/ui/button";
 import { cx } from "@/ui/cx";
 import { useEdges } from "@/ui/edges";

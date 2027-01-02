@@ -4,7 +4,7 @@ import { Head } from "@inertiajs/react";
 import type { ReactNode } from "react";
 import { Logo, MAIN_ID } from "@/devices/shared";
 import { useApp } from "@/lib/app";
-import { t } from "@/lib/i18n";
+import { t } from "../core/i18n.js";
 import { NotChecked } from "@/ui/standing";
 
 /** The page before the console: one card in the middle, without a menu. */

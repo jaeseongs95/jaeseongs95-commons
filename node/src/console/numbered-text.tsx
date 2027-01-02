@@ -2,7 +2,7 @@
 // Copyright (C) 2027 Jaeseong Song
 import { ArrowDownToLine, ArrowUpToLine, ChevronDown, ChevronUp } from "lucide-react";
 import { useState } from "react";
-import { t } from "@/lib/i18n";
+import { t } from "../core/i18n.js";
 import { SearchBox } from "@/records/controls";
 import { Button } from "@/ui/button";
 import { cx } from "@/ui/cx";

@@ -4,7 +4,7 @@ import { Menu as Base } from "@base-ui/react/menu";
 import { Check, Ellipsis } from "lucide-react";
 import type { ReactElement, ReactNode } from "react";
 import { useKit } from "@/devices/kit";
-import { t } from "@/lib/i18n";
+import { t } from "../core/i18n.js";
 import { Button, ButtonLink } from "./button";
 import { cx } from "./cx";
 import { Link } from "@/ui/link";

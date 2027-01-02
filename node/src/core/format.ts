@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright (C) 2027 Jaeseong Song
-import { locale, t } from "./i18n";
-import { dateFormat, numberFormat } from "./intl";
+import { locale, t } from "./i18n.js";
+import { dateFormat, numberFormat } from "./intl.js";
 
 export const timeZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
 

@@ -3,20 +3,31 @@
 // What the kept pages on the disk promise, against a small stand-in for IndexedDB, which jsdom does not have.
 import { veridgerKind } from "@jaeseongs95/veridger-test-adapter/veridger-sdk.js";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { clearDisk, closeDisk, generation, KEPT_PAGES, MAX_AGE_MS, readDisk, writeDisk } from "@/lib/page-disk";
-import { standIn } from "./idb";
+import { pageDisk } from "../src/core/page-disk.js";
+import { standIn } from "../src/testing/idb.js";
 
 veridgerKind("UNIT");
 
+const KEPT = 100;
+const MAX_AGE = 12 * 60 * 60 * 1000;
+const OPTIONS = { database: "sample-pages", kept: KEPT, maxAgeMs: MAX_AGE };
+
 let disk: ReturnType<typeof standIn>;
+let kept: ReturnType<typeof pageDisk>;
+let clearDisk: typeof kept.clearDisk;
+let generation: typeof kept.generation;
+let readDisk: typeof kept.readDisk;
+let writeDisk: typeof kept.writeDisk;
 
 beforeEach(() => {
+  kept = pageDisk(OPTIONS);
+  ({ clearDisk, generation, readDisk, writeDisk } = kept);
   disk = standIn();
   Object.defineProperty(globalThis, "indexedDB", { configurable: true, value: disk });
 });
 
 afterEach(() => {
-  closeDisk();
+  kept.closeDisk();
   Reflect.deleteProperty(globalThis, "indexedDB");
 });
 
@@ -69,16 +80,16 @@ test("after a clearing that failed, nothing is read until one succeeds", async (
 // TODO-CASE the disk holds no more than the number that is kept, and lets the oldest go
 test("the disk holds no more than the number that is kept, and lets the oldest go", async () => {
   const now = Date.now();
-  for (let index = 0; index <= KEPT_PAGES; index += 1) await writeDisk(`/p${index}`, { at: now - KEPT_PAGES + index }, generation());
+  for (let index = 0; index <= KEPT; index += 1) await writeDisk(`/p${index}`, { at: now - KEPT + index }, generation());
 
-  expect(disk.pages.size).toBe(KEPT_PAGES);
+  expect(disk.pages.size).toBe(KEPT);
   expect(disk.pages.has("/p0")).toBe(false);
-  expect(disk.pages.has(`/p${KEPT_PAGES}`)).toBe(true);
+  expect(disk.pages.has(`/p${KEPT}`)).toBe(true);
 });
 
 // TODO-CASE a write takes out what is older than a sign-in session can live
 test("a write takes out what is older than a sign-in session can live", async () => {
-  await writeDisk("/old", { at: Date.now() - MAX_AGE_MS }, generation());
+  await writeDisk("/old", { at: Date.now() - MAX_AGE }, generation());
   await writeDisk("/new", { at: Date.now() }, generation());
 
   expect([...disk.pages.keys()]).toEqual(["/new"]);
@@ -101,4 +112,20 @@ test("a database that another tab holds is not waited for, and its late connecti
   await clearDisk();
   await writeDisk("/page", { at: Date.now() }, generation());
   expect((await readDisk(() => true)).map(([url]) => url)).toEqual(["/page"]);
+});
+
+// TODO-CASE the database is the one that the application names, in the version with the two stores
+test("the database is the one that the application names, in the version with the two stores", async () => {
+  const opened = vi.spyOn(disk, "open");
+
+  await generation();
+
+  expect(opened.mock.calls).toEqual([["sample-pages", 2]]);
+});
+
+// TODO-CASE a disk that could keep nothing, or nothing for any time, is refused when it is made
+test("a disk that could keep nothing, or nothing for any time, is refused when it is made", () => {
+  for (const wrong of [{ kept: 0 }, { kept: 1.5 }, { kept: Number.NaN }, { maxAgeMs: 0 }, { maxAgeMs: Number.NaN }]) {
+    expect(() => pageDisk({ ...OPTIONS, ...wrong }), JSON.stringify(wrong)).toThrow(RangeError);
+  }
 });

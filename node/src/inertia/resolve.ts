@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright (C) 2027 Jaeseong Song
 import type { ComponentType, ReactNode } from "react";
-import { tellTrouble } from "@/lib/trouble";
-import type { Device } from "@/lib/types";
+import { tellTrouble } from "../core/trouble.js";
+import type { Device } from "../core/types.js";
 import { Console, WITHOUT_MENU } from "./frame";
 
 /**

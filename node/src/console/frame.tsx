@@ -3,7 +3,7 @@
 import { usePage } from "@inertiajs/react";
 import { Fragment, type ReactNode, useLayoutEffect } from "react";
 import { useKit } from "@/devices/kit";
-import { takeFocusBack, usePageState } from "@/lib/page-state";
+import { takeFocusBack, usePageState } from "../core/page-state.js";
 import { NotChecked, SessionExpired } from "@/ui/standing";
 import { Entry } from "./entry";
 

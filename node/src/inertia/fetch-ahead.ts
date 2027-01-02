@@ -4,9 +4,9 @@
 import { router } from "@inertiajs/react";
 import { navGroups, navHref, type PageProjects, projectOf, rememberedProject } from "@/devices/nav";
 import { pageNames, resolvePage } from "@/pages/resolve";
-import { mayFetchAhead, onNetworkChange } from "./connection";
+import { mayFetchAhead, onNetworkChange } from "../core/connection.js";
 import { isAhead } from "./page-visits";
-import type { BaseProps, Device } from "./types";
+import type { BaseProps, Device } from "../core/types.js";
 
 /** The pause between two fetches ahead: short enough to have the menu within a few seconds, long enough to leave the server idle. */
 export const AHEAD_GAP_MS = 300;

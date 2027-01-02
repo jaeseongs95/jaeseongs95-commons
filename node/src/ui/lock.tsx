@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright (C) 2027 Jaeseong Song
 import type { ComponentProps } from "react";
-import { usePageState } from "@/lib/page-state";
+import { usePageState } from "../core/page-state.js";
 import { cx } from "./cx";
 
 /**

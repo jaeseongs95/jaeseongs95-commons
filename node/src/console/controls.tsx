@@ -3,8 +3,8 @@
 import { Search, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useKit } from "@/devices/kit";
-import { t } from "@/lib/i18n";
-import { holdComposingEnter } from "@/lib/ime";
+import { t } from "../core/i18n.js";
+import { holdComposingEnter } from "../core/ime.js";
 import { Button } from "@/ui/button";
 import { cx } from "@/ui/cx";
 import { Input } from "@/ui/field";

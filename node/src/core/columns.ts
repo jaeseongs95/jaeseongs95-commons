@@ -27,38 +27,9 @@ export interface Columns extends Layout {
   changed: boolean;
 }
 
-const storageKey = (name: string) => `veridger.columns.${name}`;
-// two tables of one page may show the same list
-const listeners = new Set<() => void>();
-/** What the storage did not take; it holds as long as the page does. */
-const unsaved = new Map<string, string>();
-
-function subscribe(listener: () => void) {
-  listeners.add(listener);
-  return () => void listeners.delete(listener);
-}
-
-function stored(name: string): string {
-  const kept = unsaved.get(name);
-  if (kept !== undefined) return kept;
-  try {
-    return localStorage.getItem(storageKey(name)) ?? "";
-  } catch (failure) {
-    console.error("the columns of a list could not be read", failure); // the storage is blocked
-    return "";
-  }
-}
-
-function store(name: string, value: string) {
-  try {
-    if (value) localStorage.setItem(storageKey(name), value);
-    else localStorage.removeItem(storageKey(name));
-    unsaved.delete(name);
-  } catch (failure) {
-    console.error("the columns of a list could not be kept", failure); // the storage is blocked or full
-    unsaved.set(name, value);
-  }
-  for (const listener of listeners) listener();
+export interface ColumnStore {
+  /** The columns of the list `name`, whose columns are `keys` in their usual order. */
+  useColumns: (name: string, keys: string[]) => Columns;
 }
 
 /** The saved layout over the columns there are now; what the storage says is not trusted. */
@@ -81,39 +52,78 @@ function parse(raw: string, keys: string[]): Layout {
   return { order, widths, kept };
 }
 
-export function useColumns(name: string, keys: string[]): Columns {
-  const raw = useSyncExternalStore(subscribe, () => stored(name));
-  const list = keys.join(".");
-  const layout = useMemo(() => parse(raw, list.split(".")), [raw, list]);
-  const usual = layout.order.join(".") === list;
+/** The chosen columns of the lists, each kept under `<prefix>.<name>`. One store is made for a prefix. */
+export function columnStore(prefix: string): ColumnStore {
+  const storageKey = (name: string) => `${prefix}.${name}`;
+  // two tables of one page may show the same list
+  const listeners = new Set<() => void>();
+  /** What the storage did not take; it holds as long as the page does. */
+  const unsaved = new Map<string, string>();
 
-  const save = (changes: Partial<Layout>) => {
-    const { order, widths, kept } = { ...layout, ...changes };
-    const plain = order.join(".") === list && Object.keys(widths).length === 0 && kept.length === 0;
-    store(
-      name,
-      plain
-        ? ""
-        : order.map((key) => `${key}${kept.includes(key) ? "+" : ""}${widths[key] === undefined ? "" : `~${widths[key]}`}`).join("."),
-    );
-  };
+  function subscribe(listener: () => void) {
+    listeners.add(listener);
+    return () => void listeners.delete(listener);
+  }
 
-  return {
-    ...layout,
-    changed: !usual || Object.keys(layout.widths).length > 0 || layout.kept.length > 0,
-    move(key, toIndex) {
-      const order = layout.order.filter((one) => one !== key);
-      order.splice(toIndex, 0, key);
-      save({ order });
-    },
-    resize(key, width, measured = {}) {
-      const widths = { ...layout.widths };
-      for (const [other, size] of Object.entries(measured)) widths[other] ??= clampWidth(size);
-      if (width === null) delete widths[key];
-      else widths[key] = clampWidth(width);
-      save({ widths });
-    },
-    keep: (key, on) => save({ kept: on ? [...layout.kept, key] : layout.kept.filter((one) => one !== key) }),
-    reset: () => store(name, ""),
-  };
+  function stored(name: string): string {
+    const kept = unsaved.get(name);
+    if (kept !== undefined) return kept;
+    try {
+      return localStorage.getItem(storageKey(name)) ?? "";
+    } catch (failure) {
+      console.error("the columns of a list could not be read", failure); // the storage is blocked
+      return "";
+    }
+  }
+
+  function store(name: string, value: string) {
+    try {
+      if (value) localStorage.setItem(storageKey(name), value);
+      else localStorage.removeItem(storageKey(name));
+      unsaved.delete(name);
+    } catch (failure) {
+      console.error("the columns of a list could not be kept", failure); // the storage is blocked or full
+      unsaved.set(name, value);
+    }
+    for (const listener of listeners) listener();
+  }
+
+  function useColumns(name: string, keys: string[]): Columns {
+    const raw = useSyncExternalStore(subscribe, () => stored(name));
+    const list = keys.join(".");
+    const layout = useMemo(() => parse(raw, list.split(".")), [raw, list]);
+    const usual = layout.order.join(".") === list;
+
+    const save = (changes: Partial<Layout>) => {
+      const { order, widths, kept } = { ...layout, ...changes };
+      const plain = order.join(".") === list && Object.keys(widths).length === 0 && kept.length === 0;
+      store(
+        name,
+        plain
+          ? ""
+          : order.map((key) => `${key}${kept.includes(key) ? "+" : ""}${widths[key] === undefined ? "" : `~${widths[key]}`}`).join("."),
+      );
+    };
+
+    return {
+      ...layout,
+      changed: !usual || Object.keys(layout.widths).length > 0 || layout.kept.length > 0,
+      move(key, toIndex) {
+        const order = layout.order.filter((one) => one !== key);
+        order.splice(toIndex, 0, key);
+        save({ order });
+      },
+      resize(key, width, measured = {}) {
+        const widths = { ...layout.widths };
+        for (const [other, size] of Object.entries(measured)) widths[other] ??= clampWidth(size);
+        if (width === null) delete widths[key];
+        else widths[key] = clampWidth(width);
+        save({ widths });
+      },
+      keep: (key, on) => save({ kept: on ? [...layout.kept, key] : layout.kept.filter((one) => one !== key) }),
+      reset: () => store(name, ""),
+    };
+  }
+
+  return { useColumns };
 }

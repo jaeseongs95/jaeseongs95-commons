@@ -7,7 +7,7 @@ import { veridgerKind } from "@jaeseongs95/veridger-test-adapter/veridger-sdk.js
 import { expect, test, vi } from "vitest";
 import { kit } from "@/devices/desktop/kit";
 import { KitContext } from "@/devices/kit";
-import { t } from "@/lib/i18n";
+import { t } from "../src/core/i18n.js";
 import { useFew } from "@/ui/more";
 
 veridgerKind("UNIT");

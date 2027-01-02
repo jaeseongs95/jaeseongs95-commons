@@ -7,8 +7,8 @@ import { router } from "@inertiajs/react";
 import { resolvePage, forgetLoaded, isLoaded } from "@/pages/resolve";
 import { forgetFound } from "./found";
 import { addressOf, askedNow, dropPage, forgetPages, keepPage, keptPage, openPages, type ShownPage, type Ticket } from "./page-cache";
-import { drawAnew, isOld, resetPageState, setStanding, standing, tellSignedIn, wrote } from "./page-state";
-import type { AppInfo, BaseProps, Device } from "./types";
+import { drawAnew, isOld, resetPageState, setStanding, standing, tellSignedIn, wrote } from "../core/page-state.js";
+import type { AppInfo, BaseProps, Device } from "../core/types.js";
 
 type Props = Record<string, unknown>;
 

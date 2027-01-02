@@ -2,9 +2,9 @@
 // Copyright (C) 2027 Jaeseong Song
 import { useId, useState } from "react";
 import type { Filter } from "@/devices/kit";
-import { timeZone } from "@/lib/format";
-import { t } from "@/lib/i18n";
-import type { Query } from "@/lib/links";
+import { timeZone } from "../core/format.js";
+import { t } from "../core/i18n.js";
+import type { Query } from "../core/links.js";
 import { Button } from "@/ui/button";
 import { Field, Input, Select } from "@/ui/field";
 

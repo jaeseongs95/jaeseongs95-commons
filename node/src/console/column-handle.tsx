@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright (C) 2027 Jaeseong Song
-import { MIN_WIDTH } from "@/lib/columns";
-import { t } from "@/lib/i18n";
+import { MIN_WIDTH } from "../core/columns.js";
+import { t } from "../core/i18n.js";
 import { useColumnResize } from "./column-drag";
 
 const STEP = 16;

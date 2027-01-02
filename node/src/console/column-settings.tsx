@@ -4,8 +4,8 @@
 import { Popover } from "@base-ui/react/popover";
 import { ArrowLeft, ArrowRight, Eye, EyeOff, Minus, Plus, Settings2 } from "lucide-react";
 import { type ReactNode, useLayoutEffect, useRef } from "react";
-import { MIN_WIDTH } from "@/lib/columns";
-import { t } from "@/lib/i18n";
+import { MIN_WIDTH } from "../core/columns.js";
+import { t } from "../core/i18n.js";
 import { Button } from "@/ui/button";
 import { cx } from "@/ui/cx";
 
