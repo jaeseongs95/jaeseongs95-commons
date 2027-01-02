@@ -152,7 +152,9 @@ public final class CommonsLibraryPlugin implements Plugin<Project> {
     private static void tests(Project project) {
         project.getPluginManager().apply(DatabaseTestsPlugin.class);
         project.getTasks().withType(Test.class).configureEach(test -> {
-            test.useJUnitPlatform();
+            // A test tagged browser needs a browser on the machine; a run that has one asks for it with -Pcommons.test.browser.
+            boolean browsers = project.getProviders().gradleProperty("commons.test.browser").isPresent();
+            test.useJUnitPlatform(platform -> platform.excludeTags(browsers ? new String[0] : new String[] {"browser"}));
             RandomTestOrder.apply(project, test);
             // One zone and one encoding on every machine, so that a test does not pass by where it ran.
             test.jvmArgs("-Duser.timezone=UTC", "-Dfile.encoding=UTF-8");
