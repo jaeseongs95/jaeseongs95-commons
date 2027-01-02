@@ -13,7 +13,7 @@ dependencies {
     // the runner, the failure report and the logging of a program built on this module
     api("org.springframework.boot:spring-boot-starter")
     // The command and its registry. No BOM of the build manages Spring Shell. The two excluded serve annotated commands, which this module has none of.
-    api("org.springframework.shell:spring-shell-core:4.0.4") {
+    api(libs.spring.shell.core) {
         exclude(group = "org.glassfish", module = "jakarta.el")
         exclude(group = "org.hibernate.validator", module = "hibernate-validator")
     }

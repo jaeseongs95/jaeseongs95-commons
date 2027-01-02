@@ -16,17 +16,23 @@
 
 ## Java 모듈 (`java/`)
 
-발행하는 모듈은 17개입니다. `java/` 아래로 옮긴 뒤에도 Maven 좌표(`io.github.jaeseongs95.commons:commons-<영역>:<버전>`)와 Java 패키지 이름은 바뀌지 않습니다.
+발행하는 모듈은 26개입니다. `java/` 아래로 옮긴 뒤에도 Maven 좌표(`io.github.jaeseongs95.commons:commons-<영역>:<버전>`)와 Java 패키지 이름은 바뀌지 않습니다.
 
 | 아티팩트 | 하는 일 |
 |---|---|
 | `commons-base` | 로그에 새지 않는 비밀 값, 해시, 정규 JSON 글자, 시간 변환, 불변 값, 릴리스 버전, 보이는 글자, 웹 주소, JDBC URL 비밀번호, 안전한 실패 요약 |
 | `commons-files` | 원자적 파일 게시, 소유자 전용 파일과 접근 정책, 경로 검사, 이식 가능한 경로와 glob, 대소문자·유니코드 정규화 탐침, 파일 잠금, 정렬 순회 |
 | `commons-secure-files` | 소유자 전용·공유 파일과 폴더, 고정한 폴더, 접근 목록, 비공개 임시 폴더 |
+| `commons-segment-store` | 암호화 파일의 덧붙이기 저장소 |
 | `commons-crypto` | 저장 비밀 봉인(키 파일 기반 AES-GCM), 비밀 저장소, 조각 암호화, Ed25519와 compact JWS, SSH 서명과 서명 jar 검사 |
 | `commons-process` | 기한·출력 상한이 있는 OS 도구 실행, 프로세스 트리, 프로세스 식별, 실행 파일 찾기 |
 | `commons-json` | Jackson 3 매퍼: 공용, 엄격, 해시가 있는 정규 JSON, 불변 JSON |
 | `commons-http` | 교환 하나의 기한, 상한이 있는 내려받기, 주소를 고정한 GET, 공개 주소 확인 |
+| `commons-oauth` | 서블릿 컨테이너 밖의 PKCE 로그인, 토큰 캐시, 원격 키, 토큰 검증 |
+| `commons-mcp` | Streamable HTTP 위의 MCP: 서버 전송, 도구 스키마, 인자 바인딩, 클라이언트 부품 |
+| `commons-cli` | 명령줄 프로그램의 틀: 명령, 옵션, 메시지, 종료 코드 |
+| `commons-resident` | 사용자 한 명을 위해 계속 도는 프로그램: 단일 실행, 로컬 연결, 설치한 사본, 로그인 때 시작 |
+| `commons-install` | Windows와 Linux의 서비스 설치: 서비스 정의, 관리 파일, 백업, AOT 캐시, 상태 확인 |
 | `commons-database` | Spring Data JDBC 위의 PostgreSQL·Oracle·MySQL·MariaDB·SQL Server·Db2·H2 SQL 방언 및 `SqlTarget` 추상화, 닫힌 ANSI SQL 컴파일러(`CommonSql`), 교차 DBMS 인덱스 DDL, 문장 조립, 검사한 연결, 고정한 드라이버, 트랜잭션, 동시 쓰기, 오류 번역, 암호화 열 |
 | `commons-migration` | 연결된 DB 제품의 방언으로 번역하는 이력 기반 SQL 스크립트 마이그레이션 |
 | `commons-spring` | 카탈로그 메시지, 검증 제약, 설정 파일 로더, 난수 생성 빈, 받아들이는 인코딩에 맞춘 리소스 |
@@ -36,7 +42,10 @@
 | `commons-test-database` | 시험마다 자기 데이터베이스, 잠금 대기, 겹치는 트랜잭션 |
 | `commons-test-browser` | 헤드리스 Chrome, Chromium, Edge, Firefox |
 | `commons-test-rules` | ArchUnit 규칙과 소스 규칙 |
-| `commons-gradle` | Gradle 플러그인: Java 규약, 컴파일 검사, 시험 격리, 커버리지, 시험 시간 요약, 서드파티 고지, 신뢰 규칙, 실행 클래스 경로, 기계 전체 힙 장부, 변이 시험, jar 서명, DB 시험 lane |
+| `commons-test-spring` | 서블릿과 Spring 애플리케이션의 시험 도구 |
+| `commons-test-report` | JUnit XML과 커버리지 보고서 판독, 사례 하나의 결과 병합 |
+| `commons-java-source` | 컴파일 없이 Java 소스 읽기: 선언과 시험 |
+| `commons-gradle` | Gradle 플러그인: Java 규약, 시험 묶음, 컴파일 검사, 시험 격리, 모듈 하나와 전체의 커버리지, 시험 시간 요약, 서드파티 고지, 신뢰 규칙, 실행 클래스 경로, 기계 전체 힙 장부, 변이 시험, jar 서명, DB 시험 lane |
 
 ## 빠른 시작
 

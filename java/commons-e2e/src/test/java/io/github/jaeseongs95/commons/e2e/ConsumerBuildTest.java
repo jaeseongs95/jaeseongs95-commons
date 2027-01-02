@@ -311,6 +311,102 @@ class ConsumerBuildTest {
         assertThat(output).contains("e2e.address=/items?q=a%20b", "e2e.read=a b", "e2e.webmvc=false", "e2e.servlet=false");
     }
 
+    // TODO-CASE A program of one command runs on the published command line module and refuses a secret on the line.
+    @Test
+    void aCommandRunsWithoutAnApplication() throws IOException, URISyntaxException {
+        List<String> output = lines(build("cli", "run"));
+
+        assertThat(output).contains("e2e.cli.operands=[world]",
+                "e2e.cli.exit=0",
+                "e2e.cli.refused=2",
+                "e2e.cli.leaked=false");
+    }
+
+    // TODO-CASE The published install module renders a service unit and waits until a check passes.
+    @Test
+    void aServiceUnitIsRenderedAndReadinessAwaited() throws IOException, URISyntaxException {
+        List<String> output = lines(build("install", "run"));
+
+        assertThat(output).contains("e2e.unit.exec=true",
+                "e2e.ready.asked=2");
+    }
+
+    // TODO-CASE A client uses the MCP module without Spring Web MVC or the servlet API.
+    @Test
+    void theMcpClientPartsWorkWithoutAWebStack() throws IOException, URISyntaxException {
+        List<String> output = lines(build("mcp", "run"));
+
+        assertThat(output).contains("e2e.namespace=app_get",
+                "e2e.schema.open=false",
+                "e2e.webmvc=false",
+                "e2e.servlet=false");
+    }
+
+    // TODO-CASE An access token is verified with the published OAuth module and refused for another audience.
+    @Test
+    void anAccessTokenIsVerified() throws IOException, URISyntaxException {
+        List<String> output = lines(build("oauth", "run"));
+
+        assertThat(output).contains("e2e.token.key=k1",
+                "e2e.token.other=false");
+    }
+
+    // TODO-CASE A resident program claims its instance, publishes and withdraws its address and renders its sign-in entry.
+    @Test
+    void aResidentProgramPublishesItsAddress() throws IOException, URISyntaxException {
+        List<String> output = lines(build("resident", "run"));
+
+        assertThat(output).contains("e2e.resident.published=true",
+                "e2e.resident.withdrawn=true",
+                "e2e.resident.unit=true");
+    }
+
+    // TODO-CASE A file is written to the published segment store, finished and read back.
+    @Test
+    void aSegmentedFileIsWrittenAndReadBack() throws IOException, URISyntaxException {
+        List<String> output = lines(build("segment-store", "run"));
+
+        assertThat(output).contains("e2e.segment=e2e segment");
+    }
+
+    // TODO-CASE The tests of a Java source are found with the published reader.
+    @Test
+    void theTestsOfASourceAreFound() throws IOException, URISyntaxException {
+        List<String> output = lines(build("java-source", "run"));
+
+        assertThat(output).contains("e2e.tests=[sample.SampleTest.adds()]");
+    }
+
+    // TODO-CASE Test and coverage reports are read without the validation API.
+    @Test
+    void testReportsAreRead() throws IOException, URISyntaxException {
+        List<String> output = lines(build("test-report", "run"));
+
+        assertThat(output).contains("e2e.junit=[PASS, FAIL]",
+                "e2e.coverage=1/2",
+                "e2e.validation=false");
+    }
+
+    // TODO-CASE Spring test tools that need no web stack are used without one.
+    @Test
+    void theSpringTestToolsWorkWithoutWebMvc() throws IOException, URISyntaxException {
+        List<String> output = lines(build("test-spring", "run"));
+
+        assertThat(output).contains("e2e.paths=/login",
+                "e2e.failure=true",
+                "e2e.webmvc=false");
+    }
+
+    // TODO-CASE A build with the published test plugins runs its suites and its tag split and reports their coverage together.
+    @Test
+    void theSuitesOfABuildAreRunAndTheirCoverageAddedUp() throws IOException, URISyntaxException {
+        BuildResult result = build("test-suites", "check", "jacocoAggregateReport");
+
+        assertThat(List.of(outcome(result, ":test"), outcome(result, ":slowTest"), outcome(result, ":integrationTest"), outcome(result, ":jacocoAggregateReport")))
+                .containsOnly(TaskOutcome.SUCCESS);
+        assertThat(lines(result)).contains("e2e.aggregate.covered=true");
+    }
+
     /** The modules this build published, comma separated, as the test task states them. */
     private static String publishedModules() {
         return Objects.requireNonNull(System.getProperty("commons.e2e.modules"), "commons.e2e.modules is set by the test task");
