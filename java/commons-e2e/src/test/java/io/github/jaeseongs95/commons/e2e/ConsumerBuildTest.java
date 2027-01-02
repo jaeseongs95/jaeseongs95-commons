@@ -319,7 +319,9 @@ class ConsumerBuildTest {
         assertThat(output).contains("e2e.cli.operands=[world]",
                 "e2e.cli.exit=0",
                 "e2e.cli.refused=2",
+                "e2e.cli.warned=true",
                 "e2e.cli.leaked=false");
+        assertThat(output).noneMatch(line -> line.contains("hidden-value"));
     }
 
     // TODO-CASE The published install module renders a service unit and waits until a check passes.
@@ -405,6 +407,13 @@ class ConsumerBuildTest {
         assertThat(List.of(outcome(result, ":test"), outcome(result, ":slowTest"), outcome(result, ":integrationTest"), outcome(result, ":jacocoAggregateReport")))
                 .containsOnly(TaskOutcome.SUCCESS);
         assertThat(lines(result)).contains("e2e.aggregate.covered=true");
+        // A task succeeds whichever tests it ran, so the reports say which ones the tag split gave to each.
+        Path results = project.resolve("test-suites/build/test-results");
+        assertThat(results.resolve("test/TEST-e2e.GreetingTest.xml")).exists();
+        assertThat(results.resolve("test/TEST-e2e.SlowGreetingTest.xml")).doesNotExist();
+        assertThat(results.resolve("slowTest/TEST-e2e.SlowGreetingTest.xml")).exists();
+        assertThat(results.resolve("slowTest/TEST-e2e.GreetingTest.xml")).doesNotExist();
+        assertThat(results.resolve("integrationTest/TEST-e2e.GreetingIntegrationTest.xml")).exists();
     }
 
     /** The modules this build published, comma separated, as the test task states them. */

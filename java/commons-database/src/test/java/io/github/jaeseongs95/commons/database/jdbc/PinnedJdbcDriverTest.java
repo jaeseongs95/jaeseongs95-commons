@@ -360,6 +360,7 @@ class PinnedJdbcDriverTest {
             assertRefused(DriverFailure.NO_SERVICE, drivers, request(silent, digest(silent), null, URL));
             DatabaseException refused = refusal(DriverFailure.URL_REFUSED, drivers, request(jar, digest(jar), null, "jdbc:other:x?password=hidden"));
             assertEquals(DatabaseFailure.DB_DRIVER_REJECTS_URL, refused.code());
+            assertNotNull(refused.details().get("url"), "the refused URL is told");
             assertFalse(String.valueOf(refused.details().get("url")).contains("hidden"), "the URL is shown masked");
             copier.assertNothingLeft();
 

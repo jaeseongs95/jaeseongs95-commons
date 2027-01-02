@@ -69,6 +69,7 @@ public final class Main {
 
         System.out.println("e2e.cli.exit=" + StandaloneCommand.run(greet, new String[] {"greet", "world"}, BASENAMES, output, rules));
         System.out.println("e2e.cli.refused=" + StandaloneCommand.run(greet, new String[] {"greet", "--password=hidden-value"}, BASENAMES, output, rules));
+        System.out.println("e2e.cli.warned=" + !warnings.isEmpty());
         System.out.println("e2e.cli.leaked=" + warnings.stream().anyMatch(text -> text.contains("hidden-value")));
     }
 }

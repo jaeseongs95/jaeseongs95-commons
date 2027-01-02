@@ -113,7 +113,6 @@ class LinkFixturesTest {
     @ValueSource(strings = {"a&ver", "b&md,INJECTED", "%TEMP%", "!OS!", "c^d", "a%PATH%", "a!b", "a^b", "with spaces"})
     void aJunctionHandlesShellMetacharactersWithoutCommandInjection(String folderName) throws IOException {
         Path injected = Path.of("INJECTED");
-        boolean existedBefore = Files.exists(injected);
         Path target = Files.createDirectory(work.resolve("target-" + folderName));
         Files.writeString(target.resolve("inside.txt"), "safe");
         Path link = work.resolve("link-" + folderName);
@@ -123,7 +122,7 @@ class LinkFixturesTest {
         assertTrue(LinkFixtures.isLink(link));
         assertFalse(Files.isSymbolicLink(link));
         assertEquals("safe", Files.readString(link.resolve("inside.txt")));
-        assertEquals(existedBefore, Files.exists(injected), "cmd metacharacters must not execute extra commands");
+        assertFalse(Files.exists(injected), "cmd metacharacters must not execute extra commands");
     }
 
     @Test

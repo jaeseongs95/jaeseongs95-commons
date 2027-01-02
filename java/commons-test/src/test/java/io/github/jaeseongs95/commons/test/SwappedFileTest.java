@@ -51,7 +51,10 @@ class SwappedFileTest {
     // TODO-CASE A write that reports success and leaves the file of another account in place fails the check.
     @Test
     void aWriteThatInstallsTheOtherFileFails() {
-        assertThrows(AssertionError.class, () -> SwappedFile.assertNeverInstalled(work, SwappedFileTest::move, () -> assertWritten(work), REFUSAL));
+        AssertionError failure = assertThrows(AssertionError.class,
+                () -> SwappedFile.assertNeverInstalled(work, SwappedFileTest::move, () -> assertWritten(work), REFUSAL));
+
+        assertTrue(failure.getMessage().contains("of another account"), failure.getMessage());
     }
 
     // TODO-CASE A write that cannot be swapped, because it moves nothing, is asked for its content.

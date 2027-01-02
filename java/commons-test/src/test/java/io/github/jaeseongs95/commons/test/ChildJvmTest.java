@@ -63,8 +63,27 @@ class ChildJvmTest {
         }
     }
 
+    /** Runs the probe as a child of its own, so that the probe inherits what this process was given. */
+    @NoArgsConstructor(access = AccessLevel.PRIVATE)
+    public static final class Relay {
+        static void main() throws IOException, InterruptedException {
+            PrintStream out = System.out;
+            out.print(ChildJvm.running(Probe.class, PREFIX).run().output());
+            out.flush();
+        }
+    }
+
     @TempDir
     Path work;
+
+    // TODO-CASE An option variable of the Java launcher that the parent has does not reach the child unless it is set for it.
+    @Test
+    void anInheritedOptionVariableDoesNotReachTheChild() throws Exception {
+        ChildJvm.Result result = ChildJvm.running(Relay.class).environment("JAVA_TOOL_OPTIONS", "-Dcommons.test.inherited=true").run();
+
+        assertEquals(0, result.exitCode(), result.output());
+        assertTrue(result.output().contains("tool=null"), result.output());
+    }
 
     @Test
     @VeridgerCase("CF-TC-INT-0097")
