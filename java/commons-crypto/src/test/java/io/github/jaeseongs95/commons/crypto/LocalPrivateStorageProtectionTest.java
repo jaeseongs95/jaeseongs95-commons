@@ -39,8 +39,10 @@ import io.github.jaeseongs95.commons.files.AtomicFiles.Existing;
 import io.github.jaeseongs95.commons.files.ExposedPathException;
 import io.github.jaeseongs95.commons.files.Exposure;
 import io.github.jaeseongs95.commons.files.PathProtection;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /** What the storage looks at, writes and creates, on a file system with permission bits that every machine has (in memory). */
+@VeridgerKind("SEC")
 class LocalPrivateStorageProtectionTest {
     private static final byte[] SECRET = "line-one\r\n secret \n".getBytes(StandardCharsets.UTF_8);
 

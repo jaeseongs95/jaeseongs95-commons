@@ -29,8 +29,10 @@ import java.util.concurrent.atomic.AtomicReference;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /** The one time of a whole exchange: after it nothing is read, and what still waits is ended. */
+@VeridgerKind("UNIT")
 class DeadlineTest {
     private static <T> T nullValue() {
         return new AtomicReference<T>().get();

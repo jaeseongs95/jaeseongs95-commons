@@ -22,6 +22,7 @@ import java.util.Base64;
 import org.junit.jupiter.api.Test;
 
 import io.github.jaeseongs95.commons.test.TestSshSignatures;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
  * OpenSSH signatures. The vectors in {@code sshsig/} are made by OpenSSH with keys that were not kept:
@@ -35,6 +36,7 @@ import io.github.jaeseongs95.commons.test.TestSshSignatures;
  * </pre>
  * The variants of a field that no OpenSSH release would make come from {@link TestSshSignatures}.
  */
+@VeridgerKind("SEC")
 class SshSignatureVerifierTest {
     private static final String NAMESPACE = "release-files";
     private static final int MAX = 16_384;

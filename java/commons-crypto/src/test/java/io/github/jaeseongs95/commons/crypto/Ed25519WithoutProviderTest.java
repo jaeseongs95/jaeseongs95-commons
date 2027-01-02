@@ -18,11 +18,13 @@ import java.util.Arrays;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.parallel.Isolated;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
  * Ed25519 on a Java runtime without a provider of it. The providers are taken out of the provider list of the test JVM and put back in their places, so no other test of the JVM
  * runs meanwhile.
  */
+@VeridgerKind("UNIT")
 @Isolated("takes the Ed25519 providers out of the security provider list of the JVM")
 class Ed25519WithoutProviderTest {
     private static final byte[] HEADER = "{\"alg\":\"EdDSA\"}".getBytes(StandardCharsets.UTF_8);

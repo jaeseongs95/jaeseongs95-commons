@@ -12,8 +12,10 @@ import java.net.UnknownHostException;
 import java.util.List;
 
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /** Which addresses are of the public internet. Every address here is a literal, so nothing is looked up. */
+@VeridgerKind("SEC")
 class PublicAddressesTest {
     private static boolean isPublic(String literal) throws UnknownHostException {
         return PublicAddresses.isPublic(InetAddress.getByName(literal));

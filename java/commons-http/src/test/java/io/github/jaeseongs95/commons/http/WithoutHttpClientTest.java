@@ -21,8 +21,10 @@ import java.util.stream.Collectors;
 import org.junit.jupiter.api.Test;
 
 import io.github.jaeseongs95.commons.test.ChildJvm;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /** Apache HttpClient is optional: without it on the class path every other class of the package loads and works. */
+@VeridgerKind("UNIT")
 class WithoutHttpClientTest {
     private static final Pattern APACHE = Pattern.compile("http(client5|core5)");
 

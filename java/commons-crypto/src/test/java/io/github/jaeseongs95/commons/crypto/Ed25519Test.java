@@ -36,8 +36,10 @@ import org.junit.jupiter.params.provider.NullSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 import io.github.jaeseongs95.commons.crypto.Ed25519.Verdict;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /** The Ed25519 signature and the one text of each key. */
+@VeridgerKind("SEC")
 class Ed25519Test {
     private static final byte[] DATA = "signed bytes".getBytes(StandardCharsets.UTF_8);
     private static final KeyPair SIGNER = Ed25519.generateKeyPair();

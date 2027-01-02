@@ -42,8 +42,10 @@ import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.io.TempDir;
 
 import io.github.jaeseongs95.commons.test.TlsStandIn;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /** A GET to checked addresses only. Names end in {@code .invalid} (RFC 2606): no resolver answers them, so only a given address can be the server reached. */
+@VeridgerKind("SEC")
 @Timeout(120)
 class PinnedHttpGetTest {
     private static final String HOST = "server.invalid";

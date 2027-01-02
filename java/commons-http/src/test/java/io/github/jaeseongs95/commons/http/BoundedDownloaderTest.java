@@ -46,8 +46,10 @@ import org.junit.jupiter.params.provider.ValueSource;
 
 import io.github.jaeseongs95.commons.http.DownloadException.Reason;
 import io.github.jaeseongs95.commons.test.StubHttpClient;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /** Downloads with checked redirects, a size limit and one time limit. */
+@VeridgerKind("SEC")
 @Timeout(120)
 class BoundedDownloaderTest {
     private static final byte[] PAYLOAD = "release-artifact-bytes".getBytes(StandardCharsets.UTF_8);
