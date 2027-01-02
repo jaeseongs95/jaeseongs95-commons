@@ -36,6 +36,15 @@ class MigrationTargetTest {
         assertThrows(IllegalArgumentException.class, () -> new MigrationTarget("app", bad, "db/main"));
     }
 
+    // TODO-CASE a table name whose key names would pass the identifier length of a database is refused
+    @Test
+    void aTableNameTooLongForTheNamesOfItsKeysIsRefused() {
+        String longest = "t".repeat(51);
+        assertEquals(63, ("pk_" + new MigrationTarget("app", longest, "db/main").progressName()).length());
+        assertEquals(longest + "_lock", new MigrationTarget("app", longest, "db/main").lockName());
+        assertThrows(IllegalArgumentException.class, () -> new MigrationTarget("app", longest + "t", "db/main"));
+    }
+
     private static <T> T nullValue() {
         return new java.util.concurrent.atomic.AtomicReference<T>().get();
     }

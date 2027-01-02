@@ -178,6 +178,44 @@ class SchemaMetadataTest {
         assertThrows(IllegalArgumentException.class, () -> TableRebuild.onUpdate("on update something_else()"));
     }
 
+    // TODO-CASE a restated column says again its declared type, character set, collation, default, ON UPDATE clause and the clauses after its nullability
+    @Test
+    void aRestatedColumnKeepsWhatTheCatalogSaysOfIt() {
+        DdlSyntax.Column name = new DdlSyntax.Column("name", "VARCHAR(20) DEFAULT 'x'", "VARCHAR(20)");
+        DdlSyntax.Column restated = TableRebuild.restated(name,
+                new TableRebuild.CatalogColumn("varchar(20)", "latin1", "latin1_general_cs", "INVISIBLE", "'it''s NOT NULL'", "char_length(`name`) > 0", null));
+
+        assertEquals("varchar(20) CHARACTER SET latin1 COLLATE latin1_general_cs DEFAULT 'x'", restated.definition());
+        assertEquals(" INVISIBLE COMMENT 'it''s NOT NULL' CHECK (char_length(`name`) > 0)", restated.trailing());
+        assertFalse(DdlSyntax.hasNotNull(restated.definition()), "the words of a comment are no constraint");
+        assertEquals(List.of("ALTER TABLE t MODIFY COLUMN name " + restated.definition() + " NOT NULL" + restated.trailing()),
+                MySqlDdl.INSTANCE.setNotNull("t", "name", List.of(restated), List.of()));
+
+        DdlSyntax.Column changed = TableRebuild.restated(new DdlSyntax.Column("at", "DATETIME(3) NOT NULL", "DATETIME(3)"),
+                new TableRebuild.CatalogColumn("timestamp(6)", null, null, "DEFAULT_GENERATED on update CURRENT_TIMESTAMP(6)", null, null, null));
+        assertEquals("timestamp(6) NOT NULL ON UPDATE CURRENT_TIMESTAMP(6)", changed.definition());
+        assertEquals("", changed.trailing());
+
+        DdlSyntax.Column place = TableRebuild.restated(new DdlSyntax.Column("place", "GEOMETRY", "GEOMETRY"),
+                new TableRebuild.CatalogColumn("point", null, null, "", null, null, 4326L));
+        assertEquals("point", place.definition());
+        assertEquals(" SRID 4326", place.trailing());
+    }
+
+    // TODO-CASE a generated column and a character set or collation that is no name are refused, not restated
+    @Test
+    void aColumnThatCannotBeRestatedWholeIsRefused() {
+        DdlSyntax.Column column = new DdlSyntax.Column("a", "INTEGER", "INTEGER");
+        for (String extra : List.of("VIRTUAL GENERATED", "STORED GENERATED")) {
+            assertThrows(IllegalArgumentException.class,
+                    () -> TableRebuild.restated(column, new TableRebuild.CatalogColumn("int", null, null, extra, null, null, null)));
+        }
+        assertThrows(IllegalArgumentException.class,
+                () -> TableRebuild.restated(column, new TableRebuild.CatalogColumn("int", "latin1;", null, "", null, null, null)));
+        assertThrows(IllegalArgumentException.class,
+                () -> TableRebuild.restated(column, new TableRebuild.CatalogColumn("int", null, "a b", "", null, null, null)));
+    }
+
     @Test
     void mapsSqlServerAndBinaryColumnTypesAndSkipsNullColumnNamesInSinglePass() throws SQLException {
         Connection mockConn = mock(Connection.class);

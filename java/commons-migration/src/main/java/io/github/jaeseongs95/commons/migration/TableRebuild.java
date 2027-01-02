@@ -47,7 +47,8 @@ final class TableRebuild {
             "GRAPHIC", "VARGRAPHIC", "DBCLOB", "ROWID", "UROWID",
             "DATE", "TIME", "DATETIME", "DATETIME2", "SMALLDATETIME", "DATETIMEOFFSET", "TIMESTAMP", "TIMESTAMPTZ", "TIMETZ",
             "INTERVAL", "YEAR", "JSON", "JSONB", "XML", "XMLTYPE", "INET", "CIDR", "MACADDR", "MACADDR8",
-            "OID", "REGCLASS", "REGTYPE", "TSVECTOR", "TSQUERY", "GEOMETRY", "GEOGRAPHY", "HSTORE");
+            "OID", "REGCLASS", "REGTYPE", "TSVECTOR", "TSQUERY", "GEOMETRY", "GEOGRAPHY", "HSTORE",
+            "POINT", "LINESTRING", "POLYGON", "MULTIPOINT", "MULTILINESTRING", "MULTIPOLYGON", "GEOMETRYCOLLECTION", "GEOMCOLLECTION", "INET4", "INET6");
     private static final Set<String> ALLOWED_LENGTH_UNITS = Set.of(
             "MAX", "CHAR", "BYTE", "OCTETS", "CODEUNITS16", "CODEUNITS32");
     private static final Set<String> ALLOWED_INTERVAL_UNITS = Set.of(
@@ -85,6 +86,7 @@ final class TableRebuild {
                     + "|SYS_GUID\\(\\s*\\)"
                     + "|RANDOM_UUID\\(\\s*\\)"
                     + ")$");
+    private static final Pattern NAME_OF_THE_CATALOG = Pattern.compile("[A-Za-z0-9_]+");
     private static final Pattern ON_UPDATE = Pattern.compile(
             "(?i)\\bon update (?:CURRENT_TIMESTAMP|NOW|LOCALTIMESTAMP|LOCALTIME)(?:\\(\\s*([0-6]?)\\s*\\))?");
     /** {@code microsoft.sql.Types.DATETIMEOFFSET}, which the SQL Server driver reports instead of a JDBC type. */
@@ -679,6 +681,59 @@ final class TableRebuild {
             statements.add(ddl.createIndex(definition));
         }
         return statements;
+    }
+
+    /**
+     * What the catalog of a product that restates a column says of it ({@code DdlSyntax.columnRestatementQuery}): the declared type, the character set and collation of a text, the
+     * {@code EXTRA} words, the comment as a literal, the condition of a check of the column alone and the spatial reference system.
+     */
+    record CatalogColumn(String type, @Nullable String characterSet, @Nullable String collation, String extra, @Nullable String comment, @Nullable String check,
+            @Nullable Long spatialReference) {
+    }
+
+    /**
+     * The column as a statement that restates it writes it, so that nothing of it is lost: the type as it is declared, with its character set and collation, the default of
+     * {@code column}, the {@code ON UPDATE} clause, and after the nullability the other clauses. A generated column is refused: its expression would be lost.
+     */
+    static DdlSyntax.Column restated(DdlSyntax.Column column, CatalogColumn catalog) {
+        String extra = catalog.extra().toUpperCase(Locale.ROOT);
+        if (extra.contains("VIRTUAL GENERATED") || extra.contains("STORED GENERATED")) {
+            throw new IllegalArgumentException("A generated column cannot be restated.");
+        }
+        checkSafeTypeName(catalog.type());
+        StringBuilder type = new StringBuilder(catalog.type());
+        if (catalog.characterSet() != null) {
+            type.append(" CHARACTER SET ").append(catalogName(catalog.characterSet()));
+        }
+        if (catalog.collation() != null) {
+            type.append(" COLLATE ").append(catalogName(catalog.collation()));
+        }
+        String before = Objects.requireNonNull(column.type(), "type");
+        StringBuilder definition = new StringBuilder(type).append(column.definition().substring(before.length()));
+        if (extra.contains("ON UPDATE ")) {
+            definition.append(onUpdate(catalog.extra()));
+        }
+        StringBuilder trailing = new StringBuilder();
+        if (extra.contains("INVISIBLE")) {
+            trailing.append(" INVISIBLE");
+        }
+        if (catalog.spatialReference() != null) {
+            trailing.append(" SRID ").append(catalog.spatialReference().longValue());
+        }
+        if (catalog.comment() != null) {
+            trailing.append(" COMMENT ").append(catalog.comment());
+        }
+        if (catalog.check() != null) {
+            trailing.append(" CHECK (").append(catalog.check()).append(')');
+        }
+        return new DdlSyntax.Column(column.name(), definition.toString(), type.toString(), trailing.toString());
+    }
+
+    private static String catalogName(String name) {
+        if (!NAME_OF_THE_CATALOG.matcher(name).matches()) {
+            throw new IllegalArgumentException("Invalid character set or collation name in database metadata.");
+        }
+        return name;
     }
 
     /** The {@code ON UPDATE} clause of a definition, from what the catalog says of the column; refused when it says something else. */

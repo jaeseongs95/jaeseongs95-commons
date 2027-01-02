@@ -88,7 +88,7 @@ public record MigrationScript(long version, String file, byte @Untainted [] byte
         return "MigrationScript[version=" + version + ", file=" + file + ", bytes=<redacted>, digest=" + digest + ", source=" + source + "]";
     }
 
-    private static final Pattern NAME = Pattern.compile("V([1-9][0-9]{0,8})__[a-z0-9_]+\\.sql");
+    static final Pattern NAME = Pattern.compile("V([1-9][0-9]{0,8})__[a-z0-9_]+\\.sql");
     private static final String ALL_ROOTS = "classpath*:";
 
     /**

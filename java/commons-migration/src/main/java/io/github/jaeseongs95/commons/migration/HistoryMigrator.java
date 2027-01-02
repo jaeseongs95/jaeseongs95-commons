@@ -47,8 +47,13 @@ import io.github.jaeseongs95.commons.database.syntax.SqlTarget;
  * finished one. The transaction manager has to be a {@link DataSourceTransactionManager} there, so that one connection is kept from one statement to the next. The locks and the
  * reads of a body end with the first DDL statement.
  *
+ * <p>Because a DDL commit releases every lock of the transaction, on such a database a run also locks the one row of {@code <table>_lock} in a transaction of a second connection
+ * of the data source, from before it reads the history until it ends: a second runner waits there, then reads what the first one did. The data source has to give two
+ * connections at the same time. How long a runner waits is the database's setting; a wait that ends without the row is {@link MigrationCode#CONCURRENT_RUNNER}.
+ *
  * <p>The runner commits no connection itself, and {@link #migrate} and {@link #prepare} refuse to run inside a transaction of the caller. Runners that start at the same moment
- * apply each script once: the key of the history table makes the second one wait and then read what the first one did.
+ * apply each script once: where DDL is part of the transaction the key of the history table makes the second one wait and then read what the first one did, elsewhere the run
+ * lock does.
  */
 @Slf4j
 public final class HistoryMigrator {
@@ -76,7 +81,7 @@ public final class HistoryMigrator {
     }
 
     /**
-     * Makes the schema, the history table and, on a database whose DDL commits at once, the progress table when they are not there.
+     * Makes the schema, the history table and, on a database whose DDL commits at once, the progress table and the lock table with its row when they are not there.
      *
      * @param target the history table
      * @throws IllegalStateException inside a transaction
@@ -148,7 +153,8 @@ public final class HistoryMigrator {
      * @param scripts all scripts
      * @param body what happens in the transaction of each attempt
      * @return the scripts this call applied
-     * @throws IllegalStateException inside a transaction
+     * @throws IllegalStateException inside a transaction, or on a database whose DDL commits at once when the data source gives no second connection or the transaction manager
+     *     is not a {@link DataSourceTransactionManager}
      * @throws MigrationException the run stopped for a reason of {@link MigrationCode}
      */
     public List<MigrationScript> migrate(MigrationTarget target, List<MigrationScript> scripts, AttemptBody body) {
@@ -164,7 +170,14 @@ public final class HistoryMigrator {
         prepare(target, dialect);
         @Nullable Connection pinned = stepwise ? pin() : null;
         try {
-            return new Run(target, List.copyOf(scripts), body, dialect, stepwise).apply();
+            @Nullable RunLock lock = stepwise ? RunLock.take(dataSource, target) : null;
+            try {
+                return new Run(target, List.copyOf(scripts), body, dialect, stepwise).apply();
+            } finally {
+                if (lock != null) {
+                    lock.release();
+                }
+            }
         } finally {
             if (pinned != null) {
                 TransactionSynchronizationManager.unbindResource(dataSource);
@@ -242,9 +255,22 @@ public final class HistoryMigrator {
                     table.createHistory(translator, dialect.columnTypes().timestampType(), options.timePrecision()));
             if (ddl.ddlCommitsImmediately()) {
                 createTable(target, ddl, target.progressName(), table.createProgress(translator));
+                createTable(target, ddl, target.lockName(), table.createLock(translator));
+                seedLock(table);
             }
         } catch (SQLException | DataAccessException | TransactionException failure) {
             throw new MigrationException(MigrationCode.FAILED, "The migration history could not be prepared (" + target.location() + "); nothing was applied.", failure);
+        }
+    }
+
+    private void seedLock(HistoryTable table) throws SQLException {
+        try {
+            inTransaction(_ -> {
+                table.seedLock(jdbc);
+                return true;
+            });
+        } catch (DuplicateKeyException present) {
+            LOG.debug("The runner that came first made the row of the run lock.", present);
         }
     }
 

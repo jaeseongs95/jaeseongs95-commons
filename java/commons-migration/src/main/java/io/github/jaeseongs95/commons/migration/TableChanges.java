@@ -16,6 +16,7 @@ import java.util.Optional;
 import java.util.stream.Stream;
 
 import org.checkerframework.checker.tainting.qual.Untainted;
+import org.jspecify.annotations.Nullable;
 import org.springframework.core.io.ByteArrayResource;
 import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.jdbc.core.RowCallbackHandler;
@@ -89,7 +90,7 @@ final class TableChanges {
                 return found;
             });
             List<TableRebuild.TableColumn> metadataColumns = TableRebuild.columnsOf(table, name, sqlTarget.columnTypes(), defaults.orElse(null));
-            Map<String, String> onUpdate = onUpdateClauses(jdbc, ddl, storedSchema, storedTable);
+            Map<String, TableRebuild.CatalogColumn> catalog = catalogColumns(jdbc, ddl, storedSchema, storedTable);
             if (rebuilds && change instanceof ScriptTranslator.NotNull required) {
                 DdlSyntax.Column targetColumn = DdlSyntax.columnNamed(qualifiedTable, table.stored(required.column()),
                         metadataColumns.stream().map(TableRebuild.TableColumn::column).toList());
@@ -109,9 +110,9 @@ final class TableChanges {
                             : def.substring(0, after) + " (START WITH " + next + ")" + def.substring(after);
                     column = new DdlSyntax.Column(column.name(), restarted, column.type());
                 }
-                String clause = onUpdate.get(column.name());
-                if (clause != null) {
-                    column = new DdlSyntax.Column(column.name(), column.definition() + TableRebuild.onUpdate(clause), column.type());
+                TableRebuild.CatalogColumn found = catalog.get(column.name());
+                if (found != null) {
+                    column = TableRebuild.restated(column, found);
                 }
                 built.add(column);
             }
@@ -134,12 +135,17 @@ final class TableChanges {
         statements.forEach(statement -> jdbc.sql(statement).update());
     }
 
-    /** The clause of each column that the database sets anew at a change of its row, where the product has such columns: a restated definition that leaves it out drops it. */
-    private static Map<String, String> onUpdateClauses(JdbcClient jdbc, DdlSyntax ddl, String schema, String table) {
-        Map<String, String> clauses = new HashMap<>();
-        ddl.columnOnUpdateQuery().ifPresent(
-                query -> jdbc.sql(query).params(schema, table).query((RowCallbackHandler) row -> clauses.put(row.getString(1), row.getString(2))));
-        return clauses;
+    /** What the catalog says of each column, where the product restates a column with its statement that changes it: what the restated definition leaves out is lost. */
+    private static Map<String, TableRebuild.CatalogColumn> catalogColumns(JdbcClient jdbc, DdlSyntax ddl, String schema, String table) {
+        Map<String, TableRebuild.CatalogColumn> columns = new HashMap<>();
+        ddl.columnRestatementQuery().ifPresent(query -> jdbc.sql(query).params(schema, table).query((RowCallbackHandler) row -> {
+            String name = row.getString(1);
+            long spatialReference = row.getLong(8);
+            @Nullable Long reference = row.wasNull() ? null : spatialReference;
+            columns.put(name, new TableRebuild.CatalogColumn(row.getString(2), row.getString(3), row.getString(4), Objects.requireNonNullElse(row.getString(5), ""),
+                    row.getString(6), row.getString(7), reference));
+        }));
+        return columns;
     }
 
     /**

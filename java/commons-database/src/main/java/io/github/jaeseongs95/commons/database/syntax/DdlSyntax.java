@@ -25,8 +25,20 @@ public interface DdlSyntax {
      * @param name the fixed SQL column name
      * @param definition the column definition (type, default/identity, nullability)
      * @param type the column data type alone, or {@code null} when unknown apart from {@code definition}
+     * @param trailing the clauses that stand after the nullability in a restated definition (comment, check of the column), with their leading space; empty when there are none
      */
-    record Column(@Untainted String name, @Untainted String definition, @Nullable @Untainted String type) {
+    record Column(@Untainted String name, @Untainted String definition, @Nullable @Untainted String type, @Untainted String trailing) {
+        /**
+         * A column with no clause after its nullability.
+         *
+         * @param name the fixed SQL column name
+         * @param definition the column definition
+         * @param type the column data type alone, or {@code null} when unknown apart from {@code definition}
+         */
+        public Column(@Untainted String name, @Untainted String definition, @Nullable @Untainted String type) {
+            this(name, definition, type, "");
+        }
+
         /**
          * A column written as a definition, whose type is not known apart from it.
          *
@@ -732,13 +744,14 @@ public interface DdlSyntax {
     }
 
     /**
-     * A query of the columns of a table that the database sets anew when their row changes ({@code ON UPDATE}), each a row of its name and what the catalog says of it, with two
-     * positional {@code ?} bind parameters ({@code schema}, {@code table}, the stored names). A statement that restates a column has to say the clause again or it is dropped.
-     * Empty: the product has no such columns.
+     * A parameterized query (schema, table, as the catalog stores them) of what a statement that restates a column has to say again, one row for each column: 1 the column name, 2
+     * the type as declared, 3 the character set and 4 the collation of a text, 5 the other words of the column ({@code ON UPDATE}, {@code INVISIBLE}, generated), 6 the comment as a
+     * literal the session reads, 7 the condition of a check of that column alone, 8 the spatial reference system. A value that the column does not have is null. Empty where
+     * {@link #setNotNull} does not restate the column.
      *
-     * @return the parameterized query, or empty
+     * @return the catalog query, or empty
      */
-    default Optional<@Untainted String> columnOnUpdateQuery() {
+    default Optional<@Untainted String> columnRestatementQuery() {
         return Optional.empty();
     }
 

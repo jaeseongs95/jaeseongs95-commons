@@ -72,7 +72,7 @@ public final class MigrationException extends RuntimeException {
     }
 
     /** A failure of one script that is about a second number, {@link #relatedVersion}. */
-    static MigrationException related(MigrationCode code, String message, long version, String file, long relatedVersion) {
+    static MigrationException related(MigrationCode code, String message, long version, @Nullable String file, long relatedVersion) {
         return new MigrationException(code, message, version, file, null, null, null, relatedVersion);
     }
 
@@ -96,7 +96,7 @@ public final class MigrationException extends RuntimeException {
 
     /**
      * The second number a failure is about: for {@link MigrationCode#GAP} the number that was expected, for {@link MigrationCode#OUT_OF_ORDER} the lowest number applied above
-     * the script.
+     * the script, for {@link MigrationCode#UPGRADE_PATH} the lowest version an upgrade starts from (whose {@link #version} is the highest applied one).
      *
      * @return the other number, empty for every other failure
      */
