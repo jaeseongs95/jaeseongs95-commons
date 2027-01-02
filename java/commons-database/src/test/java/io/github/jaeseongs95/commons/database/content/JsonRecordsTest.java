@@ -3,10 +3,10 @@
 
 package io.github.jaeseongs95.commons.database.content;
 
+import static io.github.jaeseongs95.commons.database.content.Nulls.nullValue;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
-import java.util.concurrent.atomic.AtomicReference;
 
 import org.junit.jupiter.api.Test;
 import org.veridger.adapter.junit5.VeridgerCase;
@@ -63,9 +63,5 @@ class JsonRecordsTest {
         assertThrows(NullPointerException.class, () -> records.withLong(DOCUMENT, nullValue(), 1L));
         assertThrows(NullPointerException.class, () -> records.withBoolean(DOCUMENT, nullValue(), true));
         assertThrows(NullPointerException.class, () -> records.withText(DOCUMENT, nullValue(), "x"));
-    }
-
-    private static <T> T nullValue() {
-        return new AtomicReference<T>().get();
     }
 }

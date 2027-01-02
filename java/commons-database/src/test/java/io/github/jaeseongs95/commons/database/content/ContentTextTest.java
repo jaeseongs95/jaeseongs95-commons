@@ -3,12 +3,12 @@
 
 package io.github.jaeseongs95.commons.database.content;
 
+import static io.github.jaeseongs95.commons.database.content.Nulls.nullValue;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import java.util.List;
-import java.util.concurrent.atomic.AtomicReference;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.core.convert.converter.Converter;
@@ -42,9 +42,5 @@ class ContentTextTest {
         assertNull(ContentText.textOf(nullValue()));
         assertEquals("a", ContentText.textOf(ContentText.of("a")));
         assertThrows(NullPointerException.class, () -> new ContentText(nullValue()));
-    }
-
-    private static <T> T nullValue() {
-        return new AtomicReference<T>().get();
     }
 }

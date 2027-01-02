@@ -3,6 +3,7 @@
 
 package io.github.jaeseongs95.commons.database.jdbc;
 
+import static io.github.jaeseongs95.commons.database.jdbc.Nulls.nullValue;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
@@ -370,10 +371,6 @@ class DataSourceFactoryPoolOptionsTest {
 
         DataSourceFactory.PoolOptions broken = options.withConnectionInitSql(List.of("SELECT no_such_column"));
         assertThrows(DatabaseException.class, () -> factory.create(driver, account, UrlCheck.none(), 2, broken).close());
-    }
-
-    private static <T> T nullValue() {
-        return new java.util.concurrent.atomic.AtomicReference<T>().get();
     }
 
     @Test

@@ -110,7 +110,7 @@ class AggregateInsertsRepositoryTest {
     void anInvalidAggregateIsNeverWritten() {
         try (ValidatorFactory validation = Validation.buildDefaultValidatorFactory()) {
             application()
-                    .withBean(ValidatingBeforeConvert.class, () -> new ValidatingBeforeConvert(validation::getValidator, violations -> new Refused()))
+                    .withBean(ValidatingBeforeConvert.class, () -> new ValidatingBeforeConvert(validation::getValidator, _ -> new Refused()))
                     .run(context -> {
                         Receipts receipts = receipts(context);
                         Instant received = Instant.parse("2026-11-05T10:00:00.123456Z");

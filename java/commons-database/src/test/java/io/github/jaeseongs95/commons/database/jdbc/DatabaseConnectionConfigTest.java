@@ -3,6 +3,7 @@
 
 package io.github.jaeseongs95.commons.database.jdbc;
 
+import static io.github.jaeseongs95.commons.database.jdbc.Nulls.nullValue;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -235,10 +236,6 @@ class DatabaseConnectionConfigTest {
                 () -> new DatabaseConnectionConfig(h2, "app_owner", FILE, DRIVER, TlsPolicy.LOOPBACK_PLAINTEXT, 4, Set.of())).code());
         assertEquals(DatabaseFailure.INVALID_DATABASE_CONFIG, assertThrows(DatabaseException.class,
                 () -> new DatabaseConnectionConfig(postgresql, "app_owner", FILE, DRIVER, TlsPolicy.LOOPBACK_PLAINTEXT, 4, nullValue())).code());
-    }
-
-    private static <T> T nullValue() {
-        return new java.util.concurrent.atomic.AtomicReference<T>().get();
     }
 
     @ParameterizedTest

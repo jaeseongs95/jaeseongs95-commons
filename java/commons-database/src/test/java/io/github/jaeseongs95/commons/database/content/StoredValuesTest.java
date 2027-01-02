@@ -3,6 +3,7 @@
 
 package io.github.jaeseongs95.commons.database.content;
 
+import static io.github.jaeseongs95.commons.database.content.Nulls.nullValue;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -13,7 +14,6 @@ import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeParseException;
 import java.util.UUID;
-import java.util.concurrent.atomic.AtomicReference;
 
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
@@ -64,9 +64,5 @@ class StoredValuesTest {
     void aTextThatIsNoTimeIsRefused() {
         assertThrows(DateTimeParseException.class, () -> StoredValues.parseIso("yesterday"));
         assertThrows(DateTimeParseException.class, () -> StoredValues.ts("2026-03-04 05:06:07"));
-    }
-
-    private static <T> T nullValue() {
-        return new AtomicReference<T>().get();
     }
 }

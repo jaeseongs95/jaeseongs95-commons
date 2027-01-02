@@ -3,6 +3,7 @@
 
 package io.github.jaeseongs95.commons.database;
 
+import static io.github.jaeseongs95.commons.database.Nulls.nullValue;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -10,7 +11,6 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.List;
 import java.util.Optional;
-import java.util.concurrent.atomic.AtomicReference;
 
 import org.checkerframework.checker.tainting.qual.Untainted;
 import org.jspecify.annotations.NullMarked;
@@ -557,10 +557,6 @@ class DdlSyntaxTest {
     private static io.github.jaeseongs95.commons.database.syntax.SqlFragmentSink appendFragment(StringBuilder buffer, String fragment) {
         buffer.append(fragment);
         return next -> appendFragment(buffer, next);
-    }
-
-    private static <T> T nullValue() {
-        return new AtomicReference<T>().get();
     }
 
     @NullMarked
