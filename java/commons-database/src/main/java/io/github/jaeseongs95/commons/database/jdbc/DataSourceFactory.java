@@ -6,11 +6,15 @@ package io.github.jaeseongs95.commons.database.jdbc;
 import java.sql.Connection;
 import java.sql.Driver;
 import java.sql.SQLException;
+import java.time.Clock;
 import java.time.Duration;
+import java.util.Collections;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Properties;
+import java.util.Set;
 import java.util.concurrent.TimeUnit;
 
 import javax.sql.DataSource;
@@ -19,9 +23,6 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.core.retry.RetryPolicy;
 import org.springframework.core.retry.RetryTemplate;
 import org.springframework.dao.DataAccessException;
-import org.springframework.dao.DataAccessResourceFailureException;
-import org.springframework.dao.RecoverableDataAccessException;
-import org.springframework.dao.TransientDataAccessException;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.jdbc.datasource.SimpleDriverDataSource;
 import org.springframework.jdbc.datasource.SingleConnectionDataSource;
@@ -69,8 +70,14 @@ public class DataSourceFactory {
      * @param maxLifetimeMillis maximum connection lifetime in milliseconds ({@code 0} for infinite)
      * @param keepaliveTimeMillis idle connection keepalive interval in milliseconds ({@code 0} to disable)
      * @param minimumIdle desired minimum idle connections, or {@link #FILL_TO_MAXIMUM} ({@code -1}) to match {@code config.poolSize()}
-     * @param emptyTextAsNull whether to wrap the data source with {@link EmptyTextAsNullDataSource}
-     * @param verifyEncoding whether to run {@link #verifyEncoding(Connection)} before handing out the pool
+     * @param emptyTextAsNull whether an empty text is written as {@code NULL} ({@link EmptyTextAsNullDataSource}) on a product other than Oracle, which always does: Oracle
+     *     takes an empty text for {@code NULL} itself and its long texts are bound as {@code Clob}
+     * @param verifyEncoding whether to run {@link #verifyEncoding(DataSource)} before handing out the pool
+     * @param idleTimeoutMillis how long a connection above {@code minimumIdle} stays idle ({@code 0} for ever, else at least 10 seconds)
+     * @param autoCommit the auto-commit of the pool's connections. Off by default: then a write outside a transaction is not kept, the pool rolls it back
+     * @param requireProduct whether to run {@link #requireProduct} before handing out the pool
+     * @param minimumMajorVersion the oldest major version of the server the application takes; {@code 0} for this library's own ({@link DatabaseProduct#minimumVersion})
+     * @param requireUtc whether to run {@link DatabaseClock#requireUtc(DataSource, Clock)} before handing out the pool
      */
     public record PoolOptions(
             long validationTimeoutMillis,
@@ -78,20 +85,27 @@ public class DataSourceFactory {
             long keepaliveTimeMillis,
             int minimumIdle,
             boolean emptyTextAsNull,
-            boolean verifyEncoding) {
+            boolean verifyEncoding,
+            long idleTimeoutMillis,
+            boolean autoCommit,
+            boolean requireProduct,
+            int minimumMajorVersion,
+            boolean requireUtc) {
         /** Default HikariCP validation timeout (250 ms). */
         public static final long DEFAULT_VALIDATION_TIMEOUT_MILLIS = 250L;
         /** Default HikariCP max lifetime (30 minutes). */
         public static final long DEFAULT_MAX_LIFETIME_MILLIS = 1_800_000L;
         /** Default HikariCP keepalive interval (2 minutes). */
         public static final long DEFAULT_KEEPALIVE_TIME_MILLIS = 120_000L;
+        /** Default HikariCP idle timeout (10 minutes). */
+        public static final long DEFAULT_IDLE_TIMEOUT_MILLIS = 600_000L;
         /** Sentinel instructing the pool to set {@code minimumIdle} equal to {@code maximumPoolSize}. */
         public static final int FILL_TO_MAXIMUM = -1;
 
         /**
          * Validates option ranges.
          *
-         * @throws IllegalArgumentException if any timeout or {@code minimumIdle} value is out of range
+         * @throws IllegalArgumentException if any timeout, {@code minimumIdle} or {@code minimumMajorVersion} is out of range
          */
         public PoolOptions {
             if (validationTimeoutMillis < DEFAULT_VALIDATION_TIMEOUT_MILLIS) {
@@ -106,11 +120,17 @@ public class DataSourceFactory {
             if (minimumIdle < FILL_TO_MAXIMUM) {
                 throw new IllegalArgumentException("minimumIdle must be >= -1.");
             }
+            if (idleTimeoutMillis != 0L && idleTimeoutMillis < 10_000L) {
+                throw new IllegalArgumentException("idleTimeoutMillis must be 0 or at least 10000.");
+            }
+            if (minimumMajorVersion < 0) {
+                throw new IllegalArgumentException("minimumMajorVersion must not be negative.");
+            }
         }
 
         /**
-         * Returns the default pool options matching historical behavior (250 ms validation, 30 min max
-         * lifetime, 2 min keepalive, fixed pool size, empty-text-as-null enabled, encoding check enabled).
+         * The default options: 250 ms validation, 30 min max lifetime, 2 min keepalive, 10 min idle timeout, fixed pool size, auto-commit off, empty text as {@code NULL} on
+         * Oracle alone, and the checks of the encoding, the product with its version and the clock.
          *
          * @return the default {@link PoolOptions}
          */
@@ -120,8 +140,35 @@ public class DataSourceFactory {
                     DEFAULT_MAX_LIFETIME_MILLIS,
                     DEFAULT_KEEPALIVE_TIME_MILLIS,
                     FILL_TO_MAXIMUM,
+                    false,
                     true,
+                    DEFAULT_IDLE_TIMEOUT_MILLIS,
+                    false,
+                    true,
+                    0,
                     true);
+        }
+
+        /**
+         * These options with another auto-commit.
+         *
+         * @param value the auto-commit of the pool's connections
+         * @return the changed options
+         */
+        public PoolOptions withAutoCommit(boolean value) {
+            return new PoolOptions(validationTimeoutMillis, maxLifetimeMillis, keepaliveTimeMillis, minimumIdle, emptyTextAsNull, verifyEncoding, idleTimeoutMillis, value,
+                    requireProduct, minimumMajorVersion, requireUtc);
+        }
+
+        /**
+         * These options with an empty text written as {@code NULL} or as it is.
+         *
+         * @param value whether an empty text is {@code NULL} on a product other than Oracle too
+         * @return the changed options
+         */
+        public PoolOptions withEmptyTextAsNull(boolean value) {
+            return new PoolOptions(validationTimeoutMillis, maxLifetimeMillis, keepaliveTimeMillis, minimumIdle, value, verifyEncoding, idleTimeoutMillis, autoCommit,
+                    requireProduct, minimumMajorVersion, requireUtc);
         }
     }
 
@@ -174,21 +221,48 @@ public class DataSourceFactory {
     public HikariDataSource create(DatabaseConnectionConfig config, PoolOptions options) {
         Objects.requireNonNull(config, "config");
         Objects.requireNonNull(options, "options");
-        SimpleDriverDataSource direct = direct(config);
-        if (options.verifyEncoding()) {
+        return checkedPool(direct(config), config.jdbcUrl(), config.poolSize(), options);
+    }
+
+    /**
+     * The checked pool of an account named by the caller's own settings, as {@link #create(DatabaseConnectionConfig, PoolOptions)}.
+     *
+     * @param driver the loaded driver
+     * @param connection the account and its schema
+     * @param urlCheck what is asked of the URL; {@link UrlCheck#none()} to ask nothing
+     * @param poolSize the most connections of the pool
+     * @param options pool tuning and connection options
+     * @return the initialized connection pool
+     */
+    public HikariDataSource create(Driver driver, ConnectionSettings connection, UrlCheck urlCheck, int poolSize, PoolOptions options) {
+        Objects.requireNonNull(options, "options");
+        return checkedPool(direct(driver, connection, urlCheck), connection.url(), poolSize, options);
+    }
+
+    private HikariDataSource checkedPool(DataSource direct, String url, int poolSize, PoolOptions options) {
+        if (options.verifyEncoding() || options.requireProduct() || options.requireUtc()) {
             try (Connection check = direct.getConnection()) {
                 check.setAutoCommit(false);
-                verifyEncoding(check);
+                DataSource one = new SingleConnectionDataSource(check, true);
+                if (options.requireProduct()) {
+                    requireProduct(one, url, options.minimumMajorVersion());
+                }
+                if (options.verifyEncoding()) {
+                    verifyEncoding(one);
+                }
+                if (options.requireUtc()) {
+                    DatabaseClock.requireUtc(one, Clock.systemUTC());
+                }
             } catch (SQLException failure) {
                 throw SqlErrors.map(failure, false);
+            } catch (DatabaseException refused) {
+                throw refused;
             } catch (DataAccessException failure) {
                 throw SqlErrors.map(failure, false);
             }
         }
-        return pool(settings.poolName(), direct, config.poolSize(), isolation, settings.borrowWait(),
-                settings.firstConnectionWait().toMillis(),
-                DatabaseProduct.ofJdbcUrl(config.jdbcUrl()) == DatabaseProduct.ORACLE,
-                options);
+        return pool(settings.poolName(), direct, poolSize, isolation, settings.borrowWait(), settings.firstConnectionWait().toMillis(),
+                DatabaseProduct.ofJdbcUrl(url) == DatabaseProduct.ORACLE, options);
     }
 
     /**
@@ -200,28 +274,86 @@ public class DataSourceFactory {
      */
     public SimpleDriverDataSource direct(DatabaseConnectionConfig config) {
         Driver driver = drivers.find(config.driverPath(), config.jdbcUrl());
-        SimpleDriverDataSource source = new SimpleDriverDataSource(driver, config.jdbcUrl());
-        source.setUsername(config.ownerUser());
         // The driver's API takes the password as a String: the one place the secret becomes text, from the file the port of the storage of secrets reads (ceiling: a String cannot be cleared).
         SecretValue password = Credentials.read(config.ownerPasswordRef(), storages);
         try {
-            char[] characters = password.reveal();
-            try {
-                source.setPassword(new String(characters));
-            } finally {
-                SecretValue.clear(characters);
-            }
+            return source(driver, config.jdbcUrl(), config.ownerUser(), password.reveal(), new Properties());
         } finally {
             password.destroy();
         }
-        source.setConnectionProperties(driverProperties(config));
+    }
+
+    /**
+     * Connections that no pool owns, from the caller's own settings.
+     *
+     * @param driver the loaded driver
+     * @param connection the account and its schema
+     * @param urlCheck what is asked of the URL; {@link UrlCheck#none()} to ask nothing
+     * @return an unpooled data source, whose connections are in the settings' schema
+     * @throws DatabaseException when the URL is refused, the driver does not take it, or a schema is named for a product whose driver cannot set one
+     */
+    public DataSource direct(Driver driver, ConnectionSettings connection, UrlCheck urlCheck) {
+        urlCheck.check(connection.url());
+        try {
+            if (!driver.acceptsURL(connection.url())) {
+                throw new DatabaseException(DatabaseFailure.DB_DRIVER_REJECTS_URL, "The driver " + driver.getClass().getName() + " does not accept the JDBC URL.");
+            }
+        } catch (SQLException failure) {
+            throw new DatabaseException(DatabaseFailure.DB_DRIVER_REJECTS_URL, "The driver " + driver.getClass().getName() + " could not tell whether it accepts the JDBC URL.", failure);
+        }
+        String schema = connection.schema();
+        if (schema != null && !DatabaseProduct.ofJdbcUrl(connection.url()).dialect().setsSessionSchema()) {
+            throw new DatabaseException(DatabaseFailure.INVALID_DATABASE_CONFIG,
+                    "The driver of " + DatabaseProduct.ofJdbcUrl(connection.url()) + " cannot set a schema on a connection: name the database in the URL or set the account's default schema.");
+        }
+        SimpleDriverDataSource source = source(driver, connection.url(), connection.user(), connection.password().get(), connection.extra());
+        return schema == null ? source : new SchemaDataSource(source, schema);
+    }
+
+    /** The one place a password becomes the driver's String; the characters are cleared here. */
+    private static SimpleDriverDataSource source(Driver driver, String url, String user, char[] password, Properties extra) {
+        SimpleDriverDataSource source = new SimpleDriverDataSource(driver, url);
+        source.setUsername(user);
+        try {
+            source.setPassword(new String(password));
+        } finally {
+            SecretValue.clear(password);
+        }
+        Properties properties = new Properties();
+        properties.putAll(extra);
+        properties.putAll(driverProperties(url));
+        source.setConnectionProperties(properties);
         return source;
     }
 
+    /**
+     * Refuses a server that is not the product the URL names, or is older than this library's SQL or the application takes.
+     *
+     * @param dataSource the database to ask
+     * @param url the configured JDBC URL
+     * @param minimumMajor the oldest major version the application takes; {@code 0} for {@link DatabaseProduct#minimumVersion} alone
+     * @throws DatabaseException DATABASE_PRODUCT_MISMATCH, UNSUPPORTED_DATABASE_PRODUCT or DB_VERSION_TOO_OLD
+     */
+    public static void requireProduct(DataSource dataSource, String url, int minimumMajor) {
+        Probes.ask(dataSource, connection -> {
+            var metadata = connection.getMetaData();
+            DatabaseProduct.requireSame(url, metadata.getDatabaseProductName());
+            DatabaseProduct product = DatabaseProduct.ofJdbcUrl(url);
+            Runtime.Version oldest = product.minimumVersion();
+            int major = metadata.getDatabaseMajorVersion();
+            int minor = metadata.getDatabaseMinorVersion();
+            if (major < Math.max(minimumMajor, oldest.feature()) || major == oldest.feature() && minor < oldest.interim()) {
+                throw new DatabaseException(DatabaseFailure.DB_VERSION_TOO_OLD, "The " + product + " server is version " + major + "." + minor + "; at least "
+                        + (minimumMajor > oldest.feature() ? String.valueOf(minimumMajor) : oldest.toString()) + " is needed.");
+            }
+            return product;
+        });
+    }
+
     /** Driver options of one product that no JDBC setting stands for. */
-    private static Properties driverProperties(DatabaseConnectionConfig config) {
+    private static Properties driverProperties(String url) {
         Properties properties = new Properties();
-        switch (DatabaseProduct.ofJdbcUrl(config.jdbcUrl())) {
+        switch (DatabaseProduct.ofJdbcUrl(url)) {
             // pgjdbc: the server's DETAIL line quotes the row ("Failing row contains ..."); the exception text goes to the log file.
             case POSTGRESQL -> properties.setProperty("logServerErrorDetail", "false");
             // Connector/J of MySQL and of MariaDB: off by default, stated so. The first puts the statement with its values into the message of an exception, the second the
@@ -246,7 +378,10 @@ public class DataSourceFactory {
     static HikariDataSource pool(String name, DataSource source, int size, Isolation isolation, Duration borrowWait, long firstConnectionMillis, boolean longTextAsClob, PoolOptions options) {
         HikariConfig hikari = new HikariConfig();
         hikari.setPoolName(name);
-        hikari.setDataSource(options.emptyTextAsNull() ? new EmptyTextAsNullDataSource(source, longTextAsClob) : source);
+        // longTextAsClob is Oracle, whose wrapper is not a choice: its long texts must be bound as Clob.
+        hikari.setDataSource(longTextAsClob || options.emptyTextAsNull() ? new EmptyTextAsNullDataSource(source, longTextAsClob) : source);
+        hikari.setAutoCommit(options.autoCommit());
+        hikari.setIdleTimeout(options.idleTimeoutMillis());
         hikari.setMaximumPoolSize(size);
         int effectiveMinimumIdle = options.minimumIdle() == PoolOptions.FILL_TO_MAXIMUM ? size : Math.min(options.minimumIdle(), size);
         hikari.setMinimumIdle(effectiveMinimumIdle);
@@ -269,8 +404,7 @@ public class DataSourceFactory {
         // connection) can take longer than that on a busy machine without anything being wrong. A pool that started empty made its first borrower wait for the whole
         // opening within that wait. A database the pool still cannot reach once firstConnectionMillis has passed is STORE_UNREACHABLE, as the check connection before it
         // would be; the time is read between attempts, so an attempt that hangs ends only by the driver's own timeout (see PoolSettings).
-        // Auto-commit stays on (the pool's and Spring's default): a transaction turns it off for its own length (JdbcTransactionManager) and a
-        // statement outside one commits by itself. A pool that lends connections with auto-commit off would lose such a statement silently.
+        // Auto-commit is off by default (PoolOptions): every write then belongs to a transaction, and one outside a transaction is rolled back when the connection returns.
         // HikariCP tries again only when the opening fails. A connection it opened and then lost while it set it up (the setup runs under validationTimeout, so one slow answer
         // makes the driver close it) ends the pool at once, whatever time is left; the pool is then made anew here, within the same time.
         long started = System.nanoTime();
@@ -325,101 +459,105 @@ public class DataSourceFactory {
     /**
      * Text is UTF-8 from end to end; a database in another encoding cannot hold it, and is refused before anything else. The check is a query, not a setting of one DBMS (the dialect's
      * spelling of it, {@link SqlDialect#encodingProbe}): the database is asked how many characters the probe has and what it gives back of it cast to a variable-length
-     * character type. A database that cannot take the text (the statement fails), one that does not read it as UTF-8 (PostgreSQL's SQL_ASCII counts its bytes) and one whose type loses
-     * a character (the value comes back changed) are refused. MariaDB and MySQL cast in the connection's character set, so their schema's and the server's default character sets are asked as
-     * well ({@link SqlDialect#schemaCharsetProbe}).
+     * character type. A database that cannot take the text (the statement fails with a data exception, {@link SqlDialect#refusesText}), one that does not read it as UTF-8
+     * (PostgreSQL's SQL_ASCII counts its bytes) and one whose type loses a character (the value comes back changed) are refused. Any other failure of the probe (a lost
+     * connection, a timeout, a statement the server rejects) is that failure and not an encoding. MariaDB and MySQL cast in the connection's character set, so their schema's and
+     * the server's default character sets are asked as well ({@link SqlDialect#schemaCharsetProbe}). A connection that is in the caller's transaction is not rolled back.
      *
-     * @param connection the open JDBC connection to check
-     * @throws SQLException when metadata inspection or rollback fails
+     * @param dataSource the database to ask
+     * @return what the database answered
+     * @throws DatabaseException {@link DatabaseFailure#DB_ENCODING_MISMATCH}, or a mapped store failure
      */
-    public static void verifyEncoding(Connection connection) throws SQLException {
-        SqlDialect dialect = DatabaseProduct.ofProductName(connection.getMetaData().getDatabaseProductName()).dialect();
-        try {
-            // The query is the dialect's (SQL Server has no CHAR_LENGTH): it returns the count and the value of the text cast to the schema's kind of VARCHAR.
-            EncodingProbe answer = checkClient(connection).sql(dialect.encodingProbe()).param(ENCODING_PROBE).param(ENCODING_PROBE)
-                    .query((row, _) -> new EncodingProbe(row.getInt(1), row.getString(2))).single();
-            judgeEncoding(answer, dialect.countsCodePoints());
-            Optional<String> charsetQuery = dialect.schemaCharsetProbe();
-            if (charsetQuery.isPresent()) {
-                List<CharacterSets> sets = checkClient(connection).sql(charsetQuery.get())
-                        .query((row, _) -> new CharacterSets(row.getString(1), row.getString(2), row.getInt(3) == 1)).list();
-                if (sets.isEmpty()) {
-                    throw new DatabaseException(DatabaseFailure.DB_ENCODING_MISMATCH, "The database has no current schema whose character set could be read.");
+    public static EncodingAnswer verifyEncoding(DataSource dataSource) {
+        return Probes.ask(dataSource, connection -> {
+            SqlDialect dialect = DatabaseProduct.ofProductName(connection.getMetaData().getDatabaseProductName()).dialect();
+            try {
+                // The query is the dialect's (SQL Server has no CHAR_LENGTH): it returns the count and the value of the text cast to the schema's kind of VARCHAR.
+                EncodingAnswer answer = checkClient(connection).sql(dialect.encodingProbe()).param(ENCODING_PROBE).param(ENCODING_PROBE)
+                        .query((row, _) -> new EncodingAnswer(row.getInt(1), row.getString(2))).single();
+                judgeEncoding(answer, dialect.countsCodePoints());
+                Optional<String> charsetQuery = dialect.schemaCharsetProbe();
+                if (charsetQuery.isPresent()) {
+                    List<CharacterSets> sets = checkClient(connection).sql(charsetQuery.get())
+                            .query((row, _) -> new CharacterSets(row.getString(1), row.getString(2), row.getInt(3) == 1)).list();
+                    if (sets.isEmpty()) {
+                        throw new DatabaseException(DatabaseFailure.DB_ENCODING_MISMATCH, "The database has no current schema whose character set could be read.");
+                    }
+                    judgeCharacterSets(sets.getFirst());
                 }
-                judgeCharacterSets(sets.getFirst());
-            }
-        } catch (DatabaseException refused) {
-            // Before DataAccessException, which DatabaseException extends: the reason a judgment threw must not be wrapped again.
-            rollbackBeside(connection, refused);
-            throw refused;
-        } catch (DataAccessException failure) {
-            rollbackBeside(connection, failure);
-            if (isNotAboutEncoding(failure)) {
+                return answer;
+            } catch (DatabaseException refused) {
+                throw refused;
+            } catch (DataAccessException failure) {
+                if (refusesText(failure, dialect)) {
+                    throw new DatabaseException(DatabaseFailure.DB_ENCODING_MISMATCH, "The database cannot take UTF-8 text.", failure);
+                }
                 throw SqlErrors.map(failure, false);
             }
-            throw new DatabaseException(DatabaseFailure.DB_ENCODING_MISMATCH, "The database cannot take UTF-8 text.", failure);
-        }
-        connection.rollback();
+        });
     }
 
     /**
      * Before the migrations: a database whose pages are too small for the keys of the tables is refused with what to do, before a script fails half way. Nothing is asked of a product
      * whose keys do not depend on the page size.
      *
-     * @param connection the open JDBC connection to check
+     * @param dataSource the database to ask; a connection that is in the caller's transaction is not rolled back
      * @param minimumPageBytes the page size a database whose product asks for one ({@link SqlDialect#pageSizeProbe}) must have at least: the longest keys of the schema
      *     need it
-     * @throws DatabaseException DB_PAGE_SIZE_TOO_SMALL
-     * @throws SQLException when metadata inspection or rollback fails
+     * @throws DatabaseException DB_PAGE_SIZE_TOO_SMALL, or a mapped store failure
      */
-    public static void verifyPageSize(Connection connection, int minimumPageBytes) throws SQLException {
-        Optional<String> probe = DatabaseProduct.ofProductName(connection.getMetaData().getDatabaseProductName()).dialect().pageSizeProbe();
-        if (probe.isEmpty()) {
-            return;
-        }
-        int bytes;
-        try {
-            bytes = checkClient(connection).sql(probe.get()).query((row, _) -> row.getInt(1)).single();
-        } catch (DataAccessException failure) {
-            rollbackBeside(connection, failure);
-            throw SqlErrors.map(failure, false);
-        }
-        connection.rollback();
-        if (bytes < minimumPageBytes) {
-            throw new DatabaseException(DatabaseFailure.DB_PAGE_SIZE_TOO_SMALL, "The database's page size is " + bytes + " bytes and the schema needs " + minimumPageBytes
-                    + ": create a new database with pages of at least that size (for Db2, CREATE DATABASE <name> PAGESIZE " + minimumPageBytes / 1024 + " K). The page size of an existing database cannot be changed. "
-                    + "Nothing was applied.");
-        }
+    public static void verifyPageSize(DataSource dataSource, int minimumPageBytes) {
+        Probes.ask(dataSource, connection -> {
+            Optional<String> probe = DatabaseProduct.ofProductName(connection.getMetaData().getDatabaseProductName()).dialect().pageSizeProbe();
+            if (probe.isEmpty()) {
+                return Boolean.FALSE;
+            }
+            int bytes = checkClient(connection).sql(probe.get()).query((row, _) -> row.getInt(1)).single();
+            if (bytes < minimumPageBytes) {
+                throw new DatabaseException(DatabaseFailure.DB_PAGE_SIZE_TOO_SMALL, "The database's page size is " + bytes + " bytes and the schema needs " + minimumPageBytes
+                        + ": create a new database with pages of at least that size (for Db2, CREATE DATABASE <name> PAGESIZE " + minimumPageBytes / 1024 + " K). The page size of an existing database cannot be changed. "
+                        + "Nothing was applied.");
+            }
+            return Boolean.TRUE;
+        });
     }
 
     /**
-     * Spring's classes of a failure that says nothing about the text: a transient one (a statement timeout or a cancel, a lock, a connection that broke and may work again), a
-     * resource failure (the connection is gone, the database is full) and a recoverable one. {@code QueryTimeoutException} is among the transient ones. The other failures of the probe (the
-     * statement that the database refuses, a value it cannot store) are the database refusing the text. Not decided by SQLSTATE class 22: MySQL refuses a character it cannot hold with
-     * HY000 (1366).
+     * Whether a failure says that the database cannot take the text: the first SQLSTATE of the first {@link SQLException} behind it, over that exception's next exceptions.
+     * Both walks end where a chain turns back on itself.
      */
-    private static boolean isNotAboutEncoding(DataAccessException failure) {
-        return failure instanceof TransientDataAccessException || failure instanceof DataAccessResourceFailureException || failure instanceof RecoverableDataAccessException;
-    }
-
-    /** Ends the check's transaction after a failure; a rollback that fails too (the connection is gone) is added to the failure, which stays the reason. */
-    private static void rollbackBeside(Connection connection, Exception failure) {
-        try {
-            connection.rollback();
-        } catch (SQLException rollbackFailed) {
-            failure.addSuppressed(rollbackFailed);
+    static boolean refusesText(Throwable failure, SqlDialect dialect) {
+        Set<Throwable> seen = Collections.newSetFromMap(new IdentityHashMap<>());
+        for (Throwable cause = failure; cause != null && seen.add(cause); cause = cause.getCause()) {
+            if (cause instanceof SQLException first) {
+                for (SQLException next = first; next != null; next = next.getNextException()) {
+                    if (next.getSQLState() != null) {
+                        return dialect.refusesText(next.getSQLState(), next.getErrorCode());
+                    }
+                    if (next.getNextException() != null && !seen.add(next.getNextException())) {
+                        return false;
+                    }
+                }
+                return false;
+            }
         }
+        return false;
     }
 
-    /** What the database answered to the probe: the characters it counts in the text and the text it gives back. */
-    record EncodingProbe(int characters, String value) {
+    /**
+     * What the database answered to the encoding probe.
+     *
+     * @param characters the characters it counts in the probe text
+     * @param value the text it gives back
+     */
+    public record EncodingAnswer(int characters, String value) {
     }
 
     /**
      * Both must be the text's own: a count of bytes is a database that does not read UTF-8, and another value (such as {@code ?} for the emoji) is a type whose code page has no such
      * text. The count is not judged where {@link SqlDialect#countsCodePoints} is false.
      */
-    static void judgeEncoding(EncodingProbe answer, boolean countsCodePoints) {
+    static void judgeEncoding(EncodingAnswer answer, boolean countsCodePoints) {
         int expected = ENCODING_PROBE.codePointCount(0, ENCODING_PROBE.length());
         if (countsCodePoints && answer.characters() != expected) {
             throw new DatabaseException(DatabaseFailure.DB_ENCODING_MISMATCH, "The database does not read UTF-8 text: " + expected + " characters count as " + answer.characters() + ".");

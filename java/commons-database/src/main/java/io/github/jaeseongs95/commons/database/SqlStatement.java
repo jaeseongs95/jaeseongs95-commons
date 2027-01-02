@@ -109,14 +109,14 @@ public final class SqlStatement {
     }
 
     /**
-     * Builds the statement and appends the target dialect's row-limit clause.
+     * Builds the statement and appends the target dialect's row-limit clause, with the checks of {@link io.github.jaeseongs95.commons.database.syntax.SqlDialect#applyLimit}.
      *
      * @param parameter fixed SQL placeholder or integer literal for the row limit
      * @return the built SQL text with its row limit
-     * @throws IllegalArgumentException if {@code parameter} is {@code null}
+     * @throws IllegalArgumentException if {@code parameter} is {@code null} or has another shape, or the statement has no {@code ORDER BY}
      */
     public @Untainted String limit(@Untainted String parameter) {
-        return build() + " " + target.dialect().rowLimit(requireNonNullSql(parameter, "parameter"));
+        return target.dialect().applyLimit(build(), requireNonNullSql(parameter, "parameter"));
     }
 
     private static @Untainted String requireNonNullSql(@Nullable @Untainted String value, String name) {

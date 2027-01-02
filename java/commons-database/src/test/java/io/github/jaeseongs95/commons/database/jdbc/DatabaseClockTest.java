@@ -19,13 +19,21 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDateTime;
+import java.time.ZoneId;
 import java.time.ZoneOffset;
+
+import javax.sql.DataSource;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.jdbc.datasource.DataSourceTransactionManager;
+import org.springframework.jdbc.datasource.SingleConnectionDataSource;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import io.github.jaeseongs95.commons.database.DatabaseException;
 import io.github.jaeseongs95.commons.database.DatabaseFailure;
@@ -53,11 +61,18 @@ class DatabaseClockTest {
         return connection;
     }
 
+    private static DataSource source(Connection connection) {
+        return new SingleConnectionDataSource(connection, true);
+    }
+
+    /** A tolerance of a quarter of an hour, the smallest step between two zones. */
+    private static final Duration ZONE_STEP = Duration.ofMinutes(15);
+
     @ParameterizedTest
     @ValueSource(strings = {"2026-03-04T14:06:07", "2026-03-04T00:06:07", "2026-03-04T05:21:07", "2026-03-04T04:51:07"})
     void aClockThatIsATimeZoneAwayIsRefused(String local) throws SQLException {
         try (Connection connection = database(LocalDateTime.parse(local))) {
-            DatabaseException refused = assertThrows(DatabaseException.class, () -> DatabaseClock.requireUtc(connection, NOW));
+            DatabaseException refused = assertThrows(DatabaseException.class, () -> DatabaseClock.requireUtc(source(connection), NOW, ZONE_STEP));
 
             assertEquals(DatabaseFailure.DB_TIME_ZONE_NOT_UTC, refused.code());
             verify(connection).rollback();
@@ -68,28 +83,58 @@ class DatabaseClockTest {
     @ValueSource(strings = {"2026-03-04T05:06:07", "2026-03-04T05:07:07", "2026-03-04T05:21:06", "2026-03-04T04:51:08"})
     void aClockWithinFourteenMinutesFiftyNineSecondsIsAccepted(String local) throws SQLException {
         try (Connection connection = database(LocalDateTime.parse(local))) {
-            assertDoesNotThrow(() -> DatabaseClock.requireUtc(connection, NOW));
+            assertDoesNotThrow(() -> DatabaseClock.requireUtc(source(connection), NOW, ZONE_STEP));
             verify(connection).rollback();
         }
     }
 
+    // TODO-CASE without a tolerance of the caller a clock a minute off is refused
     @ParameterizedTest
-    @ValueSource(strings = {"PostgreSQL", "Oracle"})
-    void productWithoutTimeProbeSkipsQuery(String productName) throws SQLException {
-        Connection connection = mock(Connection.class);
-        DatabaseMetaData meta = mock(DatabaseMetaData.class);
-        when(connection.getMetaData()).thenReturn(meta);
-        when(meta.getDatabaseProductName()).thenReturn(productName);
+    @CsvSource({"2026-03-04T05:07:07, false", "2026-03-04T05:05:07, false", "2026-03-04T05:07:06, true", "2026-03-04T05:05:08, true"})
+    void theDefaultToleranceIsAMinute(String local, boolean accepted) throws SQLException {
+        try (Connection connection = database(LocalDateTime.parse(local))) {
+            if (accepted) {
+                assertDoesNotThrow(() -> DatabaseClock.requireUtc(source(connection), NOW));
+            } else {
+                assertEquals(DatabaseFailure.DB_TIME_ZONE_NOT_UTC, assertThrows(DatabaseException.class, () -> DatabaseClock.requireUtc(source(connection), NOW)).code());
+            }
+        }
+    }
 
-        assertDoesNotThrow(() -> DatabaseClock.requireUtc(connection, NOW));
-        verify(connection, never()).createStatement();
-        verify(connection, never()).prepareStatement(anyString());
+    // TODO-CASE a connection in the caller's transaction is asked without being rolled back
+    @Test
+    void theCallersTransactionIsNotRolledBack() throws SQLException {
+        try (Connection connection = database(LocalDateTime.parse("2026-03-04T05:06:07"))) {
+            DataSource source = source(connection);
+            new TransactionTemplate(new DataSourceTransactionManager(source)).executeWithoutResult(_ -> {
+                DatabaseClock.requireUtc(source, NOW);
+                try {
+                    verify(connection, never()).rollback();
+                } catch (SQLException impossible) {
+                    throw new IllegalStateException(impossible);
+                }
+            });
+        }
+    }
+
+    // TODO-CASE a JVM zone that is not at UTC's offset all year is refused
+    @ParameterizedTest
+    @ValueSource(strings = {"Asia/Seoul", "Europe/London", "America/New_York", "+00:15"})
+    void aJvmZoneThatIsNotUtcIsRefused(String zone) {
+        assertEquals(DatabaseFailure.DB_TIME_ZONE_NOT_UTC, assertThrows(DatabaseException.class, () -> DatabaseClock.requireUtcZone(ZoneId.of(zone))).code());
+    }
+
+    // TODO-CASE the names of UTC are accepted as the JVM zone
+    @ParameterizedTest
+    @ValueSource(strings = {"UTC", "Etc/UTC", "Z", "GMT"})
+    void aJvmZoneOfUtcIsAccepted(String zone) {
+        assertDoesNotThrow(() -> DatabaseClock.requireUtcZone(ZoneId.of(zone)));
     }
 
     @Test
     void nullProbeValueIsRefusedAsStoreFailure() throws SQLException {
         try (Connection connection = database(null)) {
-            DatabaseException failure = assertThrows(DatabaseException.class, () -> DatabaseClock.requireUtc(connection, NOW));
+            DatabaseException failure = assertThrows(DatabaseException.class, () -> DatabaseClock.requireUtc(source(connection), NOW));
             assertEquals(DatabaseFailure.STORE_FAILURE, failure.code());
             verify(connection).rollback();
         }
@@ -106,7 +151,7 @@ class DatabaseClockTest {
         when(connection.prepareStatement(anyString())).thenReturn(prepared);
         when(prepared.executeQuery()).thenThrow(new SQLException("broken", "08006"));
 
-        DatabaseException failure = assertThrows(DatabaseException.class, () -> DatabaseClock.requireUtc(connection, NOW));
+        DatabaseException failure = assertThrows(DatabaseException.class, () -> DatabaseClock.requireUtc(source(connection), NOW));
         assertEquals(DatabaseFailure.STORE_UNREACHABLE, failure.code());
         verify(connection).rollback();
     }

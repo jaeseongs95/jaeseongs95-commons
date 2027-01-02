@@ -69,7 +69,7 @@ class PoolFirstConnectionTest {
      */
     @Test
     void theFactorysPoolIsOpenToItsSizeAndOpensItsFirstConnectionWithItsOwnTime() {
-        try (JdbcDrivers drivers = new JdbcDrivers("test-jdbc-driver")) {
+        try (JdbcDrivers drivers = new JdbcDrivers("test-jdbc-driver", JarCopier.temporaryFiles())) {
             DataSourceFactory factory = new DataSourceFactory(drivers, Isolation.READ_COMMITTED, new TestPrivateStorage(),
                     new DataSourceFactory.PoolSettings("test-pool", BORROW_WAIT, FIRST_CONNECTION));
             try (HikariDataSource pool = factory.create(TestDatabase.config(3))) {

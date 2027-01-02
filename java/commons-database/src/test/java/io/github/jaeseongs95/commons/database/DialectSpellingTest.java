@@ -4,7 +4,9 @@
 package io.github.jaeseongs95.commons.database;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.Arrays;
 import java.util.Optional;
@@ -151,18 +153,39 @@ class DialectSpellingTest {
     @ParameterizedTest
     @CsvSource(delimiter = '|', value = {
             "H2         | SELECT LOCALTIMESTAMP",
+            "POSTGRESQL | SELECT CAST(STATEMENT_TIMESTAMP() AS TIMESTAMP)",
+            "ORACLE     | SELECT LOCALTIMESTAMP FROM DUAL",
             "MARIADB    | SELECT LOCALTIMESTAMP",
             "MYSQL      | SELECT LOCALTIMESTAMP",
             "DB2        | SELECT CURRENT TIMESTAMP FROM SYSIBM.SYSDUMMY1",
             "SQLSERVER  | SELECT SYSDATETIME()"})
     void asksTheDatabaseForItsOwnTime(DatabaseProduct product, String query) {
-        assertEquals(Optional.of(query), product.dialect().databaseTimeProbe());
+        assertEquals(query, product.dialect().databaseTimeProbe());
     }
 
+    // TODO-CASE a data exception says the text is refused, on MySQL and MariaDB also error 1366
     @ParameterizedTest
-    @EnumSource(names = {"POSTGRESQL", "ORACLE"})
-    void asksNoTimeWhereTheDriverGivesTheSessionTheClientsZone(DatabaseProduct product) {
-        assertEquals(Optional.empty(), product.dialect().databaseTimeProbe());
+    @EnumSource(DatabaseProduct.class)
+    void aRefusedTextIsADataException(DatabaseProduct product) {
+        assertTrue(product.dialect().refusesText("22021", 0));
+        assertFalse(product.dialect().refusesText("42601", 0));
+        assertEquals(product == DatabaseProduct.MYSQL || product == DatabaseProduct.MARIADB, product.dialect().refusesText("HY000", 1366));
+    }
+
+    // TODO-CASE a row limit takes a placeholder or a positive number and only a query with its own ORDER BY
+    @ParameterizedTest
+    @EnumSource(DatabaseProduct.class)
+    void aRowLimitIsCheckedForItsShapeAndItsOrder(DatabaseProduct product) {
+        for (String parameter : new String[] {"?", ":limit", ":pageSize_2", "10", "999999999"}) {
+            assertEquals("SELECT a FROM t ORDER BY a " + product.dialect().rowLimit(parameter), product.dialect().applyLimit("SELECT a FROM t ORDER BY a", parameter));
+        }
+        for (String parameter : new String[] {"0", "-1", "1000000000", "1; DROP TABLE t", ":", "??", "a"}) {
+            assertThrows(IllegalArgumentException.class, () -> product.dialect().applyLimit("SELECT a FROM t ORDER BY a", parameter), parameter);
+        }
+        for (String query : new String[] {"SELECT a FROM t", "SELECT a FROM (SELECT a FROM t ORDER BY a) s", "SELECT 'ORDER BY' FROM t", "SELECT a FROM t -- ORDER BY a",
+                "SELECT a FROM t /* ORDER BY a */"}) {
+            assertThrows(IllegalArgumentException.class, () -> product.dialect().applyLimit(query, "1"), query);
+        }
     }
 
     @ParameterizedTest

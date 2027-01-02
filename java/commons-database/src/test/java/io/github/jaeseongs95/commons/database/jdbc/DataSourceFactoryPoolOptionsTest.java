@@ -34,6 +34,7 @@ import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.jdbc.datasource.AbstractDataSource;
+import org.springframework.jdbc.datasource.SimpleDriverDataSource;
 import org.springframework.transaction.annotation.Isolation;
 
 import io.github.jaeseongs95.commons.crypto.LocalPrivateStorage;
@@ -138,16 +139,24 @@ class DataSourceFactoryPoolOptionsTest {
         assertEquals(1_800_000L, defaults.maxLifetimeMillis());
         assertEquals(120_000L, defaults.keepaliveTimeMillis());
         assertEquals(DataSourceFactory.PoolOptions.FILL_TO_MAXIMUM, defaults.minimumIdle());
-        assertTrue(defaults.emptyTextAsNull());
+        // Oracle alone by default: the factory wraps its connections whatever this says.
+        assertFalse(defaults.emptyTextAsNull());
+        assertFalse(defaults.autoCommit());
+        assertEquals(600_000L, defaults.idleTimeoutMillis());
+        assertTrue(defaults.requireProduct());
+        assertTrue(defaults.requireUtc());
         assertTrue(defaults.verifyEncoding());
 
-        assertThrows(IllegalArgumentException.class, () -> new DataSourceFactory.PoolOptions(249L, 1_000L, 0L, -1, true, true));
-        assertThrows(IllegalArgumentException.class, () -> new DataSourceFactory.PoolOptions(250L, -1L, 0L, -1, true, true));
-        assertThrows(IllegalArgumentException.class, () -> new DataSourceFactory.PoolOptions(250L, 0L, -1L, -1, true, true));
-        assertThrows(IllegalArgumentException.class, () -> new DataSourceFactory.PoolOptions(250L, 0L, 0L, -2, true, true));
+        assertThrows(IllegalArgumentException.class, () -> new DataSourceFactory.PoolOptions(249L, 1_000L, 0L, -1, true, true, 0L, false, false, 0, false));
+        assertThrows(IllegalArgumentException.class, () -> new DataSourceFactory.PoolOptions(250L, -1L, 0L, -1, true, true, 0L, false, false, 0, false));
+        assertThrows(IllegalArgumentException.class, () -> new DataSourceFactory.PoolOptions(250L, 0L, -1L, -1, true, true, 0L, false, false, 0, false));
+        assertThrows(IllegalArgumentException.class, () -> new DataSourceFactory.PoolOptions(250L, 0L, 0L, -2, true, true, 0L, false, false, 0, false));
+
+        assertThrows(IllegalArgumentException.class, () -> new DataSourceFactory.PoolOptions(250L, 0L, 0L, -1, false, false, 9_999L, false, false, 0, false));
+        assertThrows(IllegalArgumentException.class, () -> new DataSourceFactory.PoolOptions(250L, 0L, 0L, -1, false, false, 0L, false, false, -1, false));
 
         // Zero maxLifetime/keepalive and minimumIdle == 0 are allowed.
-        DataSourceFactory.PoolOptions custom = new DataSourceFactory.PoolOptions(500L, 0L, 0L, 0, false, false);
+        DataSourceFactory.PoolOptions custom = new DataSourceFactory.PoolOptions(500L, 0L, 0L, 0, false, false, 0L, false, false, 0, false);
         assertEquals(0L, custom.maxLifetimeMillis());
         assertEquals(0L, custom.keepaliveTimeMillis());
         assertEquals(0, custom.minimumIdle());
@@ -160,7 +169,7 @@ class DataSourceFactoryPoolOptionsTest {
         Path pwFile = Files.writeString(tempDir.resolve("db.pw"), "secret\n");
         AtomicBoolean reportNonUtf8 = new AtomicBoolean(false);
         Driver h2Driver = h2RedirectDriver(reportNonUtf8, "pool_opts_" + UUID.randomUUID());
-        try (JdbcDrivers drivers = new JdbcDrivers("pool-opts-test") {
+        try (JdbcDrivers drivers = new JdbcDrivers("pool-opts-test", JarCopier.temporaryFiles()) {
             @Override
             public synchronized Driver find(Path location, String url) {
                 return h2Driver;
@@ -180,7 +189,7 @@ class DataSourceFactoryPoolOptionsTest {
                     2,
                     Set.of());
 
-            DataSourceFactory.PoolOptions unwrapped = new DataSourceFactory.PoolOptions(500L, 60_000L, 30_000L, 10, false, false);
+            DataSourceFactory.PoolOptions unwrapped = new DataSourceFactory.PoolOptions(500L, 60_000L, 30_000L, 10, false, false, 0L, false, false, 0, false);
             try (HikariDataSource ds = factory.create(config, unwrapped)) {
                 assertEquals(500L, ds.getValidationTimeout());
                 assertEquals(60_000L, ds.getMaxLifetime());
@@ -198,7 +207,7 @@ class DataSourceFactoryPoolOptionsTest {
                 }
             }
 
-            DataSourceFactory.PoolOptions wrapped = new DataSourceFactory.PoolOptions(300L, 120_000L, 0L, 1, true, true);
+            DataSourceFactory.PoolOptions wrapped = new DataSourceFactory.PoolOptions(300L, 120_000L, 0L, 1, true, true, 0L, false, false, 0, false);
             try (HikariDataSource ds = factory.create(config, wrapped)) {
                 assertEquals(300L, ds.getValidationTimeout());
                 assertEquals(1, ds.getMinimumIdle());
@@ -217,7 +226,7 @@ class DataSourceFactoryPoolOptionsTest {
             reportNonUtf8.set(true);
             DatabaseException encodingFailure = assertThrows(DatabaseException.class, () -> factory.create(config, wrapped));
             assertEquals(DatabaseFailure.DB_ENCODING_MISMATCH, encodingFailure.code());
-            try (HikariDataSource skipped = factory.create(config, new DataSourceFactory.PoolOptions(300L, 60_000L, 0L, 1, false, false))) {
+            try (HikariDataSource skipped = factory.create(config, new DataSourceFactory.PoolOptions(300L, 60_000L, 0L, 1, false, false, 0L, false, false, 0, false))) {
                 assertEquals(1, skipped.getMinimumIdle());
             }
             reportNonUtf8.set(false);
@@ -253,7 +262,7 @@ class DataSourceFactoryPoolOptionsTest {
             }
         };
 
-        DataSourceFactory.PoolOptions options = new DataSourceFactory.PoolOptions(250L, 60_000L, 0L, 2, false, false);
+        DataSourceFactory.PoolOptions options = new DataSourceFactory.PoolOptions(250L, 60_000L, 0L, 2, false, false, 0L, false, false, 0, false);
         try (HikariDataSource pool = DataSourceFactory.pool("wait-timeout-" + UUID.randomUUID(), slowSecondConnection, 2, Isolation.DEFAULT, Duration.ofSeconds(1), 2_000L, false, options)) {
             assertTrue(attempts.get() >= 2, "Expected waitUntilFilled to retry unavailable second slot, attempts=" + attempts.get());
             assertEquals(1, pool.getHikariPoolMXBean().getTotalConnections());
@@ -314,7 +323,7 @@ class DataSourceFactoryPoolOptionsTest {
                 return driver.connect(fillDb, new Properties());
             }
         };
-        DataSourceFactory.PoolOptions fillMax = new DataSourceFactory.PoolOptions(250L, 60_000L, 0L, DataSourceFactory.PoolOptions.FILL_TO_MAXIMUM, false, false);
+        DataSourceFactory.PoolOptions fillMax = new DataSourceFactory.PoolOptions(250L, 60_000L, 0L, DataSourceFactory.PoolOptions.FILL_TO_MAXIMUM, false, false, 0L, false, false, 0, false);
         try (HikariDataSource pool = assertTimeoutPreemptively(
                 Duration.ofSeconds(10),
                 () -> DataSourceFactory.pool("fill-max-" + UUID.randomUUID(), fastSource, 2, Isolation.DEFAULT, Duration.ofSeconds(1), 60_000L, false, fillMax))) {
@@ -325,5 +334,21 @@ class DataSourceFactoryPoolOptionsTest {
 
     private static <T> T nullValue() {
         return new java.util.concurrent.atomic.AtomicReference<T>().get();
+    }
+
+    // TODO-CASE an Oracle pool is wrapped whatever the option says; another product only when the option asks
+    @Test
+    void theEmptyTextWrapperIsAlwaysThereForOracleAndOptionalElsewhere() {
+        DataSource source = new SimpleDriverDataSource(new org.h2.Driver(), "jdbc:h2:mem:pool_wrap_" + UUID.randomUUID());
+        for (boolean oracle : new boolean[] {true, false}) {
+            for (boolean asked : new boolean[] {true, false}) {
+                DataSourceFactory.PoolOptions options = DataSourceFactory.PoolOptions.defaults().withEmptyTextAsNull(asked);
+                try (HikariDataSource pool = DataSourceFactory.pool("wrap-" + UUID.randomUUID(), source, 1, Isolation.DEFAULT, Duration.ofSeconds(1), 10_000L, oracle, options)) {
+                    assertEquals(oracle || asked, pool.getDataSource() instanceof EmptyTextAsNullDataSource);
+                    assertFalse(pool.isAutoCommit());
+                    assertEquals(600_000L, pool.getIdleTimeout());
+                }
+            }
+        }
     }
 }
