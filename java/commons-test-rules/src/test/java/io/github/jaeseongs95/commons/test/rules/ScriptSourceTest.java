@@ -106,10 +106,10 @@ class ScriptSourceTest {
             "confirm.ask({ action: \"/keys/retire\" })",
             "ask(\"clear\", \"/keys/clear\")",
             "<TypedConfirm action=\"/keys/revoke\" />",
-            "const form = usePageForm(\"/keys/delete\", {}); return <Dialog open />;"})
+            "const form = usePageForm(\"/keys/delete\", {}); return <Dialog open />;",
+            "// router.post(\"/keys/retire\")\n/* \"/keys/delete\" */"})
     void aRequestThatAsksIsAccepted(String source) {
         assertThat(unasked(source)).isEmpty();
-        assertThat(unasked("// router.post(\"/keys/retire\")\n/* \"/keys/delete\" */")).isEmpty();
     }
 
     // TODO-CASE only a later request that is named as replaced ends a handler early

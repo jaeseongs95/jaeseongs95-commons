@@ -9,6 +9,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import java.io.IOException;
 import java.io.OutputStream;
@@ -412,23 +413,6 @@ class JarSigningTest {
         assertThrows(GradleException.class, () -> SignJarTask.requireSafeFilePath("keystore path", "conf"));
         assertThrows(GradleException.class, () -> SignJarTask.requireSafeFilePath("keystore path", "conf\u0301"));
 
-        if (nativeCharset().newEncoder().canEncode("Cafe\u0301")) {
-            Path nfdDir = Files.createDirectories(folder.resolve("Cafe\u0301"));
-            Path nfdKeystore = Files.copy(folder.resolve("test.p12"), nfdDir.resolve("test.p12"));
-            Path nfdUnsigned = Files.copy(unsigned, nfdDir.resolve("nfd-product.jar"));
-            Path nfdOutDir = Files.createDirectories(nfdDir.resolve("out"));
-            SignJarTask nfdSign = signTask("signNfd", nfdKeystore.toString());
-            nfdSign.getUnsignedJar().set(nfdUnsigned.toFile());
-            nfdSign.getOutputDirectory().set(nfdOutDir.toFile());
-            nfdSign.sign();
-            Path nfdSigned = nfdOutDir.resolve("nfd-product.jar");
-            VerifySignedJarTask nfdVerify = project.getTasks().register("verifyNfd", VerifySignedJarTask.class).get();
-            nfdVerify.getSignedJar().set(nfdSigned.toFile());
-            nfdVerify.getUnsignedJar().set(nfdUnsigned.toFile());
-            nfdVerify.getExpectedCertificateSha256().set("");
-            assertDoesNotThrow(nfdVerify::verify);
-        }
-
         // Child jarsigner JVM is pinned to en_US, so aliases that collide with options in other locales (such as "veryfy" in lt_LT) sign and verify cleanly.
         newKey("veryfy");
         Path veryfyOutDir = Files.createDirectories(folder.resolve("veryfy-out"));
@@ -447,6 +431,26 @@ class JarSigningTest {
         unsignedMetaInfSigAndForgedSignatureEntriesAreRefused();
 
         assertLocalePinningAndEnvironmentSanitization();
+    }
+
+    // TODO-CASE a keystore, a jar and an output folder whose names hold a decomposed accent sign and verify
+    @Test
+    void pathsWithADecomposedAccentSignAndVerify() throws IOException {
+        assumeTrue(nativeCharset().newEncoder().canEncode("Cafe\u0301"), "the file names of this system cannot hold a combining accent");
+        Path nfdDir = Files.createDirectories(folder.resolve("Cafe\u0301"));
+        Path nfdKeystore = Files.copy(folder.resolve("test.p12"), nfdDir.resolve("test.p12"));
+        Path nfdUnsigned = Files.copy(unsigned, nfdDir.resolve("nfd-product.jar"));
+        Path nfdOutDir = Files.createDirectories(nfdDir.resolve("out"));
+        SignJarTask nfdSign = signTask("signNfd", nfdKeystore.toString());
+        nfdSign.getUnsignedJar().set(nfdUnsigned.toFile());
+        nfdSign.getOutputDirectory().set(nfdOutDir.toFile());
+        nfdSign.sign();
+        Path nfdSigned = nfdOutDir.resolve("nfd-product.jar");
+        VerifySignedJarTask nfdVerify = project.getTasks().register("verifyNfd", VerifySignedJarTask.class).get();
+        nfdVerify.getSignedJar().set(nfdSigned.toFile());
+        nfdVerify.getUnsignedJar().set(nfdUnsigned.toFile());
+        nfdVerify.getExpectedCertificateSha256().set("");
+        assertDoesNotThrow(nfdVerify::verify);
     }
 
     /** An environment with locale options of the host and passwords left by an earlier run, in spellings that differ in case only. */

@@ -69,12 +69,29 @@ class SourceAndTestRulesTest {
     @Test
     void aChangeOfTheJvmIsDeclared(@TempDir Path dir) throws IOException {
         Path changes = Files.writeString(dir.resolve("Changes.java"), """
+                @ExtendWith(OutputCaptureExtension.class)
+                @IsolatedSomething
+                // @Isolated
                 class Changes {
                     void run() {
                         System.setProperty("a", "b");
                         TimeZone.setDefault(utc);
                         logger.setLevel(Level.DEBUG);
+                        System.clearProperty("a");
+                        System.setOut(capture);
+                        Locale.setDefault(Locale.ROOT);
+                        Security.insertProviderAt(provider, 1);
+                        root.addAppender(appender);
+                        DriverManager.registerDriver(driver);
+                        System.getProperty("a");
+                        Locale.getDefault();
                     }
+                }
+                """);
+        Files.writeString(dir.resolve("Alone.java"), """
+                @Isolated("why")
+                class Alone {
+                    void run() { System.setProperty("a", "b"); }
                 }
                 """);
         Files.writeString(dir.resolve("Declared.java"), """
@@ -90,8 +107,9 @@ class SourceAndTestRulesTest {
                 }
                 """);
 
-        assertThat(TestRules.undeclaredJvmState(List.of(dir), Set.of())).singleElement().asString().startsWith(changes + ": ")
-                .contains("3: System.setProperty", "4: TimeZone.setDefault", "5: logger.setLevel");
+        assertThat(TestRules.undeclaredJvmState(List.of(dir), Set.of())).containsExactly(changes + ": [1: OutputCaptureExtension.class, "
+                + "6: System.setProperty, 7: TimeZone.setDefault, 8: logger.setLevel, 9: System.clearProperty, 10: System.setOut, "
+                + "11: Locale.setDefault, 12: Security.insertProviderAt, 13: root.addAppender, 14: DriverManager.registerDriver]");
         assertThat(TestRules.undeclaredJvmState(List.of(dir), Set.of(changes))).isEmpty();
         assertThatThrownBy(() -> TestRules.undeclaredJvmState(List.of(), Set.of()))
                 .isInstanceOf(IllegalArgumentException.class);

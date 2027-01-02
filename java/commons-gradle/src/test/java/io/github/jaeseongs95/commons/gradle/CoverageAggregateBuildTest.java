@@ -150,7 +150,9 @@ class CoverageAggregateBuildTest {
 
         build.succeeds(":a:test", ":b:test", ":jacocoAggregateReport", "-Pcommons.coverage.excludedModules=:b");
 
-        assertFalse(report().contains("<class name=\"Other\""), report());
+        String report = report();
+        assertTrue(report.contains("<class name=\"Answer\""), report);
+        assertFalse(report.contains("<class name=\"Other\""), report);
         String refused = build.fails("help", "-Pcommons.coverage.modules=").getOutput();
         assertTrue(refused.contains("commons.coverage.modules"), refused);
     }
