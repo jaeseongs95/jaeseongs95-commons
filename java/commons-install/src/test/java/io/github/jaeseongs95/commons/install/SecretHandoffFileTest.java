@@ -101,7 +101,7 @@ class SecretHandoffFileTest {
     @Test
     void aSecretOfTwoLinesIsRefused() {
         for (char[] secret : new char[][] {"a\nb".toCharArray(), "a\rb".toCharArray(), {'a', '\ud800'}}) {
-            assertThatThrownBy(() -> SecretHandoffFile.use(tmp, ".stdin-", secret, file -> {
+            assertThatThrownBy(() -> SecretHandoffFile.use(tmp, ".stdin-", secret, _ -> {
                 throw new AssertionError("no file for a refused secret");
             })).isInstanceOf(IOException.class);
         }

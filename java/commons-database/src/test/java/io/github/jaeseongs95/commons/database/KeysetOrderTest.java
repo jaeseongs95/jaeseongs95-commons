@@ -3,12 +3,12 @@
 
 package io.github.jaeseongs95.commons.database;
 
+import static io.github.jaeseongs95.commons.database.Nulls.nullValue;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import java.time.Instant;
 import java.util.List;
-import java.util.concurrent.atomic.AtomicReference;
 
 import org.junit.jupiter.api.Test;
 import org.veridger.adapter.junit5.VeridgerKind;
@@ -89,8 +89,8 @@ class KeysetOrderTest {
     // TODO-CASE a place needs an id and a direction, a place without a time needs a column that takes NULL, and a name that is no column is refused
     @Test
     void refusesWhatCannotBeAPlaceOrAColumn() {
-        assertThrows(NullPointerException.class, () -> KeysetSeek.after(AT, nothing()));
-        assertThrows(NullPointerException.class, () -> new KeysetSeek(AT, "a", nothing()));
+        assertThrows(NullPointerException.class, () -> KeysetSeek.after(AT, nullValue()));
+        assertThrows(NullPointerException.class, () -> new KeysetSeek(AT, "a", nullValue()));
         KeysetOrder order = new KeysetOrder("created_at", "id", true);
         assertThrows(IllegalArgumentException.class, () -> order.page(KeysetSeek.after(null, "a")));
         assertThrows(IllegalArgumentException.class, () -> new KeysetOrder("created_at; DROP TABLE t", "id", true));
@@ -102,9 +102,5 @@ class KeysetOrderTest {
     void theRowsOfAPageComeInTheOrderOfTheList() {
         assertEquals(List.of(1, 2, 3), KeysetSeek.after(AT, "a").inListOrder(List.of(1, 2, 3)));
         assertEquals(List.of(3, 2, 1), KeysetSeek.before(AT, "a").inListOrder(List.of(1, 2, 3)));
-    }
-
-    private static <T> T nothing() {
-        return new AtomicReference<T>().get();
     }
 }

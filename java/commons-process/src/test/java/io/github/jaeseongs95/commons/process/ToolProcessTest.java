@@ -156,7 +156,7 @@ class ToolProcessTest {
         Path file = temporary.resolve("both");
         assertThrows(IllegalArgumentException.class, () -> command.withOutput(ToolProcess.Capture.file(file), ToolProcess.Capture.file(file)));
         Map<String, String> nullKey = new java.util.HashMap<>();
-        nullKey.put(null, "v");
+        nullKey.put(nullValue(), "v");
         assertThrows(NullPointerException.class, () -> ToolProcess.Environment.inherited().setting(nullKey));
     }
 

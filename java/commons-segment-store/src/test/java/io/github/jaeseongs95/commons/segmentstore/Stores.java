@@ -124,9 +124,8 @@ final class Stores {
 
     /** The mark of a closed file: the owner may only read it, or where there are no POSIX permissions the read-only attribute is set. */
     static void assertReadOnly(Path file) throws IOException {
-        PosixFileAttributeView posix = Files.getFileAttributeView(file, PosixFileAttributeView.class);
-        if (posix != null) {
-            assertEquals(PosixFilePermissions.fromString(FileModes.PRIVATE_READ_ONLY), posix.readAttributes().permissions());
+        if (Files.getFileStore(file).supportsFileAttributeView(PosixFileAttributeView.class)) {
+            assertEquals(PosixFilePermissions.fromString(FileModes.PRIVATE_READ_ONLY), Files.getPosixFilePermissions(file));
         } else {
             assertTrue(Files.readAttributes(file, DosFileAttributes.class).isReadOnly());
         }

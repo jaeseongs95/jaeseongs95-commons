@@ -11,6 +11,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.util.HashMap;
 import java.util.Map;
 
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -42,7 +43,7 @@ import org.veridger.adapter.junit5.VeridgerKind;
 class LoopbackBindingTest {
     private static final String SCOPE = "for this server";
 
-    private static MockEnvironment settings(String serverAddress, Integer serverPort, Integer managementPort, String managementAddress) {
+    private static MockEnvironment settings(@Nullable String serverAddress, @Nullable Integer serverPort, @Nullable Integer managementPort, @Nullable String managementAddress) {
         Map<String, Object> settings = new HashMap<>();
         if (serverAddress != null) {
             settings.put("server.address", serverAddress);
@@ -62,12 +63,12 @@ class LoopbackBindingTest {
     }
 
     /** The bean's check, as the context runs it when it initializes the bean. */
-    private static void binding(String serverAddress, Integer serverPort, Integer managementPort, String managementAddress) {
+    private static void binding(@Nullable String serverAddress, @Nullable Integer serverPort, @Nullable Integer managementPort, @Nullable String managementAddress) {
         new LoopbackBinding(settings(serverAddress, serverPort, managementPort, managementAddress), SCOPE).afterPropertiesSet();
     }
 
     /** The listener of {@code main}, given the environment as Boot hands it over once the settings are read. */
-    private static void early(String serverAddress, Integer serverPort, Integer managementPort, String managementAddress) {
+    private static void early(@Nullable String serverAddress, @Nullable Integer serverPort, @Nullable Integer managementPort, @Nullable String managementAddress) {
         new LoopbackBinding.Early(SCOPE).onApplicationEvent(new ApplicationEnvironmentPreparedEvent(new DefaultBootstrapContext(), new SpringApplication(), new String[0],
                 settings(serverAddress, serverPort, managementPort, managementAddress)));
     }

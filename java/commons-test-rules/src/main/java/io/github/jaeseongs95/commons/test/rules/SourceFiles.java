@@ -81,7 +81,7 @@ public final class SourceFiles {
 
     /** The deepest folder that holds every root (the folder of a root that is a file), or {@code null} when there is none. */
     static @Nullable Path commonFolder(Path[] roots) {
-        @Nullable Path common = null;
+        Path common = null;
         for (int i = 0; i < roots.length; i++) {
             Path root = roots[i].toAbsolutePath().normalize();
             Path folder = Files.isDirectory(root) ? root : Objects.requireNonNull(root.getParent(), "the folder of a file");

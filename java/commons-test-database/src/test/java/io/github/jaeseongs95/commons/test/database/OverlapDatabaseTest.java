@@ -117,6 +117,22 @@ class OverlapDatabaseTest {
         }
     }
 
+    // TODO-CASE the one session that waits behind a holder is named, and it is the one the database lists as blocked
+    @Test
+    void theSoleWaiterBehindAHolderIsNamed() throws Exception {
+        try (HeldTransaction holder = HeldTransaction.on(lease.owner())) {
+            holder.sql(WRITE).update();
+            assertEquals(List.of(), lease.lockWaits().blockedBy(holder.backend()));
+
+            Future<Integer> behind = Parallel.start(() -> write(lease.owner()));
+            long waiter = lease.lockWaits().awaitSoleWaiterBlockedBy(holder.backend(), LIMIT);
+
+            assertEquals(List.of(waiter), lease.lockWaits().blockedBy(holder.backend()));
+            holder.commit();
+            assertEquals(1, behind.get(LIMIT.toSeconds(), TimeUnit.SECONDS));
+        }
+    }
+
     // TODO-CASE startBehind는 부른 쪽 트랜잭션의 잠금을 기다리는 것을 보고 돌아오며 커밋 뒤에 일이 끝남
     @Test
     void aTaskStartedBehindTheTransactionOfTheCallerGoesOnAfterIt() throws Exception {

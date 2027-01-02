@@ -27,6 +27,61 @@ class BrowserInputTest {
             <script>window.inline = true;</script>
             </body></html>""";
 
+    private static final String POINTER_PAGE = """
+            <!DOCTYPE html><html lang="en"><head><title>Pointer</title></head><body>
+            <div id="pad" style="position:fixed;left:0;top:0;width:300px;height:300px"></div>
+            <script>window.sawEarly = window.early === true;
+            window.seen = [];
+            for (const kind of ['mousedown', 'mouseup']) {
+              document.addEventListener(kind, event => window.seen.push(kind + ' ' + event.clientX + ' ' + event.clientY));
+            }</script>
+            </body></html>""";
+
+    // TODO-CASE the pointer rests on a point and drags from one point to another, and a script for new documents runs before theirs
+    @Test
+    void aPersonPointsAndDrags(@TempDir Path work) throws Exception {
+        HttpServer server = Browsers.server();
+        server.createContext("/", exchange -> Browsers.answer(exchange, "text/html; charset=utf-8", POINTER_PAGE));
+        server.start();
+        try (DevToolsBrowser browser = DevToolsBrowser.start(Browsers.SETTINGS, Browsers.PAGES, work, 1280, 800)) {
+            browser.onNewDocuments("window.early = true");
+            browser.open(Browsers.base(server) + "/");
+            assertThat(browser.evaluate("window.sawEarly").asBoolean()).isTrue();
+
+            browser.hover(50, 60);
+            assertThat(browser.evaluate("document.getElementById('pad').matches(':hover')").asBoolean()).isTrue();
+
+            browser.drag(20, 30, 220, 130);
+            assertThat(browser.evaluate("window.seen.join()").asString()).isEqualTo("mousedown 20 30,mouseup 220 130");
+        } finally {
+            server.stop(0);
+        }
+    }
+
+    // TODO-CASE forced colors are drawn for the scheme that is asked for, and a network that is taken away comes back
+    @Test
+    void aPersonForcesColorsAndLosesTheNetwork(@TempDir Path work) throws Exception {
+        HttpServer server = Browsers.server();
+        server.createContext("/", exchange -> Browsers.answer(exchange, "text/html; charset=utf-8", PAGE));
+        server.start();
+        String reached = "fetch('/').then(() => true, () => false)";
+        try (DevToolsBrowser browser = DevToolsBrowser.start(Browsers.SETTINGS, Browsers.PAGES, work, 1280, 800)) {
+            browser.open(Browsers.base(server) + "/");
+            browser.forceColors("dark");
+            assertThat(browser.evaluate("matchMedia('(forced-colors: active)').matches").asBoolean()).isTrue();
+            assertThat(browser.evaluate("matchMedia('(prefers-color-scheme: dark)').matches").asBoolean()).isTrue();
+            browser.forceColors("light");
+            assertThat(browser.evaluate("matchMedia('(prefers-color-scheme: light)').matches").asBoolean()).isTrue();
+
+            browser.offline(true);
+            assertThat(browser.evaluate(reached).asBoolean()).isFalse();
+            browser.offline(false);
+            assertThat(browser.evaluate(reached).asBoolean()).isTrue();
+        } finally {
+            server.stop(0);
+        }
+    }
+
     @Test
     @VeridgerCase("CF-TC-INT-0043")
     void aPersonFillsAFormOnAnEmulatedDevice(@TempDir Path work) throws Exception {

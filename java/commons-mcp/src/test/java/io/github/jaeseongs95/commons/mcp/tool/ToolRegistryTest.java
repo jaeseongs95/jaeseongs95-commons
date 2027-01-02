@@ -3,6 +3,7 @@
 
 package io.github.jaeseongs95.commons.mcp.tool;
 
+import static io.github.jaeseongs95.commons.mcp.tool.Nulls.nullValue;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
@@ -67,7 +68,7 @@ class ToolRegistryTest {
     void refusesNullToolName() {
         ToolRegistry registry = new ToolRegistry(server);
 
-        assertThatThrownBy(() -> declare(registry, null, List.of())).isInstanceOf(NullPointerException.class).hasMessageContaining("toolName of");
+        assertThatThrownBy(() -> declare(registry, nullValue(), List.of())).isInstanceOf(NullPointerException.class).hasMessageContaining("toolName of");
     }
 
     // TODO-CASE an adapter that declares no tool or two tools is refused

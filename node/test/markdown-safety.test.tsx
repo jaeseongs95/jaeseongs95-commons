@@ -242,7 +242,7 @@ test(
 test(
   "quotes and angle brackets of a link add no attribute and no element",
   () => {
-    const container = drawn('[docs](https://example.org/docs?a=1&b=2 "say \\"hi\\" & <script>" )');
+    const container = drawn('[docs](https://example.org/docs?a=1&b=2 "say \\"hi\\" & <script></script>" )');
     const link = container.querySelector("a");
     expect(link?.getAttribute("href")).toBe("https://example.org/docs?a=1&b=2");
     expect(link?.getAttributeNames().filter((name) => !["href", "rel", "title"].includes(name))).toEqual([]);
@@ -267,7 +267,7 @@ test(
   "an image is never loaded: its alternative text, or else its title, stands in its place",
   () => {
     for (const [text, shown] of [
-      ["![Tracker pixel <script>](https://tracker.example/p.png)", "Tracker pixel <script>"],
+      ["![Tracker pixel <script></script>](https://tracker.example/p.png)", "Tracker pixel <script></script>"],
       ["![Status `ok` **bold**](https://tracker.example/s.png)", "Status ok bold"],
       ['![](https://tracker.example/t.png "Fallback Title")', "Fallback Title"],
       ["![](https://tracker.example/e.png)", ""],

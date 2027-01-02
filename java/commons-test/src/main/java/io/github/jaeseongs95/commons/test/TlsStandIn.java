@@ -163,8 +163,9 @@ public final class TlsStandIn implements AutoCloseable {
             try {
                 if (!keytool.waitFor(60, TimeUnit.SECONDS) || keytool.exitValue() != 0) {
                     keytool.destroyForcibly();
-                    // Decoded leniently: the console text is in the code page of the machine.
-                    throw new IOException("keytool made no key: " + new String(Files.readAllBytes(folder.resolve("keytool.out")), Charset.forName(System.getProperty("native.encoding"))));
+                    // Decoded leniently, which Files.readString does not do: the console text is in the code page of the machine.
+                    byte[] said = Files.readAllBytes(folder.resolve("keytool.out"));
+                    throw new IOException("keytool made no key: " + new String(said, Charset.forName(System.getProperty("native.encoding"))));
                 }
             } catch (Throwable failure) {
                 keytool.destroyForcibly();
