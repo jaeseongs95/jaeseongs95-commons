@@ -24,7 +24,7 @@ import jakarta.servlet.http.HttpServletRequest;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.NullSource;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.http.HttpStatusCode;
 import org.springframework.http.MediaType;
@@ -40,10 +40,14 @@ class BodyGuardFilterTest {
 
     private final List<HttpStatusCode> statuses = new ArrayList<>();
     private final List<BodyGuardFilter.Reason> reasons = new ArrayList<>();
-    private final BodyGuardFilter filter = new BodyGuardFilter(LIMIT, Set.of("/upload"), (_, _, status, reason) -> {
+    private final BodyGuardFilter filter = BodyGuardFilter.of(settings(BodyGuardFilter.ContentTypes.utf8Json(), Set.of("/upload")), (_, _, status, reason, _) -> {
         statuses.add(status);
         reasons.add(reason);
     });
+
+    private static BodyGuardFilter.Settings settings(BodyGuardFilter.ContentTypes types, Set<String> unguarded) {
+        return new BodyGuardFilter.Settings(LIMIT, types, unguarded, 1000);
+    }
 
     private static MockHttpServletRequest post(String uri, String contentType, byte[] body) {
         MockHttpServletRequest request = new MockHttpServletRequest("POST", uri);
@@ -74,14 +78,14 @@ class BodyGuardFilterTest {
     }
 
     @ParameterizedTest
-    @NullSource
-    @ValueSource(strings = {"text/plain", "application/xml", "application/json; charset=ISO-8859-1", "not a media type", "application/json; charset=no-such-charset"})
-    void aBodyThatIsNotUtf8JsonIsRefusedAsUnsupportedAndTheConnectionIsClosed(String contentType) throws ServletException, IOException {
+    @CsvSource(nullValues = "none", value = {"none, CONTENT_TYPE_NOT_ACCEPTED", "text/plain, CONTENT_TYPE_NOT_ACCEPTED", "application/xml, CONTENT_TYPE_NOT_ACCEPTED",
+            "application/json; charset=ISO-8859-1, CONTENT_TYPE_NOT_ACCEPTED", "not a media type, CONTENT_TYPE_UNREADABLE", "application/json; charset=no-such-charset, CONTENT_TYPE_UNREADABLE"})
+    void aBodyThatIsNotUtf8JsonIsRefusedAsUnsupportedAndTheConnectionIsClosed(String contentType, BodyGuardFilter.Reason reason) throws ServletException, IOException {
         MockHttpServletResponse response = new MockHttpServletResponse();
 
         assertNull(passed(post("/api", contentType, new byte[] {'1'}), response));
 
-        assertEquals(List.of(BodyGuardFilter.Reason.CONTENT_TYPE_NOT_JSON), reasons);
+        assertEquals(List.of(reason), reasons);
         assertEquals(415, statuses.getFirst().value());
         assertEquals("close", response.getHeader("Connection"));
     }
@@ -175,16 +179,13 @@ class BodyGuardFilterTest {
 
     @Test
     void configuredMediaTypeSetAndPredicateControlAcceptedContentTypes() throws ServletException, IOException {
-        assertThrows(IllegalArgumentException.class, () -> new BodyGuardFilter(LIMIT, Set.of(), Set.of(), (_, _, _, _) -> {
-        }));
-        assertThrows(NullPointerException.class, () -> new BodyGuardFilter(LIMIT, Set.of(), BodyGuardFilterTest.<Set<MediaType>>nullValue(), (_, _, _, _) -> {
-        }));
-        assertThrows(NullPointerException.class, () -> new BodyGuardFilter(LIMIT, Set.of(), BodyGuardFilterTest.<Predicate<MediaType>>nullValue(), (_, _, _, _) -> {
-        }));
+        assertThrows(IllegalArgumentException.class, () -> BodyGuardFilter.ContentTypes.of(Set.of()));
+        assertThrows(NullPointerException.class, () -> BodyGuardFilter.ContentTypes.of(BodyGuardFilterTest.<Set<MediaType>>nullValue()));
+        assertThrows(NullPointerException.class, () -> BodyGuardFilter.ContentTypes.matching(BodyGuardFilterTest.<Predicate<MediaType>>nullValue()));
 
         List<BodyGuardFilter.Reason> setReasons = new ArrayList<>();
         MediaType latin1Text = new MediaType("text", "plain", StandardCharsets.ISO_8859_1);
-        BodyGuardFilter setFilter = new BodyGuardFilter(LIMIT, Set.of(), Set.of(MediaType.APPLICATION_JSON, latin1Text), (_, _, _, reason) -> setReasons.add(reason));
+        BodyGuardFilter setFilter = BodyGuardFilter.of(settings(BodyGuardFilter.ContentTypes.of(Set.of(MediaType.APPLICATION_JSON, latin1Text)), Set.of()), (_, _, _, reason, _) -> setReasons.add(reason));
 
         MockFilterChain jsonChain = new MockFilterChain();
         setFilter.doFilter(post("/api", "application/json; charset=UTF-8", new byte[] {'{'}), new MockHttpServletResponse(), jsonChain);
@@ -208,8 +209,8 @@ class BodyGuardFilterTest {
         assertEquals(3, setReasons.size());
 
         List<BodyGuardFilter.Reason> predicateReasons = new ArrayList<>();
-        BodyGuardFilter predicateFilter = new BodyGuardFilter(LIMIT, Set.of(), media -> media.getType().equals("application") && media.getSubtype().endsWith("+json"),
-                (_, _, _, reason) -> predicateReasons.add(reason));
+        BodyGuardFilter predicateFilter = BodyGuardFilter.of(settings(BodyGuardFilter.ContentTypes.matching(media -> media.getType().equals("application") && media.getSubtype().endsWith("+json")), Set.of()),
+                (_, _, _, reason, _) -> predicateReasons.add(reason));
 
         MockFilterChain problemJsonChain = new MockFilterChain();
         predicateFilter.doFilter(post("/api", "application/problem+json", new byte[] {'{'}), new MockHttpServletResponse(), problemJsonChain);
@@ -218,7 +219,7 @@ class BodyGuardFilterTest {
         MockFilterChain plainJsonChain = new MockFilterChain();
         predicateFilter.doFilter(post("/api", "application/json", new byte[] {'{'}), new MockHttpServletResponse(), plainJsonChain);
         assertNull(plainJsonChain.getRequest());
-        assertEquals(List.of(BodyGuardFilter.Reason.CONTENT_TYPE_NOT_JSON), predicateReasons);
+        assertEquals(List.of(BodyGuardFilter.Reason.CONTENT_TYPE_NOT_ACCEPTED), predicateReasons);
 
         // An unreadable charset inside the default predicate is still treated as a refusal, not an exception.
         MockFilterChain badCharsetChain = new MockFilterChain();
@@ -245,9 +246,10 @@ class BodyGuardFilterTest {
         assertEquals("ISO-8859-1", bufferedLatin1.getCharacterEncoding());
 
         // Caller predicate bug (IllegalArgumentException) must propagate rather than being disguised as HTTP 415.
-        BodyGuardFilter throwingPredicate = new BodyGuardFilter(LIMIT, Set.of(), _ -> {
+        BodyGuardFilter throwingPredicate = BodyGuardFilter.of(settings(BodyGuardFilter.ContentTypes.matching(_ -> {
             throw new IllegalArgumentException("predicate bug");
-        }, (_, _, _, _) -> {});
+        }), Set.of()), (_, _, _, _, _) -> {
+        });
         assertThrows(IllegalArgumentException.class, () -> throwingPredicate.doFilter(
                 post("/api", "application/json", new byte[] {'{'}), new MockHttpServletResponse(), new MockFilterChain()));
     }

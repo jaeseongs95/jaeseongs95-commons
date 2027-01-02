@@ -3,15 +3,13 @@
 
 package io.github.jaeseongs95.commons.server;
 
-import java.io.BufferedReader;
-import java.io.ByteArrayInputStream;
 import java.io.IOException;
-import java.io.InputStreamReader;
-import java.io.UnsupportedEncodingException;
 import java.nio.charset.Charset;
 import java.nio.charset.IllegalCharsetNameException;
 import java.nio.charset.StandardCharsets;
 import java.nio.charset.UnsupportedCharsetException;
+import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.function.Predicate;
@@ -20,283 +18,392 @@ import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.HttpStatusCode;
+import org.springframework.http.InvalidMediaTypeException;
 import org.springframework.http.MediaType;
 import org.springframework.web.filter.OncePerRequestFilter;
 
 import jakarta.servlet.FilterChain;
-import jakarta.servlet.ReadListener;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.ServletInputStream;
 import jakarta.servlet.http.HttpServletRequest;
-import jakarta.servlet.http.HttpServletRequestWrapper;
 import jakarta.servlet.http.HttpServletResponse;
 
 /**
- * The check of a request's body: a body must match the accepted media type (by default UTF-8 {@code application/json}) and fit within one resource-protection limit. A body of declared length is judged by its headers, unread. A body of undeclared length
- * (chunked, or an HTTP/2 request without Content-Length, which has no Transfer-Encoding either) is judged by reading one byte first to check the content type before buffering up to one
- * byte past the limit. A refusal closes the connection, because a refused request's body is not read to its end, and is answered by the {@link Refusals} given.
+ * The check of a request's body: a body must have an accepted media type (by default UTF-8 {@code application/json}) and fit within a resource-protection limit.
+ *
+ * <p>A body of declared length is judged by its headers and handed on unread. A body of undeclared length (chunked, or an HTTP/2 request without Content-Length, which has no
+ * Transfer-Encoding either) is judged by reading one byte first, so that a body of a type that is not accepted is refused without being buffered, and then up to one byte past the
+ * limit. Such a body is handed on from memory, as one stream or one reader. For a {@code POST} with a form body ({@code application/x-www-form-urlencoded}) of undeclared length
+ * the parameters are decoded as Tomcat decodes the same body sent with a length, and follow those of the query. A {@code multipart} body of undeclared length is refused: once read,
+ * the container cannot give its parts any more.
+ *
+ * <p>A refusal sets the status, closes the connection (a refused request's body is not read to its end) and is answered by the {@link Refusals} given.
+ *
+ * <p>A server that allows more for some requests subclasses this filter and overrides {@link #limit}.
+ *
+ * @see <a href="https://jakarta.ee/specifications/servlet/6.1/jakarta-servlet-spec-6.1">Jakarta Servlet 6.1</a>
  */
 @Slf4j
-public final class BodyGuardFilter extends OncePerRequestFilter {
-    /** Why a body was refused. */
+public class BodyGuardFilter extends OncePerRequestFilter {
+    /** The smallest limit: no body at all. */
+    public static final long MIN_LIMIT = 0;
+
+    /** The largest limit: one byte more is read into one array, which must not exceed the JVM's largest, {@code Integer.MAX_VALUE - 8}. */
+    public static final long MAX_LIMIT = Integer.MAX_VALUE - 9;
+
+    /** Why a request was refused. */
     public enum Reason {
-        /** The request carried a non-empty body whose Content-Type was not accepted (by default, UTF-8 {@code application/json}). */
-        CONTENT_TYPE_NOT_JSON,
-        /** The request body exceeded {@code maxBodyBytes}. */
-        BODY_TOO_LARGE
+        /** The {@code Content-Type} header is not a usable media type (415). */
+        CONTENT_TYPE_UNREADABLE,
+        /** The media type of the body is not accepted, or the request has a body but no {@code Content-Type} (415). */
+        CONTENT_TYPE_NOT_ACCEPTED,
+        /** The character encoding of the request is none this runtime has (415). */
+        CHARSET_UNSUPPORTED,
+        /** The body is larger than the limit (413). */
+        BODY_TOO_LARGE,
+        /** A form body of undeclared length is no valid form, or the request has too many parameters (400). */
+        FORM_INVALID
     }
 
     /** Answers a refused request; the filter does not continue the chain after it. */
     @FunctionalInterface
     public interface Refusals {
         /**
-         * Writes the refusal response for a rejected request.
+         * Writes the refusal response for a rejected request. The status is already set on the response and the connection is marked to be closed.
          *
          * @param request the rejected HTTP request
          * @param response the HTTP response
-         * @param status the HTTP status code (415 or 413)
+         * @param status the HTTP status code (400, 413 or 415)
          * @param reason the refusal reason
+         * @param detail what could not be read, from the library that refused it (the client's own text may be in it), or null
          */
-        void refuse(HttpServletRequest request, HttpServletResponse response, HttpStatusCode status, Reason reason);
+        void refuse(HttpServletRequest request, HttpServletResponse response, HttpStatusCode status, Reason reason, @Nullable String detail);
     }
 
-    /** The largest limit: one byte more is read, and that array must not exceed the JVM's largest, {@code Integer.MAX_VALUE - 8}. */
-    private static final int MAX_LIMIT = Integer.MAX_VALUE - 9;
+    /** Which media types a body may have. */
+    public static final class ContentTypes {
+        private final @Nullable Predicate<MediaType> accepted;
 
-    private final long maxBodyBytes;
-    private final Set<String> unguardedPaths;
-    private final Predicate<MediaType> mediaTypeAllowed;
+        private ContentTypes(@Nullable Predicate<MediaType> accepted) {
+            this.accepted = accepted;
+        }
+
+        /**
+         * UTF-8 {@code application/json}, with or without an explicit {@code charset=UTF-8}.
+         *
+         * @return the JSON types
+         */
+        public static ContentTypes utf8Json() {
+            return of(Set.of(MediaType.APPLICATION_JSON));
+        }
+
+        /**
+         * The listed types. An entry without a charset matches a request with no charset or with UTF-8; an entry with a charset requires exactly that charset.
+         *
+         * @param types the non-empty set of accepted media types
+         * @return the listed types
+         * @throws IllegalArgumentException when {@code types} is empty
+         * @throws NullPointerException when {@code types} or an element is null
+         */
+        public static ContentTypes of(Set<MediaType> types) {
+            Set<MediaType> allowed = Set.copyOf(Objects.requireNonNull(types, "types"));
+            if (allowed.isEmpty()) {
+                throw new IllegalArgumentException("types must not be empty");
+            }
+            return new ContentTypes(actual -> allowed.stream().anyMatch(candidate -> matches(candidate, actual)));
+        }
+
+        /**
+         * The types a predicate accepts, which is asked for every media type that can be read.
+         *
+         * @param accepted decides whether a parsed media type is accepted
+         * @return the types of the predicate
+         * @throws NullPointerException when {@code accepted} is null
+         */
+        public static ContentTypes matching(Predicate<MediaType> accepted) {
+            return new ContentTypes(Objects.requireNonNull(accepted, "accepted"));
+        }
+
+        /**
+         * Every type, also no {@code Content-Type} at all. A {@code Content-Type} that cannot be read, or a character encoding that the runtime does not have, is still refused, whether or
+         * not the request has a body.
+         *
+         * @return any type
+         */
+        public static ContentTypes any() {
+            return new ContentTypes(null);
+        }
+
+        private static boolean matches(MediaType candidate, MediaType actual) {
+            if (!actual.equalsTypeAndSubtype(candidate)) {
+                return false;
+            }
+            Charset required = candidate.getCharset();
+            Charset given = actual.getCharset();
+            return required == null ? given == null || StandardCharsets.UTF_8.equals(given) : required.equals(given);
+        }
+    }
+
+    /**
+     * What the filter checks against.
+     *
+     * @param maxBodyBytes the largest body that is accepted, {@value #MIN_LIMIT} to {@code Integer.MAX_VALUE - 9}
+     * @param accepted the media types a body may have
+     * @param unguardedPaths the exact request URIs that pass without this check, because each has a bounded body guard of its own
+     * @param maxFormParameters the most parameters, of the query and of a form body of undeclared length together; Tomcat's connector default ({@code maxParameterCount}) is 1000
+     */
+    public record Settings(long maxBodyBytes, ContentTypes accepted, Set<String> unguardedPaths, int maxFormParameters) {
+        /**
+         * Checks the values.
+         *
+         * @throws IllegalArgumentException when {@code maxBodyBytes} is outside its range or {@code maxFormParameters} is negative
+         * @throws NullPointerException when {@code accepted} or {@code unguardedPaths} is null
+         */
+        public Settings {
+            if (!isUsableLimit(maxBodyBytes)) {
+                throw new IllegalArgumentException("maxBodyBytes must be from " + MIN_LIMIT + " to " + MAX_LIMIT + ": " + maxBodyBytes);
+            }
+            Objects.requireNonNull(accepted, "accepted");
+            unguardedPaths = Set.copyOf(unguardedPaths);
+            if (maxFormParameters < 0) {
+                throw new IllegalArgumentException("maxFormParameters must not be negative: " + maxFormParameters);
+            }
+        }
+
+        /**
+         * UTF-8 {@code application/json} bodies, no unguarded path and the parameter count of Tomcat's default.
+         *
+         * @param maxBodyBytes the largest body that is accepted
+         * @return the settings
+         * @throws IllegalArgumentException when {@code maxBodyBytes} is outside its range
+         */
+        public static Settings json(long maxBodyBytes) {
+            return new Settings(maxBodyBytes, ContentTypes.utf8Json(), Set.of(), 1000);
+        }
+    }
+
+    private final Settings settings;
     private final Refusals refusals;
 
     /**
-     * Creates a request body guard filter accepting UTF-8 {@code application/json} bodies (with or without an explicit {@code charset=UTF-8} parameter).
+     * For a subclass.
      *
-     * @param maxBodyBytes   the largest body that is accepted, from 0 to {@code Integer.MAX_VALUE - 9}
-     * @param unguardedPaths the exact request URIs that pass without this check, because each has a bounded body guard of its own
-     * @param refusals       answers a refused request
-     * @throws IllegalArgumentException when {@code maxBodyBytes} is outside its range
-     * @throws NullPointerException when {@code unguardedPaths} or {@code refusals} is null
+     * @param settings what is checked
+     * @param refusals answers a refused request
+     * @throws NullPointerException when an argument is null
      */
-    public BodyGuardFilter(long maxBodyBytes, Set<String> unguardedPaths, Refusals refusals) {
-        this(maxBodyBytes, unguardedPaths, BodyGuardFilter::isUtf8Json, refusals);
-    }
-
-    /**
-     * Creates a request body guard filter accepting bodies matching any entry in {@code allowedMediaTypes}.
-     * An entry without an explicit charset matches requests with no charset or with {@code UTF-8}; an entry with an explicit charset requires an exact charset match.
-     *
-     * @param maxBodyBytes      the largest body that is accepted, from 0 to {@code Integer.MAX_VALUE - 9}
-     * @param unguardedPaths    the exact request URIs that pass without this check, because each has a bounded body guard of its own
-     * @param allowedMediaTypes the non-empty set of accepted media types
-     * @param refusals          answers a refused request
-     * @throws IllegalArgumentException when {@code maxBodyBytes} is outside its range or {@code allowedMediaTypes} is empty
-     * @throws NullPointerException when {@code unguardedPaths}, {@code allowedMediaTypes} (or any element), or {@code refusals} is null
-     */
-    public BodyGuardFilter(long maxBodyBytes, Set<String> unguardedPaths, Set<MediaType> allowedMediaTypes, Refusals refusals) {
-        this(maxBodyBytes, unguardedPaths, allowedPredicate(allowedMediaTypes), refusals);
-    }
-
-    /**
-     * Creates a request body guard filter accepting bodies whose parsed {@link MediaType} satisfies {@code mediaTypeAllowed}.
-     *
-     * @param maxBodyBytes     the largest body that is accepted, from 0 to {@code Integer.MAX_VALUE - 9}
-     * @param unguardedPaths   the exact request URIs that pass without this check, because each has a bounded body guard of its own
-     * @param mediaTypeAllowed predicate deciding whether a parsed {@code Content-Type} {@link MediaType} is accepted
-     * @param refusals         answers a refused request
-     * @throws IllegalArgumentException when {@code maxBodyBytes} is outside its range
-     * @throws NullPointerException when {@code unguardedPaths}, {@code mediaTypeAllowed}, or {@code refusals} is null
-     */
-    public BodyGuardFilter(long maxBodyBytes, Set<String> unguardedPaths, Predicate<MediaType> mediaTypeAllowed, Refusals refusals) {
-        if (maxBodyBytes < 0 || maxBodyBytes > MAX_LIMIT) {
-            throw new IllegalArgumentException("maxBodyBytes must be from 0 to " + MAX_LIMIT + ": " + maxBodyBytes);
-        }
-        this.maxBodyBytes = maxBodyBytes;
-        this.unguardedPaths = Set.copyOf(unguardedPaths);
-        this.mediaTypeAllowed = Objects.requireNonNull(mediaTypeAllowed, "mediaTypeAllowed");
+    protected BodyGuardFilter(Settings settings, Refusals refusals) {
+        this.settings = Objects.requireNonNull(settings, "settings");
         this.refusals = Objects.requireNonNull(refusals, "refusals");
     }
 
+    /**
+     * A filter with one limit for every request.
+     *
+     * @param settings what is checked
+     * @param refusals answers a refused request
+     * @return the filter
+     * @throws NullPointerException when an argument is null
+     */
+    public static BodyGuardFilter of(Settings settings, Refusals refusals) {
+        return new BodyGuardFilter(settings, refusals);
+    }
+
+    /**
+     * Whether {@code bytes} is a limit that the filter can enforce, for the check of a configuration.
+     *
+     * @param bytes the limit
+     * @return true from {@link #MIN_LIMIT} to {@link #MAX_LIMIT}
+     */
+    public static boolean isUsableLimit(long bytes) {
+        return bytes >= MIN_LIMIT && bytes <= MAX_LIMIT;
+    }
+
+    /**
+     * The limit of {@code request}: the configured one unless a subclass raises it. It is asked only for a body larger than the configured limit, so a subclass may look the raised limit up
+     * without paying for that on every request. It must be from the configured limit to {@link #MAX_LIMIT}.
+     *
+     * @param request the request
+     * @return its limit
+     */
+    protected long limit(HttpServletRequest request) {
+        return maxBytes();
+    }
+
+    /**
+     * The configured limit.
+     *
+     * @return the limit of {@link Settings#maxBodyBytes}
+     */
+    protected final long maxBytes() {
+        return settings.maxBodyBytes();
+    }
+
     @Override
-    protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain) throws ServletException, IOException {
+    protected final void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain) throws ServletException, IOException {
         // These exact routes have their own bounded guard.
-        if (unguardedPaths.contains(request.getRequestURI())) {
+        if (settings.unguardedPaths().contains(request.getRequestURI())) {
             chain.doFilter(request, response);
             return;
         }
-        HttpServletRequest forwarded = request;
+        boolean anyType = settings.accepted().accepted == null;
+        if (anyType && !headersReadable(request, response)) {
+            return;
+        }
         long declared = request.getContentLengthLong();
-        if (declared > 0) {
-            if (isUnsupportedMediaType(request.getContentType())) {
-                reject(request, response, HttpStatus.UNSUPPORTED_MEDIA_TYPE, Reason.CONTENT_TYPE_NOT_JSON);
+        if (declared >= 0) {
+            if (declared > 0 && !anyType && !typeAccepted(request, response)) {
                 return;
             }
-            if (declared > maxBodyBytes) {
-                reject(request, response, HttpStatus.CONTENT_TOO_LARGE, Reason.BODY_TOO_LARGE);
+            if (declared > maxBytes() && declared > checkedLimit(request)) {
+                reject(request, response, HttpStatus.CONTENT_TOO_LARGE, Reason.BODY_TOO_LARGE, null);
                 return;
             }
-        } else if (declared < 0) {
-            // Whether there is a body, and its size, are known only by reading it. Reading one byte first allows rejecting disallowed
-            // content types without buffering up to maxBodyBytes into memory.
-            ServletInputStream input = request.getInputStream();
-            int first = input.read();
-            byte[] body;
-            if (first == -1) {
-                body = new byte[0];
-            } else {
-                if (isUnsupportedMediaType(request.getContentType())) {
-                    reject(request, response, HttpStatus.UNSUPPORTED_MEDIA_TYPE, Reason.CONTENT_TYPE_NOT_JSON);
-                    return;
-                }
-                if (maxBodyBytes == 0) {
-                    reject(request, response, HttpStatus.CONTENT_TOO_LARGE, Reason.BODY_TOO_LARGE);
-                    return;
-                }
-                byte[] rest = input.readNBytes((int) maxBodyBytes);
-                if (rest.length >= maxBodyBytes) {
-                    reject(request, response, HttpStatus.CONTENT_TOO_LARGE, Reason.BODY_TOO_LARGE);
-                    return;
-                }
-                body = new byte[1 + rest.length];
-                body[0] = (byte) first;
-                System.arraycopy(rest, 0, body, 1, rest.length);
+            chain.doFilter(request, response);
+            return;
+        }
+        // Whether there is a body, and its size, are known only by reading it. Reading one byte first allows refusing a type without buffering up to the limit.
+        ServletInputStream input = request.getInputStream();
+        int first = input.read();
+        byte[] body = new byte[0];
+        Map<String, List<String>> form = null;
+        if (first != -1) {
+            if (!anyType && !typeAccepted(request, response)) {
+                return;
             }
-            // The stream is spent, so even an empty body is given on buffered.
-            forwarded = new BufferedBodyRequest(request, body);
+            MediaType type = mediaType(request);
+            if (type != null && "multipart".equalsIgnoreCase(type.getType())) {
+                reject(request, response, HttpStatus.UNSUPPORTED_MEDIA_TYPE, Reason.CONTENT_TYPE_NOT_ACCEPTED, "A multipart body needs a Content-Length.");
+                return;
+            }
+            byte[] read = readWithinLimit(request, input, (byte) first);
+            if (read == null) {
+                reject(request, response, HttpStatus.CONTENT_TOO_LARGE, Reason.BODY_TOO_LARGE, null);
+                return;
+            }
+            body = read;
+            // The container parses a form of a POST only; a form of undeclared length is decoded here as it would decode it.
+            if ("POST".equals(request.getMethod()) && type != null && MediaType.APPLICATION_FORM_URLENCODED.equalsTypeAndSubtype(type)) {
+                Charset charset = formCharset(request, response, type);
+                if (charset == null) {
+                    return;
+                }
+                // The body was taken, so the container reads only the query: its parameters count against the same number.
+                int inQuery = request.getParameterMap().values().stream().mapToInt(values -> values.length).sum();
+                form = FormBody.parse(body, charset, Math.max(0, settings.maxFormParameters() - inQuery));
+                if (form == null) {
+                    reject(request, response, HttpStatus.BAD_REQUEST, Reason.FORM_INVALID, null);
+                    return;
+                }
+            }
         }
-        chain.doFilter(forwarded, response);
+        // The stream is spent, so even an empty body is given on buffered.
+        chain.doFilter(new BufferedBodyRequest(request, body, form), response);
     }
 
-    private void reject(HttpServletRequest request, HttpServletResponse response, HttpStatusCode status, Reason reason) {
-        response.setHeader("Connection", "close");
-        refusals.refuse(request, response, status, reason);
-    }
-
-    private static Predicate<MediaType> allowedPredicate(Set<MediaType> allowedMediaTypes) {
-        Set<MediaType> allowed = Set.copyOf(Objects.requireNonNull(allowedMediaTypes, "allowedMediaTypes"));
-        if (allowed.isEmpty()) {
-            throw new IllegalArgumentException("allowedMediaTypes must not be empty");
+    /** The body whose first byte was read, or null when it is over the limit of the request. Only a body past the configured limit asks for that limit. */
+    private byte @Nullable [] readWithinLimit(HttpServletRequest request, ServletInputStream input, byte first) throws IOException {
+        int max = (int) maxBytes();
+        byte[] head = input.readNBytes(max);
+        byte[] rest = new byte[0];
+        // head.length == max means one byte past the configured limit was already read (the first one and max more).
+        if (head.length >= max) {
+            long limit = checkedLimit(request);
+            long read = 1L + head.length;
+            if (read > limit) {
+                return null;
+            }
+            rest = input.readNBytes((int) (limit + 1 - read));
+            if (read + rest.length > limit) {
+                return null;
+            }
         }
-        return actual -> allowed.stream().anyMatch(candidate -> matchesMediaType(candidate, actual));
+        byte[] body = new byte[1 + head.length + rest.length];
+        body[0] = first;
+        System.arraycopy(head, 0, body, 1, head.length);
+        System.arraycopy(rest, 0, body, 1 + head.length, rest.length);
+        return body;
     }
 
-    private static boolean matchesMediaType(MediaType candidate, MediaType actual) {
-        if (!actual.equalsTypeAndSubtype(candidate)) {
-            return false;
+    private long checkedLimit(HttpServletRequest request) {
+        long limit = limit(request);
+        if (limit < maxBytes() || limit > MAX_LIMIT) {
+            throw new IllegalStateException("The limit of a request must be from " + maxBytes() + " to " + MAX_LIMIT + " bytes, not " + limit);
         }
-        Charset requiredCharset = candidate.getCharset();
-        Charset actualCharset = actual.getCharset();
-        return requiredCharset == null
-                ? actualCharset == null || StandardCharsets.UTF_8.equals(actualCharset)
-                : requiredCharset.equals(actualCharset);
+        return limit;
     }
 
-    private static boolean isUtf8Json(MediaType media) {
-        return matchesMediaType(MediaType.APPLICATION_JSON, media);
+    /** For {@link ContentTypes#any()}: the header and the character encoding must be readable, body or not. */
+    private boolean headersReadable(HttpServletRequest request, HttpServletResponse response) {
+        String contentType = request.getContentType();
+        if (contentType != null && !contentType.isBlank()) {
+            try {
+                MediaType.parseMediaType(contentType);
+            } catch (InvalidMediaTypeException invalid) {
+                // The header is the client's input and Spring has no parse that reports a malformed one as a value.
+                LOG.debug("The Content-Type header is not a usable media type", invalid);
+                reject(request, response, HttpStatus.UNSUPPORTED_MEDIA_TYPE, Reason.CONTENT_TYPE_UNREADABLE, invalid.getMessage());
+                return false;
+            }
+        }
+        String encoding = request.getCharacterEncoding();
+        return encoding == null || charsetOf(request, response, encoding) != null;
     }
 
-    private boolean isUnsupportedMediaType(@Nullable String contentType) {
+    /** Whether the media type of a body is one that is accepted; refuses the request when it is not. */
+    private boolean typeAccepted(HttpServletRequest request, HttpServletResponse response) {
+        String contentType = request.getContentType();
         if (contentType == null) {
-            return true;
+            reject(request, response, HttpStatus.UNSUPPORTED_MEDIA_TYPE, Reason.CONTENT_TYPE_NOT_ACCEPTED, null);
+            return false;
         }
         MediaType media;
         try {
             media = MediaType.parseMediaType(contentType);
-        } catch (IllegalArgumentException unusable) {
-            // Spring has no parse that reports a malformed media type as a value; the header is the client's input and a malformed one is a refusal.
-            LOG.debug("The Content-Type header is not a usable media type", unusable);
-            return true;
+        } catch (InvalidMediaTypeException invalid) {
+            // The header is the client's input and Spring has no parse that reports a malformed one as a value.
+            LOG.debug("The Content-Type header is not a usable media type", invalid);
+            reject(request, response, HttpStatus.UNSUPPORTED_MEDIA_TYPE, Reason.CONTENT_TYPE_UNREADABLE, invalid.getMessage());
+            return false;
         }
-        return !mediaTypeAllowed.test(media);
+        // Outside the try: an exception of the caller's predicate is its bug and not a refusal.
+        if (!Objects.requireNonNull(settings.accepted().accepted).test(media)) {
+            reject(request, response, HttpStatus.UNSUPPORTED_MEDIA_TYPE, Reason.CONTENT_TYPE_NOT_ACCEPTED, null);
+            return false;
+        }
+        return true;
     }
 
-    /** A body of undeclared length, already read and within the limit. Enforces Servlet 6.1 single-state mutual exclusion between stream and reader. */
-    private static final class BufferedBodyRequest extends HttpServletRequestWrapper {
-        private final byte[] body;
-        private @Nullable ServletInputStream stream;
-        private @Nullable BufferedReader reader;
+    /** The media type of a header that has already been found readable; null without one. */
+    private static @Nullable MediaType mediaType(HttpServletRequest request) {
+        String contentType = request.getContentType();
+        return contentType == null || contentType.isBlank() ? null : MediaType.parseMediaType(contentType);
+    }
 
-        BufferedBodyRequest(HttpServletRequest request, byte[] body) {
-            super(request);
-            this.body = body;
+    /** The character encoding of the request (the container takes it from the header unless the application set one), else that of the header, else UTF-8. */
+    private @Nullable Charset formCharset(HttpServletRequest request, HttpServletResponse response, MediaType type) {
+        String encoding = request.getCharacterEncoding();
+        if (encoding != null) {
+            return charsetOf(request, response, encoding);
         }
+        Charset fromHeader = type.getCharset();
+        return fromHeader == null ? StandardCharsets.UTF_8 : fromHeader;
+    }
 
-        @Override
-        public int getContentLength() {
-            return body.length;
+    private @Nullable Charset charsetOf(HttpServletRequest request, HttpServletResponse response, String encoding) {
+        try {
+            return Charset.forName(encoding);
+        } catch (IllegalCharsetNameException | UnsupportedCharsetException invalid) {
+            LOG.debug("The character encoding of the request is not supported", invalid);
+            reject(request, response, HttpStatus.UNSUPPORTED_MEDIA_TYPE, Reason.CHARSET_UNSUPPORTED, invalid.getMessage());
+            return null;
         }
+    }
 
-        @Override
-        public long getContentLengthLong() {
-            return body.length;
-        }
-
-        @Override
-        public ServletInputStream getInputStream() {
-            if (reader != null) {
-                throw new IllegalStateException("getReader() has already been called for this request");
-            }
-            if (stream == null) {
-                ByteArrayInputStream bytes = new ByteArrayInputStream(body);
-                stream = new ServletInputStream() {
-                    @Override
-                    public int read() {
-                        return bytes.read();
-                    }
-
-                    @Override
-                    public int read(byte[] target, int offset, int length) {
-                        return bytes.read(target, offset, length);
-                    }
-
-                    @Override
-                    public boolean isFinished() {
-                        return bytes.available() == 0;
-                    }
-
-                    @Override
-                    public boolean isReady() {
-                        return true;
-                    }
-
-                    @Override
-                    public void setReadListener(ReadListener listener) {
-                        throw new UnsupportedOperationException("The server does not read request bodies asynchronously.");
-                    }
-                };
-            }
-            return stream;
-        }
-
-        @Override
-        public void setCharacterEncoding(String encoding) throws UnsupportedEncodingException {
-            if (reader != null) {
-                return;
-            }
-            super.setCharacterEncoding(encoding);
-        }
-
-        @Override
-        public BufferedReader getReader() throws IOException {
-            if (stream != null) {
-                throw new IllegalStateException("getInputStream() has already been called for this request");
-            }
-            if (reader == null) {
-                String encoding = getCharacterEncoding();
-                Charset charset;
-                if (encoding == null) {
-                    charset = StandardCharsets.UTF_8;
-                } else {
-                    try {
-                        charset = Charset.forName(encoding);
-                    } catch (IllegalCharsetNameException | UnsupportedCharsetException invalid) {
-                        UnsupportedEncodingException checked = new UnsupportedEncodingException(encoding);
-                        checked.initCause(invalid);
-                        throw checked;
-                    }
-                }
-                reader = new BufferedReader(new InputStreamReader(new ByteArrayInputStream(body), charset));
-            }
-            return reader;
-        }
+    private void reject(HttpServletRequest request, HttpServletResponse response, HttpStatusCode status, Reason reason, @Nullable String detail) {
+        // Set before the callback: a callback that writes nothing must not leave an empty 200.
+        response.setStatus(status.value());
+        response.setHeader("Connection", "close");
+        refusals.refuse(request, response, status, reason, detail);
     }
 }
