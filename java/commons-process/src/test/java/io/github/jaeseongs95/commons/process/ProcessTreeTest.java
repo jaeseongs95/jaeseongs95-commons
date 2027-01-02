@@ -16,9 +16,11 @@ import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Supplier;
+import java.util.function.UnaryOperator;
 import java.util.stream.Stream;
 
 import lombok.AccessLevel;
@@ -45,8 +47,8 @@ class ProcessTreeTest {
         private final List<Fake> processes = new ArrayList<>();
         /** Whether a process whose parent ended is given another parent (id 1) at once, as Linux and macOS do; Windows leaves the parent's id on it. */
         private final boolean reparentsOrphans;
-        /** The world's time, which the start times are on; a process that ends is seen to end at it. */
-        private final Instant now = T0.plusSeconds(100);
+        /** The world's time, which the start times are on; a process that ends is seen to end at what it says then. */
+        private Supplier<Instant> clock = () -> T0.plusSeconds(100);
 
         World() {
             this(false);
@@ -59,7 +61,11 @@ class ProcessTreeTest {
 
         /** The ids a case gives are shifted by {@link #IDS}, so none is the id of the process the tests run in or of one above it. */
         Fake start(long pid, long parent, int second) {
-            Fake process = new Fake(this, IDS + pid, IDS + parent, T0.plusSeconds(second));
+            return start(pid, parent, Duration.ofSeconds(second));
+        }
+
+        Fake start(long pid, long parent, Duration afterT0) {
+            Fake process = new Fake(this, IDS + pid, IDS + parent, T0.plus(afterT0));
             processes.add(process);
             return process;
         }
@@ -78,8 +84,14 @@ class ProcessTreeTest {
             }
         }
 
+        /** The time moves on by one second each time a process is seen to end: the first ends at second 1, the next at second 2, and so on. */
+        void tickAtEachEnd() {
+            AtomicInteger seconds = new AtomicInteger();
+            clock = () -> T0.plusSeconds(seconds.incrementAndGet());
+        }
+
         ProcessTree tree() {
-            return new ProcessTree(() -> now, Set.of(), this::of);
+            return new ProcessTree(() -> clock.get(), Set.of(), this::of);
         }
     }
 
@@ -94,6 +106,8 @@ class ProcessTreeTest {
         /** How many times it must be asked to end before it is gone (more than one: a process that keeps running through the first request). */
         private int requestsToEnd = 1;
         private int requests;
+        /** How many times what is beneath it was listed. */
+        private int listings;
         private Runnable onEnd = () -> { };
         private Runnable afterEnd = () -> { };
 
@@ -121,6 +135,7 @@ class ProcessTreeTest {
 
         @Override
         public Stream<ProcessHandle> descendants() {
+            listings++;
             List<ProcessHandle> all = new ArrayList<>();
             world.collect(pid, start, all);
             return all.stream();
@@ -308,6 +323,58 @@ class ProcessTreeTest {
         assertTrue(grandchild.isAlive(), "grandchild of spared root remains alive");
     }
 
+    // TODO-CASE A child started after its parent was seen to end is left alone, also when it shows up under a parent that ended in an earlier round, and each ended process is listed once.
+    @Test
+    void aChildStartedAfterItsParentEndedInAnEarlierRoundIsLeftAlone() {
+        World world = new World();
+        world.tickAtEachEnd();
+        Fake parent = world.start(100, 1, 0);
+        Fake[] made = new Fake[3];
+        // The parent starts a child (with a child of its own) as it is stopped; it ends at second 1. While the child is stopped (it ends at second 2) another process that was
+        // given the id of the parent starts a process at 1.5.
+        parent.onEnd = () -> {
+            made[0] = world.start(200, 100, 0);
+            made[1] = world.start(300, 200, 0);
+            made[0].onEnd = () -> made[2] = world.start(400, 100, Duration.ofMillis(1500));
+        };
+        ProcessTree tree = world.tree();
+        tree.add(parent);
+
+        assertEquals(List.of(), tree.kill(Duration.ofMillis(10), UnaryOperator.identity()));
+
+        Fake child = made[0];
+        Fake grandchild = made[1];
+        Fake reused = made[2];
+        assertEquals(1, parent.requests);
+        assertEquals(1, child.requests);
+        assertEquals(1, grandchild.requests, "the child of the child");
+        assertEquals(0, reused.requests, "started after its parent was seen to end at second 1");
+        assertTrue(reused.isAlive());
+        assertEquals(List.of(1, 1, 1), List.of(parent.listings, child.listings, grandchild.listings), "what is beneath each ended process is listed once");
+    }
+
+    // TODO-CASE Each process of a round is judged against the moment it was seen to end itself, not the end of the last process of the round.
+    @Test
+    void eachProcessOfARoundHasItsOwnEnd() {
+        World world = new World();
+        world.tickAtEachEnd();
+        Fake first = world.start(100, 1, 0);
+        Fake second = world.start(200, 1, 0);
+        Fake older = world.start(300, 100, 0);
+        Fake[] reused = new Fake[1];
+        // The first ends at second 1, the second at second 2; as the second is stopped, a process that was given the id of the first starts a process at 1.5.
+        second.onEnd = () -> reused[0] = world.start(400, 100, Duration.ofMillis(1500));
+        ProcessTree tree = world.tree();
+        tree.add(first);
+        tree.add(second);
+
+        assertEquals(List.of(), tree.kill(Duration.ofMillis(10), UnaryOperator.identity()));
+
+        assertEquals(1, older.requests, "started before its parent ended");
+        assertEquals(0, reused[0].requests, "started after its parent was seen to end at second 1");
+        assertEquals(List.of(1, 1, 1), List.of(first.listings, second.listings, older.listings));
+    }
+
     // TODO-CASE A tree whose processes start one more each time one is ended is ended round after round until none is found.
     @Test
     void aTreeThatGrowsAsItIsKilledIsKilledRoundAfterRoundUntilNothingIsFound() {
@@ -404,7 +471,7 @@ class ProcessTreeTest {
         Fake real = world.start(200, 100, 1);
         Fake protectedOne = world.start(300, 100, 2);
         Fake behind = world.start(400, 300, 3);
-        ProcessTree tree = new ProcessTree(() -> world.now, Set.of(protectedOne.pid()), world::of);
+        ProcessTree tree = new ProcessTree(() -> world.clock.get(), Set.of(protectedOne.pid()), world::of);
         tree.add(command);
 
         tree.end(Duration.ZERO, Duration.ofMillis(10));
@@ -448,16 +515,20 @@ class ProcessTreeTest {
         ProcessTree tree = world.tree();
         tree.add(command);
 
-        boolean interruptKept;
-        Thread.currentThread().interrupt();
-        try {
-            // a grace that only the interrupt ends in the time of the test
-            assertEquals(List.of(), assertTimeoutPreemptively(Duration.ofMinutes(1), () -> tree.end(Duration.ofHours(1), Duration.ofMillis(10))));
-        } finally {
-            interruptKept = Thread.interrupted();
-        }
+        AtomicBoolean interruptKept = new AtomicBoolean();
+        // The timeout runs its body on a thread of its own, so the interrupt, the end and the reading of the flag are all in the body. The grace is one that only the interrupt
+        // ends in the time of the test.
+        List<ProcessHandle> running = assertTimeoutPreemptively(Duration.ofMinutes(1), () -> {
+            Thread.currentThread().interrupt();
+            try {
+                return tree.end(Duration.ofHours(1), Duration.ofMillis(10));
+            } finally {
+                interruptKept.set(Thread.interrupted());
+            }
+        });
 
-        assertTrue(interruptKept);
+        assertEquals(List.of(), running);
+        assertTrue(interruptKept.get());
         assertFalse(command.isAlive());
     }
 

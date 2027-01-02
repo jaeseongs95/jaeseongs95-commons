@@ -44,8 +44,13 @@ final class PipeReader implements Runnable {
     }
 
     private static final int READ_SIZE = 8192;
-    /** How long a reader parks when the pipe has nothing in it. Parking holds no resource, and {@link #drain()} and {@link #release()} wake the reader. */
-    private static final long POLL_NANOS = TimeUnit.MILLISECONDS.toNanos(5);
+    /**
+     * How long a reader parks when the pipe has nothing in it: it starts short and doubles for as long as the pipe stays empty. A writer waits for the reader whenever the pipe is
+     * full, and where pipes are small (a few kilobytes on Windows) one long pause for each filling would hold a large output to less than a megabyte a second. Parking holds no
+     * resource, and {@link #drain()} and {@link #release()} wake the reader.
+     */
+    private static final long FIRST_PAUSE_NANOS = TimeUnit.MICROSECONDS.toNanos(50);
+    private static final long LONGEST_PAUSE_NANOS = TimeUnit.MILLISECONDS.toNanos(5);
 
     private final InputStream source;
     private final Sink sink;
@@ -126,6 +131,7 @@ final class PipeReader implements Runnable {
         byte[] buffer = new byte[READ_SIZE];
         try (InputStream in = source) {
             boolean more = true;
+            long pause = FIRST_PAUSE_NANOS;
             while (more) {
                 // The phase is read before the pipe is looked at: when the reader was told that the command ended, what the command wrote is in the pipe by now.
                 Phase seen = phase;
@@ -134,13 +140,15 @@ final class PipeReader implements Runnable {
                 }
                 int ready = in.available();
                 if (ready > 0) {
+                    pause = FIRST_PAUSE_NANOS;
                     int read = in.read(buffer, 0, Math.min(ready, buffer.length));
                     more = read >= 0 && phase != Phase.RELEASED;
                     if (more) {
                         sink.accept(buffer, read);
                     }
                 } else if (seen == Phase.READING) {
-                    LockSupport.parkNanos(POLL_NANOS);
+                    LockSupport.parkNanos(pause);
+                    pause = Math.min(pause * 2, LONGEST_PAUSE_NANOS);
                 } else {
                     more = false;
                 }

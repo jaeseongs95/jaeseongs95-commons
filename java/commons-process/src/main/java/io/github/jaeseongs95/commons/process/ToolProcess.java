@@ -540,12 +540,13 @@ public final class ToolProcess {
 
     /**
      * Runs the tool to its end, deadline or limit. The call returns within the deadline, the grace and the waits of the command, whatever the processes the tool started do. Input
-     * bytes are written by a virtual thread of their own; a process that keeps the input open and does not read it holds that thread until it ends, and never the caller.
+     * bytes are written by a virtual thread of their own; a process that keeps the input open and does not read it holds that thread until it ends, and never the caller. Input that
+     * did not reach the tool (it ended or closed its input first) is no failure of the run: it is logged at debug level and the result tells how the tool ended.
      *
      * @param command what to run
      * @return how the run ended
      * @throws RunFailure when the tool cannot be launched or its output cannot be read ({@link RunFailure#started()} tells which)
-     * @throws IOException when an I/O error occurs
+     * @throws IOException as declared; every I/O failure of a run is a {@link RunFailure}
      * @throws InterruptedException when the calling thread is interrupted; the tool and what it started are killed first
      * @throws NullPointerException when {@code command} is null
      * @throws IllegalArgumentException when the system refuses an environment variable
@@ -661,9 +662,15 @@ public final class ToolProcess {
     }
 
     /** Gives the child its input. The write is on a thread of its own, which a process that does not read the pipe can hold; the caller is never held. */
-    private static void feed(Process process, Stdin stdin) throws IOException {
+    private static void feed(Process process, Stdin stdin) {
         switch (stdin) {
-            case Stdin.NoInput _ -> process.getOutputStream().close();
+            case Stdin.NoInput _ -> {
+                try {
+                    process.getOutputStream().close();
+                } catch (IOException undelivered) {
+                    inputNotDelivered(undelivered);
+                }
+            }
             case Stdin.FromFile _ -> {
             }
             case Stdin.Bytes bytes -> {
@@ -671,15 +678,19 @@ public final class ToolProcess {
                 Thread.ofVirtual().name("tool-stdin").start(() -> {
                     try (OutputStream input = process.getOutputStream()) {
                         input.write(content);
-                    } catch (IOException unread) {
-                        // The tool ended or closed its input before it had read all of it, which is its own choice.
-                        log().log(System.Logger.Level.DEBUG, "The input of a command was not read to its end ({0})", unread.getClass().getSimpleName());
+                    } catch (IOException undelivered) {
+                        inputNotDelivered(undelivered);
                     } finally {
                         Arrays.fill(content, (byte) 0);
                     }
                 });
             }
         }
+    }
+
+    /** The tool ended or closed its input before it had it all, which is its own choice: how the run ended is told by the tool's exit. */
+    private static void inputNotDelivered(IOException failure) {
+        log().log(System.Logger.Level.DEBUG, "The input of a command was not delivered to its end ({0})", failure.getClass().getSimpleName());
     }
 
     /** The captured part of one pipe. */
