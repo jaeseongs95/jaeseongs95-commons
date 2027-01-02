@@ -4,6 +4,7 @@
 package io.github.jaeseongs95.commons.database.jdbc;
 
 import java.util.Objects;
+import java.util.Properties;
 import java.util.Set;
 
 import io.github.jaeseongs95.commons.database.DatabaseException;
@@ -11,17 +12,19 @@ import io.github.jaeseongs95.commons.database.DatabaseProduct;
 
 /**
  * What is asked of a JDBC URL that did not come through a {@link DatabaseConnectionConfig}, which checks its own. A caller that connects from settings of its own names the
- * check, also when it is none: nothing is skipped by being left out. The check reads the URL, not the extra properties of the connection.
+ * check, also when it is none: nothing is skipped by being left out. The connection properties given beside the URL are judged with it: an option in one of them is an option of the
+ * connection.
  */
 @FunctionalInterface
 public interface UrlCheck {
     /**
-     * Refuses a URL.
+     * Refuses a URL with the connection properties beside it.
      *
      * @param url the JDBC URL
-     * @throws DatabaseException when the URL is refused
+     * @param properties the options handed to the driver beside the URL
+     * @throws DatabaseException when the URL or an option is refused
      */
-    void check(String url);
+    void check(String url, Properties properties);
 
     /**
      * The rules of {@link DatabaseConnectionConfig}: the product, the form of the URL and the options it may carry, no password in it, and TLS by {@code policy}.
@@ -33,7 +36,7 @@ public interface UrlCheck {
     static UrlCheck of(DatabaseConnectionConfig.TlsPolicy policy, Set<DatabaseProduct> refused) {
         Objects.requireNonNull(policy, "policy");
         Set<DatabaseProduct> products = Set.copyOf(refused);
-        return url -> DatabaseConnectionConfig.checkUrl(url, policy, products);
+        return (url, properties) -> DatabaseConnectionConfig.checkUrl(url, properties, policy, products);
     }
 
     /**
@@ -42,7 +45,7 @@ public interface UrlCheck {
      * @return the check that takes every URL
      */
     static UrlCheck none() {
-        return _ -> {
+        return (_, _) -> {
         };
     }
 }

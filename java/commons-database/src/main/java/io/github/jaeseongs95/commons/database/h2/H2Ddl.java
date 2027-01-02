@@ -55,4 +55,10 @@ public final class H2Ddl implements DdlSyntax {
     public Optional<@Untainted String> identityRestart(@Untainted String table, @Untainted String column, long next) {
         return Optional.of("ALTER TABLE " + table + " ALTER COLUMN " + column + " RESTART WITH " + next);
     }
+
+    // https://h2database.com/html/commands.html#shutdown
+    @Override
+    public Optional<@Untainted String> closeMemoryDatabase() {
+        return Optional.of("SHUTDOWN");
+    }
 }

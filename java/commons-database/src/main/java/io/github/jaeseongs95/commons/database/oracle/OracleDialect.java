@@ -3,6 +3,7 @@
 
 package io.github.jaeseongs95.commons.database.oracle;
 
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 
@@ -106,5 +107,22 @@ public class OracleDialect extends JdbcOracleDialect implements SqlDialect {
     @Override
     public Optional<@Untainted String> lockTableExclusive(@Untainted String table) {
         return Optional.of("LOCK TABLE " + table + " IN EXCLUSIVE MODE");
+    }
+
+    // Applies to TCPS only (OracleConnection, CONNECTION_PROPERTY_THIN_SSL_SERVER_DN_MATCH): older drivers leave the match of the server's name off by default.
+    @Override
+    public Map<String, String> driverProperties() {
+        return Map.of("oracle.net.ssl_server_dn_match", "true");
+    }
+
+    @Override
+    public @Untainted String sessionIdQuery() {
+        return "SELECT SYS_CONTEXT('USERENV', 'SID') FROM dual";
+    }
+
+    // https://docs.oracle.com/en/database/oracle/oracle-database/23/refrn/V-SESSION.html : BLOCKING_SESSION
+    @Override
+    public @Untainted String blockedSessionsQuery(long holder) {
+        return "SELECT sid FROM v$session WHERE blocking_session = " + holder;
     }
 }

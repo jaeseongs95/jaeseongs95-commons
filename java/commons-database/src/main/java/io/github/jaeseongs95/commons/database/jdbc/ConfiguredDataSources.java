@@ -3,10 +3,12 @@
 
 package io.github.jaeseongs95.commons.database.jdbc;
 
+import java.nio.file.Path;
 import java.sql.Driver;
 import java.util.Objects;
 import java.util.Properties;
 import java.util.function.Function;
+import java.util.function.Supplier;
 
 import org.springframework.jdbc.datasource.SimpleDriverDataSource;
 
@@ -69,12 +71,22 @@ public final class ConfiguredDataSources {
     }
 
     private <T> T connected(DatabaseConnectionConfig config, Function<Account, T> use) {
-        Driver driver = drivers.find(config.driverPath(), config.jdbcUrl());
-        SecretValue password = Credentials.read(config.ownerPasswordRef(), storages);
+        Path driverPath = config.driverPath();
+        Driver driver = driverPath == null ? JdbcDrivers.onClassPath(config.jdbcUrl()) : drivers.find(driverPath, config.jdbcUrl());
+        // Only an H2 memory database has no password file (DatabaseConnectionConfig): its password is empty.
+        Path passwordRef = config.ownerPasswordRef();
+        if (passwordRef == null) {
+            return use.apply(account(config, driver, () -> new char[0]));
+        }
+        SecretValue password = Credentials.read(passwordRef, storages);
         try {
-            return use.apply(new Account(driver, new ConnectionSettings(config.jdbcUrl(), config.ownerUser(), password::reveal, null, new Properties())));
+            return use.apply(account(config, driver, password::reveal));
         } finally {
             password.destroy();
         }
+    }
+
+    private static Account account(DatabaseConnectionConfig config, Driver driver, Supplier<char[]> password) {
+        return new Account(driver, new ConnectionSettings(config.jdbcUrl(), config.ownerUser(), password, null, new Properties()));
     }
 }

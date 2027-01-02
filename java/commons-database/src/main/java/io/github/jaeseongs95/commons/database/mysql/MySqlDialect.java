@@ -3,6 +3,7 @@
 
 package io.github.jaeseongs95.commons.database.mysql;
 
+import java.util.Map;
 import java.util.Optional;
 
 import org.checkerframework.checker.tainting.qual.Untainted;
@@ -148,5 +149,36 @@ public class MySqlDialect extends JdbcMySqlDialect implements SqlDialect {
         return Optional.of("SELECT DEFAULT_CHARACTER_SET_NAME, @@character_set_server, "
                 + "CASE WHEN LOWER(DEFAULT_CHARACTER_SET_NAME) = 'utf8mb4' AND LOWER(@@character_set_server) = 'utf8mb4' THEN 1 ELSE 0 END "
                 + "FROM information_schema.SCHEMATA WHERE SCHEMA_NAME = DATABASE()");
+    }
+
+    // Off by default, stated so. The first puts the statement with its values into the message of an exception, the second the server's InnoDB status, which quotes rows.
+    @Override
+    public Map<String, String> driverProperties() {
+        return Map.of("dumpQueriesOnException", "false", "includeInnodbStatusInDeadlockExceptions", "false");
+    }
+
+    @Override
+    public @Untainted String sessionIdQuery() {
+        return "SELECT CONNECTION_ID()";
+    }
+
+    // https://dev.mysql.com/doc/refman/8.4/en/locking-functions.html : a lock name is server-wide and at most 64 characters. MariaDB refuses a negative timeout, so the wait
+    // without an end is a year.
+    @Override
+    public Optional<@Untainted String> sessionLockQuery(long key) {
+        return Optional.of("SELECT GET_LOCK('session-lock:" + Long.toHexString(key) + "', 31536000)");
+    }
+
+    // https://dev.mysql.com/doc/refman/8.4/en/performance-schema-data-lock-waits-table.html
+    // The holder is found by its transaction, not by BLOCKING_THREAD_ID: a row an INSERT holds by an implicit lock gets its lock structure from the waiter that converts it,
+    // so that column names the waiter itself. The holder's own locks of the transaction (its table lock) carry its thread.
+    @Override
+    public @Untainted String blockedSessionsQuery(long holder) {
+        return "SELECT DISTINCT r.processlist_id FROM performance_schema.data_lock_waits w "
+                + "JOIN performance_schema.threads r ON r.thread_id = w.requesting_thread_id "
+                + "JOIN performance_schema.data_locks l ON l.engine_transaction_id = w.blocking_engine_transaction_id "
+                + "AND l.lock_type = 'TABLE' "
+                + "JOIN performance_schema.threads b ON b.thread_id = l.thread_id "
+                + "WHERE b.processlist_id = " + holder + " AND r.thread_id <> b.thread_id";
     }
 }

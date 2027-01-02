@@ -11,6 +11,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.nio.file.Path;
 import java.util.EnumMap;
 import java.util.Map;
+import java.util.Properties;
 import java.util.Set;
 
 import org.junit.jupiter.api.Test;
@@ -480,5 +481,48 @@ class DatabaseConnectionConfigTest {
                 + "&oracle.jdbc.defaultExecuteBatch=10&defaultExecuteBatch=10"
                 + "&oracle.jdbc.timezoneAsRegion=false&oracle.net.keepAlive=true&oracle.jdbc.TcpNoDelay=true",
                 TlsPolicy.VERIFY_FULL);
+    }
+
+    // TODO-CASE 이름 있는 H2 메모리 DB는 암호 파일과 드라이버 경로 없이 받음
+    @Test
+    void aNamedH2MemoryDatabaseNeedsNeitherAPasswordFileNorADriver() {
+        DatabaseConnectionConfig config = new DatabaseConnectionConfig("jdbc:h2:mem:app_1;DB_CLOSE_DELAY=-1;lock_timeout=1000", "app_owner", null, null,
+                TlsPolicy.LOOPBACK_PLAINTEXT, 4, Set.of());
+
+        assertEquals(null, config.ownerPasswordRef());
+        assertEquals(null, config.driverPath());
+    }
+
+    // TODO-CASE 이름 없는 H2, 파일·서버 H2, 허용하지 않는 설정과 두 번 준 설정은 거절
+    @Test
+    void anyOtherH2UrlIsRefused() {
+        for (String url : new String[] {"jdbc:h2:mem:", "jdbc:h2:mem:app;INIT=RUNSCRIPT FROM 'x.sql'", "jdbc:h2:mem:app;LOCK_TIMEOUT=1;lock_timeout=2", "jdbc:h2:mem:a/b"}) {
+            assertEquals(DatabaseFailure.INVALID_DATABASE_CONFIG, assertThrows(DatabaseException.class,
+                    () -> DatabaseConnectionConfig.checkUrl(url, TlsPolicy.LOOPBACK_PLAINTEXT, Set.of()), url).code(), url);
+        }
+        for (String url : new String[] {"jdbc:h2:file:./app", "jdbc:h2:tcp://127.0.0.1:9092/app", "jdbc:h2:~/app"}) {
+            assertEquals(DatabaseFailure.UNSUPPORTED_DATABASE_PRODUCT, assertThrows(DatabaseException.class,
+                    () -> DatabaseConnectionConfig.checkUrl(url, TlsPolicy.LOOPBACK_PLAINTEXT, Set.of()), url).code(), url);
+        }
+        assertEquals(DatabaseFailure.REMOTE_DB_TLS_NOT_VERIFIED, assertThrows(DatabaseException.class,
+                () -> DatabaseConnectionConfig.checkUrl("jdbc:h2:mem:app", TlsPolicy.VERIFY_FULL, Set.of())).code());
+    }
+
+    // TODO-CASE URL 옆의 연결 속성도 URL의 선택 사항과 같은 규칙으로 판정
+    @Test
+    void connectionPropertiesAreJudgedWithTheUrl() {
+        UrlCheck check = UrlCheck.of(TlsPolicy.LOOPBACK_PLAINTEXT, Set.of());
+        String url = "jdbc:postgresql://127.0.0.1:5432/app?sslmode=disable";
+        Properties twice = new Properties();
+        twice.setProperty("SSLMODE", "require");
+        Properties unknown = new Properties();
+        unknown.setProperty("socketFactory", "example.Factory");
+        Properties notText = new Properties();
+        notText.put("connectTimeout", 5);
+
+        for (Properties refused : new Properties[] {twice, unknown, notText}) {
+            assertEquals(DatabaseFailure.INVALID_DATABASE_CONFIG, assertThrows(DatabaseException.class, () -> check.check(url, refused), refused.toString()).code());
+        }
+        check.check(url, new Properties());
     }
 }

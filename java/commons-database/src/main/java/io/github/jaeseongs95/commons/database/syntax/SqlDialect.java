@@ -3,10 +3,12 @@
 
 package io.github.jaeseongs95.commons.database.syntax;
 
+import java.time.Duration;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeParseException;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 
@@ -515,6 +517,60 @@ public interface SqlDialect extends JdbcDialect {
      * @return the database time probe query
      */
     String databaseTimeProbe();
+
+    /**
+     * Connection properties of the product's driver that no JDBC setting stands for; the factory's connections carry them over any property of the same name.
+     *
+     * @return the properties; none by default
+     */
+    default Map<String, String> driverProperties() {
+        return Map.of();
+    }
+
+    /**
+     * The query that answers, in one row of one number, the id of the session it runs in.
+     *
+     * @return the query
+     */
+    @Untainted String sessionIdQuery();
+
+    /**
+     * The query that answers the ids of the sessions that wait for what the session {@code holder} has. No standard names this; the account needs the product's right to read
+     * the view.
+     *
+     * @param holder a session id of {@link #sessionIdQuery}
+     * @return the query, one id a row
+     */
+    @Untainted String blockedSessionsQuery(long holder);
+
+    /**
+     * How long to rest between two looks of {@link #blockedSessionsQuery}.
+     *
+     * @return the rest; 10 ms by default, the product's view being live
+     */
+    default Duration blockedSessionsRest() {
+        return Duration.ofMillis(10);
+    }
+
+    /**
+     * A query that waits for the lock of {@code key}, a lock of the session with no table behind it, and answers 1 in one row once the session holds it. The lock ends with the
+     * session.
+     *
+     * @param key the number that names the lock
+     * @return the query, or empty where the product's lock of a name is not used by this library
+     */
+    default Optional<@Untainted String> sessionLockQuery(long key) {
+        return Optional.empty();
+    }
+
+    /**
+     * A query that answers, in one row of two numbers, the most connections the account and the database take ({@code -1} for no limit).
+     *
+     * @return the query, or empty where the product states no such limit to the account itself
+     */
+    default Optional<@Untainted String> connectionLimitQuery() {
+        return Optional.empty();
+    }
 
     /**
      * Whether a failure of {@link #encodingProbe()} says that the database cannot take the text. ANSI: a data exception, SQLSTATE class 22.

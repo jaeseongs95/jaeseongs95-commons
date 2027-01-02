@@ -767,4 +767,53 @@ public interface DdlSyntax {
     default Optional<@Untainted String> identityInsert(@Untainted String table, boolean on) {
         return Optional.empty();
     }
+
+    /**
+     * Whether a schema of the product is a database, which the URL names, so that it must be there before the first connection.
+     *
+     * @return {@code false} by default
+     */
+    default boolean schemaIsDatabase() {
+        return false;
+    }
+
+    /**
+     * The statement that removes a foreign key. ANSI: {@code ALTER TABLE t DROP CONSTRAINT k}.
+     *
+     * @param table the qualified table
+     * @param key the name of the constraint
+     * @return the statement
+     */
+    default @Untainted String dropForeignKey(@Untainted String table, @Untainted String key) {
+        return "ALTER TABLE " + table + " DROP CONSTRAINT " + key;
+    }
+
+    /**
+     * The statement that removes a table so that nothing of it, its constraints' names among them, is kept.
+     *
+     * @param table the qualified table
+     * @return {@code DROP TABLE t} by default
+     */
+    default @Untainted String dropTableForGood(@Untainted String table) {
+        return "DROP TABLE " + table;
+    }
+
+    /**
+     * The statement that removes a schema with everything in it.
+     *
+     * @param schema the schema
+     * @return the statement, or empty where the product's tables have to be removed one by one
+     */
+    default Optional<@Untainted String> dropSchemaWithContents(@Untainted String schema) {
+        return Optional.empty();
+    }
+
+    /**
+     * The statement that ends a database inside this JVM and drops what is in it.
+     *
+     * @return the statement, or empty for a product whose database is a server's
+     */
+    default Optional<@Untainted String> closeMemoryDatabase() {
+        return Optional.empty();
+    }
 }

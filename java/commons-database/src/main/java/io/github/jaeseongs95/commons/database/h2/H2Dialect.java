@@ -5,6 +5,7 @@ package io.github.jaeseongs95.commons.database.h2;
 
 import java.util.Optional;
 
+import org.checkerframework.checker.tainting.qual.Untainted;
 import org.springframework.data.jdbc.core.dialect.JdbcH2Dialect;
 import org.springframework.data.relational.core.dialect.LimitClause;
 
@@ -46,5 +47,17 @@ public class H2Dialect extends JdbcH2Dialect implements SqlDialect {
     @Override
     public String databaseTimeProbe() {
         return "SELECT LOCALTIMESTAMP";
+    }
+
+    // https://h2database.com/html/functions.html#session_id
+    @Override
+    public @Untainted String sessionIdQuery() {
+        return "SELECT SESSION_ID()";
+    }
+
+    // https://h2database.com/html/systemtables.html : INFORMATION_SCHEMA.SESSIONS.BLOCKER_ID
+    @Override
+    public @Untainted String blockedSessionsQuery(long holder) {
+        return "SELECT SESSION_ID FROM INFORMATION_SCHEMA.SESSIONS WHERE BLOCKER_ID = " + holder;
     }
 }

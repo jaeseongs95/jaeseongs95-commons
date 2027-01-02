@@ -341,7 +341,7 @@ public class DataSourceFactory {
 
     /** {@link #direct} without the schema: the checks and the account. */
     SimpleDriverDataSource unpooled(Driver driver, ConnectionSettings connection, UrlCheck urlCheck) {
-        urlCheck.check(connection.url());
+        urlCheck.check(connection.url(), connection.extra());
         try {
             if (!driver.acceptsURL(connection.url())) {
                 throw new DatabaseException(DatabaseFailure.DB_DRIVER_REJECTS_URL, "The driver " + driver.getClass().getName() + " does not accept the JDBC URL.");
@@ -371,7 +371,7 @@ public class DataSourceFactory {
         }
         Properties properties = new Properties();
         properties.putAll(extra);
-        properties.putAll(driverProperties(url));
+        properties.putAll(DatabaseProduct.ofJdbcUrl(url).dialect().driverProperties());
         source.setConnectionProperties(properties);
         return source;
     }
@@ -401,27 +401,6 @@ public class DataSourceFactory {
             }
             return product;
         });
-    }
-
-    /** Driver options of one product that no JDBC setting stands for. */
-    private static Properties driverProperties(String url) {
-        Properties properties = new Properties();
-        switch (DatabaseProduct.ofJdbcUrl(url)) {
-            // pgjdbc: the server's DETAIL line quotes the row ("Failing row contains ..."); the exception text goes to the log file.
-            case POSTGRESQL -> properties.setProperty("logServerErrorDetail", "false");
-            // Connector/J of MySQL and of MariaDB: off by default, stated so. The first puts the statement with its values into the message of an exception, the second the
-            // server's InnoDB status, which quotes rows.
-            case MYSQL, MARIADB -> {
-                properties.setProperty("dumpQueriesOnException", "false");
-                properties.setProperty("includeInnodbStatusInDeadlockExceptions", "false");
-            }
-            // Applies to TCPS only (OracleConnection, CONNECTION_PROPERTY_THIN_SSL_SERVER_DN_MATCH): older drivers leave the match of the server's name off by default.
-            case ORACLE -> properties.setProperty("oracle.net.ssl_server_dn_match", "true");
-            // No option of these drivers that leaves the values of a row out of an error message is documented.
-            case H2, DB2, SQLSERVER -> {
-            }
-        }
-        return properties;
     }
 
     static HikariDataSource pool(String name, DataSource source, int size, Isolation isolation, Duration borrowWait, long firstConnectionMillis, boolean longTextAsClob) {

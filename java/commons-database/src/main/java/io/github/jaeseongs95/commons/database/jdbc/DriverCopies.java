@@ -38,7 +38,7 @@ public interface DriverCopies {
     void discard(Path fileOrFolder) throws IOException;
 
     /**
-     * Copies into new folders of the temporary files. On a file system with POSIX permissions the JDK makes such a folder for its owner alone.
+     * Copies into new folders of the temporary files that their owner alone uses, by permission bits or an access list, whichever the file system has ({@code PrivateTemp}).
      *
      * @return the copies
      */

@@ -5,6 +5,7 @@ package io.github.jaeseongs95.commons.database.postgres;
 
 import java.util.Collections;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.StringJoiner;
 
@@ -92,5 +93,33 @@ public class PostgresDialect extends JdbcPostgresDialect implements SqlDialect {
         return Optional.of("SELECT c.relname || '.' || a.attname FROM pg_attribute a JOIN pg_class c ON c.oid = a.attrelid JOIN pg_collation co ON co.oid = a.attcollation "
                 + "WHERE c.relnamespace = (SELECT n.oid FROM pg_namespace n WHERE n.nspname = current_schema()) "
                 + "AND c.relkind IN ('r', 'p') AND a.attnum > 0 AND NOT a.attisdropped AND NOT co.collisdeterministic ORDER BY 1");
+    }
+
+    // pgjdbc: the server's DETAIL line quotes the row ("Failing row contains ..."); the exception text goes to the log file.
+    @Override
+    public Map<String, String> driverProperties() {
+        return Map.of("logServerErrorDetail", "false");
+    }
+
+    @Override
+    public @Untainted String sessionIdQuery() {
+        return "SELECT pg_backend_pid()";
+    }
+
+    // https://www.postgresql.org/docs/18/functions-info.html : pg_blocking_pids
+    @Override
+    public @Untainted String blockedSessionsQuery(long holder) {
+        return "SELECT pid FROM pg_stat_activity WHERE datname = current_database() AND " + holder + " = ANY(pg_blocking_pids(pid))";
+    }
+
+    // https://www.postgresql.org/docs/current/explicit-locking.html#ADVISORY-LOCKS
+    @Override
+    public Optional<@Untainted String> sessionLockQuery(long key) {
+        return Optional.of("SELECT 1 FROM (SELECT pg_advisory_lock(" + key + ")) AS held");
+    }
+
+    @Override
+    public Optional<@Untainted String> connectionLimitQuery() {
+        return Optional.of("SELECT (SELECT rolconnlimit FROM pg_roles WHERE rolname = current_user), (SELECT datconnlimit FROM pg_database WHERE datname = current_database())");
     }
 }
