@@ -12,6 +12,11 @@ jimfs = "1.3.2"
 jacoco = "0.8.16"
 # Guava 33.8.0-jre: jimfs 1.3.2 asks for 33.7.1-jre, whose deserialization of its compact collections allocates without a bound (CVE-2026-102554).
 guava = "33.8.0-jre"
+# Java Native Access (Apache-2.0 OR LGPL-2.1-or-later; commons takes it under Apache-2.0): the calls of the operating system that the JDK does not offer. Boot does not
+# manage it; 5.19.1 (2026-06-12) is its newest release.
+jna = "5.19.1"
+# ArchUnit (Apache-2.0), the class dependency rules of commons-test-rules. Boot does not manage it; 1.5.1 (2026-09-25) is its newest release.
+archunit = "1.5.1"
 # The plugin that commons-gradle applies and configures.
 # gradle-pitest-plugin (Apache-2.0); 1.19.0 (2026-03-29) is its newest release.
 pitestPlugin = "1.19.0"
@@ -29,6 +34,8 @@ spring-boot-bom = { module = "org.springframework.boot:spring-boot-dependencies"
 jackson-bom = { module = "tools.jackson:jackson-bom", version.ref = "jackson" }
 checker-qual = { module = "org.checkerframework:checker-qual", version.ref = "checkerQual" }
 jimfs = { module = "com.google.jimfs:jimfs", version.ref = "jimfs" }
+jna = { module = "net.java.dev.jna:jna", version.ref = "jna" }
+archunit = { module = "com.tngtech.archunit:archunit", version.ref = "archunit" }
 guava = { module = "com.google.guava:guava", version.ref = "guava" }
 pitest-plugin = { module = "info.solidsoft.gradle.pitest:gradle-pitest-plugin", version.ref = "pitestPlugin" }
 jdbc-postgresql = { module = "org.postgresql:postgresql" }

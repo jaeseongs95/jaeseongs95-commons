@@ -9,6 +9,8 @@ description = "Server security and transport building blocks: attempt limits, st
 
 dependencies {
     api(project(":commons-base"))
+    implementation(project(":commons-crypto"))
+    implementation(project(":commons-http"))
     api("org.springframework.security:spring-security-web")
     api("org.springframework.security:spring-security-oauth2-jose")
     // The filter and the client types that are part of the API.

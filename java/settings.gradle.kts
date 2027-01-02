@@ -22,6 +22,7 @@ rootProject.name = "jaeseongs95-commons"
 include(
     "commons-base", "commons-files", "commons-crypto", "commons-process", "commons-json",
     "commons-database", "commons-migration", "commons-spring", "commons-server", "commons-test", "commons-gradle",
+    "commons-secure-files", "commons-http", "commons-spring-database", "commons-test-database", "commons-test-browser", "commons-test-rules",
 )
 
 // Not published and no module: the builds that consume the published artifacts from a repository.

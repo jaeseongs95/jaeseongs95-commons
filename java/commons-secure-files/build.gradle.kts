@@ -1,0 +1,15 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright (C) 2027 Jaeseong Song
+
+plugins {
+    id("io.github.jaeseongs95.commons.library")
+}
+
+description = "Files and folders that other accounts of the machine must not reach: pinned folders, access control lists and private temporary files."
+
+dependencies {
+    api(project(":commons-files"))
+    implementation(project(":commons-process"))
+    implementation(libs.jna)
+    testImplementation(project(":commons-test"))
+}
