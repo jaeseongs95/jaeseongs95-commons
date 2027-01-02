@@ -21,6 +21,7 @@ import java.util.List;
 import java.util.Objects;
 import java.util.OptionalInt;
 import java.util.UUID;
+import java.util.concurrent.Callable;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -351,7 +352,8 @@ class PostgresClonesDatabaseTest {
                 orphans.add(orphan);
             }
 
-            List<List<String>> dropped = Parallel.values(Parallel.all(List.of(one::sweep, other::sweep), Duration.ofSeconds(120))).stream()
+            List<Callable<List<String>>> sweeps = List.of(one::sweep, other::sweep);
+            List<List<String>> dropped = Parallel.values(Parallel.all(sweeps, Duration.ofSeconds(120))).stream()
                     .map(Objects::requireNonNull).toList();
 
             assertEquals(orphans, dropped.stream().flatMap(List::stream).sorted().toList());
