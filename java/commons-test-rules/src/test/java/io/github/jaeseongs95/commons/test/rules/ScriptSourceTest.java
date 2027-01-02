@@ -132,7 +132,11 @@ class ScriptSourceTest {
                 return <p href="https://example.org">text</p>;
                 """;
 
-        assertThat(ScriptSource.silentCatchesOfMarkup(screen, Map.of())).hasSize(1);
+        ScriptSource.MarkupCatches read = ScriptSource.silentCatchesOfMarkup(screen, Map.of());
+
+        assertThat(read.handlers()).isEqualTo(2);
+        assertThat(read.silent()).singleElement().asString().contains("catch(() => null)");
+        assertThat(ScriptSource.silentCatchesOfMarkup("const a = <p>text</p>;", Map.of()).handlers()).isZero();
         assertThatThrownBy(() -> ScriptSource.silentCatchesOfMarkup("try { a(); } catch (e) {", Map.of()))
                 .isInstanceOf(IllegalStateException.class);
     }

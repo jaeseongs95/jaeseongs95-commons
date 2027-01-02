@@ -33,6 +33,8 @@ export interface BaseProps extends Refusal, Flash {
 export interface Paging {
   number: number;
   limit: number;
+  /** The first page, null where the address of this page holds no position. */
+  firstHref: string | null;
   previousHref: string | null;
   nextHref: string | null;
 }

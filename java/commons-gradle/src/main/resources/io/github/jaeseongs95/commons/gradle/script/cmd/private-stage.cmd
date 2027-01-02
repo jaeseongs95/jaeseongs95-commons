@@ -9,17 +9,17 @@ rem caller, and an empty @@P@@_OUTER at the start.
 rem Nobody else can write in either parent (the Windows folder with administrator rights, the local data of the user
 rem without them), so nobody can replace the outer folder. cmd.exe cannot make a folder together with its access list, so the
 rem outer one has the rights of its parent for a moment; the files go into a folder that is made inside it once it is closed.
-set "@@P@@_NAME=@@STAGE_NAME@@-%RANDOM%-%RANDOM%-%RANDOM%" & set "@@P@@_ACCESS="
+set "@@P@@_STAGE_ID=@@STAGE_NAME@@-%RANDOM%-%RANDOM%-%RANDOM%" & set "@@P@@_ACCESS="
 set "@@P@@_CHK=%SystemRoot%"
 call :check_path "Windows folder" || exit /b 1
-set "@@P@@_OUTER=%SystemRoot%\%@@P@@_NAME%"
+set "@@P@@_OUTER=%SystemRoot%\%@@P@@_STAGE_ID%"
 mkdir "%@@P@@_OUTER%" >nul 2>&1 && goto :protect_stage
 set "@@P@@_OUTER="
 if not defined LOCALAPPDATA (echo @@SCRIPT@@: LOCALAPPDATA is not set& exit /b 1)
 if not "%LOCALAPPDATA:"=%"=="%LOCALAPPDATA:"=_%" (echo @@SCRIPT@@: LOCALAPPDATA has a quote& exit /b 1)
 set "@@P@@_CHK=%LOCALAPPDATA%"
 call :check_path "LOCALAPPDATA" || exit /b 1
-set "@@P@@_OUTER=%LOCALAPPDATA%\%@@P@@_NAME%"
+set "@@P@@_OUTER=%LOCALAPPDATA%\%@@P@@_STAGE_ID%"
 mkdir "%@@P@@_OUTER%" >nul 2>&1 || (set "@@P@@_OUTER=" & echo @@SCRIPT@@: could not create a staging directory& exit /b 1)
 rem The SID is the second quoted text; the first, the name of the user, can have a comma.
 for /f tokens^=3^ delims^=^" %%S in ('"%@@P@@_WHOAMI%" /user /fo csv /nh') do set @@P@@_ACCESS="*%%S:(OI)(CI)F"

@@ -122,6 +122,21 @@ class UsedKeysDatabaseTest {
         assertThat(tokens()).isEmpty();
     }
 
+    // TODO-CASE asking whether a key is used records nothing, sees the scope and the key, and still sees an expired record that was not pruned
+    @Test
+    void askingRecordsNothing() {
+        assertThat(keys.isUsed("one", "key")).isFalse();
+        assertThat(tokens()).isEmpty();
+
+        assertThat(consume("one", "key", NOW.minusSeconds(60))).isTrue();
+
+        assertThat(keys.isUsed("one", "key")).isTrue();
+        assertThat(keys.isUsed("two", "key")).isFalse();
+        assertThat(keys.isUsed("one", "other")).isFalse();
+        assertThat(inTransaction(() -> keys.pruneExpired(NOW, 1))).isEqualTo(1);
+        assertThat(keys.isUsed("one", "key")).isFalse();
+    }
+
     // TODO-CASE a prune removes at most the batch of records that expired before now, the oldest first, and none for a batch of zero
     @Test
     void expiredRecordsArePrunedOldestFirst() {

@@ -31,6 +31,8 @@ final class Waiting extends TreeScanner<@Nullable Void, @Nullable Void> {
     private static final String TIME_UNIT = "java.util.concurrent.TimeUnit.";
 
     private final JavaTrees.Source source;
+    /** What an allow list names the file by. */
+    private final String key;
     private final List<PrincipleRules.Finding> found;
     /** The names of the methods of this file that a loop calls, on this object or without a receiver. */
     private final Set<String> calledInALoop = new HashSet<>();
@@ -50,8 +52,9 @@ final class Waiting extends TreeScanner<@Nullable Void, @Nullable Void> {
     private record Sleep(String method, Tree at) {
     }
 
-    Waiting(JavaTrees.Source source, List<PrincipleRules.Finding> found) {
+    Waiting(JavaTrees.Source source, String key, List<PrincipleRules.Finding> found) {
         this.source = source;
+        this.key = key;
         this.found = found;
     }
 
@@ -75,8 +78,7 @@ final class Waiting extends TreeScanner<@Nullable Void, @Nullable Void> {
     }
 
     private void report(Tree at, String what) {
-        String file = source.file().getFileName().toString();
-        found.add(new PrincipleRules.Finding(file, source.file() + ":" + source.line(at) + ": " + what));
+        found.add(new PrincipleRules.Finding(key, source.file() + ":" + source.line(at) + ": " + what));
     }
 
     @Override

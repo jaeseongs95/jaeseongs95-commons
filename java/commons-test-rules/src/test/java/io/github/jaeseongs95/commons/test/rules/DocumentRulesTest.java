@@ -67,6 +67,16 @@ class DocumentRulesTest {
         assertThatThrownBy(() -> DocumentRules.brokenLinks(List.of())).isInstanceOf(IllegalArgumentException.class);
     }
 
+    // TODO-CASE an anchor on a link to a folder is broken, and the link to the folder alone is not
+    @Test
+    void anAnchorOnAFolderIsBroken(@TempDir Path dir) throws IOException {
+        Files.createDirectory(dir.resolve("guides"));
+        Path document = Files.writeString(dir.resolve("doc.md"), "[folder](guides) [anchor](guides#setup) [slash](guides/#setup)\n");
+
+        assertThat(DocumentRules.brokenLinks(List.of(document))).containsExactly(
+                document + ": guides#setup (a folder has no heading)", document + ": guides/#setup (a folder has no heading)");
+    }
+
     // TODO-CASE two languages with other sections, names or code are reported
     @Test
     void bothLanguagesSayTheSame(@TempDir Path dir) throws IOException {

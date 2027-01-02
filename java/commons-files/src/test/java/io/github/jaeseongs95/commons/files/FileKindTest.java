@@ -11,6 +11,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.io.IOException;
 import java.nio.file.FileSystems;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.util.List;
@@ -24,6 +25,7 @@ import org.veridger.adapter.junit5.VeridgerKind;
 
 import io.github.jaeseongs95.commons.test.FaultFileSystem;
 import io.github.jaeseongs95.commons.test.InMemoryFileSystem;
+import io.github.jaeseongs95.commons.test.LinkFixtures;
 
 /** The attribute views of a volume decide its kind, per file system, per volume and per path. */
 @VeridgerKind("UNIT")
@@ -68,6 +70,20 @@ class FileKindTest {
         assertEquals(volume, FileKind.of(temp));
         assertEquals(volume, FileKind.of(temp.resolve("nested").resolve("missing.txt")));
         assertEquals(Files.getFileStore(temp).supportsFileAttributeView("dos"), FileKind.hasDosView(temp.resolve("nested")));
+    }
+
+    // TODO-CASE A dangling link, and a path below it, are judged by the volume of the folder above the link.
+    @Test
+    void aDanglingLinkIsClimbedPast(@TempDir Path temp) throws IOException {
+        Path link = temp.resolve("dangling");
+        LinkFixtures.danglingDirectoryLink(link, temp.resolve("gone"));
+        Optional<FileKind> above = FileKind.of(temp);
+
+        assertTrue(Files.isSymbolicLink(link) || Files.exists(link, LinkOption.NOFOLLOW_LINKS), "the link is there");
+        assertFalse(Files.exists(link), "and it leads nowhere");
+        assertEquals(above, FileKind.of(link));
+        assertEquals(above, FileKind.of(link.resolve("nested").resolve("missing.txt")));
+        assertEquals(Files.getFileStore(temp).supportsFileAttributeView("dos"), FileKind.hasDosView(link));
     }
 
     @Test

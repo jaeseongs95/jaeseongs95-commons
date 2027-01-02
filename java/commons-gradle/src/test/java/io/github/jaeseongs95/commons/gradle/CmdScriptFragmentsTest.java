@@ -258,7 +258,10 @@ class CmdScriptFragmentsTest {
             rem A variable of this name replaces the numbers of the interpreter, so the name of the folder is known.
             set "RANDOM=7"
             set "SystemRoot=%TEST_WINDOWS%"
+            rem A variable of the caller that a name of the fragment must not replace.
+            set "T_NAME=kept"
             call :make_stage || goto :failed
+            if not "%T_NAME%"=="kept" goto :failed
             echo inside> "%T_STAGE%\\file"
             if defined TEST_LINK move "%TEST_LINK%" "%T_STAGE%\\link" >nul
             if not defined TEST_KEEP call :remove_stage

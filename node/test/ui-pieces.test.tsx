@@ -14,6 +14,7 @@ import { ExpiryField } from "../src/ui/expiry-field.js";
 import { useFirst } from "../src/ui/first.js";
 import { Phrases } from "../src/ui/phrases.js";
 import { useSingleSubmit } from "../src/ui/single-submit.js";
+import { Badge, Status } from "../src/ui/status.js";
 import { Steps } from "../src/ui/steps.js";
 import { ChangeList, textPart, TextParts } from "../src/ui/text-parts.js";
 import { texts } from "./texts.js";
@@ -268,4 +269,27 @@ test("what happened is listed in the order given, each with who did it, when and
   expect(opened!.querySelector("time")!.getAttribute("datetime")).toBe("2027-03-01T00:00:00Z");
   expect(closed!.textContent).toContain("Closed");
   expect(closed!.querySelectorAll("p")).toHaveLength(1);
+});
+
+// TODO-CASE a state mark and a badge carry the value of their state as data-state, and none without one
+test("a state mark and a badge carry the value of their state as data-state, and none without one", () => {
+  show(
+    <>
+      <Status tone="good" state="VERIFIED">
+        Verified
+      </Status>
+      <Status tone="neutral" state={null}>
+        Unknown
+      </Status>
+      <Badge tone="warn" state="OPEN">
+        Open
+      </Badge>
+      <Badge tone="info">Plain</Badge>
+    </>,
+  );
+
+  expect(screen.getByText("Verified").getAttribute("data-state")).toBe("VERIFIED");
+  expect(screen.getByText("Unknown").hasAttribute("data-state")).toBe(false);
+  expect(screen.getByText("Open").getAttribute("data-state")).toBe("OPEN");
+  expect(screen.getByText("Plain").hasAttribute("data-state")).toBe(false);
 });

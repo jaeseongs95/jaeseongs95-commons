@@ -133,25 +133,40 @@ public final class ScriptSource {
     }
 
     /**
+     * What the handlers of a script that holds markup do with a failure.
+     *
+     * @param handlers the number of catch blocks and of handlers of a rejected promise that were read, so that a check can tell that it saw any
+     * @param silent   the text of each of them that hides a failure
+     */
+    public record MarkupCatches(int handlers, List<String> silent) {
+        /** Keeps a copy of the texts. */
+        public MarkupCatches {
+            silent = List.copyOf(silent);
+        }
+    }
+
+    /**
      * As {@link #silentCatches} for a script that holds markup, such as a {@code .tsx} file, which this reading of JavaScript
      * does not read as a whole: each handler is read alone. A predicate that is declared elsewhere in the file is not seen.
      *
      * @param source   the text of the file
      * @param replaced as for {@link #ScriptSource(String, Map)}
-     * @return the text of each catch that hides a failure
+     * @return the number of handlers and the text of each that hides a failure
      * @throws IllegalStateException when a handler is never closed
      */
-    public static List<String> silentCatchesOfMarkup(String source, Map<String, String> replaced) {
+    public static MarkupCatches silentCatchesOfMarkup(String source, Map<String, String> replaced) {
         String code = withoutMarkupComments(source);
         List<String> silent = new ArrayList<>();
+        int handlers = 0;
         Matcher found = HANDLER.matcher(code);
         while (found.find()) {
+            handlers++;
             boolean promise = found.group().startsWith(".");
             String alone = "load()" + (promise ? "" : "; try { a(); } ")
                     + code.substring(found.start(), closingInMarkup(code, found.end() - 1) + 1) + (promise ? ";" : "");
             silent.addAll(new ScriptSource(alone, replaced).silentCatches());
         }
-        return silent;
+        return new MarkupCatches(handlers, silent);
     }
 
     /**
