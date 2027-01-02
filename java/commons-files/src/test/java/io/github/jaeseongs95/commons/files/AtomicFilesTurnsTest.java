@@ -24,10 +24,13 @@ import lombok.AccessLevel;
 import lombok.NoArgsConstructor;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 import io.github.jaeseongs95.commons.test.ChildJvm;
 
 /** The step that gives a new file its name where the file system has no hard links ({@link AtomicFiles#moveInTurn}). */
+@VeridgerKind("INT")
 class AtomicFilesTurnsTest {
     @TempDir
     Path folder;
@@ -37,6 +40,7 @@ class AtomicFilesTurnsTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-INT-0064")
     void aNameThatIsFreeIsGivenAndATakenOneIsLeft() throws IOException {
         Path target = folder.resolve("host-id");
         assertTrue(AtomicFiles.moveInTurn(draftWith(target, "first"), target));
@@ -60,6 +64,7 @@ class AtomicFilesTurnsTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-INT-0065")
     void aWriterWaitsForTheTurnOfAnotherProgramAndFindsTheNameTaken() throws Exception {
         Path target = folder.resolve("host-id");
         Path draft = draftWith(target, "mine");

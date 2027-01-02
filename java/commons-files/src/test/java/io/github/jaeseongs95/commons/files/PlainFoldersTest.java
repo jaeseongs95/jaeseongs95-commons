@@ -14,14 +14,18 @@ import java.nio.file.attribute.BasicFileAttributes;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 import io.github.jaeseongs95.commons.test.LinkFixtures;
 
+@VeridgerKind("SEC")
 class PlainFoldersTest {
     @TempDir
     Path work;
 
     @Test
+    @VeridgerCase("CF-TC-SEC-0154")
     void aFolderThatIsNotALinkIsPlain() throws IOException {
         Path folder = Files.createDirectory(work.resolve("folder"));
 
@@ -30,6 +34,7 @@ class PlainFoldersTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-SEC-0155")
     void aFileAndAMissingPathAreNotPlainFolders() throws IOException {
         Path file = Files.writeString(work.resolve("file.txt"), "x");
 
@@ -40,6 +45,7 @@ class PlainFoldersTest {
 
     /** The link is a symbolic link on Linux and macOS and a junction where Windows refuses the symbolic link: the JDK calls the junction a folder, and it is not a plain one. */
     @Test
+    @VeridgerCase("CF-TC-SEC-0156")
     void aLinkToAFolderIsNotAPlainFolderWhateverKindItIs() throws IOException {
         Path target = Files.createDirectory(work.resolve("target"));
         Path link = work.resolve("link");
@@ -52,6 +58,7 @@ class PlainFoldersTest {
 
     /** The kind the JDK calls a folder: made as a junction also where the account may make symbolic links. */
     @Test
+    @VeridgerCase("CF-TC-SEC-0157")
     void aJunctionIsNotAPlainFolder() throws IOException {
         assertFalse(PlainFolders.isPlainFolder(LinkFixtures.junctionOrSkip(work.resolve("junction"), Files.createDirectory(work.resolve("target")))));
     }

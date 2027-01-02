@@ -39,6 +39,7 @@ class Utf8BoundaryTest {
      * to UTF-8 on every system, rather than passing where the default happens to be UTF-8 already.
      */
     @Test
+    @VeridgerCase("CF-TC-UNIT-0574")
     void bothStandardStreamsAreUtf8WhateverTheSystemCodePageIs() throws IOException, InterruptedException {
         Path out = temporary.resolve("out");
         Path err = temporary.resolve("err");

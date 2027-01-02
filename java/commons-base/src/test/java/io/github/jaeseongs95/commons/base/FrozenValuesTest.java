@@ -60,6 +60,7 @@ class FrozenValuesTest {
     }
 
     @ParameterizedTest(name = "{0}")
+    @VeridgerCase("CF-TC-UNIT-0541")
     @MethodSource("containersOfTheCaller")
     void aFrozenMapDoesNotChangeWithTheContainersItWasMadeFrom(String kind, Object container, Runnable change, Object said) {
         Map<String, Object> given = new LinkedHashMap<>();
@@ -81,6 +82,7 @@ class FrozenValuesTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0542")
     void theOrderOfTheEntriesAndANullValueAreKept() {
         Map<String, Object> given = new LinkedHashMap<>();
         given.put("second", null);
@@ -93,11 +95,13 @@ class FrozenValuesTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0543")
     void noMapStaysNoMap() {
         assertNull(FrozenValues.freezeMap(null));
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0544")
     void cyclicContainersAreRejectedWhileSharedDagReferencesAreAllowed() {
         List<Object> shared = new ArrayList<>(List.of("value"));
         Map<String, Object> dag = new LinkedHashMap<>();
@@ -119,6 +123,7 @@ class FrozenValuesTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0545")
     void freezeOverloadSnapshotsAndRejectsNullTransform() {
         List<Object> mutable = new ArrayList<>(Arrays.asList("a", null));
         List<?> frozen = assertInstanceOf(List.class, FrozenValues.freeze(mutable));
@@ -131,6 +136,7 @@ class FrozenValuesTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0546")
     void cyclicTransformOutputsAreRejectedAsIllegalArgument() {
         class Node {
             Node child;
@@ -170,6 +176,7 @@ class FrozenValuesTest {
 
     /** A shallow copy is of the one container: its order and null values are kept and it does not change with the original, the elements are the given ones. */
     @Test
+    @VeridgerCase("CF-TC-UNIT-0547")
     void aListAndAMapAreSnapshots() {
         List<String> list = new ArrayList<>(Arrays.asList("b", null, "a"));
         Map<String, String> map = new LinkedHashMap<>();
@@ -188,6 +195,7 @@ class FrozenValuesTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0548")
     void noListAndNoMapStayNone() {
         assertNull(FrozenValues.shallowList(null));
         assertNull(FrozenValues.shallowMap(null));

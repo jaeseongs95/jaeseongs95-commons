@@ -215,6 +215,7 @@ class FileModesTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0629")
     void aClosedFileLosesItsWriteBitsWhereTheStoreHasPermissionsAndGetsThemBack() throws IOException {
         try (FileSystem fs = Jimfs.newFileSystem(Configuration.unix().toBuilder().setAttributeViews("basic", "owner", "posix").build())) {
             Path file = Files.createFile(fs.getPath("/segments"));
@@ -227,6 +228,7 @@ class FileModesTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0630")
     void aClosedFileIsMarkedReadOnlyWhereTheStoreHasThatAttributeInstead() throws IOException {
         try (FileSystem fs = Jimfs.newFileSystem(Configuration.windows().toBuilder().setAttributeViews("basic", "owner", "dos").build())) {
             Path file = Files.createFile(fs.getPath("C:\\segments"));
@@ -240,6 +242,7 @@ class FileModesTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0631")
     void makeReadOnlyAndMakeWritableRefuseSymbolicLinksDirectoriesAndUnsupportedStores() throws IOException {
         try (FileSystem posixFs = Jimfs.newFileSystem(Configuration.unix().toBuilder().setAttributeViews("basic", "owner", "posix").build())) {
             Path target = Files.createFile(posixFs.getPath("/target"));

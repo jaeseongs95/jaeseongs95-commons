@@ -16,7 +16,10 @@ import java.nio.file.StandardOpenOption;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
+@VeridgerKind("UNIT")
 class FileLocksTest {
     @TempDir
     Path folder;
@@ -26,6 +29,7 @@ class FileLocksTest {
      * caller has one question to ask.
      */
     @Test
+    @VeridgerCase("CF-TC-UNIT-0627")
     void aLockHeldByAnotherChannelOfThisJvmIsAnsweredWithNull() throws Exception {
         Path file = Files.createFile(folder.resolve("held.lock"));
         try (FileChannel first = FileChannel.open(file, StandardOpenOption.WRITE);
@@ -42,6 +46,7 @@ class FileLocksTest {
 
     /** A channel that cannot lock at all (it is closed) is a failure of the caller's file, and stays an {@link IOException}. */
     @Test
+    @VeridgerCase("CF-TC-UNIT-0628")
     void aClosedChannelIsAFailureAndNotAHeldLock() throws Exception {
         Path file = Files.createFile(folder.resolve("closed.lock"));
         FileChannel channel = FileChannel.open(file, StandardOpenOption.WRITE);

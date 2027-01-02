@@ -19,12 +19,14 @@ import org.veridger.adapter.junit5.VeridgerKind;
 @VeridgerKind("UNIT")
 class JdbcUrlPasswordTest {
     @ParameterizedTest
+    @VeridgerCase("CF-TC-UNIT-0549")
     @NullAndEmptySource
     void noUrlCarriesNoPassword(String url) {
         assertFalse(JdbcUrlPassword.carriedBy(url));
     }
 
     @ParameterizedTest
+    @VeridgerCase("CF-TC-UNIT-0550")
     @ValueSource(strings = {"jdbc:mysql://u:se:cret@h/db", "jdbc:mysql:replication://u:secret@h1,h2/db", "jdbc:mysql://u:secret@[::1]:3306/db"})
     void userInformationWithASecretIsAPassword(String url) {
         assertTrue(JdbcUrlPassword.carriedBy(url));
@@ -32,12 +34,14 @@ class JdbcUrlPasswordTest {
 
     /** An {@code @} and a colon outside {@code user:secret@} are a port, an address, a folder or a value. */
     @ParameterizedTest
+    @VeridgerCase("CF-TC-UNIT-0551")
     @ValueSource(strings = {"jdbc:mysql://u@h:3306/db", "jdbc:postgresql://h1:5432,h2:5432/db", "jdbc:postgresql://h:5432/db?options=a:b@c", "jdbc:h2:file:/data/a:b@c"})
     void onlyUserInformationWithASecretIsAPassword(String url) {
         assertFalse(JdbcUrlPassword.carriedBy(url));
     }
 
     @ParameterizedTest
+    @VeridgerCase("CF-TC-UNIT-0552")
     @ValueSource(strings = {
             "jdbc:postgresql://127.0.0.1:5432/db?%70assword=secret",
             "jdbc:postgresql://127.0.0.1:5432/db?pass%77ord=secret",
@@ -48,12 +52,14 @@ class JdbcUrlPasswordTest {
     }
 
     @ParameterizedTest
+    @VeridgerCase("CF-TC-UNIT-0553")
     @ValueSource(strings = {"%ZZ=1", "%0G=1", "%G0=1", "%", "%7"})
     void anUnfinishedPercentEncodingIsNoPassword(String unfinished) {
         assertFalse(JdbcUrlPassword.carriedBy("jdbc:postgresql://127.0.0.1:5432/db?" + unfinished));
     }
 
     @ParameterizedTest
+    @VeridgerCase("CF-TC-UNIT-0554")
     @ValueSource(strings = {
             "jdbc:sqlserver://host:1433;databaseName=db;user=a@b.com",
             "jdbc:postgresql://host:5432?applicationName=a@b.com",
@@ -76,6 +82,7 @@ class JdbcUrlPasswordTest {
     }
 
     @ParameterizedTest
+    @VeridgerCase("CF-TC-UNIT-0555")
     @ValueSource(strings = {
             "jdbc:sqlserver://h:1433;databaseName=db;accessToken=tok",
             "jdbc:sqlserver://h:1433;databaseName=db;AADSecurePrincipalSecret=sec",

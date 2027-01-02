@@ -19,6 +19,8 @@ import java.util.List;
 import java.util.Map;
 
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.databind.node.MissingNode;
@@ -26,6 +28,7 @@ import tools.jackson.databind.node.ObjectNode;
 import tools.jackson.databind.node.POJONode;
 
 /** A tree of JSON is kept as it was when it was given: the caller's tree changes nothing of it, and neither does a reader. The containers of the JDK are tested with {@code FrozenValues} in commons-base. */
+@VeridgerKind("UNIT")
 class ImmutableJsonTest {
     private final JsonMapper mapper = new JsonMapper();
 
@@ -36,6 +39,7 @@ class ImmutableJsonTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0521")
     void aTreeIsKeptAsItWasGiven() {
         ObjectNode tree = tree();
         Map<?, ?> kept = assertInstanceOf(Map.class, ImmutableJson.freeze(tree));
@@ -52,6 +56,7 @@ class ImmutableJsonTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0522")
     void aTreeWithinAMapIsKeptAsWell() {
         ObjectNode tree = tree();
         Map<String, Object> kept = ImmutableJson.freezeMap(Map.of("tree", tree));
@@ -62,6 +67,7 @@ class ImmutableJsonTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0523")
     void whatATreeCarriesOfTheProgramIsKeptAsWell() {
         Map<String, Object> carried = new HashMap<>(Map.of("k", "v"));
         Object kept = ImmutableJson.freeze(new POJONode(carried));
@@ -71,6 +77,7 @@ class ImmutableJsonTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0524")
     void theDeepFreezeKeepsOrderAndNullsAndDetachesFromMutables() {
         ObjectNode node = (ObjectNode) Json.MAPPER.readTree("{\"nested\":{\"k\":\"v\"},\"items\":[1,null]}");
         Object frozenValue = ImmutableJson.freeze(node);
@@ -103,12 +110,14 @@ class ImmutableJsonTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0525")
     void noValueStaysNoValue() {
         assertNull(ImmutableJson.freeze(null));
         assertNull(ImmutableJson.freezeMap(null));
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0526")
     void aMissingValueIsNone() {
         assertNull(ImmutableJson.freeze(MissingNode.getInstance()));
     }

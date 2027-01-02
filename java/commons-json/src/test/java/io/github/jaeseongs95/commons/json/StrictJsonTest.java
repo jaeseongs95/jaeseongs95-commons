@@ -33,12 +33,14 @@ class StrictJsonTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0530")
     void eachMemberTakesItsOwnType() {
         assertEquals(new Input("5", 3L, 1.5, true, Instant.parse("2026-01-02T03:04:05.006Z"), List.of("a", " "), Kind.FIRST),
                 STRICT.readValue("{\"text\":\"5\",\"integer\":3,\"fraction\":1.5,\"flag\":true,\"instant\":\"2026-01-02T03:04:05.006Z\",\"items\":[\"a\",\" \"],\"kind\":\"FIRST\"}", Input.class));
     }
 
     @ParameterizedTest
+    @VeridgerCase("CF-TC-UNIT-0531")
     @ValueSource(strings = {
         "{\"text\":5}", "{\"text\":1.5}", "{\"text\":true}",
         "{\"integer\":\"3\"}", "{\"integer\":\"\"}", "{\"integer\":\" \"}", "{\"integer\":3.0}", "{\"integer\":3.5}", "{\"integer\":true}",
@@ -55,6 +57,7 @@ class StrictJsonTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0532")
     void theSettingsOfTheGivenMapperAreKept() {
         assertThrows(JacksonException.class, () -> STRICT.readValue("{} {}", Input.class));
         assertThrows(NullPointerException.class, () -> StrictJson.of(nullValue(), StrictJson.Strictness.ALL));

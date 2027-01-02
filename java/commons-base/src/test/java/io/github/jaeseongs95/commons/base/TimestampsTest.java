@@ -48,6 +48,7 @@ class TimestampsTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0571")
     @ResourceLock(Resources.TIME_ZONE)
     void anInstantIsStoredAsItsUtcFieldsAndReadBackUnderEveryJvmZone() {
         for (Instant instant : INSTANTS) {
@@ -60,6 +61,7 @@ class TimestampsTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0572")
     void aTimeIsKeptToTheMillisecondAndTheTextIsFixedWidth() {
         Instant fine = Instant.parse("2026-01-02T03:04:05.123456789Z");
         assertEquals(Instant.parse("2026-01-02T03:04:05.123Z"), Timestamps.toInstant(MILLIS.toTimestamp(fine)));
@@ -69,6 +71,7 @@ class TimestampsTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0573")
     void aNullColumnStaysNull() {
         assertNull(MILLIS.toTimestampOrNull(null));
         assertNull(Timestamps.toInstantOrNull(null));

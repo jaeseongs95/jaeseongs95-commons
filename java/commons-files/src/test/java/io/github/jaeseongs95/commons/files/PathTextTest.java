@@ -20,13 +20,17 @@ import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 import io.github.jaeseongs95.commons.files.PathText.Form;
 import io.github.jaeseongs95.commons.test.FileSystemFeatures;
 
 /** Path text written for another platform, read the same on every host: no case here asks the file system or the operating system. */
+@VeridgerKind("UNIT")
 class PathTextTest {
     @ParameterizedTest
+    @VeridgerCase("CF-TC-UNIT-0666")
     @CsvSource({
         "C:\\work\\repo\\, c:/work/repo",
         "c:/work//repo/./, c:/work/repo",
@@ -51,6 +55,7 @@ class PathTextTest {
     }
 
     @ParameterizedTest
+    @VeridgerCase("CF-TC-UNIT-0667")
     @CsvSource({
         "https://example.invalid/a, URI, true",
         "file:///tmp/x, URI, true",
@@ -74,6 +79,7 @@ class PathTextTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0668")
     void aBackslashIsASeparatorOfAnotherPlatformAndASlashedScopeReadsItAsOne() {
         assertTrue(PathText.hasBackslash("a\\b"));
         assertFalse(PathText.hasBackslash("a/b"));
@@ -81,6 +87,7 @@ class PathTextTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0669")
     void theComponentsOfAPortablePathKeepTheEmptyOnesThatPathWouldDrop() {
         assertEquals(List.of("a", "b", "c"), PathText.components("a/b/c"));
         assertEquals(List.of("a", "", "b"), PathText.components("a//b"));
@@ -88,6 +95,7 @@ class PathTextTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0670")
     void twoPathsOverlapWhenTheSameOrOneLiesUnderTheOtherOnWholeComponents() {
         assertTrue(PathText.overlaps("src", "src"));
         assertTrue(PathText.overlaps("src/main", "src"));
@@ -97,6 +105,7 @@ class PathTextTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0671")
     void overlapsHandlesRootAndSpecialPathBoundaries() {
         assertTrue(PathText.overlaps(".", "."));
         assertTrue(PathText.overlaps(".", "src"));
@@ -151,6 +160,7 @@ class PathTextTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0672")
     void aboveAndAncestorsExtractParentPrefixes() {
         assertEquals(Optional.of("a/b"), PathText.above("a/b/c"));
         assertEquals(Optional.of("a"), PathText.above("a/b"));
@@ -165,6 +175,7 @@ class PathTextTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0673")
     void aPathOfThisFileSystemIsWrittenWithSlashesFromItsNamesAndItsRoot(@TempDir Path directory) {
         Path absolute = directory.toAbsolutePath().normalize().resolve("a").resolve("B c");
         String text = PathText.slashed(absolute);
@@ -181,6 +192,7 @@ class PathTextTest {
 
     /** Drive and share roots, on a file system that has them: the JDK takes {@code C:\\} for a root only there. */
     @Test
+    @VeridgerCase("CF-TC-UNIT-0674")
     void theRootOfADriveOrAShareKeepsItsSlash() {
         Path drive = Path.of("C:\\");
         Assumptions.assumeTrue(drive.getRoot() != null, "this file system has no drives or shares");
@@ -190,6 +202,7 @@ class PathTextTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0675")
     void aPathAWindowsMachineSpelledWithBackslashesIsReadAsTheSlashedTextOfThatPath() {
         assertEquals("C:/work/a.txt", PathText.fromWindowsSpelling("C:\\work\\a.txt"));
         assertEquals("c:/", PathText.fromWindowsSpelling("c:\\"));
@@ -198,6 +211,7 @@ class PathTextTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0676")
     void aTextThatIsNotAWindowsSpellingIsNeverChanged() {
         // the text of a Unix machine: a backslash there is a letter of a name
         assertEquals("/work/a\\b", PathText.fromWindowsSpelling("/work/a\\b"));
@@ -213,6 +227,7 @@ class PathTextTest {
 
     /** What the machine spells for a path of its own, read back: on Windows the backslash spelling, elsewhere the slashed text itself. */
     @Test
+    @VeridgerCase("CF-TC-UNIT-0677")
     void theSlashedTextOfAPathIsWhatTheMachinesOwnSpellingReadsAs(@TempDir Path directory) {
         Path absolute = directory.toAbsolutePath().normalize().resolve("a").resolve("B c");
         for (Path path : List.of(absolute, absolute.getRoot())) {
@@ -223,12 +238,14 @@ class PathTextTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0678")
     void aPathOfThisMachineHasNoNetworkRoot(@TempDir Path temp) {
         assertFalse(PathText.hasNetworkRoot(Path.of("relative", "dir")));
         assertFalse(PathText.hasNetworkRoot(temp));
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0679")
     void lineTerminatorsDoNotBypassClassificationOverlapOrNormalization() {
         for (String sep : List.of("\n", "\r", "\u0085", "\u2028", "\u2029")) {
             String winAbs = "C:/Windows" + sep + "x";
@@ -254,6 +271,7 @@ class PathTextTest {
     }
 
     @ParameterizedTest
+    @VeridgerCase("CF-TC-UNIT-0680")
     @ValueSource(strings = {"//server/share/dir", "\\\\server\\share\\dir"})
     @EnabledIf(value = FileSystemFeatures.SHARES, disabledReason = "the case is about network shares")
     void aShareIsANetworkRootWhereTheFileSystemReadsOne(String text) {
@@ -262,6 +280,7 @@ class PathTextTest {
 
     /** There the first is the folder {@code /server/share/dir} and the second one relative name. */
     @ParameterizedTest
+    @VeridgerCase("CF-TC-UNIT-0681")
     @ValueSource(strings = {"//server/share/dir", "\\\\server\\share\\dir"})
     @DisabledIf(value = FileSystemFeatures.SHARES, disabledReason = "the case needs a file system with no shares")
     void theSameTextIsNoNetworkRootWhereTheFileSystemHasNoShares(String text) {

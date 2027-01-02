@@ -30,6 +30,7 @@ import org.veridger.adapter.junit5.VeridgerKind;
 @VeridgerKind("UNIT")
 class CanonicalJsonTest {
     @Test
+    @VeridgerCase("CF-TC-UNIT-0513")
     void aControlCharacterIsWrittenAsFourLowerCaseHexDigitsAndALoneSurrogateIsRefused() {
         JsonNode text = Json.MAPPER.valueToTree("a\u0001\u001f\u007fbcé");
         assertEquals("\"a\\u0001\\u001f\u007fbcé\"", CanonicalJson.of(text));
@@ -39,6 +40,7 @@ class CanonicalJsonTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0514")
     void theShortEscapesAndAPairOfSurrogatesAreKept() {
         JsonNode text = Json.MAPPER.valueToTree("\b\f\n\r\t\"\\\ud83d\ude00");
         assertEquals("\"\\b\\f\\n\\r\\t\\\"\\\\\ud83d\ude00\"", CanonicalJson.of(text));
@@ -54,6 +56,7 @@ class CanonicalJsonTest {
 
     /** A number has the text ECMAScript gives the double it denotes, so 1, 1.0 and 1e0 are one value. */
     @ParameterizedTest
+    @VeridgerCase("CF-TC-UNIT-0515")
     @CsvSource({"1, 1", "1.0, 1", "1e0, 1", "-0.0, 0", "1.50, 1.5", "-12.25, -12.25", "9007199254740991, 9007199254740991", "-9007199254740991, -9007199254740991", "1e20, 100000000000000000000",
             "1e21, 1e+21", "1.5e300, 1.5e+300", "0.000001, 0.000001", "0.0000001, 1e-7", "0.00000125, 0.00000125", "5e-324, 5e-324"})
     void aNumberIsTheDoubleItDenotes(String written, String text) {
@@ -90,6 +93,7 @@ class CanonicalJsonTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0516")
     void whatIsNoFiniteNumberHasNoText() {
         assertThrows(IllegalArgumentException.class, () -> CanonicalJson.of(DoubleNode.valueOf(Double.POSITIVE_INFINITY)));
         assertThrows(IllegalArgumentException.class, () -> CanonicalJson.of(DoubleNode.valueOf(Double.NaN)));
@@ -101,11 +105,13 @@ class CanonicalJsonTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0517")
     void nullInputsAreRefused() {
         assertThrows(NullPointerException.class, () -> CanonicalJson.of(nullValue()));
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0518")
     void digestPrefixesTheCanonicalSha256AndDigestHexOmitsPrefix() {
         JsonNode first = Json.MAPPER.readTree("{\"b\":2,\"a\":1}");
         JsonNode second = Json.MAPPER.readTree("{\"a\":1,\"b\":2}");
@@ -117,6 +123,7 @@ class CanonicalJsonTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0519")
     void hmacSha256AcceptsArbitraryJsonNodesAndRejectsExcludedFieldsOnNonObjects() {
         byte[] key = "signing-key-bytes-0123456789abcd".getBytes(StandardCharsets.UTF_8);
         JsonNode array = Json.MAPPER.readTree("[2,1]");
@@ -155,6 +162,7 @@ class CanonicalJsonTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0520")
     void hmacSha256WithSecretValueMatchesRawKeyAndRemainsReusable() {
         byte[] rawKey = "secret-signing-key-0123456789abc".getBytes(StandardCharsets.UTF_8);
         String encoded = Base64.getUrlEncoder().withoutPadding().encodeToString(rawKey);
