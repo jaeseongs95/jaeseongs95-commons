@@ -82,7 +82,7 @@ class PageTest {
             int from = cursor == null ? 0 : Integer.parseInt(cursor) + 1;
             return Page.fromLookahead(rows.subList(from, Math.min(rows.size(), from + 4)), 3, Object::toString);
         }));
-        assertThrows(IllegalStateException.class, () -> Page.all(cursor -> Page.of(List.of(1), true, null)));
+        assertThrows(IllegalStateException.class, () -> Page.all(_ -> Page.of(List.of(1), true, null)));
     }
 
     // TODO-CASE a page keeps its own copy of the items

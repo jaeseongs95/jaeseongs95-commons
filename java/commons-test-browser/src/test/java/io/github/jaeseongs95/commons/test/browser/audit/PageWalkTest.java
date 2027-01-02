@@ -81,7 +81,7 @@ class PageWalkTest {
             <button onclick="fetch('/page', { method: 'POST' })">Write</button>
             </main>""".formatted(LONG, LONG);
 
-    private static final Consumer<DevToolsBrowser> SIGN_IN = browser -> { };
+    private static final Consumer<DevToolsBrowser> SIGN_IN = _ -> { };
 
     private static List<String> shownDefects(DevToolsBrowser page) {
         return Scripts.texts(page.evaluate("[...document.querySelectorAll('[data-defect]')]"
@@ -156,7 +156,7 @@ class PageWalkTest {
                 .page("/error", "<main>x</main><script>console.error('broken ' + 'page')</script>")) {
             List<Screen> screens = List.of(screen(site, "ended", "/login"), screen(site, "error", "/error"),
                     new Screen("visitor", null, browser -> browser.open(site.url("/login"))),
-                    new Screen("unreachable", SIGN_IN, browser -> {
+                    new Screen("unreachable", SIGN_IN, _ -> {
                         throw new IllegalStateException(reason);
                     }));
 

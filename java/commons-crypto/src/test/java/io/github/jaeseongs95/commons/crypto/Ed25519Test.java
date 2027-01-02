@@ -3,6 +3,7 @@
 
 package io.github.jaeseongs95.commons.crypto;
 
+import static io.github.jaeseongs95.commons.crypto.Nulls.nullValue;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -26,7 +27,6 @@ import java.util.Arrays;
 import java.util.Base64;
 import java.util.HexFormat;
 import java.util.Locale;
-import java.util.Vector;
 import java.util.stream.Stream;
 
 import org.jspecify.annotations.Nullable;
@@ -188,13 +188,6 @@ class Ed25519Test {
                 publicKey(NamedParameterSpec.ED25519, x25519.getEncoded(), real.getPoint())}) {
             assertThrows(InvalidKeyException.class, () -> Ed25519.jwkX(other));
         }
-    }
-
-    /** A null where the signature forbids it: growing a vector fills the new slot with null. */
-    private static <T> T nullValue() {
-        Vector<T> slot = new Vector<>();
-        slot.setSize(1);
-        return slot.getFirst();
     }
 
     private static EdECPublicKey publicKey(@Nullable NamedParameterSpec params, byte @Nullable [] encoded, EdECPoint point) {

@@ -422,7 +422,7 @@ public final class PkceLogin<C> {
                     registration(clientId, redirectUri, authorization), new OAuth2AuthorizationExchange(request, response));
             RestClientAuthorizationCodeTokenResponseClient tokens = new RestClientAuthorizationCodeTokenResponseClient();
             tokens.setRestClient(tokenClient());
-            tokens.addParametersConverter(ignored -> resourceParameter(protectedResource.resource()));
+            tokens.addParametersConverter(_ -> resourceParameter(protectedResource.resource()));
             return entry(names, clientId, redirectUri, authorization.tokenEndpoint(), tokens.getTokenResponse(grant), null);
         }
     }
@@ -435,7 +435,7 @@ public final class PkceLogin<C> {
                 new OAuth2RefreshToken(refreshToken, null));
         RestClientRefreshTokenTokenResponseClient tokens = new RestClientRefreshTokenTokenResponseClient();
         tokens.setRestClient(tokenClient());
-        tokens.addParametersConverter(ignored -> resourceParameter(resource));
+        tokens.addParametersConverter(_ -> resourceParameter(resource));
         return entry(new Names(cached.requestedResource(), cached.resource(), issuer), cached.clientId(), cached.redirectUri(), authorization.tokenEndpoint(),
                 tokens.getTokenResponse(grant), refreshToken);
     }

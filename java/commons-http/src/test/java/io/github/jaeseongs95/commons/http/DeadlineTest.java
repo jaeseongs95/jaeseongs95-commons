@@ -3,6 +3,7 @@
 
 package io.github.jaeseongs95.commons.http;
 
+import static io.github.jaeseongs95.commons.http.Nulls.nullValue;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
@@ -22,7 +23,6 @@ import java.net.http.HttpTimeoutException;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Vector;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ForkJoinPool;
 import java.util.concurrent.ForkJoinTask;
@@ -44,12 +44,6 @@ import org.veridger.adapter.junit5.VeridgerKind;
 // one test takes the whole common pool, which every test of the JVM shares
 @Isolated
 class DeadlineTest {
-    /** A null where the signature forbids it: growing a vector fills the new slot with null. */
-    private static <T> T nullValue() {
-        Vector<T> slot = new Vector<>();
-        slot.setSize(1);
-        return slot.getFirst();
-    }
 
     private static Deadline over() {
         AtomicLong now = new AtomicLong();

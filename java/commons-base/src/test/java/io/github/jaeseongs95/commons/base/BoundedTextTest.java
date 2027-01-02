@@ -3,6 +3,7 @@
 
 package io.github.jaeseongs95.commons.base;
 
+import static io.github.jaeseongs95.commons.base.Nulls.nullValue;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -49,10 +50,6 @@ class BoundedTextTest {
         assertThrows(IllegalArgumentException.class, () -> BoundedText.ending("abc", -1));
         assertThrows(NullPointerException.class, () -> BoundedText.fitting(nullValue(), 3));
         assertThrows(NullPointerException.class, () -> BoundedText.ending(nullValue(), 3));
-    }
-
-    private static <T> T nullValue() {
-        return new java.util.concurrent.atomic.AtomicReference<T>().get();
     }
 
     // TODO-CASE the parts of a text join to the text again, end with a line where they can and never split a character

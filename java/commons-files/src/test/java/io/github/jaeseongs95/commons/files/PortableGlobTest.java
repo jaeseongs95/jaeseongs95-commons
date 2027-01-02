@@ -3,16 +3,15 @@
 
 package io.github.jaeseongs95.commons.files;
 
+import static io.github.jaeseongs95.commons.files.Nulls.nullValue;
 import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-
 import java.nio.file.FileSystems;
 import java.nio.file.Path;
-import java.util.Arrays;
 import java.util.List;
 import java.util.Objects;
 import java.util.regex.PatternSyntaxException;
@@ -326,11 +325,5 @@ class PortableGlobTest {
         // A matcher that backtracks over these wildcards would try more ways than it can finish: that the calls return is the judgment.
         assertFalse(PortableGlob.compile(repeatedStar).matches(input));
         assertFalse(PortableGlob.compile("**/".repeat(20) + "z").matches("a/".repeat(40) + "y"));
-    }
-
-    /** A null where the signature forbids it: the one slot of a copy that is longer than its empty source. */
-    @SafeVarargs
-    private static <T> T nullValue(T... none) {
-        return Arrays.copyOf(none, 1)[0];
     }
 }

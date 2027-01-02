@@ -34,7 +34,7 @@ public final class BodyRefusals {
     public static BodyGuardFilter.Refusals resolving(HandlerExceptionResolver errors, Supplier<? extends Exception> tooLarge) {
         Objects.requireNonNull(errors, "errors");
         Objects.requireNonNull(tooLarge, "tooLarge");
-        return (request, response, status, reason, detail) -> {
+        return (request, response, _, reason, detail) -> {
             Exception refusal = switch (reason) {
                 case BODY_TOO_LARGE -> tooLarge.get();
                 case CONTENT_TYPE_UNREADABLE -> new HttpMediaTypeNotSupportedException("Invalid Content-Type: " + detail);

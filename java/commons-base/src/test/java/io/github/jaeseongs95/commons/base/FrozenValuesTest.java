@@ -3,6 +3,7 @@
 
 package io.github.jaeseongs95.commons.base;
 
+import static io.github.jaeseongs95.commons.base.Nulls.nullValue;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
@@ -238,12 +239,6 @@ class FrozenValuesTest {
             value = List.of(value);
         }
         return value;
-    }
-
-    /** A null where the signature forbids it: the one slot of a copy that is longer than its empty source. */
-    @SafeVarargs
-    private static <T> T nullValue(T... none) {
-        return Arrays.copyOf(none, 1)[0];
     }
 
     private static void assertRefusesAnEntry(Map<String, @Nullable Object> map) {

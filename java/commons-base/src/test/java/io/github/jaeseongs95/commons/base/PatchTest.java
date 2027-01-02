@@ -33,7 +33,7 @@ class PatchTest {
     // TODO-CASE converting a patch converts a value that is set and leaves an absent one absent
     @Test
     void aMappedPatchStaysWhatItIs() {
-        assertEquals(Patch.absent(), Patch.<String>absent().map(value -> "never"));
+        assertEquals(Patch.absent(), Patch.<String>absent().map(_ -> "never"));
         assertEquals(Patch.set(1), Patch.set("a").map(value -> value == null ? 0 : value.length()));
         assertEquals(Patch.set(0), Patch.<String>set(null).map(value -> value == null ? 0 : value.length()));
     }

@@ -3,6 +3,7 @@
 
 package io.github.jaeseongs95.commons.crypto;
 
+import static io.github.jaeseongs95.commons.crypto.Nulls.nullValue;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -26,7 +27,6 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import java.util.Vector;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 
@@ -465,12 +465,5 @@ class LocalFileSealerTest {
         Path link = file.resolveSibling("link.key");
         LinkFixtures.symbolicLink(link, file);
         assertArrayEquals("value".getBytes(StandardCharsets.UTF_8), sealerAt(link).open(sealed, NAME, AAD));
-    }
-
-    /** A null where the signature forbids it: growing a vector fills the new slot with null. */
-    private static <T> T nullValue() {
-        Vector<T> slot = new Vector<>();
-        slot.setSize(1);
-        return slot.getFirst();
     }
 }

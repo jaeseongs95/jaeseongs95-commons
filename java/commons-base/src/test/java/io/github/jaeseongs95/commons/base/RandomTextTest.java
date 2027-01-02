@@ -3,13 +3,13 @@
 
 package io.github.jaeseongs95.commons.base;
 
+import static io.github.jaeseongs95.commons.base.Nulls.nullValue;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.Serial;
 import java.security.SecureRandom;
-import java.util.Arrays;
 import java.util.Base64;
 
 import org.junit.jupiter.api.Test;
@@ -34,12 +34,6 @@ class RandomTextTest {
         assertThrows(IllegalArgumentException.class, () -> RandomText.base64Url(random, 0));
         assertThrows(IllegalArgumentException.class, () -> RandomText.base64Url(random, -1));
         assertThrows(IllegalArgumentException.class, () -> RandomText.base64Url(nullValue(), 16));
-    }
-
-    /** A null where the signature forbids it: the one slot of a copy that is longer than its empty source. */
-    @SafeVarargs
-    private static <T> T nullValue(T... none) {
-        return Arrays.copyOf(none, 1)[0];
     }
 
     // TODO-CASE a secret text is exactly the asked bytes of the given source, in characters that can be wiped

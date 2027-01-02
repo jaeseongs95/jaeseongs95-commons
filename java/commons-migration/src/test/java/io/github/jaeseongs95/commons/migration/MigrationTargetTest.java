@@ -3,6 +3,7 @@
 
 package io.github.jaeseongs95.commons.migration;
 
+import static io.github.jaeseongs95.commons.migration.Nulls.nullValue;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
@@ -43,10 +44,6 @@ class MigrationTargetTest {
         assertEquals(63, ("pk_" + new MigrationTarget("app", longest, "db/main").progressName()).length());
         assertEquals(longest + "_lock", new MigrationTarget("app", longest, "db/main").lockName());
         assertThrows(IllegalArgumentException.class, () -> new MigrationTarget("app", longest + "t", "db/main"));
-    }
-
-    private static <T> T nullValue() {
-        return new java.util.concurrent.atomic.AtomicReference<T>().get();
     }
 
     @Test

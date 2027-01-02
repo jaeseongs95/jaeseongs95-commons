@@ -192,6 +192,6 @@ public abstract class AssembleScriptTask extends DefaultTask {
                 throw new GradleException("the value of " + place + " may hold only letters, digits, '.', '_' and '-': " + value);
             }
         });
-        texts.replaceAll((fragment, text) -> PLACEHOLDER.matcher(text).replaceAll(place -> values.get(place.group(1))));
+        texts.replaceAll((_, text) -> PLACEHOLDER.matcher(text).replaceAll(place -> values.get(place.group(1))));
     }
 }

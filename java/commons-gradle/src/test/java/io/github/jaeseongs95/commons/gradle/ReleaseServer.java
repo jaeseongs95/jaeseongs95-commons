@@ -46,7 +46,7 @@ final class ReleaseServer implements AutoCloseable {
         char[] password;
         Path authority = folder.resolve("authority.pem");
         // The stand-in server makes the certificate; its own answers cannot be cut off.
-        try (TlsStandIn standIn = new TlsStandIn(folder, request -> new TlsStandIn.Reply(404, ""))) {
+        try (TlsStandIn standIn = new TlsStandIn(folder, _ -> new TlsStandIn.Reply(404, ""))) {
             standIn.writeAuthority(authority);
             password = standIn.trustStorePassword();
             try (InputStream in = Files.newInputStream(standIn.trustStore())) {

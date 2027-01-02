@@ -3,6 +3,7 @@
 
 package io.github.jaeseongs95.commons.base;
 
+import static io.github.jaeseongs95.commons.base.Nulls.nullValue;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
@@ -62,9 +63,5 @@ class TextDigestsTest {
     void rejectsNullInputs() {
         assertThrows(NullPointerException.class, () -> TextDigests.withLfLineEnds(nullValue()));
         assertThrows(NullPointerException.class, () -> TextDigests.sha256Hex(nullValue()));
-    }
-
-    private static <T> T nullValue() {
-        return new java.util.concurrent.atomic.AtomicReference<T>().get();
     }
 }

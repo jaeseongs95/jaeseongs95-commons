@@ -87,7 +87,7 @@ class ProtectedCopyTest {
     @Test
     void aCopyThatCannotFitIsRefused() throws IOException {
         Path source = Files.writeString(folder.resolve("source"), "bytes");
-        FreeSpace.Usable full = asked -> 4;
+        FreeSpace.Usable full = _ -> 4;
 
         assertThatThrownBy(() -> ProtectedCopy.copy(source, folder.resolve("target"), full, UnaryOperator.identity()))
                 .isInstanceOf(FileSystemException.class).hasMessageContaining("needs 5");

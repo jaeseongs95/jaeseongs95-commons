@@ -3,6 +3,7 @@
 
 package io.github.jaeseongs95.commons.process;
 
+import static io.github.jaeseongs95.commons.process.Nulls.nullValue;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -15,7 +16,6 @@ import java.util.Optional;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
-import java.util.concurrent.atomic.AtomicReference;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
@@ -87,10 +87,6 @@ class ProcessWatchTest {
             }
         });
         assertEquals(ProcessWatch.BindFailed.Reason.BORN_AFTER_BOUND, failed.reason());
-    }
-
-    private static <T> T nullValue() {
-        return new AtomicReference<T>().get();
     }
 
     @Test

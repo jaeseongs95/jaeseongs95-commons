@@ -28,7 +28,7 @@ class InertiaPagesTest {
     private static final String VARY = "X-Inertia, X-Inertia-Version, User-Agent";
 
     private final InertiaPages pages = new InertiaPages("v1", JSON,
-            (component, page, model, request, locale) -> {
+            (_, page, model, _, locale) -> {
                 Map<String, @Nullable Object> shared = new LinkedHashMap<>();
                 if (model.get("fieldErrors") != null) {
                     shared.put("errors", model.get("fieldErrors"));
@@ -36,12 +36,12 @@ class InertiaPagesTest {
                 shared.put("app", Map.of("language", locale.getLanguage(), "seen", page.path("name").asString("")));
                 return shared;
             },
-            (component, props, request) -> switch (component) {
+            (component, _, _) -> switch (component) {
                 case "login" -> InertiaPages.History.CLEAR;
                 case "tasks" -> InertiaPages.History.ENCRYPT;
                 default -> InertiaPages.History.PLAIN;
             },
-            (component, props, request, locale) -> new InertiaDocument(locale, "A <title> & more",
+            (_, _, _, locale) -> new InertiaDocument(locale, "A <title> & more",
                     "<link rel=\"icon\" href=\"/favicon.svg\">\n", List.of("/app/main.css"), List.of(InertiaDocument.Preload.font("/app/a.woff2", "font/woff2")),
                     "/app/main.js", List.of("/app/a.js")),
             new InertiaPages.Settings("X-Page", 20, VARY, CacheControl.noStore().noTransform()));

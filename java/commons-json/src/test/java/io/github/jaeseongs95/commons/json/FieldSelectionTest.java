@@ -24,10 +24,10 @@ import org.veridger.adapter.junit5.VeridgerKind;
 /** An answer is narrowed to the members that the paths name and to those that are always kept. */
 @VeridgerKind("UNIT")
 class FieldSelectionTest {
-    private static final Predicate<String> ANY = path -> true;
-    private static final FieldSelection.AlwaysKept NONE = (selected, object, root) -> List.of();
+    private static final Predicate<String> ANY = _ -> true;
+    private static final FieldSelection.AlwaysKept NONE = (_, _, _) -> List.of();
     /** The mark of a cut list at the top, and of a cut chain beside the chain wherever it is. */
-    private static final FieldSelection.AlwaysKept MARKS = (selected, object, root) -> {
+    private static final FieldSelection.AlwaysKept MARKS = (selected, _, root) -> {
         List<String> names = new ArrayList<>();
         if (selected.contains("chain")) {
             names.add("chain_truncated");

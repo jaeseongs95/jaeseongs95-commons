@@ -481,7 +481,7 @@ class AtomicFilesWriteTest {
     // TODO-CASE A folder that cannot be forced is the failure of a forced write, with the file under its name.
     @Test
     void aFolderThatCannotBeForcedFailsTheWrite() throws IOException {
-        Path target = new FaultFileSystem(FileSystems.getDefault()).folderChannels(folder -> {
+        Path target = new FaultFileSystem(FileSystems.getDefault()).folderChannels(_ -> {
             throw new IOException("simulated FORCE failure");
         }).wrap(work.resolve("target"));
 

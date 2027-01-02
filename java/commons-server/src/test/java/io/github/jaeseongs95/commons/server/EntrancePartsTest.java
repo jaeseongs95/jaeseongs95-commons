@@ -3,6 +3,7 @@
 
 package io.github.jaeseongs95.commons.server;
 
+import static io.github.jaeseongs95.commons.server.Nulls.nullValue;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
@@ -87,12 +88,6 @@ class EntrancePartsTest {
         assertTrue(challenges.consume(text, "token", _ -> true).isPresent());
         clock.now = challenge.expiresAt();
         assertTrue(challenges.consume(text, "token", _ -> true).isEmpty(), "the end itself is past the challenge");
-    }
-
-    /** A null where the signature forbids it: the one slot of a copy that is longer than its empty source. */
-    @SafeVarargs
-    private static <T> T nullValue(T... none) {
-        return Arrays.copyOf(none, 1)[0];
     }
 
     @Test

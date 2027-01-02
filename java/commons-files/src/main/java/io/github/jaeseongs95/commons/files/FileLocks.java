@@ -223,7 +223,7 @@ public final class FileLocks {
     }
 
     private static Turn enter(Path key) {
-        return IN_PROCESS.compute(key, (ignored, known) -> {
+        return IN_PROCESS.compute(key, (_, known) -> {
             Turn turn = known == null ? new Turn() : known;
             turn.users++;
             return turn;
@@ -231,7 +231,7 @@ public final class FileLocks {
     }
 
     private static void leave(Path key) {
-        IN_PROCESS.computeIfPresent(key, (ignored, turn) -> --turn.users == 0 ? null : turn);
+        IN_PROCESS.computeIfPresent(key, (_, turn) -> --turn.users == 0 ? null : turn);
     }
 
     private static void release(Path key, Turn turn) {

@@ -66,7 +66,7 @@ public final class SqlRules {
      * @return the statements that write one of them
      */
     public static List<SqlStatement> writesTo(List<SqlStatement> statements, Set<String> tables) {
-        return matching(statements, tables, verb -> true);
+        return matching(statements, tables, _ -> true);
     }
 
     /**

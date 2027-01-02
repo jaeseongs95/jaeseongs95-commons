@@ -3,6 +3,7 @@
 
 package io.github.jaeseongs95.commons.migration;
 
+import static io.github.jaeseongs95.commons.migration.Nulls.nullValue;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -585,10 +586,6 @@ class SchemaMetadataTest {
         when(cols.getString("COLUMN_DEF")).thenReturn(defaultExpr);
         when(cols.getString("IS_AUTOINCREMENT")).thenReturn("NO");
         return cols;
-    }
-
-    private static <T> T nullValue() {
-        return new java.util.concurrent.atomic.AtomicReference<T>().get();
     }
 
     @Test

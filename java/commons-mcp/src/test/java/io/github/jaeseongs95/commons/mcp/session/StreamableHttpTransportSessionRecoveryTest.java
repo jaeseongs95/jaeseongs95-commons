@@ -163,7 +163,7 @@ class StreamableHttpTransportSessionRecoveryTest {
 
         StreamableHttpTransport beforeRestart = newTransport(SHARED_SECRET);
         beforeRestart.setSessionFactory(mockFactory());
-        fixture.liveFamilies(beforeRestart, ignored -> true);
+        fixture.liveFamilies(beforeRestart, _ -> true);
 
         String sessionA = initializeSession(beforeRestart, clientA);
 
@@ -173,7 +173,7 @@ class StreamableHttpTransportSessionRecoveryTest {
         // Post-restart recovery attempt by clientB using clientA's session ID -> 404
         StreamableHttpTransport afterRestart = newTransport(SHARED_SECRET);
         afterRestart.setSessionFactory(mockFactory());
-        fixture.liveFamilies(afterRestart, ignored -> true);
+        fixture.liveFamilies(afterRestart, _ -> true);
         assertThat(sendPost(afterRestart, sessionA, NOTIFICATION, clientB).statusCode().value()).isEqualTo(404);
         assertThat(afterRestart.activeSessionCount()).isZero();
     }
@@ -186,7 +186,7 @@ class StreamableHttpTransportSessionRecoveryTest {
 
         StreamableHttpTransport beforeRestart = newTransport(SHARED_SECRET);
         beforeRestart.setSessionFactory(mockFactory());
-        fixture.liveFamilies(beforeRestart, ignored -> true);
+        fixture.liveFamilies(beforeRestart, _ -> true);
         String issuedId = initializeSession(beforeRestart, caller);
 
         StreamableHttpTransport afterRestart = newTransport(SHARED_SECRET);
@@ -553,7 +553,7 @@ class StreamableHttpTransportSessionRecoveryTest {
                     mockSession("init-" + n), Mono.just(initResult()));
         });
         concurrentInit.setSessionFactory(barrierFactory);
-        fixture.liveFamilies(concurrentInit, ignored -> true);
+        fixture.liveFamilies(concurrentInit, _ -> true);
 
         String issuedA1;
         try (ExecutorService pool = Executors.newFixedThreadPool(2)) {
@@ -709,7 +709,7 @@ class StreamableHttpTransportSessionRecoveryTest {
     @DisplayName("the idle sweep forgets the deleted sessions of ended families and keeps those whose family has not ended")
     void theSweepForgetsTheDeletedSessionsOfEndedFamiliesWithNoFamilyLive() {
         StreamableHttpTransport transport = newTransport(SHARED_SECRET);
-        fixture.families(transport, _ -> Set.of(), asked -> Set.of("fam-live"));
+        fixture.families(transport, _ -> Set.of(), _ -> Set.of("fam-live"));
         McpSessions sessions = fixture.sessions(transport);
         for (String family : List.of("fam-dead", "fam-live")) {
             assertThat(sessions.register("session-" + family, mock(McpStreamableServerSession.class), "caller", family)).isTrue();

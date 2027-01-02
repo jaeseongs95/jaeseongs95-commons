@@ -62,10 +62,10 @@ class SecretHandoffFileTest {
     // TODO-CASE the file and its folder are removed also when the action fails or is interrupted
     @Test
     void aFailedActionLeavesNoFile() {
-        assertThatThrownBy(() -> SecretHandoffFile.use(tmp, ".stdin-", new char[] {'x'}, file -> {
+        assertThatThrownBy(() -> SecretHandoffFile.use(tmp, ".stdin-", new char[] {'x'}, _ -> {
             throw new IOException("command failed");
         })).hasMessage("command failed");
-        assertThatThrownBy(() -> SecretHandoffFile.use(tmp, ".stdin-", new char[] {'x'}, file -> {
+        assertThatThrownBy(() -> SecretHandoffFile.use(tmp, ".stdin-", new char[] {'x'}, _ -> {
             throw new InterruptedException("stop");
         })).isInstanceOf(InterruptedException.class);
 

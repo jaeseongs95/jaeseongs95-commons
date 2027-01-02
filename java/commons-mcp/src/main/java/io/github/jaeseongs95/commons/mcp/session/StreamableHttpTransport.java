@@ -205,7 +205,7 @@ public final class StreamableHttpTransport implements McpStreamableServerTranspo
         }
         Duration sweepInterval = computeSweepInterval(sessions.idleTimeout());
         this.idleSweepSubscription = Flux.interval(sweepInterval, sweepInterval)
-                .subscribe(ignored -> runIdleSweep(),
+                .subscribe(_ -> runIdleSweep(),
                         err -> LOG.warn("idle MCP session sweep stream terminated unexpectedly: {}",
                                 err.getMessage(), err));
     }

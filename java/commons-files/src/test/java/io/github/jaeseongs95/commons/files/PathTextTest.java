@@ -3,13 +3,13 @@
 
 package io.github.jaeseongs95.commons.files;
 
+import static io.github.jaeseongs95.commons.files.Nulls.nullValue;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.nio.file.Path;
-import java.util.Arrays;
 import java.util.List;
 import java.util.Optional;
 
@@ -157,12 +157,6 @@ class PathTextTest {
 
         assertThrows(NullPointerException.class, () -> PathText.overlaps(nullValue(), "a"));
         assertThrows(NullPointerException.class, () -> PathText.overlaps("a", nullValue()));
-    }
-
-    /** A null where the signature forbids it: the one slot of a copy that is longer than its empty source. */
-    @SafeVarargs
-    private static <T> T nullValue(T... none) {
-        return Arrays.copyOf(none, 1)[0];
     }
 
     @Test

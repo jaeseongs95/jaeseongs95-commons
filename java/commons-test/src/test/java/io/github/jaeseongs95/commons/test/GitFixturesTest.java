@@ -3,6 +3,7 @@
 
 package io.github.jaeseongs95.commons.test;
 
+import static io.github.jaeseongs95.commons.test.Nulls.nullValue;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
@@ -15,7 +16,6 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
-import java.util.concurrent.atomic.AtomicReference;
 
 import lombok.AccessLevel;
 import lombok.NoArgsConstructor;
@@ -92,10 +92,6 @@ class GitFixturesTest {
 
         assertNotEquals(0, result.exitCode(), result.output());
         assertTrue(result.output().contains("AssertionError") && result.output().contains("no git program"), result.output());
-    }
-
-    private static <T> T nullValue() {
-        return new AtomicReference<T>().get();
     }
 
     private String lastCommitIdentity() throws IOException, InterruptedException {

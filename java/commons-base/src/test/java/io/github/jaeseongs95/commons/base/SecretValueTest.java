@@ -3,6 +3,7 @@
 
 package io.github.jaeseongs95.commons.base;
 
+import static io.github.jaeseongs95.commons.base.Nulls.nullValue;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -132,10 +133,6 @@ class SecretValueTest {
         }
         assertArrayEquals("a?".getBytes(StandardCharsets.UTF_8), SecretValue.of("a?").revealBytes());
         assertArrayEquals("\uD83D\uDE00".getBytes(StandardCharsets.UTF_8), SecretValue.of("\uD83D\uDE00").revealBytes());
-    }
-
-    private static <T> T nullValue() {
-        return new java.util.concurrent.atomic.AtomicReference<T>().get();
     }
 
     @Test

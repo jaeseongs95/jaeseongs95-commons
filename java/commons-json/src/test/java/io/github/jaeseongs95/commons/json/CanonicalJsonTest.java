@@ -3,6 +3,7 @@
 
 package io.github.jaeseongs95.commons.json;
 
+import static io.github.jaeseongs95.commons.json.Nulls.nullValue;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -10,7 +11,6 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.nio.charset.StandardCharsets;
 import java.util.Base64;
-import java.util.Vector;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -101,13 +101,6 @@ class CanonicalJsonTest {
         assertThrows(IllegalArgumentException.class, () -> CanonicalJson.of(Json.MAPPER.readTree("1e400")));
     }
 
-    /** A null where the signature forbids it: growing a vector fills the new slot with null. */
-    private static <T> T nullValue() {
-        Vector<T> slot = new Vector<>();
-        slot.setSize(1);
-        return slot.getFirst();
-    }
-
     @Test
     @VeridgerCase("CF-TC-UNIT-0517")
     void nullInputsAreRefused() {
@@ -160,7 +153,7 @@ class CanonicalJsonTest {
 
         assertThrows(IllegalArgumentException.class, () -> CanonicalJson.hmacSha256(reordered, new byte[0]));
         assertThrows(NullPointerException.class, () -> CanonicalJson.hmacSha256(nullValue(), key));
-        assertThrows(NullPointerException.class, () -> CanonicalJson.hmacSha256(reordered, CanonicalJsonTest.<byte[]>nullValue()));
+        assertThrows(NullPointerException.class, () -> CanonicalJson.hmacSha256(reordered, nullValue()));
         assertThrows(NullPointerException.class, () -> CanonicalJson.hmacSha256(reordered, key, nullValue()));
         assertThrows(NullPointerException.class, () -> CanonicalJson.hmacSha256(reordered, key, "sig", nullValue()));
     }
@@ -183,8 +176,8 @@ class CanonicalJsonTest {
         secretKey.destroy();
         assertThrows(IllegalStateException.class, () -> CanonicalJson.hmacSha256(document, secretKey, "token"));
         assertThrows(NullPointerException.class, () -> CanonicalJson.hmacSha256(nullValue(), invalidBase64));
-        assertThrows(NullPointerException.class, () -> CanonicalJson.hmacSha256(document, CanonicalJsonTest.<SecretValue>nullValue()));
+        assertThrows(NullPointerException.class, () -> CanonicalJson.hmacSha256(document, nullValue()));
         assertThrows(NullPointerException.class, () -> CanonicalJson.hmacSha256(document, invalidBase64, nullValue()));
-        assertThrows(NullPointerException.class, () -> CanonicalJson.hmacSha256(document, invalidBase64, CanonicalJsonTest.<String>nullValue()));
+        assertThrows(NullPointerException.class, () -> CanonicalJson.hmacSha256(document, invalidBase64, nullValue()));
     }
 }

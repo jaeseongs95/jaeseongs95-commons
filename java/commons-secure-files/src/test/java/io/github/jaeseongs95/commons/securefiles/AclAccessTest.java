@@ -169,7 +169,7 @@ class AclAccessTest {
         AclAccess.set(secrets, closed);
         AclSnapshot.Saved saved = AclSnapshot.read(lib);
         AclAccess.set(lib, closed);
-        AclSnapshot.putBack(List.of(saved), path -> self);
+        AclSnapshot.putBack(List.of(saved), _ -> self);
 
         grantByHand(home);
         grantByHand(lib);

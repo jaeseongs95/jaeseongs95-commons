@@ -3,6 +3,7 @@
 
 package io.github.jaeseongs95.commons.crypto;
 
+import static io.github.jaeseongs95.commons.crypto.Nulls.nullValue;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -13,7 +14,6 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.SecureRandom;
 import java.util.Map;
-import java.util.Vector;
 
 import org.jspecify.annotations.NullMarked;
 import org.junit.jupiter.api.Test;
@@ -138,13 +138,6 @@ class SecretStorageRefusalTest {
         public void writeSecret(Path file, byte[] content, AtomicFiles.Existing existing) throws IOException {
             real.writeSecret(file, content, existing);
         }
-    }
-
-    /** A null where the signature forbids it: growing a vector fills the new slot with null. */
-    private static <T> T nullValue() {
-        Vector<T> slot = new Vector<>();
-        slot.setSize(1);
-        return slot.getFirst();
     }
 
     @Test

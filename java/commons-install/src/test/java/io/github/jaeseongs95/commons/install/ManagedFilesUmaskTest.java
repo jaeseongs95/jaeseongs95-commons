@@ -73,11 +73,11 @@ class ManagedFilesUmaskTest {
         static void main(String[] args) throws IOException {
             Path work = Path.of(args[0]);
             Files.createFile(work.resolve("control"), asFileAttribute(fromString("rw-r--r--")));
-            ManagedFiles files = new ManagedFiles(text -> false, ".backup", 1024);
+            ManagedFiles files = new ManagedFiles(_ -> false, ".backup", 1024);
             NewFile everybody = NewFile.of(NewFileMode.WORLD_READABLE).over(AtomicFiles.Existing.ANY_FILE);
             byte[] unit = "unit".getBytes(StandardCharsets.UTF_8);
-            files.write(work.resolve("etc/x.service"), unit, everybody, ManagedFiles.Links.REFUSE, (backup, how) -> { });
-            files.write(work.resolve("foreign.service"), unit, everybody, ManagedFiles.Links.REFUSE, (backup, how) -> { });
+            files.write(work.resolve("etc/x.service"), unit, everybody, ManagedFiles.Links.REFUSE, (_, _) -> { });
+            files.write(work.resolve("foreign.service"), unit, everybody, ManagedFiles.Links.REFUSE, (_, _) -> { });
             files.copy(work.resolve("source.jar"), work.resolve("copied.jar"), everybody, ManagedFiles.Links.REFUSE);
         }
     }

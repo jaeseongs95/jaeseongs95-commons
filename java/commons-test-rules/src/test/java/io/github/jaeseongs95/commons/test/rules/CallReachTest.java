@@ -28,7 +28,7 @@ class CallReachTest {
     // TODO-CASE both walks follow calls, method references and anonymous classes, and neither finds what is not there
     @Test
     void whatCertainlyRunsIsFollowedByBoth() {
-        for (CallReach walk : List.of(CallReach.byCalls(type -> true), CallReach.byAnyCode(type -> true))) {
+        for (CallReach walk : List.of(CallReach.byCalls(_ -> true), CallReach.byAnyCode(_ -> true))) {
             assertThat(List.of(Reach.Direct.class, Reach.ThroughAMethod.class, Reach.ByAReference.class,
                     Reach.ByAnAnonymousClass.class)).allSatisfy(start -> assertThat(reaches(walk, start))
                             .as(start.getSimpleName()).isTrue());
@@ -41,15 +41,15 @@ class CallReachTest {
     void whatMayRunIsFollowedByTheWideWalkOnly() {
         assertThat(List.of(Reach.ByAConstructor.class, Reach.ByAnOverride.class, Reach.ByAField.class))
                 .allSatisfy(start -> {
-                    assertThat(reaches(CallReach.byAnyCode(type -> true), start)).as(start.getSimpleName()).isTrue();
-                    assertThat(reaches(CallReach.byCalls(type -> true), start)).as(start.getSimpleName()).isFalse();
+                    assertThat(reaches(CallReach.byAnyCode(_ -> true), start)).as(start.getSimpleName()).isTrue();
+                    assertThat(reaches(CallReach.byCalls(_ -> true), start)).as(start.getSimpleName()).isFalse();
                 });
     }
 
     // TODO-CASE a walk does not go into a class outside the given ones but still asks about the calls of the start
     @Test
     void theWalkStaysWithin() {
-        for (CallReach walk : List.of(CallReach.byCalls(type -> false), CallReach.byAnyCode(type -> false))) {
+        for (CallReach walk : List.of(CallReach.byCalls(_ -> false), CallReach.byAnyCode(_ -> false))) {
             assertThat(reaches(walk, Reach.ThroughAMethod.class)).isFalse();
             assertThat(reaches(walk, Reach.Direct.class)).isTrue();
         }

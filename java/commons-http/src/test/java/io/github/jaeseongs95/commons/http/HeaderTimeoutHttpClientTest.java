@@ -3,6 +3,7 @@
 
 package io.github.jaeseongs95.commons.http;
 
+import static io.github.jaeseongs95.commons.http.Nulls.nullValue;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertSame;
@@ -25,7 +26,6 @@ import java.time.Duration;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
-import java.util.Vector;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Executor;
@@ -216,13 +216,6 @@ class HeaderTimeoutHttpClientTest {
             closeCalled.set(true);
             terminated = true;
         }
-    }
-
-    /** A null where the signature forbids it: growing a vector fills the new slot with null. */
-    private static <T> T nullValue() {
-        Vector<T> slot = new Vector<>();
-        slot.setSize(1);
-        return slot.getFirst();
     }
 
     // TODO-CASE A request whose headers do not arrive in time fails with a timeout and its exchange is cancelled.

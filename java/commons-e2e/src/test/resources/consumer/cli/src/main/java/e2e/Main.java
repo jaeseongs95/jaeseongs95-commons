@@ -64,7 +64,7 @@ public final class Main {
                 System.out.println("e2e.cli.operands=" + CliOptions.operands(context));
             }
         };
-        CliRules rules = new CliRules((option, value) -> "password".equals(option) ? Optional.of(option) : Optional.empty(), CliDeprecations.none(),
+        CliRules rules = new CliRules((option, _) -> "password".equals(option) ? Optional.of(option) : Optional.empty(), CliDeprecations.none(),
                 ArgumentPhrases.none());
 
         System.out.println("e2e.cli.exit=" + StandaloneCommand.run(greet, new String[] {"greet", "world"}, BASENAMES, output, rules));

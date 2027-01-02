@@ -3,6 +3,7 @@
 
 package io.github.jaeseongs95.commons.migration;
 
+import static io.github.jaeseongs95.commons.migration.Nulls.nullValue;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -179,10 +180,6 @@ class MigrationScriptTest {
         String text = new MigrationScript(7, "V7__example.sql", "SELECT 'private';".getBytes(StandardCharsets.UTF_8), "digest", "").toString();
         assertFalse(text.contains("private"), text);
         assertTrue(text.contains("V7__example.sql"), text);
-    }
-
-    private static <T> T nullValue() {
-        return new java.util.concurrent.atomic.AtomicReference<T>().get();
     }
 
     @Test

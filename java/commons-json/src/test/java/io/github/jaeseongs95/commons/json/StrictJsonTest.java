@@ -3,6 +3,7 @@
 
 package io.github.jaeseongs95.commons.json;
 
+import static io.github.jaeseongs95.commons.json.Nulls.nullValue;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -15,7 +16,6 @@ import java.time.OffsetDateTime;
 import java.util.Arrays;
 import java.util.Date;
 import java.util.List;
-import java.util.Vector;
 
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
@@ -58,13 +58,6 @@ class StrictJsonTest {
         "{\"items\":\"a\"}", "{\"items\":[5]}", "{\"items\":[1.5]}", "{\"items\":[true]}", "{\"kind\":0}"})
     void aValueOfAnotherTypeIsNotConverted(String json) {
         assertThrows(JacksonException.class, () -> STRICT.readValue(json, Input.class));
-    }
-
-    /** A null where the signature forbids it: growing a vector fills the new slot with null. */
-    private static <T> T nullValue() {
-        Vector<T> slot = new Vector<>();
-        slot.setSize(1);
-        return slot.getFirst();
     }
 
     @Test
