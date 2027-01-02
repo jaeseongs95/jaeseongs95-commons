@@ -12,6 +12,7 @@ import java.io.IOException;
 import java.io.RandomAccessFile;
 import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.FileSystemException;
 import java.nio.file.FileSystems;
 import java.nio.file.Files;
@@ -331,6 +332,42 @@ class ProgramCopyTest {
         assertThat(copies().replace(source, folder, NAME)).isTrue();
 
         assertThat(folder.resolve(NAME)).hasContent("second");
+        assertThat(names(folder)).containsExactly(NAME);
+    }
+
+    // TODO-CASE Replace moves without the atomic step where the file system has no atomic move.
+    @Test
+    @DisplayName("replace works without an atomic move")
+    void replaceWithoutAnAtomicMove() throws IOException {
+        Path source = source("first");
+        Path folder = home.resolve("agent");
+        copies().replace(source, folder, NAME);
+        Files.writeString(source, "second");
+        FaultFileSystem noAtomicMove = new FaultFileSystem(FileSystems.getDefault()).before(Operation.MOVE, path -> {
+            throw new AtomicMoveNotSupportedException(path.toString(), null, "simulated");
+        });
+
+        assertThat(faulty(noAtomicMove).replace(noAtomicMove.wrap(source), noAtomicMove.wrap(folder), NAME)).isTrue();
+
+        assertThat(folder.resolve(NAME)).hasContent("second");
+        assertThat(names(folder)).containsExactly(NAME);
+    }
+
+    // TODO-CASE A move that fails for another reason than the missing atomic move is not tried again without it.
+    @Test
+    @DisplayName("another failure of the move has no second try")
+    void anotherFailureOfTheMoveIsNotTriedAgain() throws IOException {
+        Path source = source("first");
+        Path folder = home.resolve("agent");
+        copies().replace(source, folder, NAME);
+        Files.writeString(source, "second");
+        FaultFileSystem failingOnce = new FaultFileSystem(FileSystems.getDefault()).before(Operation.MOVE, path -> {
+            throw new FileSystemException(path.toString(), null, "simulated");
+        });
+
+        assertThat(faulty(failingOnce).replace(failingOnce.wrap(source), failingOnce.wrap(folder), NAME)).isFalse();
+
+        assertThat(folder.resolve(NAME)).hasContent("first");
         assertThat(names(folder)).containsExactly(NAME);
     }
 

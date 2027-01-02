@@ -56,8 +56,14 @@ public record ProcessIdentity(long pid, @Nullable Instant startedAt) {
         if (tolerance.isNegative()) {
             throw new IllegalArgumentException("The tolerance is not negative: " + tolerance);
         }
-        return ProcessHandle.of(pid).filter(ProcessIdentity::isRunning)
-                .filter(process -> matches(ProcessAccount.nameOf(process).orElse(null), process.info().startInstant().orElse(null), account, tolerance));
+        // plain branches: a light client asks this in every call of a running program, and a lambda would make a call site at its start
+        Optional<ProcessHandle> found = ProcessHandle.of(pid);
+        if (found.isEmpty() || !isRunning(found.orElseThrow())) {
+            return Optional.empty();
+        }
+        ProcessHandle process = found.orElseThrow();
+        boolean same = matches(ProcessAccount.nameOf(process).orElse(null), process.info().startInstant().orElse(null), account, tolerance);
+        return same ? found : Optional.empty();
     }
 
     /** The comparison apart from the process, for the facts of one that this account may not be able to look at. */

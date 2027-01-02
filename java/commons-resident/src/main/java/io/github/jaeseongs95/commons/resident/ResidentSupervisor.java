@@ -226,15 +226,63 @@ public final class ResidentSupervisor<A extends ProgramAddress> {
      * @throws IOException when the address cannot be read, or the exchange broke off
      */
     public <T> T call(Exchange<A, T> exchange, TimeBudget budget) throws ResidentException, IOException {
-        A address = running(budget);
+        return call(exchange, budget, true);
+    }
+
+    /**
+     * {@link #call} for a program that runs beside one of another build that goes on running from its copy: a program that is started keeps the copies of the other builds
+     * ({@link #ensureRunningBesideAnother}). A program that has not taken the request and still publishes its address is not waited for first: it is asked to stop, ended by force
+     * if it does not, and its address is removed, under the startup lock. One that has left its address is waited for until it is gone, as by {@link #call}. The request then goes
+     * once to the next program.
+     *
+     * @param <T> what the request gives
+     * @param exchange the request
+     * @param budget the time of the whole call
+     * @return what the request gives
+     * @throws ResidentException when no program takes the request within the budget, or the request fails
+     * @throws IOException when the address or the lock cannot be used, or the exchange broke off
+     */
+    public <T> T callBesideAnother(Exchange<A, T> exchange, TimeBudget budget) throws ResidentException, IOException {
+        return call(exchange, budget, false);
+    }
+
+    private <T> T call(Exchange<A, T> exchange, TimeBudget budget, boolean alone) throws ResidentException, IOException {
+        A address = running(budget, alone);
         try {
             return exchange.with(address, budget);
         } catch (ResidentUnreachableException notTaken) {
-            if (!awaitEndOf(address, budget)) {
-                throw outOfTime();
+            if (alone) {
+                requireGone(address, budget);
+            } else {
+                endBeside(address, budget);
             }
-            return exchange.with(ensureRunning(startWait(budget)), budget);
+            return exchange.with(ensureRunning(startWait(budget), alone), budget);
         }
+    }
+
+    private void requireGone(A refused, TimeBudget budget) throws ResidentException {
+        if (!awaitEndOf(refused, budget)) {
+            throw outOfTime();
+        }
+    }
+
+    /** Ends a program that did not take a call while it is still the published one; another one that has been published meanwhile is left. */
+    private void endBeside(A refused, TimeBudget budget) throws ResidentException, IOException {
+        Duration wait = startWait(budget);
+        makeStartupLock();
+        Closeable lock;
+        try {
+            lock = awaitStartupLock(wait.toMillis());
+        } catch (FileLocks.Busy stillStarting) {
+            throw startedByAnother(stillStarting);
+        }
+        try (lock) {
+            if (finder.isAt(refused)) {
+                retire(refused, budget);
+                return;
+            }
+        }
+        requireGone(refused, budget);
     }
 
     /**
@@ -249,11 +297,10 @@ public final class ResidentSupervisor<A extends ProgramAddress> {
         if (present() == null) {
             return;
         }
-        OwnerFolders.createBelow(launch.home(), stateFolder(), protection);
-        OwnerFolders.createIfMissing(startupLock, protection);
+        makeStartupLock();
         Closeable lock;
         try {
-            lock = ticker.awaitLock(startupLock, lockWait.toMillis());
+            lock = awaitStartupLock(lockWait.toMillis());
         } catch (FileLocks.Busy stillStarting) {
             throw new ResidentException(wording.program() + " is being started by another call and was not stopped; " + retryHint(), stillStarting);
         }
@@ -273,11 +320,21 @@ public final class ResidentSupervisor<A extends ProgramAddress> {
         return found instanceof ResidentFinder.Lookup.OtherBuild<A>(A address) ? address : null;
     }
 
-    private A running(TimeBudget budget) throws ResidentException, IOException {
+    /** The state folder and the lock file of the starts, made private to their owner; the lock is taken on the file by {@link #awaitStartupLock}. */
+    private void makeStartupLock() throws IOException {
+        OwnerFolders.createBelow(launch.home(), stateFolder(), protection);
+        OwnerFolders.createIfMissing(startupLock, protection);
+    }
+
+    private Closeable awaitStartupLock(long millis) throws IOException {
+        return ticker.awaitLock(startupLock, millis);
+    }
+
+    private A running(TimeBudget budget, boolean alone) throws ResidentException, IOException {
         if (finder.find(launch.build()) instanceof ResidentFinder.Lookup.Usable<A>(A address)) {
             return address;
         }
-        return ensureRunning(startWait(budget));
+        return ensureRunning(startWait(budget), alone);
     }
 
     /** How long a start may be waited for now: the start wait of a call, cut to what is left of the budget. */
@@ -305,9 +362,7 @@ public final class ResidentSupervisor<A extends ProgramAddress> {
     private A ensureRunning(Duration wait, boolean alone) throws ResidentException {
         TimeBudget end = TimeBudget.from(ticker.nanoTime(), wait, ticker);
         try {
-            OwnerFolders.createBelow(launch.home(), stateFolder(), protection);
-            // the lock file is made private to its owner here; the lock is taken on it by the wait below
-            OwnerFolders.createIfMissing(startupLock, protection);
+            makeStartupLock();
             if (finder.find(launch.build()) instanceof ResidentFinder.Lookup.Usable<A>(A address)) {
                 return address;
             }
@@ -315,7 +370,7 @@ public final class ResidentSupervisor<A extends ProgramAddress> {
             // finds that program before it starts one
             Closeable lock;
             try {
-                lock = ticker.awaitLock(startupLock, Math.max(0, end.remainingMillis(Long.MAX_VALUE)));
+                lock = awaitStartupLock(Math.max(0, end.remainingMillis(Long.MAX_VALUE)));
             } catch (FileLocks.Busy stillStarting) {
                 throw startedByAnother(stillStarting);
             }
@@ -436,6 +491,7 @@ public final class ResidentSupervisor<A extends ProgramAddress> {
     }
 
     private ResidentException notEndedInTime(A old) {
-        return new ResidentException(wording.program() + " of another build (pid " + old.pid() + ") did not end in time; " + retryHint());
+        String which = launch.build().equals(old.build()) ? "" : " of another build";
+        return new ResidentException(wording.program() + which + " (pid " + old.pid() + ") did not end in time; " + retryHint());
     }
 }

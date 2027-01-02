@@ -8,6 +8,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.nio.channels.Channels;
+import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.DirectoryNotEmptyException;
 import java.nio.file.DirectoryStream;
 import java.nio.file.FileSystemException;
@@ -107,7 +108,8 @@ public final class ProgramCopy {
     }
 
     /**
-     * Brings the copy {@code folder/name} to the bytes of {@code source}. A copy that is in use and cannot be replaced stays as it is.
+     * Brings the copy {@code folder/name} to the bytes of {@code source}. A copy that is in use and cannot be replaced stays as it is. The new copy takes the place in one step
+     * where the file system can do that; where it cannot, the copy may be missing for a moment.
      *
      * @param source the file to copy
      * @param folder the folder of the copy, below the base
@@ -128,8 +130,7 @@ public final class ProgramCopy {
         Path draft = null;
         try {
             draft = draft(source, copy);
-            // without ATOMIC_MOVE, which not every file system has
-            Files.move(draft, copy, StandardCopyOption.REPLACE_EXISTING);
+            moveOver(draft, copy);
             return true;
         } catch (IOException inUse) {
             if (draft != null) {
@@ -140,6 +141,15 @@ public final class ProgramCopy {
             }
             // a process runs the copy of an earlier release, which goes on working; a later start replaces it
             return false;
+        }
+    }
+
+    /** Not {@link AtomicFiles#replace}: that refuses a file system without an atomic move, and removes the draft. */
+    private static void moveOver(Path draft, Path copy) throws IOException {
+        try {
+            Files.move(draft, copy, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+        } catch (AtomicMoveNotSupportedException withoutIt) {
+            Files.move(draft, copy, StandardCopyOption.REPLACE_EXISTING);
         }
     }
 
