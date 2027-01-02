@@ -16,6 +16,7 @@ import java.time.Clock;
 import java.time.Duration;
 
 import org.junit.jupiter.api.Test;
+import org.springframework.jdbc.datasource.SingleConnectionDataSource;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 
@@ -77,7 +78,7 @@ class StartupChecksDatabaseTest {
     void theIdentifierCollationIsExactOrAnsweredAsNotChecked(DatabaseLease lease) throws SQLException {
         try (Connection connection = TestSql.connect(lease.owner())) {
             IdentifierCollation.Answer expected = lease.product() == DatabaseProduct.POSTGRESQL ? IdentifierCollation.Answer.EXACT : IdentifierCollation.Answer.NOT_CHECKED;
-            assertEquals(expected, IdentifierCollation.require(connection));
+            assertEquals(expected, IdentifierCollation.require(new SingleConnectionDataSource(connection, true)));
         }
     }
 
@@ -95,7 +96,7 @@ class StartupChecksDatabaseTest {
                 statement.execute("CREATE COLLATION ignoring_case (provider = icu, locale = 'und-u-ks-level2', deterministic = false)");
                 statement.execute("CREATE TABLE account (name VARCHAR(32) COLLATE ignoring_case)");
 
-                DatabaseException refused = assertThrows(DatabaseException.class, () -> IdentifierCollation.require(connection));
+                DatabaseException refused = assertThrows(DatabaseException.class, () -> IdentifierCollation.require(new SingleConnectionDataSource(connection, true)));
 
                 assertEquals(DatabaseFailure.DATABASE_COLLATION_INSENSITIVE, refused.code());
                 assertTrue(refused.getMessage().endsWith("account.name"), refused.getMessage());

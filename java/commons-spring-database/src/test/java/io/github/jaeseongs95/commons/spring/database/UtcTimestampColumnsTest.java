@@ -27,6 +27,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.core.convert.converter.Converter;
 
 import io.github.jaeseongs95.commons.base.Timestamps;
+import io.github.jaeseongs95.commons.database.jdbc.DatabaseClock;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 
@@ -122,7 +123,7 @@ class UtcTimestampColumnsTest {
             // the driver builds the Timestamp of a column from its fields in the JVM's zone, as Timestamp.valueOf does
             assertNotEquals(stored, Timestamp.valueOf(stored).toLocalDateTime(), "precondition: in this zone the time does not exist and the Timestamp is moved");
 
-            UtcTimestampColumns.useUtcAsTheJvmZone();
+            DatabaseClock.useUtcAsTheJvmZone();
 
             assertEquals("UTC", System.getProperty("user.timezone"));
             assertEquals(stored, Timestamp.valueOf(stored).toLocalDateTime(), "the Timestamp of the fields is built in UTC, which has no gap");

@@ -11,7 +11,7 @@ import javax.sql.DataSource;
 import com.zaxxer.hikari.HikariDataSource;
 
 import io.github.jaeseongs95.commons.database.DatabaseProduct;
-import io.github.jaeseongs95.commons.database.jdbc.DataSourceFactory;
+import io.github.jaeseongs95.commons.database.jdbc.ConfiguredDataSources;
 import io.github.jaeseongs95.commons.database.jdbc.DatabaseConnectionConfig;
 
 /**
@@ -42,11 +42,11 @@ public interface DatabaseLease extends AutoCloseable {
     DatabaseProduct product();
 
     /**
-     * The factory the pools of this lease are made with.
+     * The data sources of the configured accounts, over which the pools of this lease are made.
      *
-     * @return the factory
+     * @return the data sources
      */
-    DataSourceFactory dataSources();
+    ConfiguredDataSources dataSources();
 
     /**
      * The pool of the account that owns the schema, with the options of {@link TestDatabaseProfile#poolOptions()}. The lease closes it.

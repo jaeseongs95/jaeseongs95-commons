@@ -5,7 +5,7 @@ package e2e;
 
 import org.springframework.transaction.annotation.Isolation;
 
-import io.github.jaeseongs95.commons.crypto.PrivateStorage;
+import io.github.jaeseongs95.commons.database.jdbc.ConfiguredDataSources;
 import io.github.jaeseongs95.commons.database.jdbc.DataSourceFactory;
 import io.github.jaeseongs95.commons.database.jdbc.DatabaseConnectionConfig;
 import io.github.jaeseongs95.commons.database.jdbc.JdbcDrivers;
@@ -34,12 +34,12 @@ public final class NoDatabaseProfile implements TestDatabaseProfile {
     }
 
     @Override
-    public DataSourceFactory dataSources(JdbcDrivers drivers, Isolation isolation, PrivateStorage storage) {
+    public DataSourceFactory dataSources(Isolation isolation) {
         throw new UnsupportedOperationException("no database is named");
     }
 
     @Override
-    public void migrate(DataSourceFactory dataSources, DatabaseConnectionConfig config) {
+    public void migrate(ConfiguredDataSources dataSources, DatabaseConnectionConfig config) {
         throw new UnsupportedOperationException("no database is named");
     }
 }

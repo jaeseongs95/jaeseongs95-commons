@@ -15,7 +15,7 @@ import java.util.regex.Pattern;
 import org.checkerframework.checker.tainting.qual.Untainted;
 
 import io.github.jaeseongs95.commons.database.DatabaseProduct;
-import io.github.jaeseongs95.commons.database.jdbc.DataSourceFactory;
+import io.github.jaeseongs95.commons.database.jdbc.ConfiguredDataSources;
 import io.github.jaeseongs95.commons.database.jdbc.DatabaseConnectionConfig;
 import io.github.jaeseongs95.commons.database.syntax.DdlSyntax;
 import io.github.jaeseongs95.commons.migration.SchemaMetadata;
@@ -70,7 +70,7 @@ final class SchemaTables {
      * MariaDB and MySQL: a schema is a database, and the settings name one in the URL, so it has to be there before the first connection. The account must be allowed to make it.
      * Nothing on another product. <a href="https://dev.mysql.com/doc/refman/8.4/en/create-database.html">CREATE DATABASE, SCHEMA is its synonym</a>.
      */
-    static void createNamedDatabase(DataSourceFactory dataSources, DatabaseConnectionConfig config, @Untainted String schema) {
+    static void createNamedDatabase(ConfiguredDataSources dataSources, DatabaseConnectionConfig config, @Untainted String schema) {
         DatabaseProduct product = DatabaseProduct.ofJdbcUrl(config.jdbcUrl());
         if (product != DatabaseProduct.MARIADB && product != DatabaseProduct.MYSQL) {
             return;

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright (C) 2027 Jaeseong Song
 
-package io.github.jaeseongs95.commons.database.jdbc;
+package io.github.jaeseongs95.commons.database;
 
 import java.sql.Connection;
 import java.sql.SQLException;
@@ -12,20 +12,40 @@ import org.jspecify.annotations.Nullable;
 import org.springframework.dao.DataAccessException;
 import org.springframework.jdbc.datasource.DataSourceUtils;
 
-import io.github.jaeseongs95.commons.database.DatabaseException;
 import io.github.jaeseongs95.commons.database.transaction.SqlErrors;
 
 /** One start-up question on one connection of a data source: a connection in the caller's transaction is left as it is, any other is rolled back after the answer. */
-final class Probes {
+public final class Probes {
+    /**
+     * The question.
+     *
+     * @param <T> the type of the answer
+     */
     @FunctionalInterface
-    interface Question<T> {
+    public interface Question<T> {
+        /**
+         * Asks the database.
+         *
+         * @param connection the connection to ask on
+         * @return the answer
+         * @throws SQLException when the database fails
+         */
         T ask(Connection connection) throws SQLException;
     }
 
     private Probes() {
     }
 
-    static <T> T ask(DataSource dataSource, Question<T> question) {
+    /**
+     * Asks one question.
+     *
+     * @param dataSource the database to ask
+     * @param question the question
+     * @param <T> the type of the answer
+     * @return the answer
+     * @throws DatabaseException the reason the question threw, or a mapped store failure
+     */
+    public static <T> T ask(DataSource dataSource, Question<T> question) {
         Connection connection;
         try {
             connection = DataSourceUtils.getConnection(dataSource);

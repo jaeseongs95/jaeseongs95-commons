@@ -24,10 +24,13 @@ import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
+import java.util.TimeZone;
 
 import javax.sql.DataSource;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.parallel.ResourceLock;
+import org.junit.jupiter.api.parallel.Resources;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -161,5 +164,43 @@ class DatabaseClockTest {
         DatabaseException failure = assertThrows(DatabaseException.class, () -> DatabaseClock.requireUtc(source(connection), NOW));
         assertEquals(DatabaseFailure.STORE_UNREACHABLE, failure.code());
         verify(connection).rollback();
+    }
+
+    // TODO-CASE 시간대 거절 세부에 JVM인지 DB인지와 그 차이를 실음
+    @Test
+    void aRefusedZoneSaysWhetherTheJvmOrTheDatabaseIsOffAndByHowMuch() throws SQLException {
+        DatabaseException jvm = assertThrows(DatabaseException.class, () -> DatabaseClock.requireUtcZone(ZoneId.of("Asia/Seoul")));
+        assertEquals("JVM", jvm.details().get("source"));
+        assertEquals("Asia/Seoul", jvm.details().get("zone"));
+        try (Connection connection = database(LocalDateTime.parse("2026-03-04T14:06:07"))) {
+            DatabaseException database = assertThrows(DatabaseException.class, () -> DatabaseClock.requireUtc(source(connection), NOW));
+            assertEquals("DATABASE", database.details().get("source"));
+            assertEquals(Duration.ofHours(9), database.details().get("offset"));
+        }
+    }
+
+    // TODO-CASE 프로세스 시작에 JVM 기본 시간대를 UTC로 바꿈
+    @Test
+    @ResourceLock(Resources.TIME_ZONE)
+    @ResourceLock(Resources.SYSTEM_PROPERTIES)
+    void theJvmZoneIsMadeUtcAndThePropertyAgrees() {
+        TimeZone before = TimeZone.getDefault();
+        String propertyBefore = System.getProperty("user.timezone");
+        try {
+            TimeZone.setDefault(TimeZone.getTimeZone("America/New_York"));
+            System.setProperty("user.timezone", "America/New_York");
+
+            DatabaseClock.useUtcAsTheJvmZone();
+
+            assertEquals("UTC", System.getProperty("user.timezone"));
+            assertDoesNotThrow(DatabaseClock::requireUtcJvm);
+        } finally {
+            TimeZone.setDefault(before);
+            if (propertyBefore == null) {
+                System.clearProperty("user.timezone");
+            } else {
+                System.setProperty("user.timezone", propertyBefore);
+            }
+        }
     }
 }

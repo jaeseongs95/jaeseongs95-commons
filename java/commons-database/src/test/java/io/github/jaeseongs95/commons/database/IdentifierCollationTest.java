@@ -16,6 +16,9 @@ import java.sql.DatabaseMetaData;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
+import java.util.List;
+
+import javax.sql.DataSource;
 
 import org.junit.jupiter.api.Test;
 import org.veridger.adapter.junit5.VeridgerCase;
@@ -29,6 +32,12 @@ class IdentifierCollationTest {
 
     private final Connection connection = mock(Connection.class);
     private final Statement statement = mock(Statement.class);
+
+    private DataSource database() throws SQLException {
+        DataSource database = mock(DataSource.class);
+        when(database.getConnection()).thenReturn(connection);
+        return database;
+    }
 
     private void postgres(String defaultAnswer, String... columns) throws SQLException {
         DatabaseMetaData metadata = mock(DatabaseMetaData.class);
@@ -56,7 +65,7 @@ class IdentifierCollationTest {
     void anInexactDefaultCollationIsRefusedBeforeTheColumnsAreAsked() throws SQLException {
         postgres("1");
 
-        DatabaseException refused = assertThrows(DatabaseException.class, () -> IdentifierCollation.require(connection));
+        DatabaseException refused = assertThrows(DatabaseException.class, () -> IdentifierCollation.require(database()));
 
         assertEquals(DatabaseFailure.DATABASE_COLLATION_INSENSITIVE, refused.code());
         verify(statement, never()).executeQuery(COLUMNS_QUERY);
@@ -67,11 +76,36 @@ class IdentifierCollationTest {
     void nondeterministicColumnsAreAllNamed() throws SQLException {
         postgres("0", "a.name", "b.key");
 
-        DatabaseException refused = assertThrows(DatabaseException.class, () -> IdentifierCollation.require(connection));
+        DatabaseException refused = assertThrows(DatabaseException.class, () -> IdentifierCollation.require(database()));
 
         assertEquals(DatabaseFailure.DATABASE_COLLATION_INSENSITIVE, refused.code());
         assertTrue(refused.getMessage().endsWith("a.name, b.key"), refused.getMessage());
+        assertEquals(List.of("a.name", "b.key"), refused.details().get("columns"));
         postgres("0");
-        assertEquals(IdentifierCollation.Answer.EXACT, IdentifierCollation.require(connection));
+        assertEquals(IdentifierCollation.Answer.EXACT, IdentifierCollation.require(database()));
+    }
+
+    // TODO-CASE inspect는 던지지 않고 기본 정렬과 열 목록을 따로 알리며 PostgreSQL 밖은 검사하지 않음
+    @Test
+    void inspectTellsTheDefaultAndTheColumnsApartWithoutRefusing() throws SQLException {
+        postgres("1");
+        assertEquals(new IdentifierCollation.Findings(IdentifierCollation.Answer.INEXACT, true, List.of()), IdentifierCollation.inspect(connection));
+        postgres("0", "a.name");
+        assertEquals(new IdentifierCollation.Findings(IdentifierCollation.Answer.INEXACT, false, List.of("a.name")), IdentifierCollation.inspect(connection));
+        postgres("0");
+        assertEquals(new IdentifierCollation.Findings(IdentifierCollation.Answer.EXACT, false, List.of()), IdentifierCollation.inspect(connection));
+
+        when(connection.getMetaData().getDatabaseProductName()).thenReturn("H2");
+        assertEquals(new IdentifierCollation.Findings(IdentifierCollation.Answer.NOT_CHECKED, false, List.of()), IdentifierCollation.inspect(connection));
+    }
+
+    // TODO-CASE 기본 정렬이 틀리면 거절 세부에 열 목록이 없음
+    @Test
+    void aRefusedDefaultCollationNamesNoColumn() throws SQLException {
+        postgres("1");
+
+        DatabaseException refused = assertThrows(DatabaseException.class, () -> IdentifierCollation.require(database()));
+
+        assertTrue(refused.details().isEmpty(), refused.details().toString());
     }
 }

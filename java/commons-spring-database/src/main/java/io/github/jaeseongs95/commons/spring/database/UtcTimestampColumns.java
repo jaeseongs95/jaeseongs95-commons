@@ -8,10 +8,8 @@ import java.sql.SQLException;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.time.LocalDateTime;
-import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Objects;
-import java.util.TimeZone;
 
 import org.jspecify.annotations.Nullable;
 import org.springframework.core.convert.converter.Converter;
@@ -19,6 +17,7 @@ import org.springframework.data.convert.ReadingConverter;
 import org.springframework.data.convert.WritingConverter;
 
 import io.github.jaeseongs95.commons.base.Timestamps;
+import io.github.jaeseongs95.commons.database.jdbc.DatabaseClock;
 
 /**
  * The one place where an {@link Instant} meets what a {@code TIMESTAMP} column holds, so that no other class of an application needs to name {@link LocalDateTime}. Everywhere
@@ -32,7 +31,7 @@ import io.github.jaeseongs95.commons.base.Timestamps;
  * UTC. Others hand over a {@link Timestamp} built from the fields in the JVM's default zone, and {@link Timestamp#toLocalDateTime()} undoes exactly that, except for a wall time
  * that does not exist in that zone (the hour a daylight-saving change skips): the driver moves it before this class sees it, and nothing in a {@code Timestamp} can tell it back.
  * The fields are UTC fields, so the zone in which every stored value exists is UTC. That is the JVM's zone only when the process says so: the {@code -Duser.timezone=UTC} option
- * does, and a process that does not (a run from an IDE, a server started by hand) calls {@link #useUtcAsTheJvmZone()} as the first thing it does. It is not done here: the
+ * does, and a process that does not (a run from an IDE, a server started by hand) calls {@link DatabaseClock#useUtcAsTheJvmZone()} as the first thing it does. It is not done here: the
  * converters are made when the first repository is used, after the process has opened other databases whose drivers keep the zone they started with, and a zone changed under them
  * reads every time of theirs wrongly. A plain query that reads a row itself asks the driver for the {@code LocalDateTime} directly ({@link #instant}), which no zone touches.
  */
@@ -68,16 +67,6 @@ public class UtcTimestampColumns {
      */
     public static Converter<Instant, LocalDateTime> toColumn(Timestamps timestamps) {
         return new ToColumn(Objects.requireNonNull(timestamps, "timestamps"));
-    }
-
-    /**
-     * Makes UTC the default zone of the JVM, so that the {@code Timestamp} the driver builds of a stored value has the stored fields whatever the machine's zone is. It is for the
-     * first lines of a process, before any driver or database is opened: a driver (or an embedded database) that has read the zone keeps it. It changes what the JVM answers to "the
-     * machine's zone" from then on, as the {@code -Duser.timezone=UTC} option does, and it sets that property too, so that what reads the property agrees.
-     */
-    public static void useUtcAsTheJvmZone() {
-        System.setProperty("user.timezone", "UTC");
-        TimeZone.setDefault(TimeZone.getTimeZone(ZoneOffset.UTC));
     }
 
     /**

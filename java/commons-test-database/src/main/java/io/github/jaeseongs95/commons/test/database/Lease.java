@@ -20,7 +20,7 @@ import com.zaxxer.hikari.HikariConfig;
 import com.zaxxer.hikari.HikariDataSource;
 
 import io.github.jaeseongs95.commons.database.DatabaseProduct;
-import io.github.jaeseongs95.commons.database.jdbc.DataSourceFactory;
+import io.github.jaeseongs95.commons.database.jdbc.ConfiguredDataSources;
 import io.github.jaeseongs95.commons.database.jdbc.DatabaseConnectionConfig;
 
 /** The one {@link DatabaseLease} there is: pools over one URL, and the step that gives the database back. */
@@ -64,7 +64,7 @@ final class Lease implements DatabaseLease {
     }
 
     @Override
-    public synchronized DataSourceFactory dataSources() {
+    public synchronized ConfiguredDataSources dataSources() {
         requireOpen();
         return databases.factory();
     }

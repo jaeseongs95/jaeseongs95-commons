@@ -20,11 +20,13 @@ import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Duration;
+import java.util.EnumSet;
 import java.util.Properties;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Function;
 import java.util.logging.Logger;
 
 import javax.sql.DataSource;
@@ -39,13 +41,11 @@ import org.springframework.transaction.annotation.Isolation;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 
-import io.github.jaeseongs95.commons.files.OwnerOnly;
-import io.github.jaeseongs95.commons.files.AccessPolicy;
-import io.github.jaeseongs95.commons.crypto.LocalPrivateStorage;
+import io.github.jaeseongs95.commons.test.TestPrivateStorage;
 import io.github.jaeseongs95.commons.database.DatabaseException;
 import io.github.jaeseongs95.commons.database.DatabaseFailure;
 
-/** Boundary and behavior tests for {@link DataSourceFactory.PoolOptions}, {@code create(config, PoolOptions)}, and pool fill waiting. */
+/** Boundary and behavior tests for {@link DataSourceFactory.PoolOptions}, {@code create(..., PoolOptions)}, and pool fill waiting. */
 @VeridgerKind("UNIT")
 class DataSourceFactoryPoolOptionsTest {
     @TempDir
@@ -149,25 +149,23 @@ class DataSourceFactoryPoolOptionsTest {
         assertFalse(defaults.emptyTextAsNull());
         assertFalse(defaults.autoCommit());
         assertEquals(600_000L, defaults.idleTimeoutMillis());
-        assertTrue(defaults.requireProduct());
-        assertTrue(defaults.requireUtc());
-        assertTrue(defaults.verifyEncoding());
+        assertEquals(EnumSet.allOf(StartupCheck.class), defaults.checks());
 
-        assertThrows(IllegalArgumentException.class, () -> new DataSourceFactory.PoolOptions(249L, 1_000L, 0L, -1, true, true, 0L, false, false, 0, false));
-        assertThrows(IllegalArgumentException.class, () -> new DataSourceFactory.PoolOptions(250L, -1L, 0L, -1, true, true, 0L, false, false, 0, false));
-        assertThrows(IllegalArgumentException.class, () -> new DataSourceFactory.PoolOptions(250L, 0L, -1L, -1, true, true, 0L, false, false, 0, false));
-        assertThrows(IllegalArgumentException.class, () -> new DataSourceFactory.PoolOptions(250L, 0L, 0L, -2, true, true, 0L, false, false, 0, false));
+        assertThrows(IllegalArgumentException.class, () -> new DataSourceFactory.PoolOptions(249L, 1_000L, 0L, -1, true, Set.of(StartupCheck.ENCODING), 0L, false, 0));
+        assertThrows(IllegalArgumentException.class, () -> new DataSourceFactory.PoolOptions(250L, -1L, 0L, -1, true, Set.of(StartupCheck.ENCODING), 0L, false, 0));
+        assertThrows(IllegalArgumentException.class, () -> new DataSourceFactory.PoolOptions(250L, 0L, -1L, -1, true, Set.of(StartupCheck.ENCODING), 0L, false, 0));
+        assertThrows(IllegalArgumentException.class, () -> new DataSourceFactory.PoolOptions(250L, 0L, 0L, -2, true, Set.of(StartupCheck.ENCODING), 0L, false, 0));
 
-        assertThrows(IllegalArgumentException.class, () -> new DataSourceFactory.PoolOptions(250L, 0L, 0L, -1, false, false, 9_999L, false, false, 0, false));
-        assertThrows(IllegalArgumentException.class, () -> new DataSourceFactory.PoolOptions(250L, 0L, 0L, -1, false, false, 0L, false, false, -1, false));
+        assertThrows(IllegalArgumentException.class, () -> new DataSourceFactory.PoolOptions(250L, 0L, 0L, -1, false, Set.of(), 9_999L, false, 0));
+        assertThrows(IllegalArgumentException.class, () -> new DataSourceFactory.PoolOptions(250L, 0L, 0L, -1, false, Set.of(), 0L, false, -1));
 
         // Zero maxLifetime/keepalive and minimumIdle == 0 are allowed.
-        DataSourceFactory.PoolOptions custom = new DataSourceFactory.PoolOptions(500L, 0L, 0L, 0, false, false, 0L, false, false, 0, false);
+        DataSourceFactory.PoolOptions custom = new DataSourceFactory.PoolOptions(500L, 0L, 0L, 0, false, Set.of(), 0L, false, 0);
         assertEquals(0L, custom.maxLifetimeMillis());
         assertEquals(0L, custom.keepaliveTimeMillis());
         assertEquals(0, custom.minimumIdle());
         assertFalse(custom.emptyTextAsNull());
-        assertFalse(custom.verifyEncoding());
+        assertFalse(custom.checks().contains(StartupCheck.ENCODING));
     }
 
     @Test
@@ -176,17 +174,13 @@ class DataSourceFactoryPoolOptionsTest {
         Path pwFile = Files.writeString(tempDir.resolve("db.pw"), "secret\n");
         AtomicBoolean reportNonUtf8 = new AtomicBoolean(false);
         Driver h2Driver = h2RedirectDriver(reportNonUtf8, "pool_opts_" + UUID.randomUUID());
-        try (JdbcDrivers drivers = new JdbcDrivers("pool-opts-test", JarCopier.temporaryFiles()) {
-            @Override
-            public synchronized Driver find(Path location, String url) {
-                return h2Driver;
-            }
-        }) {
+        try (JdbcDrivers drivers = new JdbcDrivers("pool-opts-test", DriverCopies.temporaryFiles())) {
             DataSourceFactory factory = new DataSourceFactory(
-                    drivers,
                     Isolation.DEFAULT,
-                    new LocalPrivateStorage(new OwnerOnly(AccessPolicy.ownedBy(OwnerOnly.ownerOfNewFiles(pwFile, ".probe-"))), LocalPrivateStorage.ReadCheck.NONE, 1024),
                     new DataSourceFactory.PoolSettings("opts-pool-" + UUID.randomUUID(), Duration.ofSeconds(2), Duration.ofSeconds(2)));
+            ConfiguredDataSources configured = new ConfiguredDataSources(drivers, new TestPrivateStorage(), factory);
+            ConnectionSettings account = new ConnectionSettings("jdbc:postgresql://127.0.0.1:55450/commons_test", "sa", () -> "secret".toCharArray(), null, new Properties());
+            Function<DataSourceFactory.PoolOptions, HikariDataSource> pool = options -> factory.create(h2Driver, account, UrlCheck.none(), 2, options);
             DatabaseConnectionConfig config = new DatabaseConnectionConfig(
                     "jdbc:postgresql://127.0.0.1:55450/commons_test",
                     "sa",
@@ -196,8 +190,8 @@ class DataSourceFactoryPoolOptionsTest {
                     2,
                     Set.of());
 
-            DataSourceFactory.PoolOptions unwrapped = new DataSourceFactory.PoolOptions(500L, 60_000L, 30_000L, 10, false, false, 0L, false, false, 0, false);
-            try (HikariDataSource ds = factory.create(config, unwrapped)) {
+            DataSourceFactory.PoolOptions unwrapped = new DataSourceFactory.PoolOptions(500L, 60_000L, 30_000L, 10, false, Set.of(), 0L, false, 0);
+            try (HikariDataSource ds = pool.apply(unwrapped)) {
                 assertEquals(500L, ds.getValidationTimeout());
                 assertEquals(60_000L, ds.getMaxLifetime());
                 assertEquals(30_000L, ds.getKeepaliveTime());
@@ -214,8 +208,8 @@ class DataSourceFactoryPoolOptionsTest {
                 }
             }
 
-            DataSourceFactory.PoolOptions wrapped = new DataSourceFactory.PoolOptions(300L, 120_000L, 0L, 1, true, true, 0L, false, false, 0, false);
-            try (HikariDataSource ds = factory.create(config, wrapped)) {
+            DataSourceFactory.PoolOptions wrapped = new DataSourceFactory.PoolOptions(300L, 120_000L, 0L, 1, true, Set.of(StartupCheck.ENCODING), 0L, false, 0);
+            try (HikariDataSource ds = pool.apply(wrapped)) {
                 assertEquals(300L, ds.getValidationTimeout());
                 assertEquals(1, ds.getMinimumIdle());
                 assertInstanceOf(EmptyTextAsNullDataSource.class, ds.getDataSource());
@@ -231,15 +225,15 @@ class DataSourceFactoryPoolOptionsTest {
 
             // verifyEncoding=true must reject non-UTF-8 server encoding; verifyEncoding=false must skip the probe.
             reportNonUtf8.set(true);
-            DatabaseException encodingFailure = assertThrows(DatabaseException.class, () -> factory.create(config, wrapped));
+            DatabaseException encodingFailure = assertThrows(DatabaseException.class, () -> pool.apply(wrapped));
             assertEquals(DatabaseFailure.DB_ENCODING_MISMATCH, encodingFailure.code());
-            try (HikariDataSource skipped = factory.create(config, new DataSourceFactory.PoolOptions(300L, 60_000L, 0L, 1, false, false, 0L, false, false, 0, false))) {
+            try (HikariDataSource skipped = pool.apply(new DataSourceFactory.PoolOptions(300L, 60_000L, 0L, 1, false, Set.of(), 0L, false, 0))) {
                 assertEquals(1, skipped.getMinimumIdle());
             }
             reportNonUtf8.set(false);
 
-            assertThrows(NullPointerException.class, () -> factory.create(nullValue(), wrapped));
-            assertThrows(NullPointerException.class, () -> factory.create(config, nullValue()));
+            assertThrows(NullPointerException.class, () -> configured.create(nullValue(), wrapped));
+            assertThrows(NullPointerException.class, () -> configured.create(config, nullValue()));
         }
     }
 
@@ -270,7 +264,7 @@ class DataSourceFactoryPoolOptionsTest {
             }
         };
 
-        DataSourceFactory.PoolOptions options = new DataSourceFactory.PoolOptions(250L, 60_000L, 0L, 2, false, false, 0L, false, false, 0, false);
+        DataSourceFactory.PoolOptions options = new DataSourceFactory.PoolOptions(250L, 60_000L, 0L, 2, false, Set.of(), 0L, false, 0);
         try (HikariDataSource pool = DataSourceFactory.pool("wait-timeout-" + UUID.randomUUID(), slowSecondConnection, 2, Isolation.DEFAULT, Duration.ofSeconds(1), 2_000L, false, options)) {
             assertTrue(attempts.get() >= 2, "Expected waitUntilFilled to retry unavailable second slot, attempts=" + attempts.get());
             assertEquals(1, pool.getHikariPoolMXBean().getTotalConnections());
@@ -331,7 +325,7 @@ class DataSourceFactoryPoolOptionsTest {
                 return driver.connect(fillDb, new Properties());
             }
         };
-        DataSourceFactory.PoolOptions fillMax = new DataSourceFactory.PoolOptions(250L, 60_000L, 0L, DataSourceFactory.PoolOptions.FILL_TO_MAXIMUM, false, false, 0L, false, false, 0, false);
+        DataSourceFactory.PoolOptions fillMax = new DataSourceFactory.PoolOptions(250L, 60_000L, 0L, DataSourceFactory.PoolOptions.FILL_TO_MAXIMUM, false, Set.of(), 0L, false, 0);
         try (HikariDataSource pool = assertTimeoutPreemptively(
                 Duration.ofSeconds(10),
                 () -> DataSourceFactory.pool("fill-max-" + UUID.randomUUID(), fastSource, 2, Isolation.DEFAULT, Duration.ofSeconds(1), 60_000L, false, fillMax))) {

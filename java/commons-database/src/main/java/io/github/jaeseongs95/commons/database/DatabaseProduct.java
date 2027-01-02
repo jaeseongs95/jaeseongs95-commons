@@ -4,6 +4,7 @@
 package io.github.jaeseongs95.commons.database;
 
 import java.util.Locale;
+import java.util.Map;
 import java.util.Optional;
 
 import org.springframework.boot.jdbc.DatabaseDriver;
@@ -174,7 +175,8 @@ public enum DatabaseProduct implements SqlTarget {
         DatabaseProduct configured = ofJdbcUrl(jdbcUrl);
         DatabaseProduct actual = ofProductName(productName);
         if (configured != actual) {
-            throw new DatabaseException(DatabaseFailure.DATABASE_PRODUCT_MISMATCH, "Configured database " + configured + " does not match connected product " + actual);
+            throw new DatabaseException(DatabaseFailure.DATABASE_PRODUCT_MISMATCH, null, DatabaseException.Effect.NONE,
+                    "Configured database " + configured + " does not match connected product " + actual, null, Map.of("expected", configured.name(), "actual", productName));
         }
     }
 }

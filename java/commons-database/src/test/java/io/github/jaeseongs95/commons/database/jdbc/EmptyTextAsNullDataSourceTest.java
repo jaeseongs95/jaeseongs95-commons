@@ -31,6 +31,7 @@ import java.sql.JDBCType;
 import java.sql.NClob;
 import java.sql.PreparedStatement;
 import java.sql.SQLException;
+import java.sql.Statement;
 import java.sql.Types;
 import java.util.List;
 import java.util.UUID;
@@ -579,5 +580,102 @@ class EmptyTextAsNullDataSourceTest {
             out.append(buf, 0, n);
         }
         return out.toString();
+    }
+
+    // TODO-CASE 선언한 길이보다 짧은 Reader는 저장하지 않고 SQLException
+    @Test
+    void aReaderShorterThanItsDeclaredLengthIsNotStored() throws SQLException {
+        DataSource rawSource = mock(DataSource.class);
+        Connection rawConnection = mock(Connection.class);
+        PreparedStatement rawStmt = mock(PreparedStatement.class);
+        Clob clob = mock(Clob.class);
+        when(rawSource.getConnection()).thenReturn(rawConnection);
+        when(rawConnection.prepareStatement(anyString())).thenReturn(rawStmt);
+        when(rawConnection.createClob()).thenReturn(clob);
+        when(clob.setCharacterStream(1L)).thenReturn(new StringWriter());
+
+        try (Connection conn = new EmptyTextAsNullDataSource(rawSource, true).getConnection();
+                PreparedStatement ps = conn.prepareStatement("INSERT INTO t VALUES (?,?,?)")) {
+            assertThrows(SQLException.class, () -> ps.setClob(1, new StringReader("abc"), 5L));
+            assertThrows(SQLException.class, () -> ps.setCharacterStream(2, new StringReader(""), 1));
+            assertThrows(SQLException.class, () -> ps.setObject(3, new StringReader(""), Types.CLOB, 1));
+        }
+        verify(clob).free();
+        verify(rawStmt, never()).setClob(eq(1), any(Clob.class));
+
+        try (Connection conn = new EmptyTextAsNullDataSource(rawSource, false).getConnection();
+                PreparedStatement ps = conn.prepareStatement("INSERT INTO t VALUES (?)")) {
+            assertThrows(SQLException.class, () -> ps.setCharacterStream(1, new StringReader(""), 1));
+            ps.setCharacterStream(1, new StringReader("abc"), 5);
+        }
+        ArgumentCaptor<Reader> forwarded = ArgumentCaptor.forClass(Reader.class);
+        verify(rawStmt).setCharacterStream(eq(1), forwarded.capture(), eq(5));
+        // the driver reads the stream: it fails at the early end instead of giving a shorter text
+        assertThrows(IOException.class, () -> readToString(forwarded.getValue()));
+    }
+
+    // TODO-CASE 문장의 getConnection은 감싼 연결
+    @Test
+    void theConnectionOfAStatementIsTheWrappedOne() throws SQLException {
+        DataSource wrapped = new EmptyTextAsNullDataSource(database);
+        try (Connection connection = wrapped.getConnection();
+                PreparedStatement prepared = connection.prepareStatement("SELECT 1");
+                Statement plain = connection.createStatement()) {
+            assertSame(connection, prepared.getConnection());
+            assertSame(connection, plain.getConnection());
+        }
+    }
+
+    // TODO-CASE setObject에 준 Reader도 두 모드에서 빈 글은 NULL
+    @Test
+    void anEmptyReaderGivenToSetObjectIsNullInBothModes() throws SQLException {
+        for (boolean oracle : new boolean[] {true, false}) {
+            DataSource rawSource = mock(DataSource.class);
+            Connection rawConnection = mock(Connection.class);
+            PreparedStatement rawStmt = mock(PreparedStatement.class);
+            when(rawSource.getConnection()).thenReturn(rawConnection);
+            when(rawConnection.prepareStatement(anyString())).thenReturn(rawStmt);
+
+            try (Connection conn = new EmptyTextAsNullDataSource(rawSource, oracle).getConnection();
+                    PreparedStatement ps = conn.prepareStatement("INSERT INTO t VALUES (?,?,?)")) {
+                ps.setObject(1, new StringReader(""));
+                ps.setObject(2, new StringReader(""), Types.CLOB);
+                ps.setObject(3, new StringReader("ignored"), JDBCType.NVARCHAR, 0);
+            }
+
+            verify(rawStmt).setNull(1, Types.LONGVARCHAR);
+            verify(rawStmt).setNull(2, Types.CLOB);
+            verify(rawStmt).setNull(3, Types.NVARCHAR);
+        }
+    }
+
+    // TODO-CASE setObject에 준 글 Reader는 Oracle에서 Clob, 다른 곳에서 그대로
+    @Test
+    void aReaderGivenToSetObjectGoesAsAClobForOracleAndUnchangedElsewhere() throws SQLException, IOException {
+        DataSource rawSource = mock(DataSource.class);
+        Connection rawConnection = mock(Connection.class);
+        PreparedStatement rawStmt = mock(PreparedStatement.class);
+        Clob clob = mock(Clob.class);
+        StringWriter written = new StringWriter();
+        when(clob.setCharacterStream(1L)).thenReturn(written);
+        when(rawSource.getConnection()).thenReturn(rawConnection);
+        when(rawConnection.prepareStatement(anyString())).thenReturn(rawStmt);
+        when(rawConnection.createClob()).thenReturn(clob);
+
+        try (Connection conn = new EmptyTextAsNullDataSource(rawSource, true).getConnection();
+                PreparedStatement ps = conn.prepareStatement("INSERT INTO t VALUES (?)")) {
+            ps.setObject(1, new StringReader("text"));
+        }
+        assertEquals("text", written.toString());
+        verify(rawStmt).setClob(1, clob);
+        verify(clob).free();
+
+        try (Connection conn = new EmptyTextAsNullDataSource(rawSource, false).getConnection();
+                PreparedStatement ps = conn.prepareStatement("INSERT INTO t VALUES (?)")) {
+            ps.setObject(1, new StringReader("other"), Types.VARCHAR);
+        }
+        ArgumentCaptor<Object> forwarded = ArgumentCaptor.forClass(Object.class);
+        verify(rawStmt).setObject(eq(1), forwarded.capture(), eq(Types.VARCHAR));
+        assertEquals("other", readToString((Reader) forwarded.getValue()));
     }
 }
