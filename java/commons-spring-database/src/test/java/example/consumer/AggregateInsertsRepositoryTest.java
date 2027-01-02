@@ -26,6 +26,7 @@ import org.springframework.context.ApplicationContext;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.dao.DuplicateKeyException;
+import org.springframework.dao.EmptyResultDataAccessException;
 import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.veridger.adapter.junit5.VeridgerCase;
@@ -102,6 +103,31 @@ class AggregateInsertsRepositoryTest {
             assertEquals(changed, receipts.findById("first").orElseThrow());
             assertThrows(OptimisticLockingFailureException.class, () -> receipts.update(first));
             assertEquals(changed, receipts.findById("first").orElseThrow());
+        });
+    }
+
+    // TODO-CASE an update of an existing row fails where no row has the id, with and without a version, and writes over one that is there
+    @Test
+    void anUpdateOfAnExistingRowFailsWithoutTheRow() {
+        application().run(context -> {
+            Receipts receipts = receipts(context);
+            context.getBean(JdbcTemplate.class).execute("CREATE TABLE MEMO (ID VARCHAR(16) PRIMARY KEY, NOTE VARCHAR(32) NOT NULL)");
+            Memos memos = context.getBean(Memos.class);
+            Memo first = memos.insert(new Memo("first", "one"));
+
+            assertEquals(new Memo("first", "two"), memos.updateExisting(new Memo("first", "two")));
+            assertEquals("two", memos.findById(first.id()).orElseThrow().note());
+            Memo gone = new Memo("gone", "three");
+            assertThrows(EmptyResultDataAccessException.class, () -> memos.updateExisting(gone));
+            memos.update(gone);
+            assertEquals(1, memos.count(), "a plain update of a row that is not there writes nothing and does not fail");
+
+            Instant received = Instant.parse("2026-11-05T10:00:00.123456Z");
+            Receipt stored = receipts.insert(new Receipt("first", received, null));
+            assertEquals(1L, receipts.updateExisting(stored).version());
+            assertThrows(OptimisticLockingFailureException.class, () -> receipts.updateExisting(stored));
+            assertThrows(OptimisticLockingFailureException.class, () -> receipts.updateExisting(new Receipt("gone", received, 0L)));
+            assertEquals(1, receipts.count());
         });
     }
 
