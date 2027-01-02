@@ -33,7 +33,7 @@ export const Section = ({
         {title}
         {count !== undefined && <span className="ml-2 font-normal text-muted tabular-nums">{count}</span>}
       </h2>
-      {actions && <div className="ml-auto flex items-center gap-2">{actions}</div>}
+      {actions && <div className="ml-auto flex flex-wrap items-center justify-end gap-2">{actions}</div>}
       {description && <p className="basis-full text-sm text-muted">{description}</p>}
     </div>
     {children}

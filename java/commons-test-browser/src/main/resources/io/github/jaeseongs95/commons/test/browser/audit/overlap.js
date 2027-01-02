@@ -62,7 +62,7 @@ function overlap(args) {
       const whole = () => {
         const rect = rects()[line];
         const part = seen(el, rect);
-        return Math.abs(middle() - innerHeight / 2) < innerHeight / 4
+        return rect.top > innerHeight / 4 && rect.bottom < innerHeight * 3 / 4
             && part.width > rect.right - rect.left - 1 && part.height > rect.bottom - rect.top - 1;
       };
       if (!whole()) {

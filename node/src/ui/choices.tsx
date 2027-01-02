@@ -35,7 +35,7 @@ function Search({ label, trigger, choices }: Props) {
             {/* a phone shows what is chosen here and the way out of it, as its other popups do */}
             {sheet && (
               <div className="flex shrink-0 items-center gap-2 border-b py-1 pr-1 pl-3">
-                <p className="min-w-0 flex-1 truncate font-medium">{label}</p>
+                <p className="min-w-0 flex-1 font-medium wrap-break-word">{label}</p>
                 <Button look="ghost" label={t("common.close")} icon={<X />} onClick={() => setOpen(false)} />
               </div>
             )}

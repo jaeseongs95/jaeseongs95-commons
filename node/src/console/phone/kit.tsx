@@ -148,7 +148,8 @@ function Page({ title, subtitle, description, back, badges, primary, actions = [
         {back ? (
           <>
             <ButtonLink href={back.href} look="ghost" label={back.label} icon={<ChevronLeft className="size-5!" />} className="-ml-3" />
-            <p className="min-w-0 flex-1 truncate font-medium">{subtitle ?? back.label}</p>
+            {/* words that find no room beside the controls send them to the next line */}
+            <p className="max-w-full min-w-min flex-1 leading-tight font-medium wrap-break-word">{subtitle ?? back.label}</p>
           </>
         ) : (
           <div className="min-w-20 flex-1">
