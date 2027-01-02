@@ -77,7 +77,16 @@ public final class DetachedProcess {
      * @return the starter
      */
     public static Starter system() {
-        return DetachedProcess::start;
+        return new SystemStarter();
+    }
+
+    /** {@link DetachedProcess#start} as a {@link Starter}: a class, so that a call to a program that runs makes no call site for it. */
+    private static final class SystemStarter implements Starter {
+
+        @Override
+        public Started start(List<String> command, Map<String, String> environment, Path directory, Path logFile) throws IOException {
+            return DetachedProcess.start(command, environment, directory, logFile);
+        }
     }
 
     /**

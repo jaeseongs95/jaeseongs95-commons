@@ -29,6 +29,31 @@ public interface PathProtection {
         }
     }
 
+    /** Chooses a protection, for {@link #lazy}. */
+    @FunctionalInterface
+    interface Choice {
+
+        /**
+         * Chooses.
+         *
+         * @return the protection
+         * @throws IOException when it cannot be chosen
+         */
+        PathProtection choose() throws IOException;
+    }
+
+    /**
+     * A protection that is chosen at the first call of one of its methods, so that a program that makes and looks at nothing pays for no choice (which may look at the volume and the
+     * account). A choice that fails is not remembered: the next call chooses again. Safe to share among threads: they all use the one protection that a choice gave, and no choice
+     * is made while another is under way.
+     *
+     * @param choice what chooses
+     * @return the protection
+     */
+    static PathProtection lazy(Choice choice) {
+        return new LazyPathProtection(choice);
+    }
+
     /**
      * Returns the attributes with which a folder or file is created private from its first instant.
      *

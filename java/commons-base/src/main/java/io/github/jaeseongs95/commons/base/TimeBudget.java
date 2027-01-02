@@ -18,6 +18,14 @@ public final class TimeBudget {
     /** Half of the range, so that the time since the start cannot carry a spent budget over to a large one that is left. */
     private static final Duration MOST_OVERSPENT = Duration.ofNanos(Long.MIN_VALUE / 2);
 
+    /** {@link System#nanoTime} as a class, not a method reference: a light client that starts once per call makes budgets. */
+    private static final LongSupplier SYSTEM_CLOCK = new LongSupplier() {
+        @Override
+        public long getAsLong() {
+            return System.nanoTime();
+        }
+    };
+
     private final LongSupplier clock;
     private final long endNanos;
     private final boolean bounded;
@@ -35,7 +43,7 @@ public final class TimeBudget {
      * @return the budget
      */
     public static TimeBudget after(Duration budget) {
-        return after(budget, System::nanoTime);
+        return after(budget, SYSTEM_CLOCK);
     }
 
     /**
@@ -70,7 +78,7 @@ public final class TimeBudget {
      * @return the unbounded budget
      */
     public static TimeBudget none() {
-        return new TimeBudget(System::nanoTime, 0L, false);
+        return new TimeBudget(SYSTEM_CLOCK, 0L, false);
     }
 
     private static long nanos(Duration budget) {

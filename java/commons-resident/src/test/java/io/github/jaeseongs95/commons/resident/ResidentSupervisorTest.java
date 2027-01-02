@@ -322,6 +322,116 @@ class ResidentSupervisorTest {
         assertThat(commands).isEmpty();
     }
 
+    // TODO-CASE A call beside another starts a program when none runs, keeps the copies of the other builds and sends the request once.
+    @Test
+    @DisplayName("a call beside another starts a program")
+    void aCallBesideAnotherStartsAProgram() throws Exception {
+        Path old = Files.createDirectories(copyRoot().resolve("1-3-old"));
+        List<TestAddress> asked = new ArrayList<>();
+
+        supervisor().callBesideAnother((address, _) -> asked.add(address), TimeBudget.none());
+
+        assertThat(asked).containsExactly(book.address.get());
+        assertThat(commands).hasSize(1);
+        assertThat(old).exists();
+    }
+
+    // TODO-CASE A call beside another ends a program that refused the request and still publishes its address, under the startup lock, and sends the request once to the next one.
+    @Test
+    @DisplayName("a call beside another ends the program that refused")
+    void aCallBesideAnotherEndsTheProgramThatRefused() throws Exception {
+        Path old = Files.createDirectories(copyRoot().resolve("1-3-old"));
+        TestAddress first = running(BUILD);
+        List<Long> asked = new ArrayList<>();
+
+        long answered = supervisor().callBesideAnother((address, _) -> {
+            asked.add(address.pid());
+            if (address.equals(first)) {
+                throw new ResidentUnreachableException("refused");
+            }
+            return address.pid();
+        }, TimeBudget.after(WAIT, ticker));
+
+        assertThat(asked).containsExactly(first.pid(), answered);
+        assertThat(stopped).containsExactly(first);
+        assertThat(stoppedUnderTheLock).isTrue();
+        assertThat(book.removedUnderTheLock).isTrue();
+        assertThat(ticker.nanoTime()).as("no wait before it is asked to stop").isZero();
+        assertThat(commands).hasSize(1);
+        assertThat(old).exists();
+        assertThat(isStartupLocked()).isFalse();
+    }
+
+    // TODO-CASE A call beside another asks nothing to stop when the program that refused has left its address.
+    @Test
+    @DisplayName("a call beside another leaves a program that is gone")
+    void aCallBesideAnotherAfterTheProgramLeft() throws Exception {
+        TestAddress first = running(BUILD);
+
+        TestAddress answered = supervisor().callBesideAnother((address, _) -> {
+            if (address.equals(first)) {
+                processes.end(first.pid());
+                throw new ResidentUnreachableException("gone");
+            }
+            return address;
+        }, TimeBudget.none());
+
+        assertThat(answered).isNotEqualTo(first);
+        assertThat(stopped).isEmpty();
+        assertThat(commands).hasSize(1);
+    }
+
+    // TODO-CASE A call beside another sends the request twice at most.
+    @Test
+    @DisplayName("a call beside another gives up after the second refusal")
+    void aCallBesideAnotherSendsTwiceAtMost() throws Exception {
+        running(BUILD);
+        AtomicInteger asked = new AtomicInteger();
+
+        assertThatThrownBy(() -> supervisor().callBesideAnother((_, _) -> {
+            asked.incrementAndGet();
+            throw new ResidentUnreachableException("refused");
+        }, TimeBudget.none())).isInstanceOf(ResidentUnreachableException.class);
+
+        assertThat(asked).hasValue(2);
+        assertThat(commands).hasSize(1);
+    }
+
+    // TODO-CASE A call beside another whose budget is spent by the refusal ends nothing.
+    @Test
+    @DisplayName("a call beside another out of time ends nothing")
+    void aCallBesideAnotherOutOfTimeEndsNothing() throws Exception {
+        TestAddress first = running(BUILD);
+
+        assertThatThrownBy(() -> supervisor().callBesideAnother((_, _) -> {
+            ticker.sleep(WAIT.toMillis());
+            throw new ResidentUnreachableException("refused");
+        }, TimeBudget.after(WAIT, ticker))).isInstanceOf(ResidentException.class).hasMessageStartingWith("the call ran out of its time; ");
+
+        assertThat(stopped).isEmpty();
+        assertThat(processes.destroyed).isEmpty();
+        assertThat(book.address.get()).isEqualTo(first);
+    }
+
+    // TODO-CASE A call beside another ends nothing while another call holds the startup lock.
+    @Test
+    @DisplayName("a call beside another waits for the startup lock")
+    void aCallBesideAnotherWaitsForTheStartupLock() throws Exception {
+        TestAddress first = running(BUILD);
+        ResidentSupervisor<TestAddress> supervisor = supervisor();
+        Files.createDirectories(state());
+        Files.createFile(startupLock());
+
+        try (Closeable _ = FileLocks.lock(startupLock(), Duration.ZERO)) {
+            assertThatThrownBy(() -> supervisor.callBesideAnother((_, _) -> {
+                throw new ResidentUnreachableException("refused");
+            }, TimeBudget.none())).isInstanceOf(ResidentException.class).hasMessageContaining("being started by another call");
+        }
+
+        assertThat(stopped).isEmpty();
+        assertThat(book.address.get()).isEqualTo(first);
+    }
+
     // TODO-CASE An older build that refuses to stop, or says yes and stays, is ended by force.
     @ParameterizedTest
     @EnumSource(value = Stopping.class, names = {"REFUSES", "STAYS"})
