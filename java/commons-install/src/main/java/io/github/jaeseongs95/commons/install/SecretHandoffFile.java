@@ -7,6 +7,7 @@ import java.io.Closeable;
 import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.CharBuffer;
+import java.nio.channels.Channels;
 import java.nio.channels.FileChannel;
 import java.nio.charset.CharacterCodingException;
 import java.nio.charset.StandardCharsets;
@@ -97,10 +98,8 @@ public final class SecretHandoffFile {
 
     private static void write(Path file, byte[] content) throws IOException {
         try (FileChannel channel = FileChannel.open(file, StandardOpenOption.WRITE, StandardOpenOption.TRUNCATE_EXISTING, LinkOption.NOFOLLOW_LINKS)) {
-            ByteBuffer buffer = ByteBuffer.wrap(content);
-            while (buffer.hasRemaining()) {
-                channel.write(buffer);
-            }
+            // the stream writes until all is written; one write of a channel may take only a part
+            Channels.newOutputStream(channel).write(content);
             channel.force(true);
         }
     }
@@ -113,10 +112,7 @@ public final class SecretHandoffFile {
             return;
         }
         try (FileChannel channel = FileChannel.open(file, StandardOpenOption.WRITE, LinkOption.NOFOLLOW_LINKS)) {
-            ByteBuffer zeros = ByteBuffer.allocate(length);
-            while (zeros.hasRemaining()) {
-                channel.write(zeros);
-            }
+            Channels.newOutputStream(channel).write(new byte[length]);
             channel.force(true);
         }
     }

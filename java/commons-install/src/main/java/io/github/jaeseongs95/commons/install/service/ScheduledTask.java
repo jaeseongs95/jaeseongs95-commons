@@ -8,6 +8,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.UncheckedIOException;
 import java.nio.ByteBuffer;
+import java.nio.channels.Channels;
 import java.nio.channels.FileChannel;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -107,10 +108,8 @@ public record ScheduledTask(String description, Duration interval, @Nullable Dur
         Path file = PrivateTemp.file(folder, filePrefix, ".xml");
         try (Closeable _ = () -> Files.deleteIfExists(file)) {
             try (FileChannel channel = FileChannel.open(file, StandardOpenOption.WRITE)) {
-                ByteBuffer rest = ByteBuffer.wrap(content);
-                while (rest.hasRemaining()) {
-                    channel.write(rest);
-                }
+                // the stream writes until all is written; one write of a channel may take only a part
+                Channels.newOutputStream(channel).write(content);
                 channel.force(true);
             }
             commands.require(List.of(schtasks.toString(), "/create", "/f", "/tn", taskName, "/xml", file.toString()), commands.manage(),

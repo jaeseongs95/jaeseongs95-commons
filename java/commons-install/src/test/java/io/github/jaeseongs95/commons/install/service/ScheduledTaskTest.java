@@ -6,8 +6,10 @@ package io.github.jaeseongs95.commons.install.service;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import io.github.jaeseongs95.commons.test.FaultFileSystem;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.FileSystems;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
@@ -105,6 +107,24 @@ class ScheduledTaskTest {
         assertThatThrownBy(() -> task(null).register(host.commands(_ -> FakeHost.failed(5)), "AcmeUpdater", folder, ".acme-task-"))
                 .isInstanceOf(ServiceCommandException.class).hasMessage("schtasks.exe /create AcmeUpdater failed (exit 5)");
         assertThat(folder).isEmptyDirectory();
+    }
+
+    // TODO-CASE the definition is handed over whole where one write takes only a part
+    @Test
+    void theDefinitionIsWrittenWhole() throws Exception {
+        FakeHost host = FakeHost.windows(root);
+        Path folder = Files.createDirectory(root.resolve("lib"));
+        List<byte[]> handedOver = new ArrayList<>();
+        ServiceCommands commands = host.commands(command -> {
+            handedOver.add(Files.readAllBytes(Path.of(command.getLast())));
+            return FakeHost.ok("");
+        });
+
+        try (FaultFileSystem faults = new FaultFileSystem(FileSystems.getDefault()).shortWrites()) {
+            task(null).register(commands, "AcmeUpdater", faults.wrap(folder), ".acme-task-");
+        }
+
+        assertThat(handedOver).containsExactly(task(null).bytes());
     }
 
     // TODO-CASE a task is removed with schtasks delete, and a name that is an option is refused

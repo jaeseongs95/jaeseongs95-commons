@@ -116,6 +116,7 @@ public final class FaultFileSystem extends FileSystem {
     private final List<FileChannel> fileChannels = new CopyOnWriteArrayList<>();
     private boolean closeFails;
     private boolean writeFails;
+    private boolean writesShort;
     private Predicate<Path> vanished = _ -> false;
     private @Nullable Meanwhile folderForce;
 
@@ -343,6 +344,16 @@ public final class FaultFileSystem extends FileSystem {
     }
 
     /**
+     * A file channel opened from now on takes one byte at a time from each write, as a channel may take only a part of what it is given.
+     *
+     * @return this
+     */
+    public FaultFileSystem shortWrites() {
+        this.writesShort = true;
+        return this;
+    }
+
+    /**
      * The paths the test accepts are gone when their basic attributes are read, though a listing still named them.
      *
      * @param on which real paths
@@ -511,6 +522,9 @@ public final class FaultFileSystem extends FileSystem {
             fileChannels.add(channel);
             if (writeFails) {
                 return new UnwritableChannel(channel);
+            }
+            if (writesShort) {
+                return new ShortWriteChannel(channel);
             }
             Meanwhile first = whileReading;
             if (first != null && !writes) {
@@ -713,6 +727,32 @@ public final class FaultFileSystem extends FileSystem {
         @Override
         public <V extends FileAttributeView> V getFileAttributeView(Path path, Class<V> type, LinkOption... options) {
             return secure.getFileAttributeView(real(path), type, options);
+        }
+    }
+
+    /** A file channel whose write takes one byte of what it is given. */
+    private static final class ShortWriteChannel extends RealChannel {
+
+        ShortWriteChannel(FileChannel real) {
+            super(real);
+        }
+
+        @Override
+        public int write(ByteBuffer from) throws IOException {
+            int written = real.write(firstByte(from));
+            from.position(from.position() + written);
+            return written;
+        }
+
+        @Override
+        public int write(ByteBuffer from, long position) throws IOException {
+            int written = real.write(firstByte(from), position);
+            from.position(from.position() + written);
+            return written;
+        }
+
+        private static ByteBuffer firstByte(ByteBuffer from) {
+            return from.slice(from.position(), Math.min(1, from.remaining()));
         }
     }
 
