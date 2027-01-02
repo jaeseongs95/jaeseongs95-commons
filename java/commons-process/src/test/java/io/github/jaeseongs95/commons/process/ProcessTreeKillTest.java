@@ -55,6 +55,9 @@ import org.veridger.adapter.junit5.VeridgerKind;
 @VeridgerKind("UNIT")
 class ProcessTreeKillTest {
     private static final Duration GRACE = Duration.ofSeconds(10);
+    /** A wait that no test gets through: a kill that waits it out where it must not never answers in {@link #HUNG}. */
+    private static final Duration NEVER_OVER = Duration.ofHours(1);
+    private static final Duration HUNG = Duration.ofMinutes(1);
     /** A start long before any end the tests see. */
     private static final Instant STARTED = Instant.parse("2020-01-01T00:00:00Z");
     /** Ids far above any the system of the test gives. */
@@ -427,7 +430,7 @@ class ProcessTreeKillTest {
     @VeridgerCase("CF-TC-UNIT-0021")
     void killingATreeRootedAtThisProcessReturnsFalseImmediately() {
         ProcessTree tree = tree(ProcessHandle.current());
-        List<ProcessHandle> alive = assertTimeoutPreemptively(Duration.ofSeconds(2), () -> tree.end(Duration.ZERO, GRACE));
+        List<ProcessHandle> alive = assertTimeoutPreemptively(HUNG, () -> tree.end(Duration.ZERO, NEVER_OVER));
         assertEquals(List.of(ProcessHandle.current()), alive);
     }
 
@@ -443,7 +446,7 @@ class ProcessTreeKillTest {
         root.below = () -> Stream.of(ProcessHandle.current(), other);
         ProcessTree tree = tree(root);
 
-        List<ProcessHandle> alive = assertTimeoutPreemptively(Duration.ofSeconds(2), () -> tree.end(Duration.ZERO, GRACE));
+        List<ProcessHandle> alive = assertTimeoutPreemptively(HUNG, () -> tree.end(Duration.ZERO, NEVER_OVER));
 
         assertFalse(root.isAlive());
         assertFalse(other.isAlive());
@@ -557,8 +560,8 @@ class ProcessTreeKillTest {
         StopDeadline stop = new StopDeadline(Duration.ofMillis(100));
         stop.arm();
 
-        // without the deadline the kill waits for its whole grace for a process that stays alive: a kill that keeps the deadline has ended before that grace is over
-        List<ProcessHandle> alive = assertTimeoutPreemptively(GRACE, () -> tree(root).end(Duration.ZERO, GRACE, stop::limit));
+        // without the deadline the kill waits for its whole wait for a process that stays alive, which this one never gets through: only a kill that keeps the deadline answers
+        List<ProcessHandle> alive = assertTimeoutPreemptively(HUNG, () -> tree(root).end(Duration.ZERO, NEVER_OVER, stop::limit));
 
         assertEquals(List.of(root), alive, "a process of the tree was still alive when the kill gave up");
         assertTrue(root.isAlive());

@@ -48,6 +48,19 @@ class AtomicFilesTurnsTest {
         assertEquals("first", Files.readString(target, StandardCharsets.UTF_8));
     }
 
+    // TODO-CASE A name that leaves no room for its lock file is still given once, and a name that leaves room keeps the lock file it had.
+    @Test
+    void theLongestNamesTakeTurnsToo() throws IOException {
+        Path longest = folder.resolve("x".repeat(255));
+        assertTrue(AtomicFiles.moveInTurn(draftWith(longest, "first"), longest));
+        assertFalse(AtomicFiles.moveInTurn(draftWith(longest, "second"), longest));
+        assertEquals("first", Files.readString(longest, StandardCharsets.UTF_8));
+
+        String fits = "y".repeat(249);
+        assertTrue(AtomicFiles.moveInTurn(draftWith(folder.resolve(fits), "first"), folder.resolve(fits)));
+        assertTrue(Files.exists(folder.resolve("." + fits + ".lock")));
+    }
+
     /** Another program that has the turn: it says so, and names its file and ends its turn when its standard input ends. */
     @NoArgsConstructor(access = AccessLevel.PRIVATE)
     public static final class OtherWriter {

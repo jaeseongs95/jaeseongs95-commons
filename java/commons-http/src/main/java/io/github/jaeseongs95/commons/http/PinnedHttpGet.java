@@ -15,6 +15,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.TreeMap;
+import java.util.function.LongSupplier;
 import java.util.function.Supplier;
 import java.util.stream.Stream;
 
@@ -46,6 +47,8 @@ public final class PinnedHttpGet {
 
     /** The trust of one exchange; asked each time, so that a changed trust store of the JVM is read again. */
     private final Supplier<SSLContext> tls;
+    /** What tells the time of an exchange. */
+    private final LongSupplier nanoTime;
 
     /**
      * Makes the requests with the TLS contexts of {@code tls}.
@@ -53,7 +56,12 @@ public final class PinnedHttpGet {
      * @param tls asked once for each request
      */
     public PinnedHttpGet(Supplier<SSLContext> tls) {
+        this(tls, System::nanoTime);
+    }
+
+    PinnedHttpGet(Supplier<SSLContext> tls, LongSupplier nanoTime) {
         this.tls = Objects.requireNonNull(tls, "tls");
+        this.nanoTime = Objects.requireNonNull(nanoTime, "nanoTime");
     }
 
     /**
@@ -105,7 +113,7 @@ public final class PinnedHttpGet {
         try (CloseableHttpClient client = client(new PinnedAddresses(host, checked), timeout, checked.size())) {
             HttpGet get = new HttpGet(uri);
             headers.forEach(get::setHeader);
-            Deadline deadline = Deadline.after(timeout);
+            Deadline deadline = Deadline.after(timeout, nanoTime);
             try (Deadline.Watch _ = deadline.onExpiry(get::abort)) {
                 Response response = client.execute(get, answer -> read(get, answer, deadline, maxBytes));
                 deadline.remaining();

@@ -372,7 +372,9 @@ public final class ToolProcess {
         }
 
         /**
-         * Into a file, which is replaced, without a limit. A file that exists keeps its permissions; make it first where the output may hold secrets.
+         * Into a file, which is replaced, without a limit. The output may hold secrets, so the file is its owner's alone before the tool writes to it: a new file is made so, a file that
+         * only its owner may use is written over, and one that is open to others (or belongs to another account, or is a link to a file) is removed and made anew, owner-only. A device
+         * or a pipe is written to as it is. A run fails before the tool starts where the file cannot be made private.
          *
          * @param file the file
          * @return the capture
@@ -572,7 +574,12 @@ public final class ToolProcess {
     static Result run(Command command, ThreadFactory readers, UnaryOperator<InputStream> pipes) throws IOException, InterruptedException {
         Objects.requireNonNull(command, "command");
         Objects.requireNonNull(readers, "readers");
-        ProcessBuilder builder = builder(command);
+        ProcessBuilder builder;
+        try {
+            builder = builder(command);
+        } catch (IOException failure) {
+            throw new RunFailure(false, failure);
+        }
         switch (command.stdin()) {
             case Stdin.FromFile(Path file) -> builder.redirectInput(file.toFile());
             case Stdin.NoInput _, Stdin.Bytes _ -> {
@@ -727,7 +734,7 @@ public final class ToolProcess {
         }
     }
 
-    private static ProcessBuilder builder(Command command) {
+    private static ProcessBuilder builder(Command command) throws IOException {
         ProcessBuilder builder = new ProcessBuilder(command.command());
         if (command.directory() != null) {
             builder.directory(command.directory().toFile());
@@ -736,13 +743,19 @@ public final class ToolProcess {
         switch (command.stdout()) {
             case Capture.Discard _ -> builder.redirectOutput(ProcessBuilder.Redirect.DISCARD);
             case Capture.Inherit _ -> builder.redirectOutput(ProcessBuilder.Redirect.INHERIT);
-            case Capture.ToFile(Path file) -> builder.redirectOutput(file.toFile());
+            case Capture.ToFile(Path file) -> {
+                OutputFiles.prepare(file);
+                builder.redirectOutput(file.toFile());
+            }
             case Capture.InMemory _, Capture.Merged _ -> builder.redirectOutput(ProcessBuilder.Redirect.PIPE);
         }
         switch (command.stderr()) {
             case Capture.Discard _ -> builder.redirectError(ProcessBuilder.Redirect.DISCARD);
             case Capture.Inherit _ -> builder.redirectError(ProcessBuilder.Redirect.INHERIT);
-            case Capture.ToFile(Path file) -> builder.redirectError(file.toFile());
+            case Capture.ToFile(Path file) -> {
+                OutputFiles.prepare(file);
+                builder.redirectError(file.toFile());
+            }
             case Capture.InMemory _ -> builder.redirectError(ProcessBuilder.Redirect.PIPE);
             case Capture.Merged _ -> builder.redirectErrorStream(true);
         }

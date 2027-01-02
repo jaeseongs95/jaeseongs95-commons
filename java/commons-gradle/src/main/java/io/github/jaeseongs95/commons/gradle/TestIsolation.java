@@ -23,11 +23,12 @@ import java.util.ArrayList;
 import java.util.EnumSet;
 import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.regex.Pattern;
 import javax.inject.Inject;
+
+import io.github.jaeseongs95.commons.files.FileNames;
 import org.gradle.api.Action;
 import org.gradle.api.GradleException;
 import org.gradle.api.Project;
@@ -136,15 +137,6 @@ final class TestIsolation {
         return new String[] {entry.substring(0, at), entry.substring(at + 1)};
     }
 
-    /** Reserved DOS/Windows device names rejected OS-neutrally in isolated folder segments, aligned with {@code FileNames}. */
-    private static final Set<String> RESERVED_DEVICE_NAMES = Set.of(
-            "CON", "PRN", "AUX", "NUL",
-            "CONIN$", "CONOUT$",
-            "COM0", "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8", "COM9",
-            "COM¹", "COM²", "COM³",
-            "LPT0", "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9",
-            "LPT¹", "LPT²", "LPT³");
-
     /** Resolves a configured isolated folder strictly beneath {@code taskRoot}, refusing blank, absolute, drive-qualified, reserved device name, or escaping paths. */
     static File resolveIsolatedFolder(String property, File taskRoot, String relative) {
         if (relative.isBlank()) {
@@ -166,10 +158,8 @@ final class TestIsolation {
             if (segmentName.isEmpty()) {
                 continue;
             }
-            String trimmed = segmentName.stripTrailing();
-            int dot = trimmed.indexOf('.');
-            String baseName = dot >= 0 ? trimmed.substring(0, dot).stripTrailing() : trimmed;
-            if (RESERVED_DEVICE_NAMES.contains(baseName.toUpperCase(Locale.ROOT))) {
+            // The one list of device names is that of the files module, whose sources build-logic compiles along.
+            if (FileNames.isReservedSegment(segmentName)) {
                 throw new GradleException(property + " folder contains a reserved device name: '" + relative + "'");
             }
         }

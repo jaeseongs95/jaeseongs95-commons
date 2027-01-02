@@ -139,6 +139,18 @@ class LocalPrivateStorageProtectionTest {
         assertArrayEquals(SECRET, storage(NONE, MAX_BYTES).readSecret(folderLink.resolve("link")).revealBytes(), "the trusting level follows them");
     }
 
+    // TODO-CASE A repair through a link is refused as not plain and leaves the access of what the link names.
+    @Test
+    void aRepairThroughALinkIsRefused() throws IOException {
+        Path file = work.resolve("key");
+        storage(NONE, MAX_BYTES).writeSecret(file, SECRET, Existing.NOTHING);
+        Files.setPosixFilePermissions(file, PosixFilePermissions.fromString("rw-r-----"));
+        Path link = Files.createSymbolicLink(work.resolve("link"), file);
+
+        assertEquals(SecretStorageFailure.PRIVATE_STORAGE_NOT_PLAIN, failure(() -> storage(REFUSE, MAX_BYTES).repair(link)));
+        assertEquals("rw-r-----", mode(file));
+    }
+
     @Test
     @VeridgerCase("CF-TC-SEC-0064")
     void aLinkPutInTheFilesPlaceAfterTheCheckIsNotReadThrough() throws IOException {

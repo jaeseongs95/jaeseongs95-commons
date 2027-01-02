@@ -222,9 +222,9 @@ class EntranceTest {
         Challenges now = new Challenges(Clock.fixed(START, ZoneOffset.UTC), Duration.ofMinutes(2));
         String challenge = now.issue("token");
 
-        assertTrue(now.read(challenge, "token").isPresent());
-        assertFalse(now.read(challenge, "enroll").isPresent());
-        assertFalse(new Challenges(Clock.fixed(START, ZoneOffset.UTC), Duration.ofMinutes(2)).read(challenge, "token").isPresent(), "a key of another process");
+        assertTrue(now.consume(challenge, "token", _ -> true).isPresent());
+        assertFalse(now.consume(challenge, "enroll", _ -> true).isPresent());
+        assertFalse(new Challenges(Clock.fixed(START, ZoneOffset.UTC), Duration.ofMinutes(2)).consume(challenge, "token", _ -> true).isPresent(), "a key of another process");
         assertThrows(IllegalArgumentException.class, () -> new Challenges(Clock.fixed(START, ZoneOffset.UTC), Duration.ZERO));
     }
 
@@ -249,8 +249,8 @@ class EntranceTest {
         String c1 = first.issue("purpose");
         String c2 = second.issue("purpose");
         assertEquals(c1, c2);
-        assertTrue(second.read(c1, "purpose").isPresent());
-        assertFalse(first.read(c1, "other").isPresent());
+        assertTrue(second.consume(c1, "purpose", _ -> true).isPresent());
+        assertFalse(first.consume(c1, "other", _ -> true).isPresent());
     }
 
     private static <T> T nullValue() {

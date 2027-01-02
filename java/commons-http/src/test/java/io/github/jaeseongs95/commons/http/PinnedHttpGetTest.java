@@ -30,6 +30,7 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
 
 import javax.net.ssl.SSLContext;
 import javax.net.ssl.SSLHandshakeException;
@@ -198,17 +199,14 @@ class PinnedHttpGetTest {
     @Test
     @VeridgerCase("CF-TC-SEC-0105")
     void theTimeStartsOnceTheClientIsBuilt() throws IOException {
-        Duration limit = Duration.ofSeconds(5);
+        AtomicLong now = new AtomicLong();
+        // Building the client takes twice the time of the exchange, as the clock of the request tells it: no time passes after it.
         PinnedHttpGet slowBuild = new PinnedHttpGet(() -> {
-            try {
-                Thread.sleep(limit.plusMillis(100));
-            } catch (InterruptedException interrupted) {
-                Thread.currentThread().interrupt();
-            }
+            now.addAndGet(UNREACHED.multipliedBy(2).toNanos());
             return jvmDefault();
-        });
+        }, now::get);
 
-        assertEquals(200, slowBuild.get(at("/ok"), LOOPBACK, Map.of(), limit, 1024).status());
+        assertEquals(200, slowBuild.get(at("/ok"), LOOPBACK, Map.of(), UNREACHED, 1024).status());
     }
 
     @Test
