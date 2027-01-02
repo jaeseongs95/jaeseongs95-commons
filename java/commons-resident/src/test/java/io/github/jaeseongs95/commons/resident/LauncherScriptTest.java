@@ -61,6 +61,28 @@ class LauncherScriptTest {
                 """.replace("\n", "\r\n"));
     }
 
+    // TODO-CASE a cmd script with a path outside ASCII runs in UTF-8, puts the code page back and keeps the exit code
+    @Test
+    void aCmdPathOutsideAsciiSelectsUtf8() throws IOException {
+        LauncherScript script = cmd("runs it.", "C:\\Java\\bin\\java.exe", "C:\\Users\\한글\\example.jar");
+
+        assertThat(script.text()).isEqualTo("""
+                @echo off
+                rem Written by example install: runs it.
+                setlocal
+                for /f "tokens=2 delims=:." %%p in ('chcp') do set "LAUNCHER_CODE_PAGE=%%p"
+                chcp 65001 >nul
+                "C:\\Java\\bin\\java.exe" -jar "C:\\Users\\한글\\example.jar" %*
+                set "LAUNCHER_EXIT_CODE=%ERRORLEVEL%"
+                chcp %LAUNCHER_CODE_PAGE% >nul
+                exit /b %LAUNCHER_EXIT_CODE%
+                """.replace("\n", "\r\n"));
+        Path folder = temp.toRealPath().resolve("bin");
+        assertThatThrownBy(() -> script.write(folder, "example.cmd", StandardCharsets.UTF_16LE, MAX))
+                .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("UTF-8");
+        assertThat(folder).doesNotExist();
+    }
+
     // TODO-CASE a double quote in a cmd path, a line break in any part and a blank marker are refused
     @Test
     void rejectsUnsafeParts() {

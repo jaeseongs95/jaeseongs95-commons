@@ -10,6 +10,7 @@ import java.nio.charset.CharacterCodingException;
 import java.nio.charset.Charset;
 import java.nio.charset.CharsetEncoder;
 import java.nio.charset.CodingErrorAction;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.Files;
 import java.nio.file.NoSuchFileException;
@@ -82,6 +83,9 @@ public record LauncherScript(Kind kind, String marker, List<String> earlierMarke
 
     /**
      * The text of the script: lines end in a line feed for a POSIX shell and in a carriage return and a line feed for {@code cmd.exe}.
+     * <p>
+     * {@code cmd.exe} reads a script in the code page of its console, which differs between computers. A script with a path outside ASCII therefore selects UTF-8 for its run and
+     * afterwards the code page that was there, and is written in UTF-8.
      *
      * @return the text
      * @throws IllegalArgumentException when a path holds a NUL character or a line break, or, for {@code cmd.exe}, a double quote
@@ -93,9 +97,31 @@ public record LauncherScript(Kind kind, String marker, List<String> earlierMarke
                     + "exec " + ShellWords.posix(javaExecutable) + " -jar " + ShellWords.posix(jar) + " \"$@\"\n";
             case WINDOWS_CMD -> "@echo off\r\n"
                     + "rem " + marker + ": " + description + "\r\n"
-                    + batchWord(javaExecutable) + " -jar " + batchWord(jar) + " %*\r\n"
-                    + "exit /b %ERRORLEVEL%\r\n";
+                    + (needsUtf8() ? inUtf8(batchRun()) : batchRun() + "exit /b %ERRORLEVEL%\r\n");
         };
+    }
+
+    private String batchRun() {
+        return batchWord(javaExecutable) + " -jar " + batchWord(jar) + " %*\r\n";
+    }
+
+    /** The command between the change of the code page and the way back. What {@code chcp} says ends in the number, in some languages with a full stop after it. */
+    private static String inUtf8(String run) {
+        return "setlocal\r\n"
+                + "for /f \"tokens=2 delims=:.\" %%p in ('chcp') do set \"LAUNCHER_CODE_PAGE=%%p\"\r\n"
+                + "chcp 65001 >nul\r\n"
+                + run
+                + "set \"LAUNCHER_EXIT_CODE=%ERRORLEVEL%\"\r\n"
+                + "chcp %LAUNCHER_CODE_PAGE% >nul\r\n"
+                + "exit /b %LAUNCHER_EXIT_CODE%\r\n";
+    }
+
+    private boolean needsUtf8() {
+        return kind == Kind.WINDOWS_CMD && !(isAscii(javaExecutable) && isAscii(jar));
+    }
+
+    private static boolean isAscii(String text) {
+        return StandardCharsets.US_ASCII.newEncoder().canEncode(text);
     }
 
     /**
@@ -109,11 +135,14 @@ public record LauncherScript(Kind kind, String marker, List<String> earlierMarke
      * @param maxExistingBytes the most bytes of a file of that name that are read to look for a marker; a larger file is refused
      * @return what was written
      * @throws IOException when the charset cannot say a character of the script, the file of that name cannot be read or is larger than the limit, or the script cannot be written
-     * @throws IllegalArgumentException as {@link #text()}
+     * @throws IllegalArgumentException as {@link #text()}, or when a script for {@code cmd.exe} with a path outside ASCII is to be written in another charset than UTF-8
      */
     public Written write(Path folder, String fileName, Charset charset, int maxExistingBytes) throws IOException {
         Objects.requireNonNull(charset, "charset");
         PinnedDirectory.requireChildName(fileName);
+        if (needsUtf8() && !charset.equals(StandardCharsets.UTF_8)) {
+            throw new IllegalArgumentException("A batch file with a path outside ASCII is written in UTF-8, not in " + charset.name());
+        }
         byte[] encoded = encoded(charset);
         Path absolute = folder.toAbsolutePath();
         PathGuards.requirePlainDirectories(absolute, false);
