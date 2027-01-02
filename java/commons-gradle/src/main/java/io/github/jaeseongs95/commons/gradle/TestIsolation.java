@@ -89,9 +89,10 @@ final class TestIsolation {
     /**
      * Isolates the JVM a task starts.
      *
-     * @param ownerOnlyTemporary whether the temporary folder must be private to its owner: a product may take a secret only from such a place, and tests make their secrets there
+     * @param ownerOnly whether the temporary folder and the home must be private to their owner: a product may take a secret only from such a place and may refuse a home that others can change,
+     *         and tests make their secrets there
      */
-    static <T extends Task & JavaForkOptions> void isolate(Project project, T task, Provider<Boolean> ownerOnlyTemporary) {
+    static <T extends Task & JavaForkOptions> void isolate(Project project, T task, Provider<Boolean> ownerOnly) {
         String name = task.getName();
         File root = root(project);
         File home = new File(root, name + "/home");
@@ -126,7 +127,7 @@ final class TestIsolation {
         }
         systemProperties(project, name).forEach(task::systemProperty);
         FileSystemOperations fileSystem = project.getObjects().newInstance(InjectedFileSystem.class).getFileSystem();
-        task.doFirst("prepareIsolatedFolders", new PrepareFolders(fileSystem, project.getProjectDir(), root, taskRoot, List.copyOf(folders), temporary, ownerOnlyTemporary));
+        task.doFirst("prepareIsolatedFolders", new PrepareFolders(fileSystem, project.getProjectDir(), root, taskRoot, List.copyOf(folders), home, temporary, ownerOnly));
     }
 
     private static String[] pair(String property, String entry, char separator) {
@@ -187,8 +188,8 @@ final class TestIsolation {
      * under .git/objects. The action holds this service and local files, no project object, which the configuration cache could not store
      * (<a href="https://docs.gradle.org/current/userguide/configuration_cache_requirements.html">configuration cache requirements</a>).
      */
-    private record PrepareFolders(FileSystemOperations fileSystem, File projectDir, File root, File taskRoot, List<File> folders, File temporary,
-            Provider<Boolean> ownerOnlyTemporary) implements Action<Task> {
+    private record PrepareFolders(FileSystemOperations fileSystem, File projectDir, File root, File taskRoot, List<File> folders, File home, File temporary,
+            Provider<Boolean> ownerOnly) implements Action<Task> {
         @Override
         public void execute(Task task) {
             Path projectDirPath = projectDir.toPath().toAbsolutePath().normalize();
@@ -202,7 +203,8 @@ final class TestIsolation {
                     Files.createDirectories(folder.toPath());
                 }
                 requireSafeHierarchy(projectDirPath, rootPath, taskRootPath, folders);
-                if (ownerOnlyTemporary.get()) {
+                if (ownerOnly.get()) {
+                    makeOwnerOnly(home.toPath());
                     makeOwnerOnly(temporary.toPath());
                 }
             } catch (IOException failure) {
@@ -285,7 +287,7 @@ final class TestIsolation {
     private static void makeOwnerOnly(Path folder) throws IOException {
         BasicFileAttributes attrs = Files.readAttributes(folder, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS);
         if (!attrs.isDirectory() || attrs.isSymbolicLink() || attrs.isOther()) {
-            throw new FileSystemException(folder.toString(), null, "isolated temporary folder must be a plain directory");
+            throw new FileSystemException(folder.toString(), null, "an isolated folder must be a plain directory");
         }
         if (Files.getFileStore(folder).supportsFileAttributeView("posix")) {
             Set<PosixFilePermission> ownerOnly = PosixFilePermissions.fromString("rwx------");

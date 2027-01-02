@@ -76,6 +76,25 @@ class TestIsolationTest {
         }
     }
 
+    // TODO-CASE a suite with a private temporary folder has a home that is private to its owner too
+    @Test
+    void theHomeIsPrivateWithTheTemporaryFolder() throws IOException {
+        Project project = ProjectBuilder.builder().withProjectDir(folder.toFile()).build();
+        JavaExec task = project.getTasks().register("probe", JavaExec.class).get();
+        TestIsolation.isolate(project, task, project.getProviders().provider(() -> true));
+
+        task.getActions().getFirst().execute(task);
+
+        Path home = Path.of((String) task.getEnvironment().get("HOME"));
+        if (Files.getFileStore(home).supportsFileAttributeView("posix")) {
+            assertEquals(PosixFilePermissions.fromString("rwx------"), Files.getPosixFilePermissions(home));
+        } else {
+            var access = Files.getFileAttributeView(home, AclFileAttributeView.class).getAcl();
+            assertEquals(1, access.size(), access.toString());
+            assertEquals(Files.getOwner(home), access.getFirst().principal());
+        }
+    }
+
     @ParameterizedTest
     @VeridgerCase("CF-TC-CLI-0002")
     @ValueSource(strings = {

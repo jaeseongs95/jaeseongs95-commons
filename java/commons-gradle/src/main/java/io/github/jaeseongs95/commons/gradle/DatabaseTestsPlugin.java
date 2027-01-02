@@ -16,7 +16,10 @@ import org.gradle.api.tasks.TaskProvider;
 /**
  * For a module some of whose tests use a database; it needs only the Java plugin. Those tests carry the JUnit tag
  * {@link #TAG}, and the module has two test tasks: {@code test} leaves them out, and {@code databaseTest} runs only them. A test that must have a task of its own carries another tag
- * ({@link DatabaseTestsExtension#separateTest}). {@link DatabaseTestsExtension} describes the database.
+ * ({@link TestSuites#split}). {@link DatabaseTestsExtension} describes the database.
+ *
+ * <p>A build that puts its database tests in suites of their own ({@link DatabaseTestsExtension#runsOnTheDatabase(String...)}) states {@code <prefix>.test.database.taggedSuite=false}: there is then no
+ * {@code databaseTest}, and {@code test} leaves out no test by the tag {@link #TAG}.
  */
 public abstract class DatabaseTestsPlugin implements Plugin<Project> {
     /** The id under which this plugin is registered. */
@@ -37,17 +40,21 @@ public abstract class DatabaseTestsPlugin implements Plugin<Project> {
         DatabaseTestsExtension database = project.getExtensions().create(DatabaseTestsExtension.NAME, DatabaseTestsExtension.class, project, drivers(project));
         database.getMaxParallelForks().convention(new ConsumerSettings(project.getProviders()).positiveInt("test.database.maxParallelForks", 1));
 
-        suites.tasks(TestSuites.TEST).configureEach(test -> test.useJUnitPlatform(platform -> platform.excludeTags(TAG, DBMS_TAG)));
-        suites.tasks(TestSuites.DATABASE_TEST).configureEach(test -> {
-            test.useJUnitPlatform(platform -> platform.includeTags(TAG));
-            database.runsOnTheDatabase(test);
-        });
-        suites.register(TestSuites.DATABASE_TEST, test -> {
-            String property = "-P" + new ConsumerSettings(project.getProviders()).name("test.database.");
+        ConsumerSettings settings = new ConsumerSettings(project.getProviders());
+        boolean tagged = settings.flag("test.database.taggedSuite", true);
+        String[] leftOut = tagged ? new String[] {TAG, DBMS_TAG} : new String[] {DBMS_TAG};
+        suites.suiteAndParts(TestSuites.TEST).configureEach(test -> test.useJUnitPlatform(platform -> platform.excludeTags(leftOut)));
+        if (!tagged) {
+            return;
+        }
+        suites.suiteAndParts(TestSuites.DATABASE_TEST).configureEach(test -> test.useJUnitPlatform(platform -> platform.includeTags(TAG)));
+        suites.declareOnTestClasses(TestSuites.DATABASE_TEST, test -> {
+            String property = "-P" + settings.name("test.database.");
             test.setDescription("Runs the tests tagged " + TAG + " on the database of the build's defaults, or on the one named by " + property + "url, .user and .passwordFile. "
                     + "The JDBC driver is found in " + property + "driverPath (a jar or a folder), by default the folder of the drivers this build copies.");
             test.shouldRunAfter(project.getTasks().named(TestSuites.TEST));
         });
+        database.runsOnTheDatabase(TestSuites.DATABASE_TEST);
     }
 
     /**

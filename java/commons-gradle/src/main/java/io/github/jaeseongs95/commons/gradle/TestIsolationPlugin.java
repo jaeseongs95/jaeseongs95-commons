@@ -25,7 +25,7 @@ public abstract class TestIsolationPlugin implements Plugin<Project> {
         project.getPluginManager().apply(JavaPlugin.class);
         TestSuites suites = TestSuites.of(project);
         project.getTasks().withType(Test.class).configureEach(test -> {
-            boolean suite = TestSuites.isSuite(TestSuites.suiteOf(test.getName()));
+            boolean suite = suites.runsSuite(test.getName());
             TestIsolation.isolate(project, test, suite ? suites.getPrivateTemporaryFolder() : project.getProviders().provider(() -> false));
             // A test run is run again and not replayed from the build cache (org.gradle.caching): the tests start real processes and servers, use ports and the machine's databases,
             // and their point is that they ran here and now. https://docs.gradle.org/current/javadoc/org/gradle/api/tasks/TaskOutputs.html

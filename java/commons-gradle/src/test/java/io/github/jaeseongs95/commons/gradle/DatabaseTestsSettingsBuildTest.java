@@ -74,10 +74,10 @@ class DatabaseTestsSettingsBuildTest {
                 }
                 databaseTests {
                     lanes.put("databaseTest", 2)
-                    separateTest("exampleTest", "example")
                     migrationTestOnOtherProducts()
                 }
                 testSuites {
+                    split("databaseTest", "exampleTest", "example") { }
                     part("databaseTestPart1") { }
                 }
                 val shown = listOf("databaseTest", "databaseTestPart1", "exampleTest", "dbmsMigrationTest").filter { it in tasks.names }.map { tasks.named<Test>(it).get() }
@@ -101,7 +101,7 @@ class DatabaseTestsSettingsBuildTest {
 
         assertTrue(output.contains("databaseTest product.test.database.url=jdbc:postgresql://127.0.0.1:1/first_l2;"), output);
         assertTrue(output.contains("databaseTest product.test.database.user=first_l2;"), output);
-        assertTrue(output.contains("exampleTest product.test.database.user=first;"), output);
+        assertTrue(output.contains("exampleTest product.test.database.user=first_l2;"), output);
         assertFalse(output.contains("dbmsMigrationTest "), output);
     }
 
@@ -126,7 +126,7 @@ class DatabaseTestsSettingsBuildTest {
                 "-Pproduct.test.database.lane2.passwordFile=two.pw");
         assertTrue(both.contains("databaseTest product.test.database.url=jdbc:two;"), both);
         assertTrue(both.contains("databaseTest product.test.database.user=two;"), both);
-        assertTrue(both.contains("exampleTest product.test.database.url=jdbc:one;"), both);
+        assertTrue(both.contains("exampleTest product.test.database.url=jdbc:two;"), both);
     }
 
     @Test
@@ -182,6 +182,18 @@ class DatabaseTestsSettingsBuildTest {
         String output = shown(":store:show", "-Pproduct.test.parts=true");
 
         assertTrue(output.contains("databaseTestPart1 product.test.database.user=first_l2;"), output);
+    }
+
+    // TODO-CASE a split that states its own lane has that lane and not the one of its suite
+    @Test
+    void aSplitThatStatesItsLaneKeepsIt() throws IOException {
+        String script = Files.readString(project.resolve("store/build.gradle.kts"));
+        build.write("store/build.gradle.kts", script.replace("lanes.put(\"databaseTest\", 2)", "lanes.put(\"databaseTest\", 2)\n    lanes.put(\"exampleTest\", 1)"));
+
+        String output = shown(":store:show");
+
+        assertTrue(output.contains("databaseTest product.test.database.user=first_l2;"), output);
+        assertTrue(output.contains("exampleTest product.test.database.user=first;"), output);
     }
 
     @Test

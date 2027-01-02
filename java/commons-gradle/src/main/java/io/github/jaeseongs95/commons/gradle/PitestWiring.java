@@ -131,7 +131,7 @@ final class PitestWiring {
         arguments.add("-Xmx" + HeapSizes.of(project.getProviders()).test().get());
         arguments.addAll(UTF_8_OUTPUT);
         List<String> sourceSets = extension.getTestSourceSets().get();
-        for (Test test : project.getTasks().withType(Test.class).named(name -> TestSuites.isSuite(name) || sourceSets.contains(name))) {
+        for (Test test : project.getTasks().withType(Test.class).named(name -> TestSuites.TEST.equals(name) || TestSuites.DATABASE_TEST.equals(name) || sourceSets.contains(name))) {
             test.getSystemProperties().forEach((property, value) -> {
                 if (!ownFolders.containsKey(property)) {
                     arguments.add("-D" + property + "=" + value);
