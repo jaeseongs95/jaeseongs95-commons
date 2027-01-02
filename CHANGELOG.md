@@ -14,7 +14,7 @@ This release changes public APIs. Read **Changed** and **Removed** before you up
   - `commons-secure-files`: owner-only files and folders, pinned folders, access lists and private temporary folders. Run with `--enable-native-access=ALL-UNNAMED`.
   - `commons-http`: one deadline per exchange, bounded downloads, pinned GET requests and public address checks. `PinnedHttpGet` needs `httpclient5`, which you declare.
   - `commons-spring-database`: the Spring and Spring Data parts that need a database. They were in `commons-spring`.
-  - `commons-test-database`: database test support, with a database of its own for each test. It was in `commons-test`. H2 cannot be leased.
+  - `commons-test-database`: database test support, with a database of its own for each test. It was in `commons-test`. A lease is a copy of a template database on PostgreSQL, a new database on MariaDB, MySQL and SQL Server for a profile that asks for one, a new memory database on H2, and otherwise the configured database, one test at a time.
   - `commons-test-browser`: headless Chrome, Chromium, Edge and Firefox for tests.
   - `commons-test-rules`: ArchUnit and source rules. A rule that finds nothing to check fails.
 - `commons-base`: `CanonicalText`, `NaturalOrder`, `VisibleText`, `WebAddress`, `Digests.stream`, `FrozenValues.shallowList`/`shallowMap` and a depth argument for `freeze`.
@@ -28,7 +28,8 @@ This release changes public APIs. Read **Changed** and **Removed** before you up
 - `commons-server`: `DelayBudget`, `LoopbackListener`, `SealedTickets` and `oauth2.CorrelatedAuthorizationRequestRepository`.
 - `commons-test`: in-memory and fault-injecting file systems, a mock OIDC provider, a software passkey, HTTP stand-ins, `LogCapture` (needs Logback in the test), `MutableClock`, `Parallel`, `ChildProcesses` and more.
 - `commons-gradle`: the plugins `test-isolation`, `compiler-checks`, `coverage`, `test-time-summary`, `third-party-notices`, `trusted-artifacts` and `runtime-classpath`. `database-tests` takes `maxParallelForks`, `maxParallelTasks` and `-P<prefix>.test.database.connections`. `mutation-testing` has a `mutationTesting` extension.
-- Pull requests are built on Linux and Windows, and the database tests run on six products.
+- `commons-test-database`: `HeldTransaction.on(Connection)`, `HeldWork` (keeps the transaction of a service call open while other calls meet its locks), `DatabaseLease.dataSources(Isolation)`, `TestDatabases.copyOf`, `@EnabledOnDatabase`, `@DisabledOnDatabase` and `DefaultTestDatabaseProfile`.
+- Pull requests are built on Linux and Windows, and the database tests run on six server products and on H2.
 
 ### Changed
 
@@ -42,8 +43,9 @@ This release changes public APIs. Read **Changed** and **Removed** before you up
 - Every exception rolls a transaction back, checked exceptions too.
 - A new pool has auto-commit off, so write inside a transaction. An empty text is written as `NULL` on Oracle only. To keep the old behavior use `withAutoCommit(true)` and `withEmptyTextAsNull(true)`.
 - A new pool checks the product and its version, the encoding and UTC. The JVM needs `-Duser.timezone=UTC`.
+- With `DatabaseTransactionConfiguration`, a `@Transactional` method that would run without a transaction fails the start: a private or static method, and a method that is not public on a bean without a class based proxy.
 - `SqlStatement.limit` needs an `ORDER BY` and a parameter of the accepted shape, else `IllegalArgumentException`.
-- The migration runner makes its own transactions and refuses to run inside one. It accepts only well-formed file names from one folder. It refuses a failed-only version whose file is missing, and a success followed by a failure. Products whose DDL commits at once need a `DataSourceTransactionManager`. Existing history tables are read as they are.
+- The migration runner makes its own transactions and refuses to run inside one. It accepts only well-formed file names from one folder. It refuses a failed-only version whose file is missing, and a success followed by a failure. The runner builds its own JDBC transaction manager over the data source, so an application that uses another manager can migrate too. Existing history tables are read as they are.
 - `CatalogMessageSource` translates resolvable arguments, and refuses duplicate keys, values that are not text and an empty file.
 - Test support in `commons-test`: `LinkFixtures` link methods fail instead of skipping (`...OrSkip` variants skip). `GitFixtures` fails without git and passes no `GIT_*` variable. `ChildJvm` removes `CLASSPATH`, `JAVA_TOOL_OPTIONS`, `_JAVA_OPTIONS` and `JDK_JAVA_OPTIONS` from children. `TlsStandIn.close()` throws `AssertionError` when an answer failed.
 - Gradle: tests run in random order (seed `-P<prefix>.test.seed`), in UTC and UTF-8, and get no pipeline token (`<prefix>.test.withheldEnvironment`). `<prefix>.test.timeZone` changes the zone.
@@ -101,18 +103,20 @@ This release changes public APIs. Read **Changed** and **Removed** before you up
 | `upsert(JdbcClient, bind)` | `upsert(DataSource, bind)` inside a Spring transaction |
 | `int insertIfAbsent(JdbcClient, bind)` | `boolean insertIfAbsent(DataSource, bind)` |
 | `new JdbcDrivers(name)` | `new JdbcDrivers(name, JarCopier.temporaryFiles())` |
-| `PoolOptions` with 6 components | 11 components. Start from `PoolOptions.defaults()` |
+| `PoolOptions` with 6 components | 10 components; `verifyEncoding` is now part of the set `checks`, and `connectionInitSql` is the last one. Start from `PoolOptions.defaults()` |
 | `DataSourceFactory.verifyEncoding(Connection)` | `verifyEncoding(DataSource)`, returns `EncodingAnswer` |
 | `verifyPageSize(Connection, bytes)` | `verifyPageSize(DataSource, bytes)` |
 | `DatabaseClock.requireUtc(Connection, clock)` | `requireUtc(DataSource, clock[, tolerance])`, one minute by default |
 | `Optional<String> SqlDialect.databaseTimeProbe()` | `String` |
+| An own `SqlDialect` implementation | Also implement `sessionIdQuery` and `blockedSessionsQuery` |
+| `DatabaseConnectionConfig.passwordFile()`, `driverPath()` never `null` | Both may be `null`, for an H2 memory database |
 | `DatabaseFailure` | New: `DB_DRIVER_DIGEST_MISMATCH`, `DB_VERSION_TOO_OLD`, `DATABASE_COLLATION_INSENSITIVE` |
 
 **`commons-migration`**
 
 | 0.5.2 | Now |
 |---|---|
-| `new HistoryMigrator(clock, name[, overrides])` | `new HistoryMigrator(dataSource, transactionManager, clock, MigrationOptions.of(name, new Timestamps(ChronoUnit.MICROS)).withColumnTypes(overrides))` |
+| `new HistoryMigrator(clock, name[, overrides])` | `new HistoryMigrator(dataSource, clock, MigrationOptions.of(name, new Timestamps(ChronoUnit.MICROS)).withColumnTypes(overrides))` |
 | `run(connection, target, scripts)` | `migrate(target, scripts)`, returns the scripts it applied |
 | A `SqlTarget` argument | `options.withTarget(target)` |
 | `TimestampBindings`, guards, `ScriptExecutor`, `ClaimCheck` | `migrate(target, scripts, (attempt, statements) -> { check(); statements.run(); after(attempt.appliedAt()); })` |
@@ -195,11 +199,11 @@ Declare what you used only because another module brought it.
 
 | 0.5.2 | Now |
 |---|---|
-| `TestDatabase.config()`, `config(n)`, `product()`, `dataSources()` | `lease.config()`, `config(n)`, `product()`, `dataSources()` |
+| `TestDatabase.config()`, `config(n)`, `product()`, `dataSources()`, `dataSources(isolation)` | `lease.config()`, `config(n)`, `product()`, `dataSources()`, `dataSources(isolation)` |
 | `TestDatabase.pool()` | `lease.owner()` or `lease.application()`; `lease.newPool(size, initSql)` |
 | `LockWaits` static methods | `LockWaits.observing(dataSource)`, or `lease.lockWaits()` |
 | `ScarcePool.leaving(free)` | `lease.leaving(free)` |
-| `Overlap.of(manager, dataSource, ...)`, `queuedFor(...)` | Also pass the `LockWaits` and a time limit |
+| `Overlap.of(manager, dataSource, ...)`, `queuedFor(...)` | Also pass the `LockWaits` and a time limit. A first call that fails throws its own exception, and `queuedFor` refuses a lock statement that writes a row |
 | `TestDatabaseProfile.keptTables`, `afterClear` | Gone. Each test gets a migrated database |
 
 ### Fixed
@@ -207,6 +211,7 @@ Declare what you used only because another module brought it.
 - File name checks refuse `CLOCK$`, a device name followed by a stream name, C1 controls and direction controls.
 - Case and normalization are probed per folder.
 - `commons-files` makes its loggers when they are used.
+- The migration runner keeps a dollar quoted string of PostgreSQL in one statement.
 
 ### Security
 

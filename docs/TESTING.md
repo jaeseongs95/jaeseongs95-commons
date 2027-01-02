@@ -47,7 +47,7 @@ Without one of these configured, test classpath resolution fails immediately wit
 
 ## Database tests
 
-The tests tagged `database` run in the `databaseTest` task, on one of six database products. The test servers are in [`dev/test-db/compose.yaml`](../dev/test-db/compose.yaml); Docker with Compose 2.30 or later is needed. They listen on `127.0.0.1` only, and the passwords in `dev/test-db/*.pw` are public test values.
+The tests tagged `database` run in the `databaseTest` task, on one of seven database products: six database servers, and H2 in memory. The test servers are in [`dev/test-db/compose.yaml`](../dev/test-db/compose.yaml); Docker with Compose 2.30 or later is needed. They listen on `127.0.0.1` only, and the passwords in `dev/test-db/*.pw` are public test values.
 
 ### Start the test servers
 
@@ -66,9 +66,11 @@ docker compose -f dev/test-db/compose.yaml --profile dbms up -d --wait
 
 The first start downloads the images. Oracle and Db2 take several minutes to become healthy. The Db2 container is privileged.
 
+The accounts and grants are made once, on an empty data folder. After the scripts in `dev/test-db` have changed, remove the old servers with the command under [Clean up](#clean-up) and start them again.
+
 ### Run the tests
 
-The property `commons.test.dbms` picks the server; without it the tests run on PostgreSQL. The build downloads the JDBC driver of that product. The defaults are in `java/gradle.properties`. Run the following from inside `java/`:
+The property `commons.test.dbms` picks the product; without it the tests run on PostgreSQL. H2 runs inside the test JVM and needs no server. The build downloads the JDBC driver of that product. The defaults are in `java/gradle.properties`. Run the following from inside `java/`:
 
 | Product | Command | Port |
 |---|---|---|
@@ -78,6 +80,9 @@ The property `commons.test.dbms` picks the server; without it the tests run on P
 | SQL Server 2022 | `./gradlew databaseTest -Pcommons.test.dbms=sqlserver` | 55453 |
 | MariaDB 11.8 LTS | `./gradlew databaseTest -Pcommons.test.dbms=mariadb` | 55454 |
 | MySQL 8.4 LTS | `./gradlew databaseTest -Pcommons.test.dbms=mysql` | 55455 |
+| H2 2.x | `./gradlew databaseTest -Pcommons.test.dbms=h2` | none |
+
+A test that has nothing to check on a product is marked `@EnabledOnDatabase` or `@DisabledOnDatabase` with the reason, and is reported as disabled there. On H2 this includes the tests that watch a writer wait on a key another transaction has inserted and not committed: H2 retries such a statement instead of waiting on that transaction, so `LockWaits` and `Overlap` do not see the wait.
 
 To use another database:
 
@@ -91,7 +96,10 @@ Use an account and a database that hold nothing but test data: the tests drop an
 Each test takes a `DatabaseLease` (`commons-test-database`): one database that only that test reads and writes.
 
 - On PostgreSQL, with an account that may create databases (`CREATEDB`), a lease is a copy of a migrated template database, and tests run side by side.
+- On MariaDB, MySQL and SQL Server a profile that returns `true` from `leasesNewDatabases()` gets a new database for each lease, if the account may make databases.
+- On H2 (`jdbc:h2:mem:`) every lease is a new memory database, gone when the lease is closed. No password file or driver path is needed in the test settings.
 - Otherwise the configured database is leased to one test at a time, also across JVMs, and is emptied and migrated again for each.
+- `application()` is the pool of a less privileged account, when the settings name one (`.applicationUser`, `.applicationPasswordFile`). The PostgreSQL test server has such an account.
 - The pools of a lease have auto-commit off, so a write without a commit is lost.
 - `-Pcommons.test.database.connections=<number>` limits the connections that all leases of a test JVM hold.
 
@@ -119,6 +127,6 @@ npm run e2e
 
 ## Pull request checks
 
-The workflow `.github/workflows/ci.yml` runs for pull requests to `develop` and `main`, and on request. It builds and tests on Ubuntu and Windows, including the browser tests, and runs `databaseTest` on each of the six database products. It keeps the test reports as artifacts.
+The workflow `.github/workflows/ci.yml` runs for pull requests to `develop` and `main`, and on request. It builds and tests on Ubuntu and Windows, including the browser tests, and runs `databaseTest` on each of the seven database products. It keeps the test reports as artifacts.
 
 The workflow `.github/workflows/ci-node.yml` runs for the same events. On Ubuntu and Windows it lints, type checks and tests `node/` and runs `npm run e2e`.
