@@ -9,15 +9,16 @@ import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import java.io.BufferedReader;
 import java.io.File;
 import java.io.IOException;
 import java.io.PrintStream;
+import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
+import java.util.Locale;
 import java.util.concurrent.atomic.AtomicReference;
 
 import lombok.AccessLevel;
@@ -34,11 +35,12 @@ class ChildJvmTest {
     /** The child: prints what it was given and what it is, then ends as it is told. */
     @NoArgsConstructor(access = AccessLevel.PRIVATE)
     public static final class Probe {
-        static void main(String[] args) throws InterruptedException {
+        static void main(String[] args) throws IOException, InterruptedException {
             // The standard streams as the command of the child sets them: that they write UTF-8 is what the test reads.
             PrintStream out = System.out;
             PrintStream err = System.err;
             out.println("args=" + String.join("|", args));
+            out.println("pid=" + ProcessHandle.current().pid());
             out.println("heap=" + Runtime.getRuntime().maxMemory());
             out.println("dir=" + Path.of("").toAbsolutePath());
             out.println("env=" + System.getenv("COMMONS_CHILD_JVM_TEST"));
@@ -49,6 +51,10 @@ class ChildJvmTest {
             out.flush();
             err.println("on-stderr");
             err.flush();
+            if (args.length > 0 && "read".equals(args[0])) {
+                out.println("read=" + System.in.readAllBytes().length);
+                out.flush();
+            }
             if (args.length > 0 && "sleep".equals(args[0])) {
                 Thread.sleep(Duration.ofMinutes(5));
             }
@@ -102,21 +108,19 @@ class ChildJvmTest {
         assertTrue(result.output().contains("env=set-by-test"), result.output());
     }
 
-    /** The child says on its standard error that it has printed; then no time is left for it. */
+    /** The child sleeps far longer than the time it is given, which is ample for a JVM to start and print. */
     @Test
     @VeridgerCase("CF-TC-INT-0102")
-    void aChildThatDoesNotEndInTimeIsKilledAndTheFailureShowsWhatItPrinted() throws Exception {
-        Path output = work.resolve("child.out");
-        Process child = new ProcessBuilder(ChildJvm.running(Probe.class, PREFIX).arguments("sleep").command()).redirectOutput(output.toFile()).start();
-        try (BufferedReader said = child.errorReader(StandardCharsets.UTF_8)) {
-            assertEquals("on-stderr", said.readLine());
-            AssertionError failure = assertThrows(AssertionError.class, () -> ChildJvm.Builder.ended(child, output, Duration.ZERO));
-            assertTrue(failure.getMessage().contains("did not end"), failure.getMessage());
-            assertTrue(failure.getMessage().contains("args=sleep"), failure.getMessage());
-            assertFalse(child.isAlive(), "the child is killed");
-        } finally {
-            child.destroyForcibly();
-        }
+    void aChildThatDoesNotEndInTimeIsKilledAndTheFailureShowsWhatItPrinted() {
+        ChildJvm.Builder child = ChildJvm.running(Probe.class, PREFIX).arguments("sleep").timeout(Duration.ofSeconds(30));
+
+        AssertionError failure = assertThrows(AssertionError.class, child::run);
+
+        assertTrue(failure.getMessage().contains("did not end"), failure.getMessage());
+        assertTrue(failure.getMessage().contains("args=sleep"), failure.getMessage());
+        assertTrue(failure.getMessage().contains("on-stderr"), failure.getMessage());
+        long pid = Long.parseLong(failure.getMessage().lines().filter(line -> line.startsWith("pid=")).findFirst().orElseThrow().substring("pid=".length()));
+        assertFalse(ProcessHandle.of(pid).map(ProcessHandle::isAlive).orElse(false), "the child is killed");
     }
 
     /** Writes its process id to the file it is given and stays. */
@@ -173,20 +177,25 @@ class ChildJvmTest {
     void anInterruptedRunKillsTheChild() throws Exception {
         Path pidFile = work.resolve("pid");
         AtomicReference<Throwable> ended = new AtomicReference<>();
+        AtomicReference<ProcessHandle> known = new AtomicReference<>();
+        AtomicReference<Boolean> aliveWhenTheRunEnded = new AtomicReference<>();
         Thread runner = Thread.ofPlatform().start(() -> {
             try {
                 ChildJvm.running(Staying.class).arguments(pidFile.toString()).run();
             } catch (Exception failure) {
+                ProcessHandle started = known.get();
+                aliveWhenTheRunEnded.set(started != null && started.isAlive());
                 ended.set(failure);
             }
         });
         ProcessHandle child = ProcessHandle.of(Long.parseLong(Awaiting.textOf(pidFile, Duration.ofMinutes(1)))).orElseThrow();
+        known.set(child);
         try {
             runner.interrupt();
             runner.join(Duration.ofMinutes(1));
 
             assertInstanceOf(InterruptedException.class, ended.get());
-            assertTrue(Awaiting.within(() -> !child.isAlive(), Duration.ofMinutes(1)), "the child is killed");
+            assertEquals(Boolean.FALSE, aliveWhenTheRunEnded.get(), "the child is gone before the run fails, so its output files are free");
         } finally {
             child.destroyForcibly();
         }
@@ -206,5 +215,126 @@ class ChildJvmTest {
         Process process = ChildJvm.running(Probe.class, PREFIX).arguments("exit3").start();
         assertTrue(process.waitFor(java.util.concurrent.TimeUnit.MINUTES.toSeconds(2), java.util.concurrent.TimeUnit.SECONDS));
         assertEquals(3, process.exitValue());
+    }
+
+    // TODO-CASE The input reaches the child whole and is followed by its end.
+    @Test
+    void theInputIsGivenToTheChild() throws Exception {
+        ChildJvm.Result result = ChildJvm.running(Probe.class, PREFIX).arguments("read").input(new byte[1 << 20]).run();
+
+        assertEquals(0, result.exitCode(), result.output());
+        assertTrue(result.output().contains("read=" + (1 << 20)), result.output());
+        assertFalse(result.inputNotTaken());
+    }
+
+    // TODO-CASE A child that is run without input sees the end of its input at once.
+    @Test
+    void aChildWithoutInputSeesItsEnd() throws Exception {
+        ChildJvm.Result result = ChildJvm.running(Probe.class, PREFIX).arguments("read").run();
+
+        assertTrue(result.output().contains("read=0"), result.output());
+        assertFalse(result.inputNotTaken());
+    }
+
+    // TODO-CASE A child that ends well without taking its input fails the run.
+    @Test
+    void aChildThatEndsWellWithoutTakingItsInputFails() {
+        ChildJvm.Builder child = ChildJvm.running(Probe.class, PREFIX).arguments("exit0").input(new byte[8 << 20]);
+
+        IOException failure = assertThrows(IOException.class, child::run);
+
+        assertTrue(failure.getMessage().contains("without taking its input"), failure.getMessage());
+    }
+
+    // TODO-CASE A child that fails may leave its input unread, and the result says so.
+    @Test
+    void aChildThatFailsWithoutTakingItsInputSaysSo() throws Exception {
+        ChildJvm.Result result = ChildJvm.running(Probe.class, PREFIX).arguments("exit3").input(new byte[8 << 20]).run();
+
+        assertEquals(3, result.exitCode(), result.output());
+        assertTrue(result.inputNotTaken());
+    }
+
+    // TODO-CASE The standard error is kept apart from the standard output when that is asked for.
+    @Test
+    void theStandardErrorCanBeKeptApart() throws Exception {
+        ChildJvm.Result result = ChildJvm.running(Probe.class, PREFIX).separateError().run();
+
+        assertTrue(result.output().contains("args="), result.output());
+        assertFalse(result.output().contains("on-stderr"), result.output());
+        assertTrue(result.error().contains("on-stderr"), result.error());
+        assertFalse(result.error().contains("args="), result.error());
+    }
+
+    // TODO-CASE Inherited variables are removed by a condition on their names, and a variable that is set stays.
+    @Test
+    void variablesAreRemovedByAConditionOnTheirNames() throws Exception {
+        ChildJvm.Result result = ChildJvm.running(Probe.class, PREFIX).environment("COMMONS_CHILD_JVM_TEST", "kept")
+                .removeEnvironmentMatching(name -> name.toUpperCase(Locale.ROOT).startsWith("PA") || name.startsWith("COMMONS_")).run();
+
+        assertTrue(result.output().contains("path=null"), result.output());
+        assertTrue(result.output().contains("env=kept"), result.output());
+    }
+
+    /** Starts a child that stays and ends when that one has said who it is. */
+    @NoArgsConstructor(access = AccessLevel.PRIVATE)
+    public static final class LeavesOneRunning {
+        static void main(String[] args) throws IOException, InterruptedException {
+            new ProcessBuilder(ChildJvm.running(Staying.class).arguments(args[0]).command())
+                    .redirectOutput(ProcessBuilder.Redirect.DISCARD).redirectError(ProcessBuilder.Redirect.DISCARD).start();
+            Awaiting.textOf(Path.of(args[0]), Duration.ofMinutes(1));
+        }
+    }
+
+    // TODO-CASE What a child that ended by itself has started is left running.
+    @Test
+    void whatASuccessfulChildStartedStaysRunning() throws Exception {
+        Path pidFile = work.resolve("pid");
+        try (ChildProcesses left = new ChildProcesses(Duration.ofMinutes(1))) {
+            ChildJvm.Result result = ChildJvm.running(LeavesOneRunning.class).arguments(pidFile.toString()).run();
+
+            assertEquals(0, result.exitCode(), result.output());
+            ProcessHandle resident = ProcessHandle.of(Long.parseLong(Files.readString(pidFile))).orElseThrow();
+            left.track(resident);
+            assertTrue(resident.isAlive());
+        }
+    }
+
+    // TODO-CASE An argument file that cannot be written leaves no file in the folder of the test.
+    @Test
+    void anArgumentFileThatCannotBeWrittenLeavesNothing() throws Exception {
+        // half a surrogate pair: no character set can encode it
+        ChildJvm.Builder child = ChildJvm.running(Probe.class, PREFIX).jvmOptions("-Dcommons.test.option=\uD800").argumentFileIn(work);
+
+        assertThrows(UncheckedIOException.class, child::start);
+
+        try (var files = Files.list(work)) {
+            assertEquals(List.of(), files.toList());
+        }
+    }
+
+    /** Starts a child whose own argument file cannot be written: 0 when the start says so. */
+    @NoArgsConstructor(access = AccessLevel.PRIVATE)
+    public static final class UnwritableArguments {
+        static void main() throws IOException {
+            ChildJvm.Builder child = ChildJvm.running(WaitingJvm.class).classpath("x".repeat(10_000)).jvmOptions("-Dcommons.test.option=\uD800");
+            try {
+                child.start().destroyForcibly();
+                System.exit(2);
+            } catch (UncheckedIOException expected) {
+                System.exit(0);
+            }
+        }
+    }
+
+    // TODO-CASE The temporary folder made for an argument file is removed when the file cannot be written.
+    @Test
+    void theOwnFolderOfAnArgumentFileThatCannotBeWrittenIsRemoved() throws Exception {
+        ChildJvm.Result result = ChildJvm.running(UnwritableArguments.class).jvmOptions("-Djava.io.tmpdir=" + work).run();
+
+        assertEquals(0, result.exitCode(), result.output());
+        try (var files = Files.list(work)) {
+            assertEquals(List.of(), files.filter(file -> file.getFileName().toString().startsWith("child-jvm-args-")).toList());
+        }
     }
 }
