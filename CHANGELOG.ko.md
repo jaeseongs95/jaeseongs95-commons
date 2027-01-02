@@ -71,7 +71,7 @@
 - `CatalogMessageSource`는 번역할 수 있는 인자를 번역하고, 겹친 키, 글자가 아닌 값, 빈 파일을 거절합니다.
 - `BodyGuardFilter`는 길이 없는 폼 `POST`에 `tomcat-embed-core`가 필요합니다.
 - 거절 방식의 `LocalPrivateStorage`는 남이 쓸 수 있는 폴더의 비밀을 읽지 않습니다.
-- `commons-test` 시험 지원: `LinkFixtures`의 링크 메서드는 건너뛰지 않고 실패합니다(건너뛰려면 `...OrSkip`). `GitFixtures`는 git이 없으면 실패하고 `GIT_*` 변수를 넘기지 않습니다. `ChildJvm`은 자식에게서 `CLASSPATH`, `JAVA_TOOL_OPTIONS`, `_JAVA_OPTIONS`, `JDK_JAVA_OPTIONS`를 지우고, 양수의 timeout이 필요하며, 입력 없이 `run()`하면 자식의 입력이 바로 끝납니다. `TlsStandIn.close()`는 응답이 실패했으면 `AssertionError`를 던집니다.
+- `commons-test` 시험 지원: `LinkFixtures`의 링크 메서드는 건너뛰지 않고 실패합니다(건너뛰려면 `...OrSkip`). `GitFixtures`는 git이 없으면 실패하고 `GIT_*` 변수를 넘기지 않습니다. `ChildJvm`은 자식에게서 `CLASSPATH`, `JAVA_TOOL_OPTIONS`, `_JAVA_OPTIONS`, `JDK_JAVA_OPTIONS`를 지우고, 양수의 timeout이 필요하며, 입력 없이 `run()`하면 자식의 입력이 바로 끝납니다. `TlsStandIn.close()`는 응답이 실패했으면 `AssertionError`를 던집니다. `TestSealer`(이제 `commons-test-database`)는 `null` 인수에 `IllegalArgumentException`이 아니라 `NullPointerException`을 던집니다.
 - Gradle: 시험은 무작위 차례(씨앗 `-P<prefix>.test.seed`)로, UTC와 UTF-8에서 돌며, 파이프라인 토큰을 받지 않습니다. 시간대는 `<prefix>.test.timeZone`으로 바꾸고, `<prefix>.test.withheldEnvironment`는 시험이 받지 않을 이름을 더합니다.
 - Gradle: `-P<prefix>.coverage`, `.test.failFast`, `.test.parts` 같은 켜고 끄는 속성은 `true`나 `false`여야 하고, 크기가 아닌 힙 속성은 구성에서 실패합니다.
 - Gradle: `SignJarTask`는 부를 때마다 실행합니다. 상대 드라이버 경로는 루트 폴더 기준으로 읽습니다.
