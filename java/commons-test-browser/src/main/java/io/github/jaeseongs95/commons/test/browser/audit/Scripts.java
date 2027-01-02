@@ -9,9 +9,11 @@ import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.regex.Pattern;
 
 import io.github.jaeseongs95.commons.test.browser.DevToolsBrowser;
 import tools.jackson.databind.JsonNode;
@@ -22,25 +24,27 @@ final class Scripts {
 
     private static final JsonMapper JSON = JsonMapper.builder().build();
     private static final Map<String, String> SOURCES = new ConcurrentHashMap<>();
+    private static final Pattern DASHED = Pattern.compile("-([a-z])");
 
     private Scripts() {
     }
 
     /**
-     * The expression that runs the files, joined in their order, as the body of one function, which gets {@code args} as its
-     * argument {@code args}.
+     * The expression that runs the files. Each file declares functions and does nothing else. The files are joined in their
+     * order inside one function, so that the page keeps none of their names, and the function that is named like the last file
+     * in camel case ({@code tabStep} for {@code tab-step}) is called with {@code args}; its answer is that of the expression.
      */
     static String expression(Map<String, ?> args, String... files) {
-        return expression(args, "", files);
-    }
-
-    /** As {@link #expression(Map, String...)}, with {@code last} as the end of the body of the function. */
-    static String expression(Map<String, ?> args, String last, String[] files) {
         StringBuilder body = new StringBuilder("((args) => {\n");
         for (String file : files) {
             body.append(SOURCES.computeIfAbsent(file, Scripts::read)).append('\n');
         }
-        return body.append(last).append("\n})(").append(JSON.writeValueAsString(args)).append(')').toString();
+        return body.append("return ").append(functionOf(files[files.length - 1])).append("(args);\n})(")
+                .append(JSON.writeValueAsString(args)).append(')').toString();
+    }
+
+    private static String functionOf(String file) {
+        return DASHED.matcher(file).replaceAll(dashed -> dashed.group(1).toUpperCase(Locale.ROOT));
     }
 
     static JsonNode run(DevToolsBrowser browser, Map<String, ?> args, String... files) {

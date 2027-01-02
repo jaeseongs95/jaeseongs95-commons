@@ -7,7 +7,7 @@
 // of a list stands over its values: at their left edge, or at their right edge in a column that ends there. A row of a list
 // with no part opened is not higher than a few lines, and a button does not stay on the screen while the fields of its form
 // are folded away.
-const wordsAndColumns = () => {
+function wordsAndColumns(args) {
   const { hidden, shortened, column, columnName, columnHead, longestRow } = args.settings;
   const found = [];
   const shown = (el) => el.checkVisibility({ visibilityProperty: true });
@@ -78,4 +78,4 @@ const wordsAndColumns = () => {
     }
   }
   return found;
-};
+}

@@ -52,7 +52,7 @@ public final class PageChecks {
      * @return the findings
      */
     public List<String> wordsAndColumns(DevToolsBrowser browser) {
-        return call(browser, Map.of(), "words-and-columns", "return wordsAndColumns();");
+        return texts(browser, Map.of(), "words-and-columns");
     }
 
     /**
@@ -62,7 +62,7 @@ public final class PageChecks {
      * @return the findings
      */
     public List<String> cutText(DevToolsBrowser browser) {
-        return call(browser, Map.of(), "cut-text", "return cutText(document.body, document.documentElement.clientWidth);");
+        return texts(browser, Map.of(), "cut-text", "shown-cut-text");
     }
 
     /**
@@ -73,7 +73,7 @@ public final class PageChecks {
      * @return the findings
      */
     public List<String> smallTargets(DevToolsBrowser browser, int least) {
-        return call(browser, Map.of("least", least), "small-targets", "return smallTargets(args.least);");
+        return texts(browser, Map.of("least", least), "small-targets", "page-small-targets");
     }
 
     /**
@@ -144,7 +144,7 @@ public final class PageChecks {
         // the key visits an element of the page once before it leaves the page, so no walk is longer than the page has elements
         for (int left = browser.evaluate("document.querySelectorAll('*').length").asInt(); left > 0; left--) {
             browser.press(DevToolsBrowser.Key.TAB);
-            JsonNode step = Scripts.run(browser, Map.of(), "tab-step");
+            JsonNode step = Scripts.run(browser, Map.of(), "bar-at", "tab-step");
             step.path("hidden").forEach(hidden -> problems.add("the focus is out of sight: " + hidden.asString()));
             if (step.path("end").asBoolean()) {
                 if (step.path("reached").asInt() == 0) {
@@ -168,7 +168,7 @@ public final class PageChecks {
      * @return the findings
      */
     public List<String> focusInSight(DevToolsBrowser browser) {
-        return texts(browser, Map.of(), "focus-in-sight");
+        return texts(browser, Map.of(), "bar-at", "focus-in-sight");
     }
 
     /**
@@ -209,16 +209,11 @@ public final class PageChecks {
             browser.evaluate(axeSource + "\n;true");
         }
         theme(browser, theme);
-        return texts(browser, Map.of("theme", theme), "axe");
+        return texts(browser, Map.of("theme", theme), "axe-violations");
     }
 
     private List<String> texts(DevToolsBrowser browser, Map<String, ?> args, String... files) {
         return Scripts.texts(Scripts.run(browser, arguments(args), files));
-    }
-
-    /** Runs one file of functions and returns what the call of one of them answers. */
-    private List<String> call(DevToolsBrowser browser, Map<String, ?> args, String file, String call) {
-        return Scripts.texts(browser.evaluate(Scripts.expression(arguments(args), call, new String[] {file})));
     }
 
     private Map<String, Object> arguments(Map<String, ?> args) {
