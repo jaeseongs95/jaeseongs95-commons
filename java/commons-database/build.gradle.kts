@@ -21,7 +21,6 @@ dependencies {
     api("org.springframework.boot:spring-boot-transaction")
     // JsonRecords takes the application's JsonMapper in its public constructor.
     api("tools.jackson.core:jackson-databind")
-    runtimeOnly("com.fasterxml.jackson.core:jackson-annotations")
     implementation("org.slf4j:slf4j-api")
     testImplementation("com.h2database:h2")
     testImplementation("org.springframework:spring-test")
