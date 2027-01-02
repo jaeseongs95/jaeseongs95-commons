@@ -7,6 +7,7 @@ import { veridgerKind } from "@jaeseongs95/veridger-test-adapter/veridger-sdk.js
 import { beforeEach, expect, test } from "vitest";
 import { t } from "../src/core/i18n.js";
 import { ClampedText } from "../src/ui/clamped-text.js";
+import { GuidelinesReader } from "../src/ui/guidelines-reader.js";
 import { MarkdownLine } from "../src/ui/markdown.js";
 import { MiddleTruncate, shortName } from "../src/ui/middle-truncate.js";
 import { texts } from "./texts.js";
@@ -60,4 +61,28 @@ test("the first line of a text in a row says when more of the text follows", () 
   expect(line("only line")).toBe("only line");
   expect(line("first line\nsecond line")).toBe("first line …");
   expect(line("a".repeat(1_001))).toBe(`${"a".repeat(1_000)} …`);
+});
+
+// TODO-CASE a name or a line that is cut never splits a character of two units, such as an emoji
+test("a name or a line that is cut never splits a character of two units, such as an emoji", () => {
+  const face = "\u{1F600}";
+  const name = `ab${face.repeat(6)}`;
+  expect(shortName(face.repeat(8), { keepEnd: 3, longAfter: 8 })).toBe(face.repeat(8));
+  expect(shortName(`${face.repeat(8)}z`, { keepEnd: 3, longAfter: 8 })).toBe(`${face.repeat(5)}…${face.repeat(2)}z`);
+
+  const view = show(<MiddleTruncate text={name} keepEnd={3} longAfter={7} />);
+  expect([...screen.getByTitle(name).children].map((part) => part.textContent)).toEqual([`ab${face.repeat(3)}`, face.repeat(3)]);
+  view.unmount();
+
+  const line = show(<MarkdownLine text={`a${face.repeat(1_000)}`} />);
+  expect(line.container.textContent).toBe(`a${face.repeat(999)} …`);
+});
+
+// TODO-CASE the name of a page of a long text is cut between characters, not inside one
+test("the name of a page of a long text is cut between characters, not inside one", () => {
+  const face = "\u{1F600}";
+  const text = `# ${"a".repeat(79)}${face}bbb\n\nfirst\n\n# Second\n\nsecond\n`;
+  show(<GuidelinesReader text={text} label="Guidelines" pageLabel={(page, pages) => `Page ${page} of ${pages}`} pageLength={100} />);
+
+  expect(screen.getAllByRole("option")[0]!.textContent).toBe(`Page 1 of 2 · ${"a".repeat(79)}${face}…`);
 });

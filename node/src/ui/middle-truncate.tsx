@@ -10,21 +10,28 @@ export interface Cut {
   longAfter: number;
 }
 
+// Both count characters as code points, so that no character of two units, such as an emoji, is cut apart.
+
 /**
  * The beginning gives way where there is no room for the whole. The whole name is the title of the part, and a screen reader
  * reads both halves, which are the whole of it.
  */
 export function MiddleTruncate({ text, keepEnd, longAfter, className }: Cut & { text: string; className?: string }) {
-  if (text.length <= longAfter) return <span className={cx("break-all", className)}>{text}</span>;
-  const cut = Math.max(0, text.length - keepEnd);
+  const characters = [...text];
+  if (characters.length <= longAfter) return <span className={cx("break-all", className)}>{text}</span>;
+  const cut = Math.max(0, characters.length - keepEnd);
   return (
     <span className={cx("flex max-w-full min-w-0", className)} title={text}>
-      <span className="truncate">{text.slice(0, cut)}</span>
-      <span className="shrink-0 whitespace-pre">{text.slice(cut)}</span>
+      <span className="truncate">{characters.slice(0, cut).join("")}</span>
+      <span className="shrink-0 whitespace-pre">{characters.slice(cut).join("")}</span>
     </span>
   );
 }
 
 /** The same shortening for a place that takes a text only; such a place gives the way to the whole name elsewhere. */
-export const shortName = (name: string, { keepEnd, longAfter }: Cut): string =>
-  name.length <= longAfter ? name : `${name.slice(0, Math.max(0, longAfter - keepEnd))}…${name.slice(Math.max(0, name.length - keepEnd))}`;
+export function shortName(name: string, { keepEnd, longAfter }: Cut): string {
+  const characters = [...name];
+  if (characters.length <= longAfter) return name;
+  const start = characters.slice(0, Math.max(0, longAfter - keepEnd)).join("");
+  return `${start}…${characters.slice(Math.max(0, characters.length - keepEnd)).join("")}`;
+}
