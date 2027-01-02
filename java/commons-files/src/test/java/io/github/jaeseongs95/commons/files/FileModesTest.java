@@ -23,6 +23,7 @@ import com.google.common.jimfs.Configuration;
 import com.google.common.jimfs.Jimfs;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 
 import io.github.jaeseongs95.commons.test.InMemoryFileSystem;
@@ -42,8 +43,8 @@ class FileModesTest {
         return FileKind.of(path).filter(FileKind.POSIX::equals).isPresent();
     }
 
-    // TODO-CASE the named modes have their fixed values
     @Test
+    @VeridgerCase("CF-TC-UNIT-0240")
     void theModesHaveFixedValues() {
         assertEquals("rw-------", FileModes.PRIVATE);
         assertEquals("rwx------", FileModes.PRIVATE_DIRECTORY);
@@ -52,8 +53,8 @@ class FileModesTest {
         assertEquals("rw-r--r--", FileModes.WORLD_READABLE);
     }
 
-    // TODO-CASE a new path gets its mode as a creation attribute on a volume with permission bits and no attribute elsewhere
     @Test
+    @VeridgerCase("CF-TC-UNIT-0241")
     void creationFollowsTheVolume() throws IOException {
         try (InMemoryFileSystem linux = new InMemoryFileSystem(InMemoryFileSystem.ACL).withStoreViews(InMemoryFileSystem.POSIX);
                 InMemoryFileSystem neither = new InMemoryFileSystem(InMemoryFileSystem.POSIX).withStoreViews(NEITHER);
@@ -68,8 +69,8 @@ class FileModesTest {
         }
     }
 
-    // TODO-CASE apply gives an existing file its mode, from a string and from a set
     @Test
+    @VeridgerCase("CF-TC-UNIT-0242")
     void applyGivesTheMode() throws IOException {
         try (InMemoryFileSystem files = new InMemoryFileSystem(InMemoryFileSystem.POSIX)) {
             Path file = files.path("/etc/settings");
@@ -83,8 +84,8 @@ class FileModesTest {
         }
     }
 
-    // TODO-CASE apply on the host file system gives the mode where there are modes and leaves the file elsewhere
     @Test
+    @VeridgerCase("CF-TC-UNIT-0243")
     void applyOnTheHost(@TempDir Path temp) throws IOException {
         Path file = Files.createFile(temp.resolve("registration"));
 
@@ -97,8 +98,8 @@ class FileModesTest {
         }
     }
 
-    // TODO-CASE making a file writable adds only the write bit of the owner and keeps the other bits
     @Test
+    @VeridgerCase("CF-TC-UNIT-0244")
     void makeWritableAddsOnlyTheOwnersWriteBit() throws IOException {
         try (InMemoryFileSystem files = new InMemoryFileSystem(InMemoryFileSystem.POSIX)) {
             Path file = files.path("/shared");
@@ -111,8 +112,8 @@ class FileModesTest {
         }
     }
 
-    // TODO-CASE read-only and writable are set by mode and leave the DOS flag alone
     @Test
+    @VeridgerCase("CF-TC-UNIT-0245")
     void readOnlyAndWritableByMode() throws IOException {
         try (InMemoryFileSystem files = new InMemoryFileSystem(InMemoryFileSystem.POSIX)) {
             Path file = files.path("/var/attachment");
@@ -126,8 +127,8 @@ class FileModesTest {
         }
     }
 
-    // TODO-CASE read-only and writable set and clear the DOS flag where there are no modes
     @Test
+    @VeridgerCase("CF-TC-UNIT-0246")
     void readOnlyAndWritableByTheDosFlag() throws IOException {
         try (InMemoryFileSystem files = new InMemoryFileSystem(InMemoryFileSystem.DOS_ONLY)) {
             Path file = files.path("C:/attachments/one");
@@ -141,8 +142,8 @@ class FileModesTest {
         }
     }
 
-    // TODO-CASE a file of the host is made read-only and writable again
     @Test
+    @VeridgerCase("CF-TC-UNIT-0247")
     void readOnlyAndWritableOnTheHost(@TempDir Path temp) throws IOException {
         Path file = Files.createFile(temp.resolve("attachment"));
 
@@ -159,8 +160,8 @@ class FileModesTest {
         return (Boolean) Files.getAttribute(file, "dos:readonly");
     }
 
-    // TODO-CASE a symbolic link or a reparse point is refused by apply, read-only and writable, and nothing changes
     @Test
+    @VeridgerCase("CF-TC-UNIT-0248")
     void aLinkIsRefused() {
         try (InMemoryFileSystem posix = new InMemoryFileSystem(InMemoryFileSystem.POSIX);
                 InMemoryFileSystem dos = new InMemoryFileSystem(InMemoryFileSystem.DOS_ONLY)) {
@@ -187,8 +188,8 @@ class FileModesTest {
         }
     }
 
-    // TODO-CASE apply changes nothing where there are no modes; read-only fails where neither a mode nor the flag can be set
     @Test
+    @VeridgerCase("CF-TC-UNIT-0249")
     void whereTheViewIsMissingNothingIsChanged() throws IOException {
         try (InMemoryFileSystem neither = new InMemoryFileSystem(NEITHER);
                 InMemoryFileSystem noDos = new InMemoryFileSystem(InMemoryFileSystem.DOS_ONLY).withoutView("dos");

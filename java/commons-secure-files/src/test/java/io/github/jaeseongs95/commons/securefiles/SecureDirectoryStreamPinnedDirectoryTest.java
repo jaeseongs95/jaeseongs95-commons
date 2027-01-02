@@ -40,6 +40,7 @@ import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 
 import io.github.jaeseongs95.commons.files.PosixAccess;
@@ -121,8 +122,8 @@ class SecureDirectoryStreamPinnedDirectoryTest {
         return files;
     }
 
-    // TODO-CASE a write that stops with an Error or an I/O failure is told as it is, and the failure to delete the temporary file is kept as suppressed
     @Test
+    @VeridgerCase("CF-TC-UNIT-0451")
     void aFailureToCleanUpIsKept(@TempDir Path temp) throws IOException {
         try (InMemoryFileSystem files = folderAndFile()) {
             Path folder = files.path("/pinned");
@@ -144,8 +145,8 @@ class SecureDirectoryStreamPinnedDirectoryTest {
         }
     }
 
-    // TODO-CASE a stream that is not the expected folder is closed, and the refusal keeps the failure to close it as suppressed
     @Test
+    @VeridgerCase("CF-TC-UNIT-0452")
     void aRefusedStreamIsClosed() throws IOException {
         try (InMemoryFileSystem files = folderAndFile()) {
             Path folder = files.path("/pinned");
@@ -312,8 +313,8 @@ class SecureDirectoryStreamPinnedDirectoryTest {
         }
     }
 
-    // TODO-CASE a new file gets the name only while its entry is the file that was opened, and the exact mode only where it is asked for; one that was swapped is refused, before the rename without a change of the old file
     @Test
+    @VeridgerCase("CF-TC-UNIT-0453")
     void replacesOnlyByTheFileThatWasWritten(@TempDir Path temp) throws IOException {
         try (InMemoryFileSystem files = folderAndFile()) {
             Path folder = files.path("/pinned");
@@ -346,8 +347,8 @@ class SecureDirectoryStreamPinnedDirectoryTest {
         }
     }
 
-    // TODO-CASE a file that is swapped while it is moved is told as changed
     @Test
+    @VeridgerCase("CF-TC-UNIT-0454")
     void aFileSwappedWhileItIsMovedIsTold(@TempDir Path temp) throws IOException {
         try (InMemoryFileSystem files = folderAndFile()) {
             Path folder = files.path("/pinned");
@@ -364,8 +365,8 @@ class SecureDirectoryStreamPinnedDirectoryTest {
         }
     }
 
-    // TODO-CASE a new file gets its owner, its group and then its mode before it has the name, and only what differs is changed; a file system without them is refused and the old file stays
     @Test
+    @VeridgerCase("CF-TC-UNIT-0455")
     void givesTheOwnerAndTheGroupBeforeTheName(@TempDir Path temp) throws IOException {
         try (InMemoryFileSystem files = folderAndFile()) {
             Path folder = files.path("/pinned");
@@ -392,8 +393,8 @@ class SecureDirectoryStreamPinnedDirectoryTest {
         }
     }
 
-    // TODO-CASE a file that is swapped while its protection is settled gets no byte of the content
     @Test
+    @VeridgerCase("CF-TC-UNIT-0456")
     void aFileSwappedWhileItIsSettledGetsNoContent(@TempDir Path temp) throws IOException {
         try (InMemoryFileSystem files = folderAndFile()) {
             Path folder = files.path("/pinned");
@@ -414,8 +415,8 @@ class SecureDirectoryStreamPinnedDirectoryTest {
         }
     }
 
-    // TODO-CASE a write that is refused because another file took the name of the new one leaves that file, and deletes the new one only while its name still leads to it
     @Test
+    @VeridgerCase("CF-TC-UNIT-0457")
     void aFileThatTookTheNameOfTheNewOneIsLeft(@TempDir Path temp) throws IOException {
         try (InMemoryFileSystem files = folderAndFile()) {
             Path folder = files.path("/pinned");
@@ -456,8 +457,8 @@ class SecureDirectoryStreamPinnedDirectoryTest {
         return null;
     }
 
-    // TODO-CASE copyTo hands the file of the open directory over in small pieces, refuses one larger than the limit by its size or by what is read, and one that was swapped while it was opened
     @Test
+    @VeridgerCase("CF-TC-UNIT-0458")
     void copiesTheFileOfTheOpenDirectory(@TempDir Path temp) throws IOException {
         byte[] content = new byte[100_001];
         new Random(7).nextBytes(content);

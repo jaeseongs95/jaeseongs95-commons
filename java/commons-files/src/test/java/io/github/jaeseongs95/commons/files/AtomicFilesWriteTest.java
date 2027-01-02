@@ -24,6 +24,7 @@ import java.util.stream.Stream;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 
 import io.github.jaeseongs95.commons.test.FaultFileSystem;
@@ -47,8 +48,8 @@ class AtomicFilesWriteTest {
         }
     }
 
-    // TODO-CASE a written file has the bytes, keeps to its protection and leaves no draft
     @Test
+    @VeridgerCase("CF-TC-UNIT-0220")
     void theFileIsProtectedAndNoDraftStays() throws IOException {
         Path target = work.resolve("secret");
         PathProtection protection = userAlone();
@@ -61,8 +62,8 @@ class AtomicFilesWriteTest {
         assertEquals(List.of(target), files());
     }
 
-    // TODO-CASE the protection is settled on an empty draft, and a refusal leaves neither draft nor target
     @Test
+    @VeridgerCase("CF-TC-UNIT-0221")
     void theProtectionIsSettledBeforeTheFirstByte() throws IOException {
         Path target = work.resolve("secret");
         List<Long> sizes = new ArrayList<>();
@@ -96,8 +97,8 @@ class AtomicFilesWriteTest {
         assertEquals(List.of(), files());
     }
 
-    // TODO-CASE what may be replaced is what the caller allowed: nothing, a plain file, or any entry but a folder
     @Test
+    @VeridgerCase("CF-TC-UNIT-0222")
     void onlyWhatTheCallerAllowsIsReplaced() throws IOException {
         PathProtection protection = userAlone();
         Path taken = Files.writeString(work.resolve("taken"), "old");
@@ -114,8 +115,8 @@ class AtomicFilesWriteTest {
         assertArrayEquals(BYTES, Files.readAllBytes(work.resolve("fresh")));
     }
 
-    // TODO-CASE a target whose name is as long as a file system allows is still replaced
     @Test
+    @VeridgerCase("CF-TC-UNIT-0223")
     void aNameOf250CharactersIsReplaced() throws IOException {
         Path target = Files.writeString(work.resolve("n".repeat(250)), "old");
 
@@ -124,8 +125,8 @@ class AtomicFilesWriteTest {
         assertArrayEquals(BYTES, Files.readAllBytes(target));
     }
 
-    // TODO-CASE a retry without a pause or with a negative duration is refused
     @Test
+    @VeridgerCase("CF-TC-UNIT-0224")
     void aRetryNeedsSaneDurations() {
         Duration second = Duration.ofSeconds(1);
         assertThrows(IllegalArgumentException.class, () -> new AtomicFiles.Retry(Duration.ZERO, second, second));
@@ -142,8 +143,8 @@ class AtomicFilesWriteTest {
         });
     }
 
-    // TODO-CASE a replacement refused while the target is there is tried again
     @Test
+    @VeridgerCase("CF-TC-UNIT-0225")
     void aRefusedReplacementIsTriedAgain() throws IOException {
         FaultFileSystem files = refusingOneMove();
         Path target = Files.writeString(work.resolve("target"), "old");
@@ -154,8 +155,8 @@ class AtomicFilesWriteTest {
         assertArrayEquals(BYTES, Files.readAllBytes(target));
     }
 
-    // TODO-CASE a replacement refused for a target that is not there is thrown at once and the draft removed
     @Test
+    @VeridgerCase("CF-TC-UNIT-0226")
     void aRefusalWithoutATargetIsNotTriedAgain() throws IOException {
         FaultFileSystem files = refusingOneMove();
         Path target = work.resolve("target");

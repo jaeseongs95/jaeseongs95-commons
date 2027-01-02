@@ -23,6 +23,7 @@ import java.util.stream.IntStream;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 
 import io.github.jaeseongs95.commons.test.FaultFileSystem;
@@ -35,8 +36,8 @@ class PathGuardsTest {
     /** The identity the host gives, and the size where it gives none. */
     private static final PathGuards.FileKeys KEYS = (_, attributes) -> attributes.fileKey() == null ? Long.valueOf(attributes.size()) : attributes.fileKey();
 
-    // TODO-CASE the three checks of one path accept a plain path and refuse a link and a reparse point
     @Test
+    @VeridgerCase("CF-TC-UNIT-0287")
     void theThreeChecks() throws IOException {
         try (InMemoryFileSystem files = new InMemoryFileSystem(InMemoryFileSystem.POSIX)) {
             Path folder = files.path("/folder");
@@ -62,8 +63,8 @@ class PathGuardsTest {
         }
     }
 
-    // TODO-CASE the folders above a path may be missing but never a file, a link or a reparse point
     @Test
+    @VeridgerCase("CF-TC-UNIT-0288")
     void theFoldersAboveAPath(@TempDir Path temp) throws IOException {
         Path file = Files.writeString(temp.resolve("plain-file"), "data");
         try (InMemoryFileSystem files = new InMemoryFileSystem(InMemoryFileSystem.POSIX);
@@ -86,8 +87,8 @@ class PathGuardsTest {
         }
     }
 
-    // TODO-CASE the check of a given path refuses blank, NUL, UNC, device, drive-relative, stream and direction-control text
     @Test
+    @VeridgerCase("CF-TC-UNIT-0289")
     void userPathIsTheOneCheckOfAGivenPath(@TempDir Path temp) {
         for (String refused : new String[] {null, "", "   ", "a\0b", "\\\\host\\share\\x", "//host/share/x", "\\/host/share",
                 "/\\host/share", " \\\\?\\C:\\x", "\\\\.\\pipe\\x", "C:", "c:foo", "x/NUL", "NUL .ndjson", "con.txt",
@@ -116,8 +117,8 @@ class PathGuardsTest {
         assertFalse(PathGuards.isDriveRelative("1:foo"));
     }
 
-    // TODO-CASE edge white space and control characters are refused and never cut; inside a path they are left alone
     @Test
+    @VeridgerCase("CF-TC-UNIT-0290")
     void refusesTheSameEdgeCharactersInEveryLanguage() {
         IntStream edges = IntStream.of(0x1680, 0x2028, 0x2029, 0x202F, 0x205F, 0x3000, 0xFEFF);
         edges = IntStream.concat(edges, IntStream.rangeClosed(0x00, 0x20));
@@ -140,8 +141,8 @@ class PathGuardsTest {
         }
     }
 
-    // TODO-CASE a dot-dot that steps back over a link, a junction or a file is refused, over a plain or missing folder dropped
     @Test
+    @VeridgerCase("CF-TC-UNIT-0291")
     void userPathStepsBackOverPlainFoldersOnly(@TempDir Path temp) throws IOException {
         Path outside = Files.createDirectories(temp.resolve("outside").resolve("deep"));
         Files.writeString(temp.resolve("outside").resolve("secret.txt"), "secret");
@@ -167,8 +168,8 @@ class PathGuardsTest {
         assertEquals(root.resolve("x"), PathGuards.userPath(root + ".." + separator + "x"));
     }
 
-    // TODO-CASE every segment from the root is a plain folder, a missing one is refused only when the folders have to exist
     @Test
+    @VeridgerCase("CF-TC-UNIT-0292")
     void requirePlainDirectoriesChecksEverySegment() throws IOException {
         try (InMemoryFileSystem files = new InMemoryFileSystem(InMemoryFileSystem.POSIX)) {
             files.add(files.path("/"), true);
@@ -191,8 +192,8 @@ class PathGuardsTest {
         }
     }
 
-    // TODO-CASE the read of a plain file gives at most the limit and refuses folders, missing files and files behind links
     @Test
+    @VeridgerCase("CF-TC-UNIT-0293")
     void readPlainFileReadsOnlyThePlainFileItNames(@TempDir Path temp) throws IOException {
         Path file = Files.writeString(temp.resolve("plain.txt"), "abc");
         Path outside = Files.createDirectories(temp.resolve("outside"));
@@ -212,8 +213,8 @@ class PathGuardsTest {
         assertThrows(FileSystemException.class, () -> PathGuards.readPlainFile(link.resolve("..").resolve("plain.txt"), 10, KEYS));
     }
 
-    // TODO-CASE a file or folder swapped between the check and the opening is refused
     @Test
+    @VeridgerCase("CF-TC-UNIT-0294")
     void readPlainFileRefusesAFileThatWasSwappedIn(@TempDir Path temp) throws IOException {
         Path file = Files.writeString(temp.resolve("plain.txt"), "mine");
         Path other = Files.writeString(temp.resolve("other.txt"), "foreign");

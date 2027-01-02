@@ -110,24 +110,24 @@ class JdbcUrlPasswordTest {
         assertTrue(JdbcUrlPassword.carriedBy(url));
     }
 
-    // TODO-CASE A password holding a character that ends an authority is a password where what stands before that character is no list of hosts.
     @ParameterizedTest
+    @VeridgerCase("CF-TC-UNIT-0128")
     @ValueSource(strings = {"jdbc:postgresql://user:my?secret@host:5432", "jdbc:postgresql://[admin]:p#w@host:5432/db", "jdbc:postgresql://a@b@c:p#w@host:5432/db",
             "jdbc:mysql://user:p;w@host/db"})
     void aPasswordWithADelimiterIsCertainWhereNoHostStandsBeforeIt(String url) {
         assertTrue(JdbcUrlPassword.carriedBy(url));
     }
 
-    // TODO-CASE An at sign in a value of a URL whose authority is a list of hosts refuses nothing.
     @ParameterizedTest
+    @VeridgerCase("CF-TC-UNIT-0129")
     @ValueSource(strings = {"jdbc:sqlserver://h\\instance:1433;user=a@b", "jdbc:sqlserver://[::1]\\instance;user=a@b", "jdbc:sqlserver://;serverName=h;user=a@b",
             "jdbc:mysql://address=(host=h)(port=3306)/db?user=a@b", "jdbc:mysql://h1:3306,h2:3306/db?user=a@b"})
     void anAtSignBehindAListOfHostsIsNoPassword(String url) {
         assertFalse(JdbcUrlPassword.carriedBy(url));
     }
 
-    // TODO-CASE A secret is read by the end of its name, and the path of a file of secrets is refused in a setting but not hidden.
     @Test
+    @VeridgerCase("CF-TC-UNIT-0130")
     void aFileOfSecretsIsRefusedButNotMasked() {
         String url = "jdbc:postgresql://h/db?passfile=/etc/pgpass";
 
@@ -138,8 +138,8 @@ class JdbcUrlPasswordTest {
         assertTrue(JdbcUrlPassword.carriedBy("jdbc:snowflake://h/?private_key_base64=k"));
     }
 
-    // TODO-CASE An obfuscated secret that shows only once decoded hides all that follows the name of the driver.
     @ParameterizedTest
+    @VeridgerCase("CF-TC-UNIT-0131")
     @ValueSource(strings = {"jdbc:postgresql://h/db?password%3dZq7", "jdbc:postgresql://h/db?note=a%26password%3DZq7"})
     void aSecretThatShowsOnlyOnceDecodedHidesEverything(String url) {
         assertEquals("jdbc:postgresql:***", JdbcUrlPassword.mask(url));

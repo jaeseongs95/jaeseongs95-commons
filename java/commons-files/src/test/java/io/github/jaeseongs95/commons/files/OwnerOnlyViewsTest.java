@@ -21,6 +21,7 @@ import java.util.List;
 import java.util.Set;
 
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 
 import io.github.jaeseongs95.commons.test.InMemoryFileSystem;
@@ -47,8 +48,8 @@ class OwnerOnlyViewsTest {
         return node;
     }
 
-    // TODO-CASE looking at a file that a service may read changes neither its access list nor its owner
     @Test
+    @VeridgerCase("CF-TC-UNIT-0280")
     void lookingAtAFileAReaderMayReadLeavesItsListAsItIs() throws IOException {
         try (InMemoryFileSystem files = new InMemoryFileSystem(InMemoryFileSystem.ACL)) {
             List<AclEntry> installed = List.of(fullControl(OWNER), allow(OTHER, AccessPolicy.READ_FILE));
@@ -63,8 +64,8 @@ class OwnerOnlyViewsTest {
         }
     }
 
-    // TODO-CASE a repair returns what it removed, keeps the administrators' entries and says that the JDK blocks no inheritance
     @Test
+    @VeridgerCase("CF-TC-UNIT-0281")
     void aRepairTellsWhatItRemovedAndKeepsTheAdministrators() throws IOException {
         try (InMemoryFileSystem files = new InMemoryFileSystem(InMemoryFileSystem.ACL)) {
             InMemoryFileSystem.Account system = new InMemoryFileSystem.Account("system");
@@ -79,8 +80,8 @@ class OwnerOnlyViewsTest {
         }
     }
 
-    // TODO-CASE settling a new path takes the ownership and writes the policy list, and what stays exposed is thrown
     @Test
+    @VeridgerCase("CF-TC-UNIT-0282")
     void settlingANewPathTakesTheOwnershipAndRefusesWhatStaysOpen() throws IOException {
         try (InMemoryFileSystem files = new InMemoryFileSystem(InMemoryFileSystem.ACL);
                 InMemoryFileSystem leaky = new InMemoryFileSystem(InMemoryFileSystem.ACL).withPersistentExposure("stranger")) {
@@ -97,8 +98,8 @@ class OwnerOnlyViewsTest {
         }
     }
 
-    // TODO-CASE a writer that blocks inheritance is used for every settled and repaired path and reported as blocking
     @Test
+    @VeridgerCase("CF-TC-UNIT-0283")
     void aWriterThatBlocksInheritanceWritesEvenAListThatIsRight() throws IOException {
         try (InMemoryFileSystem files = new InMemoryFileSystem(InMemoryFileSystem.ACL)) {
             node(files, "/file", false, fullControl(OWNER));
@@ -121,8 +122,8 @@ class OwnerOnlyViewsTest {
         }
     }
 
-    // TODO-CASE the creation attributes follow the volume: a mode for a folder and a file, or the access list of the policy
     @Test
+    @VeridgerCase("CF-TC-UNIT-0284")
     void creationGivesAModeOrTheListOfThePolicy() throws IOException {
         try (InMemoryFileSystem posix = new InMemoryFileSystem(InMemoryFileSystem.POSIX);
                 InMemoryFileSystem acl = new InMemoryFileSystem(InMemoryFileSystem.ACL)) {
@@ -141,8 +142,8 @@ class OwnerOnlyViewsTest {
         }
     }
 
-    // TODO-CASE looking, repairing and settling refuse a reparse point and change nothing, and a listed view that is not handed out is an IOException
     @Test
+    @VeridgerCase("CF-TC-UNIT-0285")
     void aReparsePointIsRefusedAndNothingIsChanged() throws IOException {
         try (InMemoryFileSystem acl = new InMemoryFileSystem(InMemoryFileSystem.ACL);
                 InMemoryFileSystem noView = new InMemoryFileSystem(InMemoryFileSystem.ACL).withoutView("acl")) {
@@ -160,8 +161,8 @@ class OwnerOnlyViewsTest {
         }
     }
 
-    // TODO-CASE a volume without permission bits and access lists is reported by a look and refused at creation, whatever its file system lists
     @Test
+    @VeridgerCase("CF-TC-UNIT-0286")
     void aVolumeWithNeitherIsRefused() throws IOException {
         try (InMemoryFileSystem files = new InMemoryFileSystem(InMemoryFileSystem.ACL).withStoreViews(Set.of("basic", "dos"))) {
             files.add(files.path("/fat32"), true);

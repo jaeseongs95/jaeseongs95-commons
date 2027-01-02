@@ -19,10 +19,13 @@ import java.util.Arrays;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 import io.github.jaeseongs95.commons.test.ChildJvm;
 
 /** The standard streams of a real process: what a fixed program prints is UTF-8 whatever code page the system has. */
+@VeridgerKind("UNIT")
 class Utf8BoundaryTest {
     @TempDir
     Path temporary;
@@ -46,8 +49,8 @@ class Utf8BoundaryTest {
         assertEquals(Utf8BoundaryProbe.TEXT, strictUtf8(Files.readAllBytes(err)));
     }
 
-    // TODO-CASE Without a terminal a command writes UTF-8, whatever the encoding of the standard stream is.
     @Test
+    @VeridgerCase("CF-TC-UNIT-0145")
     void withoutATerminalTheOutputIsUtf8() {
         ByteArrayOutputStream bytes = new ByteArrayOutputStream();
         PrintStream standard = new PrintStream(bytes, true, StandardCharsets.UTF_16LE);
@@ -58,8 +61,8 @@ class Utf8BoundaryTest {
         assertEquals(StandardCharsets.UTF_8, Utf8Boundary.consoleCharset(null));
     }
 
-    // TODO-CASE Bytes that are UTF-8 are read as UTF-8, up to a character they are cut within.
     @Test
+    @VeridgerCase("CF-TC-UNIT-0146")
     void utf8IsReadAsUtf8UpToACharacterItIsCutWithin() {
         byte[] whole = "완료".getBytes(StandardCharsets.UTF_8);
 
@@ -67,8 +70,8 @@ class Utf8BoundaryTest {
         assertEquals("완", Utf8Boundary.decode(Arrays.copyOf(whole, whole.length - 1)));
     }
 
-    // TODO-CASE Bytes that are no UTF-8 are read in the encoding of the system.
     @Test
+    @VeridgerCase("CF-TC-UNIT-0147")
     void otherBytesAreReadInTheEncodingOfTheSystem() {
         byte[] korean = {'o', 'k', ' ', (byte) 0xBF, (byte) 0xCF, (byte) 0xB7, (byte) 0xE1};
 

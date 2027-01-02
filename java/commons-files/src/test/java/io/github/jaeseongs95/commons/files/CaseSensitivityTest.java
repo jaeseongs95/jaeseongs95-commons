@@ -27,10 +27,13 @@ import java.util.stream.Stream;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 import io.github.jaeseongs95.commons.files.CaseSensitivity.Verdict;
 import io.github.jaeseongs95.commons.test.LinkFixtures;
 
+@VeridgerKind("UNIT")
 class CaseSensitivityTest {
     private static final String PREFIX = ".case-probe-test-";
 
@@ -245,8 +248,8 @@ class CaseSensitivityTest {
         assertFalse(CaseSensitivity.sameVolume(work, second));
     }
 
-    // TODO-CASE a folder that was removed and made again under the same name is asked again
     @Test
+    @VeridgerCase("CF-TC-UNIT-0227")
     void aFolderMadeAgainIsAskedAgain() throws IOException {
         try (java.nio.file.FileSystem files = com.google.common.jimfs.Jimfs.newFileSystem(com.google.common.jimfs.Configuration.unix())) {
             Path folder = Files.createDirectory(files.getPath("/folder"));

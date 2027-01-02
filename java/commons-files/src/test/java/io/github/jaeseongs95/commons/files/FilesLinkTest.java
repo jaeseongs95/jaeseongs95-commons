@@ -21,6 +21,7 @@ import java.util.Set;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.function.Executable;
 import org.junit.jupiter.api.io.TempDir;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 
 import io.github.jaeseongs95.commons.test.ForeignAccess;
@@ -69,8 +70,8 @@ class FilesLinkTest {
         assertEquals(before, protectionOf(target));
     }
 
-    // TODO-CASE the mode changes refuse a link to a folder and a dangling one and change nothing behind it
     @Test
+    @VeridgerCase("CF-TC-CLI-0006")
     void theModesRefuseALink(@TempDir Path temp) throws IOException {
         Path target = openFolder(temp);
         Path link = link(temp, target);
@@ -83,8 +84,8 @@ class FilesLinkTest {
         }
     }
 
-    // TODO-CASE looking, repairing and settling refuse a link to an open folder, which stays open
     @Test
+    @VeridgerCase("CF-TC-CLI-0007")
     void theProtectionRefusesALink(@TempDir Path temp) throws IOException {
         Path target = openFolder(temp);
         Path link = link(temp, target);
@@ -94,8 +95,8 @@ class FilesLinkTest {
         assertFalse(protection.inspect(target).isEmpty());
     }
 
-    // TODO-CASE reading, giving and restoring the owner and mode refuse a link
     @Test
+    @VeridgerCase("CF-TC-CLI-0008")
     void thePosixAccessRefusesALink(@TempDir Path temp) throws IOException {
         Path target = Files.createDirectory(temp.resolve("real"));
         Path link = link(temp, target);

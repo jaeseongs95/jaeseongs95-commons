@@ -25,10 +25,13 @@ import org.junit.jupiter.api.condition.EnabledIf;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 import io.github.jaeseongs95.commons.files.PortablePathException.Reason;
 import io.github.jaeseongs95.commons.test.FileSystemFeatures;
 
+@VeridgerKind("UNIT")
 class PortablePathTest {
     @TempDir
     Path work;
@@ -163,8 +166,8 @@ class PortablePathTest {
         return assertThrows(PortablePathException.class, () -> PortablePath.parse(text), text).reason();
     }
 
-    // TODO-CASE the reason of a refusal survives serialization
     @Test
+    @VeridgerCase("CF-TC-UNIT-0295")
     void theReasonOfARefusalSurvivesSerialization() throws java.io.IOException, ClassNotFoundException {
         PortablePathException refused = org.junit.jupiter.api.Assertions.assertThrows(PortablePathException.class, () -> PortablePath.parse("../x"));
         java.io.ByteArrayOutputStream bytes = new java.io.ByteArrayOutputStream();

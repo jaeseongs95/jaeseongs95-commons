@@ -20,6 +20,7 @@ import java.nio.file.attribute.UserPrincipal;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 
 import io.github.jaeseongs95.commons.test.InMemoryFileSystem;
@@ -45,8 +46,8 @@ class PosixAccessTest {
         return node.ownerChanges + node.groupChanges + node.permissionChanges;
     }
 
-    // TODO-CASE give sets the mode, and the owner and the group only when each is given
     @Test
+    @VeridgerCase("CF-TC-UNIT-0296")
     void giveSetsTheModeAndOnlyTheGivenOwnerAndGroup() throws IOException {
         InMemoryFileSystem.Node all = folder("/etc/app");
         InMemoryFileSystem.Node modeOnly = folder("/opt/app");
@@ -70,8 +71,8 @@ class PosixAccessTest {
         assertEquals(0, ownerOnly.groupChanges);
     }
 
-    // TODO-CASE give refuses a symbolic link and changes nothing
     @Test
+    @VeridgerCase("CF-TC-UNIT-0297")
     void giveRefusesASymbolicLink() {
         InMemoryFileSystem.Node node = files.add(files.path("/etc/app-link"), false);
         node.link = true;
@@ -82,14 +83,14 @@ class PosixAccessTest {
         assertEquals(0, changes(node));
     }
 
-    // TODO-CASE give refuses a path that is not there
     @Test
+    @VeridgerCase("CF-TC-UNIT-0298")
     void giveRefusesAMissingPath() {
         assertThrows(NoSuchFileException.class, () -> PosixAccess.give(files.path("/missing"), FileModes.PRIVATE, null, null));
     }
 
-    // TODO-CASE read gives the owner, the group and the mode and changes nothing
     @Test
+    @VeridgerCase("CF-TC-UNIT-0299")
     void readChangesNothing() throws IOException {
         InMemoryFileSystem.Node node = folder("/etc/app");
         node.owner = SERVICE;
@@ -101,8 +102,8 @@ class PosixAccessTest {
         assertEquals(0, changes(node));
     }
 
-    // TODO-CASE give and restore fail with an IOException that says so where there are no permission bits
     @Test
+    @VeridgerCase("CF-TC-UNIT-0300")
     void aFileSystemWithoutPosixPermissionsIsRefused() {
         try (InMemoryFileSystem acl = new InMemoryFileSystem(InMemoryFileSystem.ACL)) {
             Path folder = acl.path("/folder");
@@ -118,8 +119,8 @@ class PosixAccessTest {
         }
     }
 
-    // TODO-CASE read refuses a symbolic link and a reparse point
     @Test
+    @VeridgerCase("CF-TC-UNIT-0301")
     void readRefusesSymbolicLinkAndOther() {
         files.add(files.path("/link"), false).link = true;
         files.add(files.path("/other"), false).other = true;
@@ -128,8 +129,8 @@ class PosixAccessTest {
         assertTrue(assertThrows(FileSystemException.class, () -> PosixAccess.read(files.path("/other"))).getMessage().contains("reparse point"));
     }
 
-    // TODO-CASE restore puts back what was read and leaves alone what is as it was
     @Test
+    @VeridgerCase("CF-TC-UNIT-0302")
     void restorePutsBackWhatChanged() throws IOException {
         InMemoryFileSystem.Node node = folder("/etc/app");
         Path path = files.path("/etc/app");
@@ -144,8 +145,8 @@ class PosixAccessTest {
         assertEquals(2, node.groupChanges);
     }
 
-    // TODO-CASE restore puts back the mode alone when owner and group are as they were
     @Test
+    @VeridgerCase("CF-TC-UNIT-0303")
     void restoreOfAChangedModeOnly() throws IOException {
         InMemoryFileSystem.Node node = folder("/etc/app");
         Path path = files.path("/etc/app");
@@ -158,8 +159,8 @@ class PosixAccessTest {
         assertEquals(0, node.ownerChanges + node.groupChanges);
     }
 
-    // TODO-CASE restore refuses a path that became a symbolic link and changes nothing
     @Test
+    @VeridgerCase("CF-TC-UNIT-0304")
     void restoreRefusesASymbolicLink() throws IOException {
         InMemoryFileSystem.Node node = folder("/etc/app");
         Path path = files.path("/etc/app");
@@ -172,8 +173,8 @@ class PosixAccessTest {
         assertEquals(0, node.permissionChanges);
     }
 
-    // TODO-CASE on a POSIX host give sets mode, owner and group, read finds them and restore puts them back
     @Test
+    @VeridgerCase("CF-TC-UNIT-0305")
     void onAPosixHost(@TempDir Path temp) throws IOException {
         assumeTrue(posixHost(temp), "modes exist on a POSIX file system only");
         Path folder = Files.createDirectory(temp.resolve("folder"));
@@ -188,8 +189,8 @@ class PosixAccessTest {
         assertEquals(before, PosixAccess.read(folder));
     }
 
-    // TODO-CASE on a POSIX host give without owner and group changes the mode alone
     @Test
+    @VeridgerCase("CF-TC-UNIT-0306")
     void modeAloneOnAPosixHost(@TempDir Path temp) throws IOException {
         assumeTrue(posixHost(temp), "modes exist on a POSIX file system only");
         Path folder = Files.createDirectory(temp.resolve("folder"));
@@ -200,8 +201,8 @@ class PosixAccessTest {
         assertEquals(new PosixAccess.State(before.owner(), before.group(), PosixFilePermissions.fromString("rwxr-x---")), PosixAccess.read(folder));
     }
 
-    // TODO-CASE on a POSIX host give and restore refuse a symbolic link and never change its target
     @Test
+    @VeridgerCase("CF-TC-UNIT-0307")
     void aLinkOfAPosixHost(@TempDir Path temp) throws IOException {
         assumeTrue(posixHost(temp), "modes exist on a POSIX file system only");
         Path target = Files.createDirectory(temp.resolve("target"));

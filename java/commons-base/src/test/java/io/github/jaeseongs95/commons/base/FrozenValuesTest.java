@@ -28,6 +28,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 
 /** A frozen map does not change with the containers it was made from, and refuses a change by its reader. */
@@ -192,8 +193,8 @@ class FrozenValuesTest {
         assertNull(FrozenValues.shallowMap(null));
     }
 
-    // TODO-CASE Keys or elements that become equal once frozen are refused instead of merged.
     @Test
+    @VeridgerCase("CF-TC-UNIT-0054")
     void whatWouldBeMergedIsRefused() {
         Set<Object> arrays = new LinkedHashSet<>(List.of(new int[] {1}, new int[] {1}));
         assertThrows(IllegalArgumentException.class, () -> FrozenValues.freeze(arrays));
@@ -207,8 +208,8 @@ class FrozenValuesTest {
         assertThrows(IllegalArgumentException.class, () -> FrozenValues.freezeMap(equalNames));
     }
 
-    // TODO-CASE A value nested deeper than the limit is refused with IllegalArgumentException, not with a StackOverflowError.
     @Test
+    @VeridgerCase("CF-TC-UNIT-0055")
     void aValueNestedTooDeepIsRefused() {
         assertThrows(IllegalArgumentException.class, () -> FrozenValues.freeze(nested(10_000)));
         assertThrows(IllegalArgumentException.class, () -> FrozenValues.freezeMap(Map.of("deep", nested(10_000))));

@@ -25,6 +25,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 
 import io.github.jaeseongs95.commons.files.AccessPolicy;
@@ -58,8 +59,8 @@ class OwnedPathTest {
         assertThatThrownBy(check).isInstanceOf(FileSystemException.class).hasMessageContaining(reason);
     }
 
-    // TODO-CASE POSIX: a path of the account that others can at most read is accepted
     @ParameterizedTest
+    @VeridgerCase("CF-TC-UNIT-0325")
     @ValueSource(strings = {"rwx------", "rwxr-xr-x"})
     void anOwnPathWithAModeIsAccepted(String mode) {
         Path path = posix.path("/state");
@@ -68,8 +69,8 @@ class OwnedPathTest {
         assertThatCode(() -> OwnedPath.require(path, OWNER.name(), Set.of(), HOST)).doesNotThrowAnyException();
     }
 
-    // TODO-CASE POSIX: a path that the group or others can write to is refused
     @ParameterizedTest
+    @VeridgerCase("CF-TC-UNIT-0326")
     @ValueSource(strings = {"rwx-w----", "rwx----w-"})
     void aModeThatLetsOthersWriteIsRefused(String mode) {
         Path path = posix.path("/state");
@@ -78,8 +79,8 @@ class OwnedPathTest {
         assertRefused(() -> OwnedPath.require(path, OWNER.name(), Set.of(), HOST), "another account can change it");
     }
 
-    // TODO-CASE POSIX: a path of another account is refused, however closed it is
     @Test
+    @VeridgerCase("CF-TC-UNIT-0327")
     void aForeignPathWithAModeIsRefused() {
         Path path = posix.path("/state");
         owned(posix, path, OTHER).permissions = PosixFilePermissions.fromString("rwx------");
@@ -87,8 +88,8 @@ class OwnedPathTest {
         assertRefused(() -> OwnedPath.require(path, OWNER.name(), Set.of(), HOST), "does not belong to the account");
     }
 
-    // TODO-CASE ACL: a path of the account is accepted when another account can only read it, and when the system and the administrators can do everything
     @Test
+    @VeridgerCase("CF-TC-UNIT-0328")
     void anOwnPathWithAnAclIsAccepted() {
         Path path = acl.path("/state");
         owned(acl, path, OWNER).acl.addAll(List.of(fullControl(OWNER), fullControl(SYSTEM), fullControl(ADMINISTRATORS),
@@ -97,8 +98,8 @@ class OwnedPathTest {
         assertThatCode(() -> OwnedPath.require(path, OWNER.name(), Set.of(), HOST)).doesNotThrowAnyException();
     }
 
-    // TODO-CASE ACL: a path that belongs to the group of the administrators is accepted, as a program with their rights leaves it
     @Test
+    @VeridgerCase("CF-TC-UNIT-0329")
     void aPathOfTheAdministratorsIsAccepted() {
         Path path = acl.path("/state");
         owned(acl, path, ADMINISTRATORS).acl.add(fullControl(OWNER));
@@ -106,8 +107,8 @@ class OwnedPathTest {
         assertThatCode(() -> OwnedPath.require(path, OWNER.name(), Set.of(), HOST)).doesNotThrowAnyException();
     }
 
-    // TODO-CASE ACL: a path that another account can change in any way is refused
     @ParameterizedTest
+    @VeridgerCase("CF-TC-UNIT-0330")
     @EnumSource(value = AclEntryPermission.class,
             names = {"WRITE_DATA", "APPEND_DATA", "DELETE", "DELETE_CHILD", "WRITE_ACL", "WRITE_OWNER"})
     void anEntryThatLetsAnotherAccountChangeItIsRefused(AclEntryPermission permission) {
@@ -117,8 +118,8 @@ class OwnedPathTest {
         assertRefused(() -> OwnedPath.require(path, OWNER.name(), Set.of(), HOST), "another account can change it");
     }
 
-    // TODO-CASE ACL: a path of another account is refused, although its entries name the account of the program only
     @Test
+    @VeridgerCase("CF-TC-UNIT-0331")
     void aForeignPathWithAnAclIsRefused() {
         Path path = acl.path("/state");
         owned(acl, path, OTHER).acl.add(fullControl(OWNER));
@@ -126,8 +127,8 @@ class OwnedPathTest {
         assertRefused(() -> OwnedPath.require(path, OWNER.name(), Set.of(), HOST), "does not belong to the account");
     }
 
-    // TODO-CASE where the account of the program is not known, no path counts as its own
     @Test
+    @VeridgerCase("CF-TC-UNIT-0332")
     void withoutAnAccountNothingIsOwn() {
         Path path = posix.path("/state");
         owned(posix, path, OWNER);
@@ -135,8 +136,8 @@ class OwnedPathTest {
         assertRefused(() -> OwnedPath.require(path, null, Set.of(), HOST), "does not belong to the account");
     }
 
-    // TODO-CASE a link and a reparse point are refused as such, and a path that is not there is told as missing
     @Test
+    @VeridgerCase("CF-TC-UNIT-0333")
     void aLinkIsRefusedAndAMissingPathIsMissing() {
         Path link = posix.path("/link");
         owned(posix, link, OWNER).link = true;
@@ -148,8 +149,8 @@ class OwnedPathTest {
         assertThatThrownBy(() -> OwnedPath.require(posix.path("/absent"), OWNER.name(), Set.of(), HOST)).isInstanceOf(NoSuchFileException.class);
     }
 
-    // TODO-CASE ACL: a path of an account that the caller counts as its own is accepted, with all that it may do
     @Test
+    @VeridgerCase("CF-TC-UNIT-0334")
     void anAccountThatCountsAsOnesOwnIsAccepted() {
         Path path = acl.path("/state");
         owned(acl, path, OTHER).acl.add(fullControl(OTHER));
@@ -157,8 +158,8 @@ class OwnedPathTest {
         assertThatCode(() -> OwnedPath.require(path, Set.of(OTHER))).doesNotThrowAnyException();
     }
 
-    // TODO-CASE on a volume without permissions and ACLs, which answers with made-up ones or none, a path is accepted
     @Test
+    @VeridgerCase("CF-TC-UNIT-0335")
     void aVolumeWithoutProtectionIsAccepted() {
         InMemoryFileSystem stick = new InMemoryFileSystem(InMemoryFileSystem.ACL).withStoreViews(Set.of("basic"));
         Path madeUp = stick.path("/state");

@@ -146,8 +146,8 @@ class FileNamesTest {
         }
     }
 
-    // TODO-CASE a device name followed by a stream is reserved, and control and direction characters make no strict name
     @Test
+    @VeridgerCase("CF-TC-UNIT-0275")
     void aStreamOfADeviceAndInvisibleCharactersAreRefused() {
         assertTrue(FileNames.isReservedSegment("nul:stream"));
         assertTrue(FileNames.isReservedSegment("clock$.txt"));

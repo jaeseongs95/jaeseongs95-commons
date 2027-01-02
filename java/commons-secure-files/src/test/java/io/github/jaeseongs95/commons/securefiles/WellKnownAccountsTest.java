@@ -25,6 +25,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 
 import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 
 import io.github.jaeseongs95.commons.files.FileKind;
@@ -74,8 +75,8 @@ class WellKnownAccountsTest {
         Assumptions.assumeTrue(FilesFixtures.hostKind() == FileKind.ACL, "the Windows API is called on a file system with ACLs only");
     }
 
-    // TODO-CASE the SIDs are the well-known ones: LocalService, NetworkService, SYSTEM, Administrators, Everyone, Authenticated Users, Users
     @Test
+    @VeridgerCase("CF-TC-UNIT-0484")
     void theSidsAreTheWellKnownOnes() {
         Map<String, String> sids = new HashMap<>();
         for (WellKnownAccount account : WellKnownAccount.values()) {
@@ -87,8 +88,8 @@ class WellKnownAccountsTest {
                 "AUTHENTICATED_USERS", "S-1-5-11", "USERS", "S-1-5-32-545"));
     }
 
-    // TODO-CASE on a host whose names are not English the administrative principals are its own (in any case), not the English ones
     @Test
+    @VeridgerCase("CF-TC-UNIT-0485")
     void aHostWithOtherNamesIsJudgedBySid() throws IOException {
         assertThat(GERMAN.isAdministrative(new Account("NT-AUTORITÄT\\SYSTEM"))).isTrue();
         assertThat(GERMAN.isAdministrative(new Account("VORDEFINIERT\\Administratoren"))).isTrue();
@@ -99,8 +100,8 @@ class WellKnownAccountsTest {
         assertThat(GERMAN.isAdministrative(new Account("BUILTIN\\Administrators"))).isFalse();
     }
 
-    // TODO-CASE the service account is looked up by the name the host gives it, and a name of another language is not found
     @Test
+    @VeridgerCase("CF-TC-UNIT-0486")
     void theServiceAccountIsLookedUpByTheHostsName() throws IOException {
         Account service = new Account("NT-AUTORITÄT\\LOKALER DIENST");
         InMemoryFileSystem german = new InMemoryFileSystem(InMemoryFileSystem.ACL).withUserLookup(lookupOf(service));
@@ -112,8 +113,8 @@ class WellKnownAccountsTest {
                 .isInstanceOf(UserPrincipalNotFoundException.class);
     }
 
-    // TODO-CASE the cache asks for each account once, keeps every account apart, and does not keep a failure
     @Test
+    @VeridgerCase("CF-TC-UNIT-0487")
     void cachedResolvesEachAccountOnceAndDoesNotCacheFailures() throws IOException {
         Map<WellKnownAccount, AtomicInteger> calls = new EnumMap<>(WellKnownAccount.class);
         for (WellKnownAccount account : WellKnownAccount.values()) {
@@ -138,8 +139,8 @@ class WellKnownAccountsTest {
         assertThat(calls.get(WellKnownAccount.ADMINISTRATORS)).hasValue(1);
     }
 
-    // TODO-CASE a caller that waits while another resolves the same account gets the name the other resolved, and the host is asked once
     @Test
+    @VeridgerCase("CF-TC-UNIT-0488")
     void aWaitingCallerTakesTheResolvedName() throws Exception {
         CountDownLatch resolving = new CountDownLatch(1);
         CountDownLatch release = new CountDownLatch(1);
@@ -173,8 +174,8 @@ class WellKnownAccountsTest {
         assertThat(calls).hasValue(1);
     }
 
-    // TODO-CASE on Windows each well-known account has a name on this host, the file system finds it, and they are distinct accounts
     @Test
+    @VeridgerCase("CF-TC-UNIT-0489")
     void eachSidIsAnAccountOfThisHost() throws IOException {
         assumeWindows();
         UserPrincipalLookupService lookup = HOST.getUserPrincipalLookupService();
@@ -193,8 +194,8 @@ class WellKnownAccountsTest {
         assertThat(WellKnownAccounts.host().nameOf(WellKnownAccount.SYSTEM)).as("an account with a domain").contains("\\");
     }
 
-    // TODO-CASE on Windows the service principal is the one of the name of its SID, and SYSTEM and Administrators are administrative by SID, LocalService and Everyone are not
     @Test
+    @VeridgerCase("CF-TC-UNIT-0490")
     void theHostIsJudgedByTheSid() throws IOException {
         assumeWindows();
         UserPrincipalLookupService lookup = HOST.getUserPrincipalLookupService();
@@ -207,8 +208,8 @@ class WellKnownAccountsTest {
         assertThat(host.isAdministrative(host.principal(HOST, WellKnownAccount.EVERYONE))).isFalse();
     }
 
-    // TODO-CASE a SID that no account has, and a text that is no SID, are an IOException naming the function and the status
     @Test
+    @VeridgerCase("CF-TC-UNIT-0491")
     void anUnknownSidIsRefused() {
         assumeWindows();
 

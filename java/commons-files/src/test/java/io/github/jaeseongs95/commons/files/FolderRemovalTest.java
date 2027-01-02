@@ -18,6 +18,7 @@ import com.google.common.jimfs.Configuration;
 import com.google.common.jimfs.Jimfs;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 
 import io.github.jaeseongs95.commons.test.LinkFixtures;
@@ -28,8 +29,8 @@ class FolderRemovalTest {
     @TempDir
     Path folder;
 
-    // TODO-CASE a folder is removed with everything in it; a link in it or in its place is removed itself and its target stays
     @Test
+    @VeridgerCase("CF-TC-UNIT-0276")
     void aLinkIsRemovedAndNotFollowed() throws IOException {
         Path outside = Files.createDirectory(folder.resolve("outside"));
         Path kept = Files.writeString(outside.resolve("kept"), "kept");
@@ -48,8 +49,8 @@ class FolderRemovalTest {
         assertEquals("kept", Files.readString(kept));
     }
 
-    // TODO-CASE a link above the removed path is refused and nothing behind it is deleted
     @Test
+    @VeridgerCase("CF-TC-UNIT-0277")
     void aLinkAboveThePathIsRefused() throws IOException {
         Path outside = Files.createDirectory(folder.resolve("outside"));
         Path foreign = Files.writeString(Files.createDirectory(outside.resolve("below")).resolve("foreign"), "foreign");
@@ -62,8 +63,8 @@ class FolderRemovalTest {
         assertEquals("foreign", Files.readString(foreign));
     }
 
-    // TODO-CASE a tree on a file system with secure directory streams is removed relative to the open folders, links not followed
     @Test
+    @VeridgerCase("CF-TC-UNIT-0278")
     void aTreeIsRemovedThroughOpenFolders() throws IOException {
         try (FileSystem files = Jimfs.newFileSystem(Configuration.unix())) {
             Path kept = Files.writeString(Files.createDirectory(files.getPath("/outside")).resolve("kept"), "kept");

@@ -10,13 +10,14 @@ import java.security.SecureRandom;
 import java.util.concurrent.atomic.AtomicReference;
 
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 
 /** Random texts have the length and letters their bytes give, and a call that could not give one is refused. */
 @VeridgerKind("UNIT")
 class RandomTextTest {
-    // TODO-CASE Random texts have the expected letters and length, and no source or no bytes is refused.
     @Test
+    @VeridgerCase("CF-TC-UNIT-0133")
     void randomTextsMatchExpectedCharsetAndRejectInvalidArguments() {
         SecureRandom random = new SecureRandom();
         String hex = RandomText.hex(random, 16);

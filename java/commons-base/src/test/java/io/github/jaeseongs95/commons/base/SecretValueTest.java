@@ -15,6 +15,7 @@ import java.util.Arrays;
 import java.util.List;
 
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
@@ -114,8 +115,8 @@ class SecretValueTest {
         assertEquals(zeros, SecretValue.ofBytes(new byte[] {0, 0, 0}));
     }
 
-    // TODO-CASE A text with an unpaired surrogate is refused instead of becoming the same secret as another text.
     @Test
+    @VeridgerCase("CF-TC-UNIT-0134")
     void aTextThatHasNoUtf8FormIsRefused() {
         for (String text : List.of("a\uD800", "a\uD801", "a\uDC00b", "\uDE00\uD83D")) {
             assertThrows(IllegalArgumentException.class, () -> SecretValue.of(text));

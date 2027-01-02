@@ -60,8 +60,8 @@ class CanonicalJsonTest {
         assertEquals(text, CanonicalJson.of(Json.MAPPER.readTree(written)));
     }
 
-    // TODO-CASE An integer no double holds exactly is refused, and is its nearest double only where rounding is asked for.
     @ParameterizedTest
+    @VeridgerCase("CF-TC-UNIT-0034")
     @CsvSource({"9007199254740992, 9007199254740992", "9007199254740993, 9007199254740992", "100000000000000000000, 100000000000000000000"})
     void anIntegerBeyondTheExactRangeIsRefusedUnlessRoundingIsAskedFor(String written, String rounded) {
         JsonNode number = Json.MAPPER.readTree(written);
@@ -72,8 +72,8 @@ class CanonicalJsonTest {
                 new CanonicalText.Options(strict.maxDepth(), strict.omitNullMembers(), strict.excludedTopLevel(), CanonicalText.Numbers.ROUND)));
     }
 
-    // TODO-CASE The canonical text of a tree and of the same Java value are the same characters.
     @ParameterizedTest
+    @VeridgerCase("CF-TC-UNIT-0035")
     @ValueSource(strings = {"null", "true", "false", "0", "-0.0", "1e0", "1.50", "-12.25", "9007199254740991", "-9007199254740991", "1e21", "5e-324",
             "\"\"", "\"a\\u0000\\b\\t\\n\\f\\r\\u001f\\\"\\\\/é한\\ud83d\\ude00\"", "[]", "{}", "[1,[null,{}],\"a\"]",
             "{\"b\":{\"z\":null,\"a\":[]},\"a\":1.5,\"\\ufb33\":2,\"\\ud83d\\ude00\":3}"})
@@ -81,8 +81,8 @@ class CanonicalJsonTest {
         assertEquals(CanonicalText.of(Json.MAPPER.readValue(json, Object.class)), CanonicalJson.of(Json.MAPPER.readTree(json)));
     }
 
-    // TODO-CASE A tree nested deeper than 256 is refused.
     @Test
+    @VeridgerCase("CF-TC-UNIT-0036")
     void aTreeNestedTooDeepIsRefused() {
         assertEquals("[".repeat(257) + "]".repeat(257), CanonicalJson.of(Json.MAPPER.readTree("[".repeat(257) + "]".repeat(257))));
         JsonNode tooDeep = Json.MAPPER.readTree("[".repeat(258) + "]".repeat(258));

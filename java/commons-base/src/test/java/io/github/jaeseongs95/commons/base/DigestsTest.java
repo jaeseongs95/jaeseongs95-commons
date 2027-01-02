@@ -16,8 +16,11 @@ import java.util.Arrays;
 import java.util.HexFormat;
 
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /** The one digest helper. The expected values are the published test vectors (FIPS 180-4 for SHA-256, RFC 4231 case 2 for HMAC-SHA256), not output of this class. */
+@VeridgerKind("UNIT")
 class DigestsTest {
     @Test
     void sha256OfTheTextIsTheStandardVectorInLowerCaseHex() {
@@ -50,8 +53,8 @@ class DigestsTest {
         assertEquals("e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855", HexFormat.of().formatHex(Digests.sha256(InputStream.nullInputStream())));
     }
 
-    // TODO-CASE A digest fed in pieces is the digest of the whole bytes, and a failure of what writes them reaches the caller unchanged.
     @Test
+    @VeridgerCase("CF-TC-UNIT-0053")
     void theStreamedDigestIsTheDigestOfTheWholeBytes() throws IOException {
         byte[] full = "streamed-digest-check".getBytes(StandardCharsets.UTF_8);
         IllegalStateException failure = new IllegalStateException("boom");

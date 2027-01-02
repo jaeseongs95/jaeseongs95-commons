@@ -21,12 +21,15 @@ import org.junit.jupiter.api.parallel.Resources;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
  * The one conversion between an instant and a {@code TIMESTAMP} value. The cases that decide it: the same instant gives the same fields under every
  * JVM zone (Asia/Seoul has no daylight saving, America/New_York has a gap in March and a repeated hour in November, UTC is the reference), and the
  * value reads back as the instant it came from.
  */
+@VeridgerKind("UNIT")
 class TimestampsTest {
     private static final Timestamps MILLIS = new Timestamps(ChronoUnit.MILLIS);
 
@@ -71,8 +74,8 @@ class TimestampsTest {
         assertNull(Timestamps.toInstantOrNull(null));
     }
 
-    // TODO-CASE Each precision cuts an instant with nanoseconds off at its own digit, in the text, the column value and the instant read back.
     @ParameterizedTest
+    @VeridgerCase("CF-TC-UNIT-0143")
     @CsvSource({"SECONDS, 2026-01-02T03:04:05Z", "MILLIS, 2026-01-02T03:04:05.123Z", "MICROS, 2026-01-02T03:04:05.123456Z", "NANOS, 2026-01-02T03:04:05.123456789Z"})
     void eachPrecisionKeepsItsOwnDigits(ChronoUnit precision, String kept) {
         Timestamps timestamps = new Timestamps(precision);
@@ -87,8 +90,8 @@ class TimestampsTest {
         assertEquals(cut, Timestamps.toInstant(timestamps.toTimestamp(kept)));
     }
 
-    // TODO-CASE A precision that has no fixed text width is refused.
     @ParameterizedTest
+    @VeridgerCase("CF-TC-UNIT-0144")
     @EnumSource(value = ChronoUnit.class, mode = EnumSource.Mode.EXCLUDE, names = {"SECONDS", "MILLIS", "MICROS", "NANOS"})
     void noOtherUnitIsAPrecision(ChronoUnit unit) {
         assertThrows(IllegalArgumentException.class, () -> new Timestamps(unit));
