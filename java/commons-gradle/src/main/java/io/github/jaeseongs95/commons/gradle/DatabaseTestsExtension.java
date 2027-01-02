@@ -3,9 +3,11 @@
 
 package io.github.jaeseongs95.commons.gradle;
 
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
 import javax.inject.Inject;
@@ -21,15 +23,16 @@ import org.gradle.api.provider.Provider;
 import org.gradle.api.provider.ProviderFactory;
 import org.gradle.api.services.BuildService;
 import org.gradle.api.services.BuildServiceParameters;
+import org.gradle.api.tasks.SourceSet;
 import org.gradle.api.tasks.Sync;
 import org.gradle.api.tasks.TaskProvider;
 import org.gradle.api.tasks.testing.Test;
-import org.gradle.api.tasks.testing.junitplatform.JUnitPlatformOptions;
 import org.jspecify.annotations.Nullable;
 
 /**
  * The extension {@code databaseTests} of a module whose tests use a database: which lane each of its tasks runs on, and what a task that runs on the database needs. {@code <prefix>} below is
- * the Gradle property {@code commons.propertyPrefix} of the consuming build, by default {@code commons}.
+ * the Gradle property {@code commons.propertyPrefix} of the consuming build, by default {@code commons}. A suite of the module runs on the database when the script says so
+ * ({@link #runsOnTheDatabase(String...)}); {@code databaseTest} always does.
  *
  * <p>The database is the one the build states as its default (typically in gradle.properties), unless the run names another one: {@code -P<prefix>.test.database.url=<jdbc url>},
  * {@code .user=<account>} and {@code .passwordFile=<file whose first line is the password>}. A run that names any of these settings names its databases itself, and a task whose connection is
@@ -55,6 +58,8 @@ import org.jspecify.annotations.Nullable;
  * {@code -P<prefix>.test.database.*}; lane n (from 2) is the one of {@code -P<prefix>.test.database.lane<n>.url}, {@code .user} and {@code .passwordFile}, a database of its own (and an
  * account of its own, so that each may size its connection pool for one account's limit). A lane that is not stated is lane 1, so a run that names one database runs every task on it, one at
  * a time.
+ *
+ * <p>The test JVMs of a database task at the same time are {@code -P<prefix>.test.forks}, else what its suite states ({@link TestSuites.Suite#getForks()}), else {@link #getMaxParallelForks()}.
  *
  * <p>{@code -P<prefix>.test.dbms=<product>} runs those same tasks on the test server of another product instead: its driver, address, account and password file, one database and so one lane.
  * The products are those of {@code <prefix>.test.dbms.products} (comma separated), each with {@code <prefix>.test.dbms.product.<name>.driver}, {@code .url}, {@code .user} and
@@ -82,6 +87,7 @@ public abstract class DatabaseTestsExtension {
 
     private final Project project;
     private final TaskProvider<Sync> drivers;
+    private final Set<String> databaseSuites = new HashSet<>();
     /** The database tasks of one lane that run at the same time. */
     private final int maxParallelTasks;
     private final ConsumerSettings settings;
@@ -178,7 +184,7 @@ public abstract class DatabaseTestsExtension {
     }
 
     /**
-     * The lane of each task that is not on lane 1, by its name. A PIT run takes the lane of {@code databaseTest}.
+     * The lane of each task that is not on lane 1, by its name. A part or a split of a suite that is not named takes the lane of its suite. A PIT run takes the lane of {@code databaseTest}.
      *
      * @return map property from task name to 1-based lane number
      */
@@ -193,11 +199,29 @@ public abstract class DatabaseTestsExtension {
     public abstract Property<Integer> getMaxParallelForks();
 
     /**
-     * Gives a Test task the database: its lane, the driver, the connection and the pool, one test class at a time.
+     * States suites of the module that use the database: each task of them, its parts and splits included, is given its lane, the driver, the connection and the pool, and runs one test class at
+     * a time.
      *
-     * @param test the test task to configure for database execution
+     * @param names names of suites the module has ({@link TestSuites#suite})
+     * @throws GradleException if a name is no suite of the module
      */
-    public void runsOnTheDatabase(Test test) {
+    public void runsOnTheDatabase(String... names) {
+        TestSuites suites = project.getExtensions().getByType(TestSuites.class);
+        for (String name : names) {
+            if (!suites.isSuite(name)) {
+                throw new GradleException("databaseTests.runsOnTheDatabase: there is no suite " + name + "; declare it first with testSuites.suite");
+            }
+            if (databaseSuites.add(name)) {
+                suites.tasks(name).configureEach(this::runsOnTheDatabase);
+                if (other != null) {
+                    suites.withoutSplits(name);
+                }
+            }
+        }
+    }
+
+    /** Gives a Test task the database. */
+    void runsOnTheDatabase(Test test) {
         Lane lane = laneOf(test.getName());
         hold(test, lane);
         if (other == null) {
@@ -210,7 +234,7 @@ public abstract class DatabaseTestsExtension {
         if (forks < 1) {
             throw new GradleException("databaseTests.maxParallelForks must be at least 1, not " + forks);
         }
-        test.setMaxParallelForks(forks);
+        project.getExtensions().getByType(TestSuites.class).forks(test, forks);
         neverReplayed(test);
         limitConnections(test);
         lane.connection().forEach((setting, value) -> test.systemProperty(property + setting, value));
@@ -239,7 +263,7 @@ public abstract class DatabaseTestsExtension {
             return;
         }
         String name = other.name();
-        project.getExtensions().getByType(TestSuites.class).register(DBMS_TASK, test -> {
+        project.getExtensions().getByType(TestSuites.class).register(DBMS_TASK, SourceSet.TEST_SOURCE_SET_NAME, test -> {
             test.setDescription("Runs the migrations on the test server of " + name + " and compares the schema with that of the database of databaseTest.");
             test.useJUnitPlatform(platform -> platform.includeTags(DatabaseTestsPlugin.DBMS_TAG));
             test.getInputs().files(other.drivers()).withPropertyName("dbmsDrivers");
@@ -253,30 +277,6 @@ public abstract class DatabaseTestsExtension {
             other.settings().forEach((setting, value) -> test.systemProperty(dbmsProperty + "." + setting, value));
             test.setMaxParallelForks(1);
             neverReplayed(test);
-        });
-    }
-
-    /**
-     * Registers a task for the tests of one tag that the suites {@code test} and {@code databaseTest} then leave out: it runs them on the database of {@code databaseTest}, which it holds
-     * as that task does. A run that names another product ({@code -P<prefix>.test.dbms}) has no such task: the test is one of the default database.
-     *
-     * @param taskName the name of the task
-     * @param tag the JUnit tag of its tests
-     */
-    public void separateTest(String taskName, String tag) {
-        TestSuites suites = project.getExtensions().getByType(TestSuites.class);
-        for (String suite : List.of(TestSuites.TEST, TestSuites.DATABASE_TEST)) {
-            // The options of the framework the task already has: useJUnitPlatform would begin with new ones.
-            suites.tasks(suite).configureEach(test -> ((JUnitPlatformOptions) test.getOptions()).excludeTags(tag));
-        }
-        if (other != null) {
-            return;
-        }
-        suites.register(taskName, test -> {
-            test.setDescription("Runs the tests tagged " + tag + " on the database of databaseTest.");
-            test.useJUnitPlatform(platform -> platform.includeTags(tag));
-            runsOnTheDatabase(test);
-            test.shouldRunAfter(project.getTasks().named(TestSuites.TEST));
         });
     }
 
@@ -330,7 +330,7 @@ public abstract class DatabaseTestsExtension {
 
     /**
      * The task's lane: its own when that lane's database is stated (in full, or partially so missing settings fail closed), falling back to lane 1 only when no setting of the lane is
-     * given. A part task ({@code databaseTestPart1}) inherits its suite's lane unless it states its own. A run that names another product has that one database, lane 1.
+     * given. A part or a split of a suite ({@code databaseTestPart1}) inherits its suite's lane unless it states its own. A run that names another product has that one database, lane 1.
      */
     private Lane laneOf(String taskName) {
         if (other != null) {
@@ -341,7 +341,7 @@ public abstract class DatabaseTestsExtension {
         Map<String, Integer> lanes = getLanes().get();
         Integer configured = lanes.get(taskName);
         if (configured == null) {
-            configured = lanes.get(TestSuites.suiteOf(taskName));
+            configured = lanes.get(project.getExtensions().getByType(TestSuites.class).owningSuite(taskName));
         }
         int laneNumber = configured != null ? configured : 1;
         if (laneNumber < 1) {

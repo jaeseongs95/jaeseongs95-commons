@@ -33,6 +33,9 @@ public final class ModuleOutputs {
     /** The same files with the test tasks that write them, for a task that must only run after them. */
     public static final String COVERAGE_TASKS = "commons-coverage-tasks";
 
+    /** The test tasks of a module that run beside other tasks, which a split that runs alone comes after ({@link TestSuites.Split#alone}). */
+    static final String SHARED_TESTS = "commons-shared-tests";
+
     private ModuleOutputs() {
     }
 

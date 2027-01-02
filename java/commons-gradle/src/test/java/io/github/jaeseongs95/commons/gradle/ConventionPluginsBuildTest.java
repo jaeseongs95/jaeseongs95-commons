@@ -78,10 +78,8 @@ class ConventionPluginsBuildTest {
                     id("io.github.jaeseongs95.commons.java-conventions")
                     id("io.github.jaeseongs95.commons.database-tests")
                 }
-                databaseTests {
-                    separateTest("exampleTest", "example")
-                }
                 testSuites {
+                    split("databaseTest", "exampleTest", "example") { }
                     part("databaseTestPart1") { }
                     part("testPart1") {
                         include.add("PlainTest")

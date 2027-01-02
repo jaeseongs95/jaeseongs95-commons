@@ -8,8 +8,9 @@ import java.util.List;
 import java.util.stream.Stream;
 
 import io.github.jaeseongs95.commons.gradle.DatabaseTestsPlugin;
-import io.github.jaeseongs95.commons.gradle.RandomTestOrder;
+import io.github.jaeseongs95.commons.gradle.TestConventionsPlugin;
 import io.github.jaeseongs95.commons.gradle.TestIsolationPlugin;
+import io.github.jaeseongs95.commons.gradle.TestSuites;
 import org.gradle.api.Action;
 import org.gradle.api.file.RegularFile;
 import org.gradle.testing.jacoco.plugins.JacocoTaskExtension;
@@ -39,7 +40,6 @@ import org.gradle.api.tasks.PathSensitivity;
 import org.gradle.api.tasks.TaskProvider;
 import org.gradle.api.tasks.compile.JavaCompile;
 import org.gradle.api.tasks.testing.Test;
-import org.gradle.api.tasks.testing.logging.TestExceptionFormat;
 import org.gradle.jvm.toolchain.JavaLanguageVersion;
 import org.gradle.testing.jacoco.plugins.JacocoPlugin;
 import org.gradle.testing.jacoco.plugins.JacocoPluginExtension;
@@ -156,20 +156,14 @@ public final class CommonsLibraryPlugin implements Plugin<Project> {
      */
     private static void tests(Project project) {
         project.getPluginManager().apply(DatabaseTestsPlugin.class);
-        // Every test task runs apart from the machine and the session, without the tokens of the pipeline, and is never replayed from the build cache.
+        // Every test task runs apart from the machine and the session, without the tokens of the pipeline, and is never replayed from the build cache; its JVM has the JUnit Platform, a random
+        // order, UTC and UTF-8. The temporary folder and home lie below the checkout, whose access rules may let other accounts in, so they are made private to the owner.
         project.getPluginManager().apply(TestIsolationPlugin.class);
-        project.getTasks().withType(Test.class).configureEach(test -> {
-            // A test tagged browser needs a browser on the machine; a run that has one asks for it with -Pcommons.test.browser.
-            boolean browsers = project.getProviders().gradleProperty("commons.test.browser").isPresent();
-            test.useJUnitPlatform(platform -> platform.excludeTags(browsers ? new String[0] : new String[] {"browser"}));
-            RandomTestOrder.apply(project, test);
-            // One zone and one encoding on every machine, so that a test does not pass by where it ran.
-            test.jvmArgs("-Duser.timezone=UTC", "-Dfile.encoding=UTF-8");
-            test.testLogging(logging -> {
-                logging.events("failed");
-                logging.setExceptionFormat(TestExceptionFormat.FULL);
-            });
-        });
+        project.getPluginManager().apply(TestConventionsPlugin.class);
+        project.getExtensions().getByType(TestSuites.class).getPrivateTemporaryFolder().set(true);
+        // A test tagged browser needs a browser on the machine; a run that has one asks for it with -Pcommons.test.browser.
+        boolean browsers = project.getProviders().gradleProperty("commons.test.browser").isPresent();
+        project.getTasks().withType(Test.class).configureEach(test -> test.useJUnitPlatform(platform -> platform.excludeTags(browsers ? new String[0] : new String[] {"browser"})));
     }
 
     /** Line and branch coverage of the tests of the module, as XML and HTML. No minimum is enforced: the numbers are read, not gated. */
