@@ -10,7 +10,7 @@ General-purpose framework modules organized as independent language roots. Every
 |---|---|---|---|
 | [`java/`](java/) | Java 25 / Spring Boot 4.1 (Gradle 9.9.4) | Active | [java/README.md](java/README.md) |
 | [`node/`](node/) | TypeScript (React 19, Inertia 3), npm package `@jaeseongs95/commons-web` | Active | [node/README.md](node/README.md) |
-| `python/` | Python | Planned | [docs/ADDING_A_LANGUAGE.md](docs/ADDING_A_LANGUAGE.md) |
+| [`python/`](python/) | Python 3.11+, package `jaeseongs95-commons-repo` (with the scripts of [`shell/`](shell/)) | Active | [python/README.md](python/README.md) |
 
 Each language root owns its build, test, and publish configuration. The repository root holds shared rules, license, documentation, and the shared test database setup ([`dev/test-db/`](dev/test-db/)).
 
@@ -139,7 +139,7 @@ Templates are validated fail-fast against a strict SQL type grammar allowlist (`
 
 ## Documentation
 
-See [docs/README.md](docs/README.md) for the Java guide ([java/README.md](java/README.md)), the TypeScript package ([node/README.md](node/README.md)), testing ([docs/TESTING.md](docs/TESTING.md)), release procedures ([docs/RELEASING.md](docs/RELEASING.md)), and adding a new language ([docs/ADDING_A_LANGUAGE.md](docs/ADDING_A_LANGUAGE.md)).
+See [docs/README.md](docs/README.md) for the Java guide ([java/README.md](java/README.md)), the TypeScript package ([node/README.md](node/README.md)), the Python tools ([python/README.md](python/README.md)), testing ([docs/TESTING.md](docs/TESTING.md)), release procedures ([docs/RELEASING.md](docs/RELEASING.md)), and adding a new language ([docs/ADDING_A_LANGUAGE.md](docs/ADDING_A_LANGUAGE.md)).
 
 ## Versioning
 

@@ -1,0 +1,25 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright (C) 2027 Jaeseong Song
+
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "jaeseongs95-commons-repo"
+version = "0.6.0"
+description = "Checks and release helpers for a Git repository: commit hygiene, release note links, SonarQube criteria and badges"
+readme = "README.md"
+requires-python = ">=3.11"
+license = "Apache-2.0"
+license-files = ["LICENSE"]
+authors = [{ name = "Jaeseong Song" }]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+testpaths = ["tests"]
+addopts = ["--seed-variable", "COMMONS_TEST_SEED"]
+filterwarnings = ["error::DeprecationWarning", "error::PendingDeprecationWarning"]

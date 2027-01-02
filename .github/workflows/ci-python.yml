@@ -1,0 +1,55 @@
+name: CI Python
+
+# Verifies the Python root python/ and the scripts of shell/ for pull requests, on request, and for the commit a release is
+# published from (publish-python.yml calls this workflow). It is apart from the workflows of the other languages.
+# It takes no secret and no input.
+
+on:
+  pull_request:
+    branches: [develop, main]
+  workflow_dispatch:
+  workflow_call:
+
+permissions: {}
+
+# In a called workflow the github context is the caller's, so the group of a release names the caller and its tag. A later
+# run of a ref cancels the earlier one; what a release called is never cancelled.
+concurrency:
+  group: ci-python-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name != 'release' }}
+
+defaults:
+  run:
+    shell: bash
+    working-directory: python
+
+jobs:
+  test:
+    name: test python (${{ matrix.os }}, Python ${{ matrix.python }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+        # the oldest version that the package admits, and the newest
+        python: ["3.11", "3.14"]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ matrix.python }}
+
+      - name: Install
+        run: python -m pip --disable-pip-version-check install --require-hashes -r requirements-dev.txt
+
+      # The tests build the wheel and install it as a consumer does (tests/test_package.py).
+      - name: Test
+        run: python -B -m pytest

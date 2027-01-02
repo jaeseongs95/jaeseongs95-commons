@@ -125,8 +125,21 @@ npm run e2e
 
 `npm test` runs Vitest with files and tests in a random order; the seed is printed, and `COMMONS_TEST_SEED=<seed>` runs that order again. `npm run e2e` builds the package, packs it, installs the archive into the application in `node/e2e/consumer` and builds that application; it installs the other libraries from the public npm registry.
 
+## Python package (`python/`)
+
+Python 3.11 or later, Git and Bash are needed. Run inside `python/`:
+
+```sh
+python -m pip install --require-hashes -r requirements-dev.txt
+python -B -m pytest
+```
+
+The tests run in a random order; the seed is printed, and `COMMONS_TEST_SEED=<seed>` runs that order again. They also cover the scripts of `shell/` and the workflows and actions of this root, and one test builds the wheel and installs it by its hash.
+
 ## Pull request checks
 
 The workflow `.github/workflows/ci.yml` runs for pull requests to `develop` and `main`, and on request. It builds and tests on Ubuntu and Windows, including the browser tests, and runs `databaseTest` on each of the seven database products. It keeps the test reports as artifacts.
 
 The workflow `.github/workflows/ci-node.yml` runs for the same events. On Ubuntu and Windows it lints, type checks and tests `node/` and runs `npm run e2e`.
+
+The workflow `.github/workflows/ci-python.yml` runs for the same events. On Ubuntu and Windows, with Python 3.11 and 3.14, it tests `python/`.

@@ -1,0 +1,28 @@
+# Downloads a file over HTTPS and takes it only with an accepted SHA-256 (shell/fetch-pinned.sh).
+#   uses: jaeseongs95/jaeseongs95-commons/.github/actions/fetch-pinned@<40 hex digits of a commit>
+# It takes no secret.
+name: Fetch a pinned file
+description: Downloads a file and accepts only the given digests
+inputs:
+  file:
+    description: File to write
+    required: true
+  url:
+    description: HTTPS address of the file
+    required: true
+  sha256:
+    description: Accepted SHA-256 digests in lower case, separated by blanks or line ends
+    required: true
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        ACTION_PATH: ${{ github.action_path }}
+        TARGET: ${{ inputs.file }}
+        URL: ${{ inputs.url }}
+        DIGESTS: ${{ inputs.sha256 }}
+      run: |
+        set -euo pipefail
+        read -r -d '' -a digests <<< "$DIGESTS" || true
+        bash "$ACTION_PATH/../../../shell/fetch-pinned.sh" "$TARGET" "$URL" "${digests[@]}"

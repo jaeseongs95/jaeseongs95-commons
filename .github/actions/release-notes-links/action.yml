@@ -1,0 +1,39 @@
+# The text of a release page from a release note whose links are relative (python/src/commons_repo/release_notes_links.py).
+# Call it after a checkout, with Python 3.11 or later on the path:
+#   uses: jaeseongs95/jaeseongs95-commons/.github/actions/release-notes-links@<40 hex digits of a commit>
+# It takes no secret.
+name: Release note links
+description: Fixes the relative links of a release note to the tag of the release
+inputs:
+  note:
+    description: The release note in the checkout
+    required: true
+  tag:
+    description: Tag of the release (vX.Y.Z)
+    required: true
+  output:
+    description: File that takes the text of the release page
+    required: true
+  repository:
+    description: owner/name of the repository whose files the links name
+    default: ${{ github.repository }}
+  published-at:
+    description: Time of publication of the release; the date of the title of the note must be its UTC date
+    default: ""
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        ACTION_PATH: ${{ github.action_path }}
+        NOTE: ${{ inputs.note }}
+        TAG: ${{ inputs.tag }}
+        OUTPUT: ${{ inputs.output }}
+        REPOSITORY: ${{ inputs.repository }}
+        PUBLISHED_AT: ${{ inputs.published-at }}
+      run: |
+        set -euo pipefail
+        published=()
+        if [[ -n "$PUBLISHED_AT" ]]; then published+=("--published-at=$PUBLISHED_AT"); fi
+        bash "$ACTION_PATH/../../../python/run.sh" release_notes_links "--repo=$REPOSITORY" "--output=$OUTPUT" ${published[@]+"${published[@]}"} \
+          -- "$NOTE" "$TAG"

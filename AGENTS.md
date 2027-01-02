@@ -10,8 +10,13 @@
 .github/workflows/
   ci.yml                      # Java PR 검증(Ubuntu·Windows 빌드와 시험, 6종 DB 시험). 발행도 부른다
   ci-node.yml                 # node/ PR 검증(Ubuntu·Windows lint·타입 검사·시험·소비자 시험). 발행도 부른다
+  ci-python.yml               # python/ PR 검증(Ubuntu·Windows, Python 3.11·3.14). 발행도 부른다
   publish-java.yml            # Java 발행 워크플로(태그 vX.Y.Z)
   publish-node.yml            # Node 발행 워크플로(태그 node-vX.Y.Z)
+  publish-python.yml          # Python 발행 워크플로(태그 python-vX.Y.Z)
+  build-then-publish.yml      # 재사용 워크플로: 읽기 전용 빌드 잡과 게시 잡의 분리
+.github/actions/              # 소비자가 커밋 SHA로 부르는 composite action
+shell/                        # action과 소비자가 쓰는 셸 스크립트
 dev/test-db/                  # 모든 언어가 공유하는 6종 시험 DB Docker Compose
 docs/                         # 공통 가이드·시험·발행·새 언어 추가 절차(영·한)
 java/                         # Java 공통 프레임워크 독립 루트
@@ -31,12 +36,16 @@ node/                         # npm 독립 루트: 패키지 @jaeseongs95/common
   styles/, messages/, assets/ # 색 토큰·규칙, 부품 문구, 첫 그리기 스크립트
   test/                       # Vitest 시험
   e2e/                        # pack한 압축본만 받아 쓰는 소비자 시험
+python/                       # Python 독립 루트: 패키지 jaeseongs95-commons-repo(저장소 도구)
+  pyproject.toml              # 판(SemVer), pytest 설정
+  src/commons_repo/           # 커밋 검사, 릴리스 노트 링크, SonarQube 판정·배지, 무작위 차례 플러그인
+  tests/                      # pytest 시험(shell/과 워크플로·action 포함)
 ```
 
 - Java Maven 좌표: `io.github.jaeseongs95.commons:commons-<영역>:<버전>` (`java/`로 옮긴 뒤에도 좌표·패키지 이름 불변)
 - Java 패키지: `io.github.jaeseongs95.commons.<영역>[.<하위>]`
 - 모든 Java 모듈은 `java/build-logic`의 `io.github.jaeseongs95.commons.library` 플러그인 하나만 적용하고, 자기 의존성만 적는다. 컴파일 규칙·발행 설정을 모듈 스크립트에 따로 쓰지 않는다.
-- `python/` 등 다른 언어를 더할 때는 `docs/ADDING_A_LANGUAGE.ko.md`를 따른다.
+- `go/` 등 다른 언어를 더할 때는 `docs/ADDING_A_LANGUAGE.ko.md`를 따른다.
 
 ## 무엇을 넣는가 (편입 기준)
 
