@@ -28,6 +28,7 @@ import org.junit.jupiter.api.io.TempDir;
 
 import io.github.jaeseongs95.commons.base.SecretValue;
 import io.github.jaeseongs95.commons.files.AtomicFiles;
+import io.github.jaeseongs95.commons.securefiles.PinnedDirectory;
 import io.github.jaeseongs95.commons.test.LinkFixtures;
 import org.veridger.adapter.junit5.VeridgerKind;
 
@@ -95,7 +96,7 @@ class KeyFilesTest {
         assertRefused(keys, "key-long", SecretStorageFailure.PRIVATE_STORAGE_WRONG_LENGTH);
         assertRefused(keys, "key-empty", SecretStorageFailure.PRIVATE_STORAGE_EMPTY);
         assertRefused(keys, "key-folder", SecretStorageFailure.PRIVATE_STORAGE_NOT_PLAIN);
-        KeyFiles limited = new KeyFiles(new LocalPrivateStorage(TestStorages.ownerOnly(work.resolve("probe")), NONE, 32), folder, ID, new SecureRandom());
+        KeyFiles limited = new KeyFiles(new LocalPrivateStorage(TestStorages.ownerOnly(work.resolve("probe")), NONE, 32, PinnedDirectory::fileKey), folder, ID, new SecureRandom());
         assertRefused(limited, "key-long", SecretStorageFailure.PRIVATE_STORAGE_TOO_LARGE);
         assertEquals(31, Files.size(folder.resolve("key-short")));
         assertEquals(33, Files.size(folder.resolve("key-long")));

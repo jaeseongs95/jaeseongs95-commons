@@ -79,7 +79,7 @@ class HistoryMigratorDatabaseTest {
     /** One run on a connection of its own, as a start-up of an application is: one of the product's pool, which commits nothing by itself. */
     private int run(MigrationTarget target, List<MigrationScript> scripts) throws SQLException {
         try (Connection own = lease.owner().getConnection()) {
-            return Migrators.on(own, lease.owner()).migrate(target, scripts).size();
+            return Migrators.over(Migrators.sharing(own, lease.owner()), Migrators.OPTIONS).migrate(target, scripts).size();
         }
     }
 

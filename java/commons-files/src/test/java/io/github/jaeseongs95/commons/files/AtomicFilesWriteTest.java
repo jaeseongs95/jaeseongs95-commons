@@ -8,6 +8,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.io.Closeable;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
@@ -329,21 +330,28 @@ class AtomicFilesWriteTest {
         Path target = Files.writeString(work.resolve("target"), "old");
         boolean refusedWhileRead = anOpenReaderBlocksReplacement();
         FakeWaiting waiting = new FakeWaiting();
-        try (InputStream reader = Files.newInputStream(target)) {
-            waiting.during = () -> {
-                if (waiting.pauses.size() == 3) {
-                    try {
-                        reader.close();
-                    } catch (IOException failed) {
-                        throw new java.io.UncheckedIOException(failed);
-                    }
-                }
-            };
+        Closeable held = Files.newInputStream(target);
+        waiting.during = () -> {
+            if (waiting.pauses.size() == 3) {
+                closed(held);
+            }
+        };
+        try {
             write(target, AtomicFiles.Existing.PLAIN_FILE, AtomicFiles.Durability.NONE, waiting.retry(Duration.ofSeconds(2)));
+        } finally {
+            closed(held);
         }
         assertEquals(refusedWhileRead ? List.of(0L, 5L, 15L) : List.of(), waiting.pauses);
         assertArrayEquals(BYTES, Files.readAllBytes(target));
         assertEquals(List.of(target), files());
+    }
+
+    private static void closed(Closeable held) {
+        try {
+            held.close();
+        } catch (IOException failed) {
+            throw new java.io.UncheckedIOException(failed);
+        }
     }
 
     private boolean anOpenReaderBlocksReplacement() throws IOException {

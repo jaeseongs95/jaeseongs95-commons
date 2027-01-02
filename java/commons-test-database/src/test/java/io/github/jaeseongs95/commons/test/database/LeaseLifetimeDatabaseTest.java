@@ -92,7 +92,8 @@ class LeaseLifetimeDatabaseTest {
             Future<DatabaseLease> second = other.submit(databases::newDatabase);
             Awaiting.until(() -> databases.waitingForTheDatabase() == 1, LIMIT, "the second test waiting for the database");
 
-            databases.close();
+            Runnable closing = databases::close;
+            closing.run();
 
             ExecutionException refused = assertThrows(ExecutionException.class, () -> second.get(LIMIT.toSeconds(), TimeUnit.SECONDS));
             assertInstanceOf(IllegalStateException.class, refused.getCause());
