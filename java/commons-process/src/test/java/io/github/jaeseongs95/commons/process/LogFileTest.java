@@ -20,7 +20,10 @@ import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
+@VeridgerKind("UNIT")
 class LogFileTest {
     @TempDir
     Path temporary;
@@ -90,8 +93,8 @@ class LogFileTest {
         }
     }
 
-    // TODO-CASE A log file is readable and writable by its owner alone unless other attributes are given.
     @Test
+    @VeridgerCase("CF-TC-UNIT-0350")
     void aLogFileIsItsOwnersAloneUnlessOtherAttributesAreGiven() throws IOException {
         Assumptions.assumeTrue(temporary.getFileSystem().supportedFileAttributeViews().contains("posix"), "needs POSIX permissions");
         Path owners = temporary.resolve("owners.log");

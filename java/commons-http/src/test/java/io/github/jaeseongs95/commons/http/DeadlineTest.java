@@ -29,6 +29,7 @@ import java.util.concurrent.atomic.AtomicReference;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 
 /** The one time of a whole exchange: after it nothing is read, and what still waits is ended. */
@@ -47,8 +48,8 @@ class DeadlineTest {
         return deadline;
     }
 
-    // TODO-CASE A body that stops arriving is closed at the deadline and its read is a timeout, not an end.
     @Test
+    @VeridgerCase("CF-TC-UNIT-0412")
     @Timeout(60)
     void aBodyThatStopsArrivingIsATimeout() throws IOException {
         try (ServerSocket listener = new ServerSocket(0, 1, InetAddress.getLoopbackAddress());
@@ -62,8 +63,8 @@ class DeadlineTest {
         }
     }
 
-    // TODO-CASE A body read and skipped in time is kept as it is.
     @Test
+    @VeridgerCase("CF-TC-UNIT-0413")
     void aBodyReadInTimeIsKept() throws IOException {
         try (InputStream body = Deadline.after(Duration.ofDays(1)).guard(new ByteArrayInputStream(new byte[] {1, 2, 3, 4}))) {
             assertEquals(2, body.skip(2));
@@ -72,8 +73,8 @@ class DeadlineTest {
         }
     }
 
-    // TODO-CASE After the deadline a read and a skip are timeouts even when the body answers.
     @Test
+    @VeridgerCase("CF-TC-UNIT-0414")
     void afterTheDeadlineNothingIsRead() throws IOException {
         try (InputStream body = over().guard(new ByteArrayInputStream(new byte[] {1, 2, 3}))) {
             assertThrows(HttpTimeoutException.class, () -> body.skip(2));
@@ -85,8 +86,8 @@ class DeadlineTest {
         }
     }
 
-    // TODO-CASE A skip that waits at the deadline ends as a timeout whose cause is the failure of the closed body.
     @Test
+    @VeridgerCase("CF-TC-UNIT-0415")
     @Timeout(60)
     void aWaitingSkipIsEnded() throws IOException {
         IOException closed = new IOException("stream closed");
@@ -118,8 +119,8 @@ class DeadlineTest {
         }
     }
 
-    // TODO-CASE A body that cannot be closed at the deadline is still a timeout to its reader.
     @Test
+    @VeridgerCase("CF-TC-UNIT-0416")
     @Timeout(60)
     void aBodyThatCannotBeClosedIsStillATimeout() throws Exception {
         CountDownLatch closing = new CountDownLatch(1);
@@ -146,8 +147,8 @@ class DeadlineTest {
         }
     }
 
-    // TODO-CASE Only a positive time makes a deadline, a very long one is counted, and remaining time runs out.
     @Test
+    @VeridgerCase("CF-TC-UNIT-0417")
     void theTimeIsPositiveAndRunsOut() throws IOException {
         assertThrows(NullPointerException.class, () -> Deadline.after(nullValue()));
         assertThrows(IllegalArgumentException.class, () -> Deadline.after(Duration.ZERO));
@@ -158,8 +159,8 @@ class DeadlineTest {
         assertThrows(HttpTimeoutException.class, () -> over().remaining());
     }
 
-    // TODO-CASE A watch that is closed before the deadline leaves its action unrun.
     @Test
+    @VeridgerCase("CF-TC-UNIT-0418")
     void aClosedWatchLeavesItsActionUnrun() {
         AtomicBoolean ran = new AtomicBoolean();
 
@@ -168,8 +169,8 @@ class DeadlineTest {
         assertFalse(ran.get());
     }
 
-    // TODO-CASE An expired action runs although the common pool is saturated.
     @Test
+    @VeridgerCase("CF-TC-UNIT-0419")
     @Timeout(60)
     void anActionRunsWhenTheCommonPoolIsSaturated() throws InterruptedException {
         int workers = Math.max(2, ForkJoinPool.getCommonPoolParallelism() + 2);

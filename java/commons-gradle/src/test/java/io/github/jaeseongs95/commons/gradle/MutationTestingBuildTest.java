@@ -16,6 +16,8 @@ import org.gradle.testkit.runner.BuildResult;
 import org.gradle.testkit.runner.TaskOutcome;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
  * What {@code io.github.jaeseongs95.commons.mutation-testing} states for PIT, in a real build with the property prefix {@code product}: {@code core}, {@code app} (which depends on it) and the
@@ -32,6 +34,7 @@ import org.junit.jupiter.api.io.TempDir;
  * catalog without versions    no version pit                          the build fails and names the version
  * </pre>
  */
+@VeridgerKind("CLI")
 class MutationTestingBuildTest {
     private static final String SHOW = """
             val pit = tasks.named<info.solidsoft.gradle.pitest.PitestTask>("pitest").get()
@@ -157,8 +160,8 @@ class MutationTestingBuildTest {
         assertTrue(result.getOutput().contains("Version catalog 'libs' has no version pit"), result.getOutput());
     }
 
-    // TODO-CASE The PIT plugin is applied only to a build that asks for a mutation run.
     @Test
+    @VeridgerCase("CF-TC-CLI-0023")
     void thePitPluginIsAppliedOnlyWhenAsked() throws IOException {
         GradleFixture build = build(true);
         // The script of store names types of the PIT plugin, which a build that does not ask for a run does not have.
@@ -179,8 +182,8 @@ class MutationTestingBuildTest {
         assertEquals("pit true", line(build.succeeds(":app:applied"), "pit"));
     }
 
-    // TODO-CASE The number of mutant JVMs is what the module states in the mutationTesting extension.
     @Test
+    @VeridgerCase("CF-TC-CLI-0024")
     void theModuleStatesTheNumberOfMutantJvms() throws IOException {
         GradleFixture build = build(true);
         build.write("app/build.gradle.kts", """

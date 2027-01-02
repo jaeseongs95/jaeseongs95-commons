@@ -14,6 +14,7 @@ import org.gradle.api.GradleException;
 import org.gradle.testfixtures.ProjectBuilder;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 
 /** Which rule of the run time class path check wins. */
@@ -32,8 +33,8 @@ class RuntimeClasspathRuleTest {
         return task;
     }
 
-    // TODO-CASE A forbidden group covers its subgroups and not a group that only begins alike; an allowed module wins over it.
     @Test
+    @VeridgerCase("CF-TC-UNIT-0470")
     void aForbiddenGroupCoversItsSubgroupsUnlessTheModuleIsAllowed() {
         VerifyRuntimeClasspathTask task = task(List.of("org.a"), List.of("org.a.b:ok"), "org.a.b:ok:1", "org.a.b:no:1", "org.ab:x:1");
 
@@ -42,8 +43,8 @@ class RuntimeClasspathRuleTest {
         assertEquals("forbidden runtime dependencies: [m: org.a.b:no:1]", refused.getMessage());
     }
 
-    // TODO-CASE An allowed group wins over a forbidden group but not over a forbidden module.
     @Test
+    @VeridgerCase("CF-TC-UNIT-0471")
     void anAllowedGroupDoesNotLiftAForbiddenModule() {
         VerifyRuntimeClasspathTask task = task(List.of("org.a", "org.a:bad"), List.of("org.a"), "org.a:bad:1", "org.a:fine:1");
 
@@ -52,8 +53,8 @@ class RuntimeClasspathRuleTest {
         assertEquals("forbidden runtime dependencies: [m: org.a:bad:1]", refused.getMessage());
     }
 
-    // TODO-CASE A forbidden project on the run time class path fails the check, and a rule that is no group or module is refused.
     @Test
+    @VeridgerCase("CF-TC-UNIT-0472")
     void aForbiddenProjectAndAMalformedRuleAreRefused() {
         VerifyRuntimeClasspathTask task = task(List.of(), List.of());
         task.getForbiddenProjects().set(List.of(":support"));

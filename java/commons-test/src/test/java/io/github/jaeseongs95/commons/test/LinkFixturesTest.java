@@ -126,8 +126,8 @@ class LinkFixturesTest {
         }
     }
 
-    // TODO-CASE A refused symbolic link fails the test by default and skips only the methods that say so in their name.
     @Test
+    @VeridgerCase("CF-TC-SEC-0035")
     void aRefusedSymbolicLinkFailsTheTestUnlessTheNameSaysItMaySkip() throws IOException {
         Path file = Files.createFile(work.resolve("file"));
         FaultFileSystem noLinks = new FaultFileSystem(work.getFileSystem());
@@ -138,8 +138,8 @@ class LinkFixturesTest {
         assertFalse(Files.exists(work.resolve("link"), LinkOption.NOFOLLOW_LINKS), "a refused link leaves nothing");
     }
 
-    // TODO-CASE A link where a file already is, or in a missing folder, is a mistake of the test and is thrown, never skipped.
     @Test
+    @VeridgerCase("CF-TC-SEC-0036")
     void aLinkWhereAFileIsIsAMistakeOfTheTest() throws IOException {
         Path target = Files.createFile(work.resolve("target"));
         // Where the machine refuses symbolic links, the refusal comes before the file that is in the way is looked at.
@@ -148,8 +148,8 @@ class LinkFixturesTest {
         assertThrows(NoSuchFileException.class, () -> LinkFixtures.symbolicLinkOrSkip(work.resolve("missing").resolve("link"), target));
     }
 
-    // TODO-CASE When the junction fails too, the error keeps the refusal of the symbolic link as its cause and what the shell printed.
     @Test
+    @VeridgerCase("CF-TC-SEC-0037")
     void aFailedJunctionKeepsBothReasons() throws IOException {
         FaultFileSystem noLinks = new FaultFileSystem(work.getFileSystem());
         Path target = noLinks.wrap(Files.createDirectory(work.resolve("target")));
@@ -162,8 +162,8 @@ class LinkFixturesTest {
         assertInstanceOf(UnsupportedOperationException.class, failure.getCause().getCause());
     }
 
-    // TODO-CASE An interrupt while a junction is made is thrown with the interrupt status set, never turned into a skip.
     @Test
+    @VeridgerCase("CF-TC-SEC-0038")
     void anInterruptedJunctionIsThrownAndNotSkipped() throws IOException {
         FaultFileSystem noLinks = new FaultFileSystem(work.getFileSystem());
         Path target = noLinks.wrap(Files.createDirectory(work.resolve("target")));

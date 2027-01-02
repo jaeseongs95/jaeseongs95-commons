@@ -192,8 +192,8 @@ class JarSigningTest {
         assertDoesNotThrow(task::verify);
     }
 
-    // TODO-CASE A signed jar from which an entry was taken out is refused.
     @Test
+    @VeridgerCase("CF-TC-SEC-0112")
     void anEntryRemovedAfterSigningIsRefused() throws IOException {
         try (FileSystem zip = FileSystems.newFileSystem(unsigned)) {
             Files.writeString(zip.getPath("kept.txt"), "stays in the jar");

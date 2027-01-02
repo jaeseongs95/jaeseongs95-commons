@@ -20,6 +20,7 @@ import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 
 /** The compact Ed25519 JWS. */
@@ -40,8 +41,8 @@ class Ed25519JwsTest {
         assertEquals(reason, assertThrows(JwsException.class, () -> Ed25519Jws.verify(compact, MAX, keys)).failure());
     }
 
-    // TODO-CASE A signed JWS is three canonical segments, verifies and gives back header and payload; its text form shows neither.
     @Test
+    @VeridgerCase("CF-TC-SEC-0042")
     void signAndVerifyKeepHeaderAndPayload() {
         Ed25519Jws.Verified verified = Ed25519Jws.verify(SIGNED, MAX, _ -> SIGNER.getPublic());
 
@@ -56,8 +57,8 @@ class Ed25519JwsTest {
         assertTrue(verified.toString().contains(HEADER.length + "B"));
     }
 
-    // TODO-CASE A changed payload, another key, no key and a key of another algorithm are refused with their reasons.
     @Test
+    @VeridgerCase("CF-TC-SEC-0043")
     void aChangedPayloadAndWrongKeysAreRefused() throws NoSuchAlgorithmException {
         String[] parts = SIGNED.split("\\.");
         String tampered = parts[0] + "." + segment("{\"sub\":\"subject-two\"}".getBytes(StandardCharsets.UTF_8)) + "." + parts[2];
@@ -70,15 +71,15 @@ class Ed25519JwsTest {
         assertThrows(IllegalArgumentException.class, () -> Ed25519Jws.sign(HEADER, PAYLOAD, foreign.getPrivate()));
     }
 
-    // TODO-CASE A text that is not three non-empty unpadded segments is malformed.
     @ParameterizedTest
+    @VeridgerCase("CF-TC-SEC-0044")
     @ValueSource(strings = {"", "opaque-token-value", "a.b", "a.b.c.d", ".b.c", "a..c", "a.b.", "a=.b.c", "a.b.c=", "=QQ.QQ.QQ"})
     void malformedTextsAreRefused(String bad) {
         assertRefused(JwsFailure.MALFORMED, bad, _ -> SIGNER.getPublic());
     }
 
-    // TODO-CASE The shape check takes exactly three non-empty segments of at most the caller's length.
     @Test
+    @VeridgerCase("CF-TC-SEC-0045")
     void theShapeCheckAtItsBoundaries() {
         String longest = "a".repeat(MAX - 4) + ".b.c";
 
@@ -91,8 +92,8 @@ class Ed25519JwsTest {
         assertEquals(JwsFailure.MALFORMED, assertThrows(JwsException.class, () -> Ed25519Jws.verify(SIGNED, SIGNED.length() - 1, _ -> SIGNER.getPublic())).failure());
     }
 
-    // TODO-CASE A short signature, a non-canonical segment and a stray bit in the signature are malformed.
     @Test
+    @VeridgerCase("CF-TC-SEC-0046")
     void aShortSignatureOrANonCanonicalSegmentIsMalformed() {
         String shortSignature = SIGNED.substring(0, SIGNED.lastIndexOf('.') + 1) + segment(new byte[32]);
         // "QQ" is one byte; "QR" decodes to the same byte but is not its canonical text
@@ -106,8 +107,8 @@ class Ed25519JwsTest {
         assertRefused(JwsFailure.MALFORMED, strayBit, _ -> SIGNER.getPublic());
     }
 
-    // TODO-CASE Verified values are equal, with equal hash codes, exactly when their header and payload bytes are.
     @Test
+    @VeridgerCase("CF-TC-SEC-0047")
     void verifiedValuesAreEqualByTheirBytes() {
         byte[] otherPayload = "{\"n\":2}".getBytes(StandardCharsets.UTF_8);
         byte[] otherHeader = "{\"alg\":\"EdDSA\",\"k\":1}".getBytes(StandardCharsets.UTF_8);

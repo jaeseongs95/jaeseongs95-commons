@@ -192,8 +192,8 @@ class SegmentCipherTest {
      * The bytes on disk, computed apart from this class from the documented layout (AES-256-GCM over the storage key in ASCII, the segment number and the last mark): a file written
      * before opens as long as these hold.
      */
-    // TODO-CASE Segments of a fixed key, IV and place are fixed bytes, written and opened.
     @Test
+    @VeridgerCase("CF-TC-SEC-0070")
     void theBytesOfASegmentOnDiskAreFixed() {
         byte[] key = new byte[KEY_BYTES];
         for (int i = 0; i < key.length; i++) {
@@ -217,8 +217,8 @@ class SegmentCipherTest {
         assertArrayEquals(new byte[0], cipher.open(key, STORAGE_KEY, 4, true, body(mark)));
     }
 
-    // TODO-CASE A storage key with an unpaired surrogate is refused instead of sharing the bytes of another key.
     @Test
+    @VeridgerCase("CF-TC-SEC-0071")
     void aStorageKeyThatUtf8CannotSayIsRefused() {
         assertThrows(IllegalArgumentException.class, () -> SegmentCipher.aadPrefix("key\uD800"));
         assertThrows(IllegalArgumentException.class, () -> SegmentCipher.aadPrefix("\uDC00key"));

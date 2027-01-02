@@ -44,6 +44,7 @@ import org.springframework.security.oauth2.jwt.JwtClaimsSet;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
 import org.springframework.security.oauth2.jwt.JwtEncoderParameters;
 import org.springframework.security.oauth2.jwt.NimbusJwtEncoder;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 
 /** What the server security building blocks accept and refuse. */
@@ -112,8 +113,8 @@ class EntranceTest {
         assertThrows(BadJwtException.class, () -> decoder.decode(wrongAudience.getTokenValue()));
     }
 
-    // TODO-CASE A JWT of another use is not accepted as an access token: the typ header is judged by the validator given.
     @Test
+    @VeridgerCase("CF-TC-UNIT-0126")
     void onlyATokenOfTheExpectedTypeIsDecoded() throws Exception {
         ECKey key = signingKey();
         ImmutableJWKSet<com.nimbusds.jose.proc.SecurityContext> publicKeys = new ImmutableJWKSet<>(new JWKSet(key.toPublicJWK()));
@@ -125,8 +126,8 @@ class EntranceTest {
         assertEquals("p1", AccessTokens.decoder(publicKeys, SignatureAlgorithm.ES256, new JwtTypeValidator("at+jwt"), SERVER, clock).decode(tokenOfType("at+jwt", key)).getSubject());
     }
 
-    // TODO-CASE A signed token without any claim is a bad token (401), not a fault of the server.
     @Test
+    @VeridgerCase("CF-TC-UNIT-0127")
     void aTokenWithoutClaimsIsABadToken() throws Exception {
         ECKey key = signingKey();
         SignedJWT empty = new SignedJWT(new JWSHeader.Builder(JWSAlgorithm.ES256).keyID(key.getKeyID()).build(), new JWTClaimsSet.Builder().build());

@@ -12,6 +12,7 @@ import org.gradle.testkit.runner.TaskOutcome;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 
 /** Each part of the {@code java-conventions} bundle applies alone, and what the bundle states can be switched off or is refused when it is wrong. */
@@ -45,8 +46,8 @@ class PluginSplitBuildTest {
                 """.formatted(plugin, rest));
     }
 
-    // TODO-CASE test-isolation alone isolates the test task and applies no other convention.
     @Test
+    @VeridgerCase("CF-TC-UNIT-0465")
     void testIsolationAloneIsolatesTheTestTask() throws IOException {
         script("test-isolation", """
                 val temporary = tasks.named<Test>("test").get().systemProperties["java.io.tmpdir"].toString().replace('\\\\', '/')
@@ -62,8 +63,8 @@ class PluginSplitBuildTest {
         assertTrue(output.contains("isolated/test/tmp jacoco=false"), output);
     }
 
-    // TODO-CASE compiler-checks alone fails check when a compile task turns a warning off.
     @Test
+    @VeridgerCase("CF-TC-UNIT-0466")
     void compilerChecksAloneRefusesATurnedOffWarning() throws IOException {
         script("compiler-checks", """
                 tasks.withType<JavaCompile>().configureEach { options.compilerArgs.add("-nowarn") }
@@ -74,8 +75,8 @@ class PluginSplitBuildTest {
         assertTrue(GradleFixture.outcome(result, ":checkCompilerWarnings") == TaskOutcome.FAILED, result.getOutput());
     }
 
-    // TODO-CASE coverage alone registers the XML coverage report without the conventions.
     @Test
+    @VeridgerCase("CF-TC-UNIT-0467")
     void coverageAloneReportsCoverage() throws IOException {
         script("coverage", """
                 val xml = tasks.named<JacocoReport>("jacocoTestReport").get().reports.xml.required.get()
@@ -88,8 +89,8 @@ class PluginSplitBuildTest {
         assertTrue(build.succeeds("show").getOutput().contains("xml=true"));
     }
 
-    // TODO-CASE A default dependency of java-conventions is left out when its switch is false.
     @Test
+    @VeridgerCase("CF-TC-UNIT-0468")
     void aDefaultDependencyCanBeSwitchedOff() throws IOException {
         build.write("gradle.properties", "commons.java.lombok=false\ncommons.java.junit=false\n");
         script("java-conventions", """
@@ -107,8 +108,8 @@ class PluginSplitBuildTest {
         assertTrue(!line.contains("lombok") && !line.contains("junit"), line);
     }
 
-    // TODO-CASE A switch that is neither true nor false and a seed that is no number are refused.
     @Test
+    @VeridgerCase("CF-TC-UNIT-0469")
     void aMisspelledSwitchAndASeedThatIsNoNumberAreRefused() throws IOException {
         script("java-conventions", "tasks.register(\"show\") { dependsOn(tasks.named<Test>(\"test\").get().path) }");
 

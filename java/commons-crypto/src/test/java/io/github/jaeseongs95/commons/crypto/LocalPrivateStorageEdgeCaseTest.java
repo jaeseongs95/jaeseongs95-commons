@@ -59,7 +59,10 @@ import com.google.common.jimfs.Jimfs;
 import io.github.jaeseongs95.commons.files.AccessPolicy;
 import io.github.jaeseongs95.commons.files.Exposure;
 import io.github.jaeseongs95.commons.files.OwnerOnly;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
+@VeridgerKind("SEC")
 class LocalPrivateStorageEdgeCaseTest {
     private static FileSystem posixFs() {
         return Jimfs.newFileSystem(Configuration.unix().toBuilder()
@@ -179,8 +182,8 @@ class LocalPrivateStorageEdgeCaseTest {
         };
     }
 
-    // TODO-CASE An installed secret that its readers may read passes the refusing read, and reading leaves the entries and the bytes as they are.
     @Test
+    @VeridgerCase("CF-TC-SEC-0058")
     void theReadersOfThePolicyKeepTheirEntriesThroughARead() throws Exception {
         try (FileSystem base = windowsFs()) {
             Installed installed = installed(base);
@@ -196,8 +199,8 @@ class LocalPrivateStorageEdgeCaseTest {
         }
     }
 
-    // TODO-CASE A reader that may also write is an exposure, and an owner that is not allowed is told apart from it.
     @Test
+    @VeridgerCase("CF-TC-SEC-0059")
     void moreThanAReadAndAnotherOwnerAreRefusedWithTheirOwnReasons() throws Exception {
         try (FileSystem base = windowsFs()) {
             Installed installed = installed(base);

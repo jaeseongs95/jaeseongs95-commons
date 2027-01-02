@@ -13,6 +13,7 @@ import org.gradle.api.tasks.JavaExec;
 import org.gradle.testfixtures.ProjectBuilder;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 
 /** What a test JVM does not inherit, and the limits of the parallel settings. */
@@ -21,8 +22,8 @@ class TestRunSettingsTest {
     @TempDir
     Path folder;
 
-    // TODO-CASE The pipeline tokens are taken out of a forked JVM's environment, in any case of the name, and nothing else is.
     @Test
+    @VeridgerCase("CF-TC-UNIT-0473")
     void thePipelineTokensAreTakenOutOfTheEnvironment() {
         var project = ProjectBuilder.builder().withProjectDir(folder.toFile()).build();
         JavaExec task = project.getTasks().register("run", JavaExec.class).get();
@@ -37,8 +38,8 @@ class TestRunSettingsTest {
         assertEquals("y", task.getEnvironment().get("KEPT_VALUE"));
     }
 
-    // TODO-CASE Running classes at the same time needs at least one thread.
     @Test
+    @VeridgerCase("CF-TC-UNIT-0474")
     void lessThanOneThreadIsRefused() {
         var project = ProjectBuilder.builder().withProjectDir(folder.toFile()).build();
         var task = project.getTasks().register("suite", org.gradle.api.tasks.testing.Test.class).get();

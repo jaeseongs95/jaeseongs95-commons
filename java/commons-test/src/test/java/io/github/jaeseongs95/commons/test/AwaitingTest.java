@@ -20,9 +20,12 @@ import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.io.TempDir;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /** What a test that waits relies on: the first answer ends the wait, no answer in time fails with what was waited for, and a failing look is not waited out. */
 @Timeout(60)
+@VeridgerKind("UNIT")
 class AwaitingTest {
     private static final Duration LONG = Duration.ofSeconds(30);
 
@@ -79,8 +82,8 @@ class AwaitingTest {
         }, LONG, "an interrupted look")));
     }
 
-    // TODO-CASE within answers true at the first look at which the condition holds and looks no more.
     @Test
+    @VeridgerCase("CF-TC-UNIT-0197")
     void withinStopsAtTheFirstLookThatHolds() throws Exception {
         AtomicInteger looks = new AtomicInteger();
 
@@ -89,8 +92,8 @@ class AwaitingTest {
         assertEquals(3, looks.get());
     }
 
-    // TODO-CASE within answers false when the limit passes, after more than one look.
     @Test
+    @VeridgerCase("CF-TC-UNIT-0198")
     void withinGivesUpAtTheLimit() throws Exception {
         AtomicInteger looks = new AtomicInteger();
         long start = System.nanoTime();
@@ -104,16 +107,16 @@ class AwaitingTest {
         assertTrue(looks.get() > 2, "looks: " + looks.get());
     }
 
-    // TODO-CASE A failed until names what was awaited and the limit, and a true condition passes.
     @Test
+    @VeridgerCase("CF-TC-UNIT-0199")
     void aFailureNamesWhatWasAwaitedAndTheLimit() throws Exception {
         AssertionError failure = assertThrows(AssertionError.class, () -> Awaiting.until(() -> false, Duration.ofMillis(20), "the address file"));
         assertTrue(failure.getMessage().contains("the address file") && failure.getMessage().contains("20 ms"), failure.getMessage());
         Awaiting.until(() -> true, Duration.ofMillis(20), "a true condition");
     }
 
-    // TODO-CASE holdsFor looks during the whole duration and answers true when the condition held at every look.
     @Test
+    @VeridgerCase("CF-TC-UNIT-0200")
     void holdsForLooksDuringTheWholeTime() throws Exception {
         AtomicInteger looks = new AtomicInteger();
         long start = System.nanoTime();
@@ -124,8 +127,8 @@ class AwaitingTest {
         assertTrue(looks.get() > 2, "looks: " + looks.get());
     }
 
-    // TODO-CASE holdsFor answers false at the first look at which the condition no longer holds.
     @Test
+    @VeridgerCase("CF-TC-UNIT-0201")
     void holdsForStopsAtTheFirstLookThatFails() throws Exception {
         AtomicInteger looks = new AtomicInteger();
 
@@ -134,8 +137,8 @@ class AwaitingTest {
         assertEquals(3, looks.get());
     }
 
-    // TODO-CASE What a condition of within throws reaches the test unchanged.
     @Test
+    @VeridgerCase("CF-TC-UNIT-0202")
     void theExceptionOfTheConditionReachesTheTest() {
         IOException broken = new IOException("unreadable");
 
@@ -144,8 +147,8 @@ class AwaitingTest {
         }, LONG)));
     }
 
-    // TODO-CASE An interrupted wait or hang ends with InterruptedException.
     @Test
+    @VeridgerCase("CF-TC-UNIT-0203")
     void anInterruptedWaitEnds() {
         Thread.currentThread().interrupt();
         assertThrows(InterruptedException.class, () -> Awaiting.within(() -> false, LONG));

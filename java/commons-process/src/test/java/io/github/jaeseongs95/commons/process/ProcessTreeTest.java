@@ -29,6 +29,8 @@ import org.jspecify.annotations.NullMarked;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
  * {@link ProcessTree#end} over processes of this test (ids, parents and start times it chooses, and what a process does in the instant it is ended), so that the order of what
@@ -36,6 +38,7 @@ import org.junit.jupiter.params.provider.ValueSource;
  * Linux's and macOS's ({@link World#posix()}): a process whose parent ended is given another parent (init) at once and is named by no look of its old parent. In both an id is given
  * again to a later process. The system lists only processes that are alive, so a process lists only what it reaches through living ones.
  */
+@VeridgerKind("UNIT")
 class ProcessTreeTest {
     private static final long IDS = 900_000_000;
     private static final Instant T0 = Instant.parse("2026-12-06T00:00:00Z");
@@ -323,8 +326,8 @@ class ProcessTreeTest {
         assertTrue(grandchild.isAlive(), "grandchild of spared root remains alive");
     }
 
-    // TODO-CASE A child started after its parent was seen to end is left alone, also when it shows up under a parent that ended in an earlier round, and each ended process is listed once.
     @Test
+    @VeridgerCase("CF-TC-UNIT-0360")
     void aChildStartedAfterItsParentEndedInAnEarlierRoundIsLeftAlone() {
         World world = new World();
         world.tickAtEachEnd();
@@ -353,8 +356,8 @@ class ProcessTreeTest {
         assertEquals(List.of(1, 1, 1), List.of(parent.listings, child.listings, grandchild.listings), "what is beneath each ended process is listed once");
     }
 
-    // TODO-CASE Each process of a round is judged against the moment it was seen to end itself, not the end of the last process of the round.
     @Test
+    @VeridgerCase("CF-TC-UNIT-0361")
     void eachProcessOfARoundHasItsOwnEnd() {
         World world = new World();
         world.tickAtEachEnd();
@@ -375,8 +378,8 @@ class ProcessTreeTest {
         assertEquals(List.of(1, 1, 1), List.of(first.listings, second.listings, older.listings));
     }
 
-    // TODO-CASE A tree whose processes start one more each time one is ended is ended round after round until none is found.
     @Test
+    @VeridgerCase("CF-TC-UNIT-0362")
     void aTreeThatGrowsAsItIsKilledIsKilledRoundAfterRoundUntilNothingIsFound() {
         World world = new World();
         Fake command = world.start(100, 1, 0);
@@ -395,8 +398,8 @@ class ProcessTreeTest {
         assertFalse(grown[1].isAlive());
     }
 
-    // TODO-CASE A process that stays alive after its kill is reported as still running.
     @Test
+    @VeridgerCase("CF-TC-UNIT-0363")
     void aProcessThatOutlivesTheWaitIsNamedAndTheOthersAreEnded() {
         World world = new World();
         Fake command = world.start(100, 1, 0);
@@ -413,8 +416,8 @@ class ProcessTreeTest {
         assertEquals(1, stubborn.requests, "nothing new was found, so it was not killed again");
     }
 
-    // TODO-CASE A tree that never stops starting processes is given up after the rounds and the last one is reported.
     @Test
+    @VeridgerCase("CF-TC-UNIT-0364")
     void aTreeThatNeverStopsStartingIsGivenUp() {
         World world = new World();
         Fake command = world.start(1_000, 1, 0);
@@ -434,8 +437,8 @@ class ProcessTreeTest {
         parent.onEnd = () -> spawning(world, world.start(ids.incrementAndGet(), parent.pid - IDS, 1), ids);
     }
 
-    // TODO-CASE A process given twice is listed once.
     @Test
+    @VeridgerCase("CF-TC-UNIT-0365")
     void aProcessIsAddedOnce() {
         World world = new World();
         Fake command = world.start(100, 1, 0);
@@ -447,8 +450,8 @@ class ProcessTreeTest {
         assertEquals(List.of(command), tree.handles());
     }
 
-    // TODO-CASE A child whose start the system does not tell, and one older than its parent, are left alone.
     @Test
+    @VeridgerCase("CF-TC-UNIT-0366")
     void aProcessThatStartedBeforeItsParentAndItsChildrenAreLeftAlone() {
         World world = new World();
         Fake command = world.start(100, 1, 10);
@@ -463,8 +466,8 @@ class ProcessTreeTest {
         assertTrue(belowOlder.isAlive());
     }
 
-    // TODO-CASE A protected process and what is behind it are never asked to end.
     @Test
+    @VeridgerCase("CF-TC-UNIT-0367")
     void aProtectedProcessAndWhatIsBehindItAreNeverEnded() {
         World world = new World();
         Fake command = world.start(100, 1, 0);
@@ -481,8 +484,8 @@ class ProcessTreeTest {
         assertEquals(0, behind.requests);
     }
 
-    // TODO-CASE The current process and every ancestor of it are protected.
     @Test
+    @VeridgerCase("CF-TC-UNIT-0368")
     void theCurrentProcessAndItsAncestorsAreProtected() {
         ProcessHandle current = ProcessHandle.current();
 
@@ -490,8 +493,8 @@ class ProcessTreeTest {
         current.parent().ifPresent(parent -> assertTrue(ProcessTree.currentAndAncestors().contains(parent.pid())));
     }
 
-    // TODO-CASE The grace lets a process that ends when asked end by itself, and one that does not is killed after it.
     @Test
+    @VeridgerCase("CF-TC-UNIT-0369")
     void theProcessesAreAskedToEndBeforeTheyAreKilled() {
         World world = new World();
         Fake command = world.start(100, 1, 0);
@@ -506,8 +509,8 @@ class ProcessTreeTest {
         assertEquals(2, command.requests, "it was asked, and killed after the grace");
     }
 
-    // TODO-CASE An interrupt ends the grace at once, the processes are still ended and the interrupt stays set.
     @Test
+    @VeridgerCase("CF-TC-UNIT-0370")
     void anInterruptEndsTheGraceAndIsKept() {
         World world = new World();
         Fake command = world.start(100, 1, 0);

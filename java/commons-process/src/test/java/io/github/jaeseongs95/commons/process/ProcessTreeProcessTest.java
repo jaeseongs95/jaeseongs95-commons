@@ -18,8 +18,11 @@ import org.jspecify.annotations.Nullable;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /** The end of a tree of real processes; a program starts its child when the test says so. */
+@VeridgerKind("INT")
 class ProcessTreeProcessTest {
     private static final Duration WAIT = Duration.ofSeconds(60);
 
@@ -65,8 +68,8 @@ class ProcessTreeProcessTest {
         return ProcessHandle.of(Long.parseLong(Files.readString(dir.resolve("child")))).orElseThrow();
     }
 
-    // TODO-CASE A process started after the tree was last listed is ended with it.
     @Test
+    @VeridgerCase("CF-TC-INT-0024")
     void aChildStartedAfterTheLastLookIsEnded() throws Exception {
         Process program = program();
         ProcessHandle child = null;
@@ -84,8 +87,8 @@ class ProcessTreeProcessTest {
         }
     }
 
-    // TODO-CASE A process seen while its parent ran is ended although the parent has ended since.
     @Test
+    @VeridgerCase("CF-TC-INT-0025")
     void aChildOfAnEndedParentThatWasSeenIsEnded() throws Exception {
         Process program = program();
         ProcessHandle child = null;

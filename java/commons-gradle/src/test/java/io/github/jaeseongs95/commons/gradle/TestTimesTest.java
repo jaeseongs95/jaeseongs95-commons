@@ -22,6 +22,7 @@ import javax.xml.stream.XMLStreamReader;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 
 @VeridgerKind("UNIT")
@@ -46,8 +47,8 @@ class TestTimesTest {
         }
     }
 
-    // TODO-CASE the result files of every module and suite are read: name, tests, failures and errors together, skipped, start and time
     @Test
+    @VeridgerCase("CF-TC-UNIT-0475")
     @DisplayName("the result files of every module and suite are read: name, tests, failures and errors together, skipped, start and time")
     void readsTheResultFiles(@TempDir Path repository) throws IOException {
         result(repository, "ledger-b", "test", "org.B", 3, 1, 1, 1, "2026-12-18T04:00:00.500Z", "2.25");
@@ -66,8 +67,8 @@ class TestTimesTest {
                         Duration.ofMillis(2250)));
     }
 
-    // TODO-CASE a suite adds up the time of its classes and takes as its wall time the span from the first start to the last end
     @Test
+    @VeridgerCase("CF-TC-UNIT-0476")
     @DisplayName("a suite adds up the time of its classes and takes as its wall time the span from the first start to the last end")
     void aSuiteAddsUpItsClasses() {
         Instant start = Instant.parse("2026-12-18T04:00:00Z");
@@ -83,8 +84,8 @@ class TestTimesTest {
                 new TestTimes.SuiteRun("n", "test", 1, 1, 0, 0, Duration.ofSeconds(1), Duration.ofSeconds(1)));
     }
 
-    // TODO-CASE the summary has a row per module and suite, the total, and the slowest classes, slowest first, as many as asked
     @Test
+    @VeridgerCase("CF-TC-UNIT-0477")
     @DisplayName("the summary has a row per module and suite, the total, and the slowest classes, slowest first, as many as asked")
     void theSummaryNamesTheSlowestClasses() {
         Instant start = Instant.parse("2026-12-18T04:00:00Z");
@@ -104,8 +105,8 @@ class TestTimesTest {
         assertThat(text).doesNotContain("org.Fast\n");
     }
 
-    // TODO-CASE with no results the summary says how to get them, and a file that is not a test result is refused with its name
     @Test
+    @VeridgerCase("CF-TC-UNIT-0478")
     @DisplayName("with no results the summary says how to get them, and a file that is not a test result is refused with its name")
     void noResultsAndBrokenFiles(@TempDir Path repository) throws IOException {
         assertThat(TestTimes.render(TestTimes.read(modules(repository)), 5)).startsWith("No test results");
@@ -117,8 +118,8 @@ class TestTimesTest {
         assertThatThrownBy(() -> TestTimes.read(modules(repository))).hasMessageContaining("tests").hasMessageContaining("TEST-x.xml");
     }
 
-    // TODO-CASE when a result file cannot be read and its reader cannot be closed either, the failure to read is thrown with that of the close attached
     @Test
+    @VeridgerCase("CF-TC-UNIT-0479")
     @DisplayName("when a result file cannot be read and its reader cannot be closed either, the failure to read is thrown with that of the close attached")
     void aFailedCloseDoesNotHideTheFailureToRead() {
         XMLStreamException unreadable = new XMLStreamException("unreadable");
@@ -132,8 +133,8 @@ class TestTimesTest {
         assertThat(unreadable.getSuppressed()).containsExactly(notClosed);
     }
 
-    // TODO-CASE the document type that a result file names is never loaded: an attribute that only it would give is missing
     @Test
+    @VeridgerCase("CF-TC-UNIT-0480")
     @DisplayName("the document type that a result file names is never loaded: an attribute that only it would give is missing")
     void noOutsideDocumentType(@TempDir Path repository) throws IOException {
         Path outside = Files.writeString(repository.resolve("outside.dtd"), "<!ATTLIST testsuite tests CDATA \"12\">");

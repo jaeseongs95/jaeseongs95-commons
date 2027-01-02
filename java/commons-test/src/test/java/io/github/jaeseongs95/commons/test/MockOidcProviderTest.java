@@ -21,14 +21,15 @@ import java.util.regex.Pattern;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 
 /** The provider hands out a token that verifies with the key set it publishes, with the claims the test asks for. */
 @Timeout(120)
 @VeridgerKind("SEC")
 class MockOidcProviderTest {
-    // TODO-CASE The token verifies with the published key and carries the tweaked claims.
     @Test
+    @VeridgerCase("CF-TC-SEC-0039")
     void theTokenVerifiesWithThePublishedKeyAndCarriesTheClaims() throws Exception {
         try (MockOidcProvider provider = MockOidcProvider.start("client", "subject", Duration.ofMinutes(10));
                 TestHttp http = new TestHttp(Duration.ofSeconds(30))) {

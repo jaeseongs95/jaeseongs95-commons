@@ -32,6 +32,7 @@ import javax.net.ssl.TrustManagerFactory;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.io.TempDir;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 
 /** To its client the stand-in is another computer: trusted only through its own authority file, recording what it was asked and answering what the test says. */
@@ -103,8 +104,8 @@ class TlsStandInTest {
         assertThrows(IllegalStateException.class, () -> TlsStandIn.keytoolExecutable(emptyDir));
     }
 
-    // TODO-CASE An answer that throws is a server error for the client and fails the test when the server closes.
     @Test
+    @VeridgerCase("CF-TC-UNIT-0257")
     void anAnswerThatFailsIsAServerErrorAndFailsTheTestOnClose() throws Exception {
         AssertionError told = new AssertionError("unexpected request");
         TlsStandIn server = new TlsStandIn(work, _ -> {
@@ -120,8 +121,8 @@ class TlsStandInTest {
         assertSame(told, failure.getCause());
     }
 
-    // TODO-CASE The certificate carries the names asked for, so a client can reach the server by the name localhost.
     @Test
+    @VeridgerCase("CF-TC-UNIT-0258")
     void aClientReachesTheServerByTheNameInItsCertificate() throws Exception {
         try (TlsStandIn server = new TlsStandIn(work, List.of("dns:localhost"), _ -> new TlsStandIn.Reply(200, "{}"));
                 HttpClient client = HttpClient.newBuilder().sslContext(server.trustingClient()).build()) {
@@ -134,8 +135,8 @@ class TlsStandInTest {
         }
     }
 
-    // TODO-CASE A refusing proxy records the first request line and fails the caller that waits for a request that never comes.
     @Test
+    @VeridgerCase("CF-TC-UNIT-0259")
     void aRefusingProxyTellsWhatItWasAskedAndFailsWhenNothingCame() throws Exception {
         try (RefusingProxy proxy = new RefusingProxy();
                 HttpClient client = HttpClient.newBuilder().proxy(ProxySelector.of(new InetSocketAddress("127.0.0.1", proxy.port()))).build()) {

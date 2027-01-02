@@ -34,12 +34,15 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
  * What is kept of the output of a command (the first and the last bytes in memory, every byte in a log file up to its limit). It also shows what it does about a process that holds the
  * pipes of the output after the command ended. The processes are real JVMs; the order of what happens is fixed by files the programs write and wait for, and no time is asserted (a
  * wait has a deadline only so that a failure ends the test).
  */
+@VeridgerKind("UNIT")
 class ProcessOutputTest {
     private static final int HEAD_BYTES = 64 * 1024;
     private static final int TAIL_BYTES = 256 * 1024;
@@ -557,8 +560,8 @@ class ProcessOutputTest {
         }
     }
 
-    // TODO-CASE A read of a command's output that fails is told with what was kept.
     @Test
+    @VeridgerCase("CF-TC-UNIT-0358")
     void aReadThatFailsIsToldWithWhatWasKept() throws IOException {
         InputStream unreadable = new InputStream() {
             @Override
@@ -578,8 +581,8 @@ class ProcessOutputTest {
         assertNull(output.stderr().readFailure());
     }
 
-    // TODO-CASE A second output reader that cannot be started leaves no stream or log file open.
     @Test
+    @VeridgerCase("CF-TC-UNIT-0359")
     void aSecondReaderThatCannotBeStartedClosesBothStreamsAndBothFiles() throws IOException {
         AtomicInteger asked = new AtomicInteger();
         ThreadFactory second = task -> {

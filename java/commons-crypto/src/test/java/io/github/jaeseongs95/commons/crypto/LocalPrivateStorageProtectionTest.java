@@ -39,6 +39,7 @@ import io.github.jaeseongs95.commons.files.AtomicFiles.Existing;
 import io.github.jaeseongs95.commons.files.ExposedPathException;
 import io.github.jaeseongs95.commons.files.Exposure;
 import io.github.jaeseongs95.commons.files.PathProtection;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 
 /** What the storage looks at, writes and creates, on a file system with permission bits that every machine has (in memory). */
@@ -80,8 +81,8 @@ class LocalPrivateStorageProtectionTest {
         }
     }
 
-    // TODO-CASE A secret is written and read byte for byte, private, with no draft left.
     @Test
+    @VeridgerCase("CF-TC-SEC-0060")
     void aSecretIsWrittenAndReadByteForByte() throws IOException {
         LocalPrivateStorage storage = storage(REFUSE, MAX_BYTES);
         Path file = work.resolve("key");
@@ -93,8 +94,8 @@ class LocalPrivateStorageProtectionTest {
         assertEquals(List.of("key"), names(work));
     }
 
-    // TODO-CASE A file that others may read is refused with what is open, unchanged, until the caller asks for the repair.
     @Test
+    @VeridgerCase("CF-TC-SEC-0061")
     void anExposedSecretIsRefusedAndRepairedOnlyWhenAsked() throws IOException {
         LocalPrivateStorage storage = storage(REFUSE, MAX_BYTES);
         Path file = work.resolve("key");
@@ -111,8 +112,8 @@ class LocalPrivateStorageProtectionTest {
         assertArrayEquals(SECRET, storage.readSecret(file).revealBytes());
     }
 
-    // TODO-CASE A required folder that others may use is refused and left as it is, and nothing is written into it.
     @Test
+    @VeridgerCase("CF-TC-SEC-0062")
     void anExposedFolderIsRefusedAndNothingIsWrittenIntoIt() throws IOException {
         LocalPrivateStorage storage = storage(REFUSE, MAX_BYTES);
         Files.setPosixFilePermissions(work, PosixFilePermissions.fromString("rwxrwxrwx"));
@@ -123,8 +124,8 @@ class LocalPrivateStorageProtectionTest {
         assertEquals(List.of(), names(work));
     }
 
-    // TODO-CASE Where reading refuses, a link as the file or above it is refused.
     @Test
+    @VeridgerCase("CF-TC-SEC-0063")
     void aLinkIsRefusedAsTheFileAndAboveIt() throws IOException {
         LocalPrivateStorage storage = storage(REFUSE, MAX_BYTES);
         Path file = work.resolve("key");
@@ -138,8 +139,8 @@ class LocalPrivateStorageProtectionTest {
         assertArrayEquals(SECRET, storage(NONE, MAX_BYTES).readSecret(folderLink.resolve("link")).revealBytes(), "the trusting level follows them");
     }
 
-    // TODO-CASE A file swapped for a link between the check and the open is not read through.
     @Test
+    @VeridgerCase("CF-TC-SEC-0064")
     void aLinkPutInTheFilesPlaceAfterTheCheckIsNotReadThrough() throws IOException {
         Path file = work.resolve("key");
         Path other = work.resolve("other");
@@ -160,8 +161,8 @@ class LocalPrivateStorageProtectionTest {
         assertEquals(SecretStorageFailure.PRIVATE_STORAGE_NOT_PLAIN, failure(() -> storage.readSecret(file)));
     }
 
-    // TODO-CASE A secret of the limit is taken and one byte more is refused, read or written, at both levels.
     @ParameterizedTest
+    @VeridgerCase("CF-TC-SEC-0065")
     @EnumSource(LocalPrivateStorage.ReadCheck.class)
     void oneByteOverTheLimitIsRefused(LocalPrivateStorage.ReadCheck check) throws IOException {
         LocalPrivateStorage storage = storage(check, 4);
@@ -177,8 +178,8 @@ class LocalPrivateStorageProtectionTest {
         assertThrows(IllegalArgumentException.class, () -> storage(check, 0));
     }
 
-    // TODO-CASE A write replaces only what it may, and one that fails leaves the old content and no draft.
     @Test
+    @VeridgerCase("CF-TC-SEC-0066")
     void aWriteThatMayNotReplaceOrThatFailsLeavesTheOldContent() throws IOException {
         Path file = work.resolve("key");
         storage(REFUSE, MAX_BYTES).writeSecret(file, SECRET, Existing.NOTHING);
@@ -197,8 +198,8 @@ class LocalPrivateStorageProtectionTest {
         assertArrayEquals(new byte[] {2}, Files.readAllBytes(file));
     }
 
-    // TODO-CASE Missing folders are made one level at a time, each made certain; a folder that cannot be is removed.
     @Test
+    @VeridgerCase("CF-TC-SEC-0067")
     void everyMissingFolderIsMadeCertainAndOneThatCannotBeIsRemoved() throws IOException {
         List<Path> settled = new ArrayList<>();
         PathProtection recording = new Delegating(ownerOnly) {
@@ -221,8 +222,8 @@ class LocalPrivateStorageProtectionTest {
         assertFalse(Files.exists(work.resolve("c").resolve("refused")));
     }
 
-    // TODO-CASE A secret name with a required form refuses what does not have it.
     @Test
+    @VeridgerCase("CF-TC-SEC-0068")
     void aNameWithARequiredForm() {
         Pattern form = Pattern.compile("[a-z][a-z.]*");
         assertEquals(new SecretName("provider.key"), SecretName.of("provider.key", form));

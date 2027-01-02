@@ -18,6 +18,7 @@ import java.util.Arrays;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.parallel.Isolated;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
@@ -31,8 +32,8 @@ class Ed25519WithoutProviderTest {
     private static final byte[] PAYLOAD = "{}".getBytes(StandardCharsets.UTF_8);
     private static final int MAX = 4096;
 
-    // TODO-CASE Without an Ed25519 provider every operation says what the runtime lacks, and works again with it.
     @Test
+    @VeridgerCase("CF-TC-UNIT-0308")
     void withoutAProviderEveryOperationSaysWhatIsMissing() throws InvalidKeyException {
         KeyPair pair = Ed25519.generateKeyPair();
         String encoded = Ed25519.encodePrivateKey(pair.getPrivate());

@@ -24,7 +24,10 @@ import lombok.AccessLevel;
 import lombok.NoArgsConstructor;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
+@VeridgerKind("INT")
 class ChildJvmTest {
     private static final String PREFIX = "commons.test";
 
@@ -122,8 +125,8 @@ class ChildJvmTest {
         }
     }
 
-    // TODO-CASE A class path longer than a Windows command line starts the child through an argument file.
     @Test
+    @VeridgerCase("CF-TC-INT-0007")
     void aClassPathLongerThanACommandLineStillStartsTheChild() throws Exception {
         StringBuilder classpath = new StringBuilder(System.getProperty("java.class.path"));
         while (classpath.length() < 40_000) {
@@ -136,8 +139,8 @@ class ChildJvmTest {
         assertTrue(result.output().contains("args=one"), result.output());
     }
 
-    // TODO-CASE An argument file in the given folder carries the options and the class path, and the child reads them.
     @Test
+    @VeridgerCase("CF-TC-INT-0008")
     void anArgumentFileCarriesTheOptionsWithSpacesAndQuotes() throws Exception {
         ChildJvm.Builder child = ChildJvm.running(Probe.class, PREFIX).argumentFileIn(work).jvmOptions("-Dcommons.test.option=a b \\ \"c\"");
 
@@ -150,8 +153,8 @@ class ChildJvmTest {
         }
     }
 
-    // TODO-CASE The child gets no JVM option variable and none of the variables asked to be removed, whatever their case.
     @Test
+    @VeridgerCase("CF-TC-INT-0009")
     void removedVariablesDoNotReachTheChildWhateverTheirCase() throws Exception {
         ChildJvm.Result result = ChildJvm.running(Probe.class, PREFIX).removeEnvironment("pAtH").run();
 
@@ -159,8 +162,8 @@ class ChildJvmTest {
         assertTrue(result.output().contains("tool=null"), result.output());
     }
 
-    // TODO-CASE An interrupted run kills the child instead of leaving it behind.
     @Test
+    @VeridgerCase("CF-TC-INT-0010")
     void anInterruptedRunKillsTheChild() throws Exception {
         Path pidFile = work.resolve("pid");
         AtomicReference<Throwable> ended = new AtomicReference<>();
@@ -183,8 +186,8 @@ class ChildJvmTest {
         }
     }
 
-    // TODO-CASE The paths of a coverage agent option are made absolute, so that it works in any folder.
     @Test
+    @VeridgerCase("CF-TC-INT-0011")
     void theCoverageAgentPathsAreAbsolute() {
         String option = ChildJvm.absoluteAgentPaths("-javaagent:lib/jacocoagent.jar=destfile=build/jacoco.exec,append=true");
 

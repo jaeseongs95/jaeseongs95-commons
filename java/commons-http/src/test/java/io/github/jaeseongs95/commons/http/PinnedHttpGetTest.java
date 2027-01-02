@@ -42,6 +42,7 @@ import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.io.TempDir;
 
 import io.github.jaeseongs95.commons.test.TlsStandIn;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 
 /** A GET to checked addresses only. Names end in {@code .invalid} (RFC 2606): no resolver answers them, so only a given address can be the server reached. */
@@ -143,8 +144,8 @@ class PinnedHttpGetTest {
         return new PinnedHttpGet(PinnedHttpGetTest::jvmDefault).get(uri, LOOPBACK, Map.of("Accept", "application/json"), UNREACHED, maxBytes);
     }
 
-    // TODO-CASE The given address is reached under the name of the URI, with the request headers, and the answer is read.
     @Test
+    @VeridgerCase("CF-TC-SEC-0100")
     void connectsToTheGivenAddressUnderTheNameOfTheUri() throws IOException {
         PinnedHttpGet.Response ok = get(at("/ok"), 1024);
 
@@ -154,8 +155,8 @@ class PinnedHttpGetTest {
         assertEquals(HOST + ":" + server.getAddress().getPort() + " application/json", new String(get(at("/host"), 1024).body(), StandardCharsets.UTF_8));
     }
 
-    // TODO-CASE No redirect is followed and the body of another status is not read.
     @Test
+    @VeridgerCase("CF-TC-SEC-0101")
     void followsNoRedirectAndReadsNoRefusal() throws Exception {
         PinnedHttpGet.Response redirect = get(at("/redirect"), 1024);
 
@@ -166,8 +167,8 @@ class PinnedHttpGetTest {
         assertFalse(sentAll.take(), "the body of a refusal is read");
     }
 
-    // TODO-CASE A body of the limit is taken, a longer one is refused without reading the rest.
     @Test
+    @VeridgerCase("CF-TC-SEC-0102")
     void holdsTheSizeLimit() throws Exception {
         assertEquals(128, get(at("/exact"), 128).body().length);
         assertTrue(assertThrows(IOException.class, () -> get(at("/huge"), 128)).getMessage().contains("exceeded 128 bytes"));
@@ -175,16 +176,16 @@ class PinnedHttpGetTest {
         assertFalse(sentAll.take(), "the rest of a body that is too large is read");
     }
 
-    // TODO-CASE A body that keeps arriving slowly ends at the time of the exchange.
     @Test
+    @VeridgerCase("CF-TC-SEC-0103")
     void aSlowBodyIsATimeout() {
         PinnedHttpGet pinned = new PinnedHttpGet(PinnedHttpGetTest::jvmDefault);
 
         assertThrows(HttpTimeoutException.class, () -> pinned.get(at("/trickle"), LOOPBACK, Map.of(), Duration.ofMillis(600), 1_000_000));
     }
 
-    // TODO-CASE Headers that keep arriving a little at a time end at the time of the exchange.
     @Test
+    @VeridgerCase("CF-TC-SEC-0104")
     void slowHeadersAreATimeout() throws IOException {
         PinnedHttpGet pinned = new PinnedHttpGet(PinnedHttpGetTest::jvmDefault);
         try (TrickledHeaders headers = new TrickledHeaders()) {
@@ -194,8 +195,8 @@ class PinnedHttpGetTest {
         }
     }
 
-    // TODO-CASE The time of the exchange starts once the client is built.
     @Test
+    @VeridgerCase("CF-TC-SEC-0105")
     void theTimeStartsOnceTheClientIsBuilt() throws IOException {
         Duration limit = Duration.ofSeconds(5);
         PinnedHttpGet slowBuild = new PinnedHttpGet(() -> {
@@ -210,8 +211,8 @@ class PinnedHttpGetTest {
         assertEquals(200, slowBuild.get(at("/ok"), LOOPBACK, Map.of(), limit, 1024).status());
     }
 
-    // TODO-CASE A certificate of the URI's host that the context trusts is accepted; one of another host is refused before any request.
     @Test
+    @VeridgerCase("CF-TC-SEC-0106")
     void theCertificateMustNameTheHost(@TempDir Path folder, @TempDir Path other) throws Exception {
         try (TlsStandIn named = new TlsStandIn(folder, List.of("dns:" + HOST), _ -> new TlsStandIn.Reply(200, "{}"));
                 TlsStandIn misnamed = new TlsStandIn(other, List.of("dns:other.invalid"), _ -> new TlsStandIn.Reply(200, "{}"))) {
@@ -231,8 +232,8 @@ class PinnedHttpGetTest {
         }
     }
 
-    // TODO-CASE A certificate that the context does not trust is refused before any request.
     @Test
+    @VeridgerCase("CF-TC-SEC-0107")
     void anUntrustedCertificateIsRefused(@TempDir Path folder) throws Exception {
         try (TlsStandIn selfSigned = new TlsStandIn(folder, List.of("dns:" + HOST), _ -> new TlsStandIn.Reply(200, "{}"))) {
             URI uri = URI.create("https://" + HOST + ":" + selfSigned.port() + "/a");
@@ -252,8 +253,8 @@ class PinnedHttpGetTest {
         return cause;
     }
 
-    // TODO-CASE The resolver of a request answers its host only, and a request needs a host, an address and positive limits.
     @Test
+    @VeridgerCase("CF-TC-SEC-0108")
     void answersOnlyItsHost() throws UnknownHostException {
         PinnedHttpGet.PinnedAddresses pinned = new PinnedHttpGet.PinnedAddresses(HOST, LOOPBACK);
         PinnedHttpGet client = new PinnedHttpGet(PinnedHttpGetTest::jvmDefault);

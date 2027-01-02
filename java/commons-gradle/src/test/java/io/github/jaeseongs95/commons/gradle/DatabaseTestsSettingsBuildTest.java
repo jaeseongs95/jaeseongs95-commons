@@ -15,6 +15,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
@@ -166,8 +167,8 @@ class DatabaseTestsSettingsBuildTest {
         assertTrue(result.getOutput().contains("missing -Pproduct.test.database.lane2.user, -Pproduct.test.database.lane2.passwordFile"), result.getOutput());
     }
 
-    // TODO-CASE the limit of the connections of a test JVM reaches every database task as the system property of its name
     @Test
+    @VeridgerCase("CF-TC-UNIT-0463")
     void theLimitOfTheConnectionsReachesEveryDatabaseTask() {
         assertFalse(shown(":store:show").contains("product.test.database.connections="));
 
@@ -182,8 +183,8 @@ class DatabaseTestsSettingsBuildTest {
         assertTrue(other.contains("dbmsMigrationTest product.test.database.connections=7;"), other);
     }
 
-    // TODO-CASE The parallelism of the database tasks is a positive number from properties, one fork unless stated.
     @Test
+    @VeridgerCase("CF-TC-UNIT-0464")
     void theForksAndTasksOfADatabaseAreStatedByPropertiesAndDefaultToOne() throws IOException {
         build.write("store/build.gradle.kts", """
                 plugins {

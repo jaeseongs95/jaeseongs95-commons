@@ -17,6 +17,7 @@ import java.util.concurrent.CountDownLatch;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 
 /** The plain HTTP stand-in and the test client that talks to it: what was sent is recorded, what cannot be answered fails the test. */
@@ -25,8 +26,8 @@ import org.veridger.adapter.junit5.VeridgerKind;
 class TransferTestServerTest {
     private static final Duration LONG = Duration.ofSeconds(30);
 
-    // TODO-CASE A request is recorded with its headers and multipart fields, and the reply reaches the client.
     @Test
+    @VeridgerCase("CF-TC-UNIT-0260")
     void aRequestIsRecordedAndAnswered() throws Exception {
         try (TransferTestServer server = TransferTestServer.start(_ -> TransferTestServer.Reply.json(201, "{}"));
                 TestHttp http = new TestHttp(LONG)) {
@@ -47,8 +48,8 @@ class TransferTestServerTest {
         }
     }
 
-    // TODO-CASE A handler that fails answers a server error and fails the test when the server closes.
     @Test
+    @VeridgerCase("CF-TC-UNIT-0261")
     void aFailingHandlerFailsTheTestOnClose() throws Exception {
         TransferTestServer server = TransferTestServer.start(_ -> {
             throw new IllegalStateException("unexpected");
@@ -60,8 +61,8 @@ class TransferTestServerTest {
         }
     }
 
-    // TODO-CASE A truncated answer fails the exchange and a stalled one ends when the server closes.
     @Test
+    @VeridgerCase("CF-TC-UNIT-0262")
     void aShortAnswerFailsAndAStalledOneEndsWithTheServer() throws Exception {
         byte[] sent = "abc".getBytes(StandardCharsets.UTF_8);
         try (TransferTestServer server = TransferTestServer.start(_ -> TransferTestServer.Reply.truncated(sent));
@@ -79,8 +80,8 @@ class TransferTestServerTest {
         }
     }
 
-    // TODO-CASE A request that is not answered within the limit of the client times out.
     @Test
+    @VeridgerCase("CF-TC-UNIT-0263")
     void aRequestThatIsNotAnsweredTimesOut() throws Exception {
         CountDownLatch released = new CountDownLatch(1);
         try (TransferTestServer server = TransferTestServer.start(_ -> {

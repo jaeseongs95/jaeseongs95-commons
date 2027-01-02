@@ -21,8 +21,11 @@ import java.util.zip.ZipFile;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /** Only a jar whose every entry the running release's certificate signed, of the version asked for, passes. */
+@VeridgerKind("SEC")
 class ReleaseJarSignatureTest {
     @TempDir
     static Path folder;
@@ -56,8 +59,8 @@ class ReleaseJarSignatureTest {
         assertThrows(IOException.class, () -> ReleaseJarSignature.verify(jar, release.certificate(), "2.2.0"), "an older release under a newer name");
     }
 
-    // TODO-CASE A signed jar from which an entry was taken out is refused.
     @Test
+    @VeridgerCase("CF-TC-SEC-0069")
     void anEntryRemovedAfterSigningIsRefused(@TempDir Path work) throws Exception {
         Path plain = work.resolve("two-entries.jar");
         Manifest manifest = new Manifest();

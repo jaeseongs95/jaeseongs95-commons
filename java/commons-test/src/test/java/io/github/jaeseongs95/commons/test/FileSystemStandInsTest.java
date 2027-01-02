@@ -19,6 +19,7 @@ import java.nio.file.attribute.PosixFilePermissions;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 
 /** The two file system stand-ins fail and report what the test asked for, and nothing else. */
@@ -27,8 +28,8 @@ class FileSystemStandInsTest {
     @TempDir
     Path work;
 
-    // TODO-CASE A fault on an operation fails that operation on the chosen paths and is recorded, while others act on the real files.
     @Test
+    @VeridgerCase("CF-TC-UNIT-0210")
     void aFaultFailsTheOperationOnTheChosenPaths() throws IOException {
         FaultFileSystem faults = new FaultFileSystem(work.getFileSystem()).failing(FaultFileSystem.Operation.WRITE, path -> path.endsWith("bad"));
         Path bad = faults.wrap(work.resolve("bad"));
@@ -41,8 +42,8 @@ class FileSystemStandInsTest {
         assertEquals("WRITE bad", faults.calls().getFirst());
     }
 
-    // TODO-CASE A path can be reported as a link that is not followed.
     @Test
+    @VeridgerCase("CF-TC-UNIT-0211")
     void aPathCanBeReportedAsALink() throws IOException {
         Path file = Files.createFile(work.resolve("file"));
         FaultFileSystem faults = new FaultFileSystem(work.getFileSystem()).links(_ -> true);
@@ -51,8 +52,8 @@ class FileSystemStandInsTest {
         assertFalse(Files.isSymbolicLink(file));
     }
 
-    // TODO-CASE The in-memory file system records changes to a node, refuses a missing path and what it does not implement.
     @Test
+    @VeridgerCase("CF-TC-UNIT-0212")
     void theInMemoryFileSystemRecordsAndRefuses() throws IOException {
         InMemoryFileSystem memory = new InMemoryFileSystem(InMemoryFileSystem.POSIX);
         InMemoryFileSystem.Node node = memory.add(memory.path("/a"), false);

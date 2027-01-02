@@ -22,9 +22,12 @@ import lombok.NoArgsConstructor;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.io.TempDir;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /** A repository a test lays out is made with the fixture's own author and branch, whatever the machine's git settings say, and a failing git fails the test. */
 @Timeout(180)
+@VeridgerKind("INT")
 class GitFixturesTest {
     @TempDir
     Path work;
@@ -65,8 +68,8 @@ class GitFixturesTest {
         }
     }
 
-    // TODO-CASE A git directory named in the caller's environment is not written to.
     @Test
+    @VeridgerCase("CF-TC-INT-0012")
     void aGitDirectoryOfTheCallerIsNotUsed() throws Exception {
         Path inner = Files.createDirectory(work.resolve("inner"));
         Path outer = work.resolve("outer.git");
@@ -79,8 +82,8 @@ class GitFixturesTest {
         assertFalse(Files.exists(outer), "the repository named by the caller is untouched");
     }
 
-    // TODO-CASE A machine without git fails the test instead of skipping it.
     @Test
+    @VeridgerCase("CF-TC-INT-0013")
     void aMachineWithoutGitFailsTheTest() throws Exception {
         ChildJvm.Result result = ChildJvm.running(Init.class).arguments(work.toString()).environment("PATH", work.toString()).run();
 

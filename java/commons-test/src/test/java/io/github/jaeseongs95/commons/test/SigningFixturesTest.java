@@ -26,13 +26,14 @@ import java.util.Arrays;
 import java.util.Base64;
 
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 
 /** The signing fixtures sign what their specifications define, checked with the JDK alone. */
 @VeridgerKind("SEC")
 class SigningFixturesTest {
-    // TODO-CASE The assertion of the software passkey verifies with its COSE key over the authenticator data and client data hash, and not over other data.
     @Test
+    @VeridgerCase("CF-TC-SEC-0040")
     void aPasskeyAssertionVerifiesWithItsPublicKey() throws GeneralSecurityException {
         SoftwarePasskey passkey = new SoftwarePasskey();
         SoftwarePasskey.Assertion assertion = passkey.assertion("challenge", "example.invalid", "https://example.invalid");
@@ -45,8 +46,8 @@ class SigningFixturesTest {
         assertFalse(verifies(key, assertion, data, MessageDigest.getInstance("SHA-256").digest(data)));
     }
 
-    // TODO-CASE An SSH signature verifies over the signed data of its namespace and not over that of another namespace.
     @Test
+    @VeridgerCase("CF-TC-SEC-0041")
     void anSshSignatureBelongsToItsNamespace() throws GeneralSecurityException, IOException {
         KeyPair key = TestSshSignatures.newKey();
         byte[] message = "message".getBytes(StandardCharsets.UTF_8);
