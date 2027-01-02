@@ -187,7 +187,7 @@ public class MariaDbDialect extends JdbcMariaDbDialect implements SqlDialect {
     /** The sessions that wait for a lock of a name that the holder has: found by the name in the statement of {@link #sessionLockQuery}, which alone shows it. */
     private static @Untainted String namedLockWaiters(long holder) {
         return " UNION SELECT id FROM information_schema.processlist WHERE state = 'User lock' AND info LIKE 'SELECT GET!_LOCK(%' ESCAPE '!'"
-                + " AND IS_USED_LOCK(SUBSTRING_INDEX(SUBSTRING_INDEX(info, , 2), , -1)) = " + holder;
+                + " AND IS_USED_LOCK(SUBSTRING_INDEX(SUBSTRING_INDEX(info, '''', 2), '''', -1)) = " + holder;
     }
 
     // https://mariadb.com/kb/en/supported-character-sets-and-collations/ : the names say _ci (case) and _ai (accents) where they do not tell them apart.
