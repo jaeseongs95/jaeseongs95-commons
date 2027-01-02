@@ -5,6 +5,7 @@ package e2e;
 
 import java.io.IOException;
 import java.security.InvalidKeyException;
+import java.time.Duration;
 import java.util.Set;
 
 import jakarta.servlet.FilterChain;
@@ -36,19 +37,20 @@ import io.github.jaeseongs95.commons.database.transaction.DatabaseTransactionCon
 import io.github.jaeseongs95.commons.server.BodyGuardFilter;
 import io.github.jaeseongs95.commons.server.SecurityHeaders;
 import io.github.jaeseongs95.commons.spring.RequestLocale;
+import io.github.jaeseongs95.commons.spring.database.EnableGuardedWrites;
 import io.github.jaeseongs95.commons.spring.database.GuardedWrite;
-import io.github.jaeseongs95.commons.spring.database.GuardedWriteAdmission;
 import io.github.jaeseongs95.commons.spring.database.GuardedWriteProperties;
 import io.github.jaeseongs95.commons.spring.message.CatalogMessageSource;
 import tools.jackson.databind.json.JsonMapper;
 
 @SpringBootApplication
-@Import({DatabaseTransactionConfiguration.class, GuardedWriteAdmission.class})
+@Import(DatabaseTransactionConfiguration.class)
+@EnableGuardedWrites
 @EnableConfigurationProperties(Application.E2eGuardedProps.class)
 @RestController
 public class Application {
     @ConfigurationProperties(prefix = "e2e.guarded")
-    record E2eGuardedProps(int permits, String transactionManagerBeanName) {
+    record E2eGuardedProps(int permits, Duration maxWait, String transactionManagerBeanName) {
     }
 
     private final MessageSource messages;
@@ -69,7 +71,7 @@ public class Application {
 
     @Bean
     static GuardedWriteProperties guardedWriteProperties(E2eGuardedProps props) {
-        return new GuardedWriteProperties(props.permits(), props.transactionManagerBeanName());
+        return new GuardedWriteProperties(props.permits(), props.maxWait(), props.transactionManagerBeanName());
     }
 
     @GetMapping("/guarded-check")

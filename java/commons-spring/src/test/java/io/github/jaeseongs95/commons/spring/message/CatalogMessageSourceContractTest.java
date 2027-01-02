@@ -75,6 +75,17 @@ class CatalogMessageSourceContractTest {
         assertThrows(NoSuchMessageException.class, () -> source.getMessage(new DefaultMessageSourceResolvable(new String[] {"missing"}), Locale.ENGLISH));
     }
 
+    // TODO-CASE an argument that is itself a message, by position or by name, is translated into the language asked for
+    @Test void anArgumentThatIsAMessageIsTranslated() {
+        var source = source("{\"required\":\"{0} is required\",\"named\":\"{field} is required\",\"field.name\":\"Name\"}",
+                "{\"required\":\"{0} 필요\",\"named\":\"{field} 필요\",\"field.name\":\"이름\"}");
+        var field = new DefaultMessageSourceResolvable("field.name");
+        assertEquals("Name is required", source.getMessage("required", new Object[] {field}, Locale.ENGLISH));
+        assertEquals("이름 필요", source.getMessage("required", new Object[] {field}, Locale.KOREAN));
+        assertEquals("이름 필요", source.getMessage("named", new Object[] {Map.of("field", field)}, Locale.KOREAN));
+        assertEquals("Name is required", source.getMessage("required", new Object[] {field}, null));
+    }
+
     @Test void invalidWordingConfigurationsFailAtFirstUse() {
         for (String catalog : new String[] {
                 "{\"greeting#name=other\":\"friend\"}",

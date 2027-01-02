@@ -1,0 +1,16 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright (C) 2027 Jaeseong Song
+
+package example.consumer;
+
+import java.time.Instant;
+
+import org.jspecify.annotations.Nullable;
+import org.springframework.data.annotation.Id;
+import org.springframework.data.annotation.Version;
+import org.springframework.data.relational.core.mapping.Table;
+
+/** A row of the application: written once under a key the application chose. */
+@Table("RECEIPT")
+record Receipt(@Id String id, Instant receivedAt, @Version @Nullable Long version) {
+}

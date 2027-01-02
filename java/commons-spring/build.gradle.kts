@@ -5,18 +5,25 @@ plugins {
     id("io.github.jaeseongs95.commons.library")
 }
 
-description = "Spring support: catalog message sources, the locale of a request, the source of randomness and validation constraints."
+description = "Spring support: catalog message sources, settings file loaders, an Accept-Encoding resolver, the locale of a request, the source of randomness and validation constraints."
 
 dependencies {
     implementation(project(":commons-base"))
     api("org.springframework:spring-context")
+    api("org.springframework.boot:spring-boot")
     api("jakarta.validation:jakarta.validation-api")
-    implementation("org.aspectj:aspectjweaver")
-    compileOnly("org.springframework:spring-webmvc")
     api("tools.jackson.core:jackson-databind")
+    implementation("org.slf4j:slf4j-api")
+    // Each is needed by one part alone, so an application that uses that part has it already: the Accept-Encoding resolver (Web MVC and the servlet API) and the YAML loader.
+    compileOnly("org.springframework:spring-webmvc")
     compileOnly("jakarta.servlet:jakarta.servlet-api")
     compileOnly("org.yaml:snakeyaml")
     testImplementation(project(":commons-test"))
     testImplementation("org.springframework:spring-test")
     testImplementation("org.springframework.boot:spring-boot-test")
+    testImplementation("org.springframework:spring-webmvc")
+    testImplementation("jakarta.servlet:jakarta.servlet-api")
+    testImplementation("org.yaml:snakeyaml")
+    // The reporter of an unreadable settings file configures the logging of the application.
+    testRuntimeOnly("ch.qos.logback:logback-classic")
 }

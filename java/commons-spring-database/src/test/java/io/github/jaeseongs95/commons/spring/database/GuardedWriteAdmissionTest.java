@@ -38,6 +38,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.aop.support.AopUtils;
+import org.springframework.beans.factory.NoSuchBeanDefinitionException;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
@@ -65,14 +66,17 @@ import org.springframework.stereotype.Component;
 import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
- * The turns of the guarded writes ({@link GuardedWriteAdmission}) in a Spring context: a {@code @Transactional @GuardedWrite} method of a service, the transaction advice of
+ * The turns of the guarded writes ({@link EnableGuardedWrites}) in a Spring context: a {@code @Transactional @GuardedWrite} method of a service, the transaction advice of
  * {@code @EnableTransactionManagement(proxyTargetClass = true)}, a JDBC transaction manager with a default time over an embedded H2 whose connections are counted as they are
  * borrowed. Cases:
  *
  * <ul>
  * <li>the turn first: three calls arrive while the first one is held inside its transaction: one connection is borrowed at a time, all three finish, in the order of arrival</li>
  * <li>two turns: two connections at once, never three</li>
- * <li>the time runs out: a call that waits the whole default time of the transaction manager for its turn is answered STORE_TIMEOUT and has borrowed no connection</li>
+ * <li>the time runs out: a call that waits the whole wait of the settings for its turn is answered STORE_TIMEOUT and has borrowed no connection, whatever the default time of the
+ * transaction manager is</li>
+ * <li>a context without the settings does not start</li>
+ * <li>{@code @EnableGuardedWrites} alone, without {@code @EnableTransactionManagement}, still guards</li>
  * <li>a guarded method that calls another one on the same thread does not wait for itself (one turn, no deadlock)</li>
  * <li>a guarded call made inside a transaction that is already open runs at once, while another call holds the turn</li>
  * <li>a guarded write that fails gives its turn back: the next call gets it at once</li>
@@ -201,7 +205,8 @@ class GuardedWriteAdmissionTest {
 
     @Configuration(proxyBeanMethods = false)
     @EnableTransactionManagement(proxyTargetClass = true)
-    @Import({GuardedWriteAdmission.class, Settings.class, Writes.class, Nested.class})
+    @EnableGuardedWrites
+    @Import({Settings.class, Writes.class, Nested.class})
     static class Context {
         @Bean
         EmbeddedDatabase businessDatabase() {
@@ -217,7 +222,8 @@ class GuardedWriteAdmissionTest {
         @Primary
         DataSourceTransactionManager transactionManager(@Qualifier("contextCountingDataSource") CountingDataSource dataSource) {
             DataSourceTransactionManager manager = new DataSourceTransactionManager(dataSource);
-            manager.setDefaultTimeout(2);
+            // Far beyond what the tests wait: a wait that took it for its own would not end in time.
+            manager.setDefaultTimeout(600);
             return manager;
         }
 
@@ -284,19 +290,23 @@ class GuardedWriteAdmissionTest {
     }
 
     @Test
-    void aCallThatWaitsTheWholeTransactionTimeIsAStoreTimeoutAndBorrowedNothing() throws Exception {
-        Future<String> first = threads.submit(() -> writes.write("first"));
-        writes.awaitInside("first");
-        long started = System.nanoTime();
-        Future<String> second = threads.submit(() -> writes.write("second"));
-        ExecutionException failure = assertThrows(ExecutionException.class, () -> second.get(WAIT_SECONDS, TimeUnit.SECONDS));
-        long waited = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started);
-        assertTimedOut(failure.getCause());
-        assertTrue(waited >= 1_900, "the wait is the transaction manager's default time (2 s): " + waited + " ms");
-        assertEquals(1, connections.borrowed.get(), "the call that ran out of time never borrowed a connection");
-        assertFalse(writes.order().contains("second"));
-        writes.open("first");
-        assertEquals("first", first.get(WAIT_SECONDS, TimeUnit.SECONDS));
+    void aCallThatWaitsTheWholeWaitIsAStoreTimeoutAndBorrowedNothing() {
+        new ApplicationContextRunner().withUserConfiguration(Context.class).withPropertyValues("test.guarded-writes.max-wait=PT2S").run(ofShortWait -> {
+            Writes service = ofShortWait.getBean(Writes.class);
+            CountingDataSource counted = ofShortWait.getBean(CountingDataSource.class);
+            Future<String> first = threads.submit(() -> service.write("first"));
+            service.awaitInside("first");
+            long started = System.nanoTime();
+            Future<String> second = threads.submit(() -> service.write("second"));
+            ExecutionException failure = assertThrows(ExecutionException.class, () -> second.get(WAIT_SECONDS, TimeUnit.SECONDS));
+            long waited = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started);
+            assertTimedOut(failure.getCause());
+            assertTrue(waited >= 1_900, "the wait is the one of the settings (2 s): " + waited + " ms");
+            assertEquals(1, counted.borrowed.get(), "the call that ran out of time never borrowed a connection");
+            assertFalse(service.order().contains("second"));
+            service.open("first");
+            assertEquals("first", first.get(WAIT_SECONDS, TimeUnit.SECONDS));
+        });
     }
 
     @Test
@@ -370,12 +380,12 @@ class GuardedWriteAdmissionTest {
         assertEquals(2, connections.borrowed.get());
     }
 
-    /** The number of turns as an application gives it: from a setting of its own. */
+    /** The number of turns and the wait as an application gives them: from settings of its own. The wait outlasts every wait of these tests. */
     @Configuration(proxyBeanMethods = false)
     static class Settings {
         @Bean
-        GuardedWriteProperties guardedWriteProperties(@Value("${test.guarded-writes.permits:1}") int permits) {
-            return new GuardedWriteProperties(permits);
+        GuardedWriteProperties guardedWriteProperties(@Value("${test.guarded-writes.permits:1}") int permits, @Value("${test.guarded-writes.max-wait:PT60S}") String maxWait) {
+            return new GuardedWriteProperties(permits, Duration.parse(maxWait));
         }
     }
 
@@ -393,7 +403,8 @@ class GuardedWriteAdmissionTest {
 
     @Configuration(proxyBeanMethods = false)
     @EnableTransactionManagement(proxyTargetClass = true)
-    @Import({GuardedWriteAdmission.class, Writes.class, Nested.class})
+    @EnableGuardedWrites
+    @Import({Settings.class, Writes.class, Nested.class})
     static class SingleCustomNamedManagerContext {
         @Bean
         EmbeddedDatabase database() {
@@ -415,11 +426,12 @@ class GuardedWriteAdmissionTest {
 
     @Configuration(proxyBeanMethods = false)
     @EnableTransactionManagement(proxyTargetClass = true)
-    @Import({GuardedWriteAdmission.class, Nested.class})
+    @EnableGuardedWrites
+    @Import(Nested.class)
     static class NamedManagerContext {
         @Bean
         GuardedWriteProperties guardedWriteProperties() {
-            return new GuardedWriteProperties(1, "primaryCustomTx");
+            return new GuardedWriteProperties(1, Duration.ofSeconds(60), "primaryCustomTx");
         }
 
         @Bean
@@ -491,11 +503,90 @@ class GuardedWriteAdmissionTest {
 
     @Test
     void normalizesBlankTransactionManagerBeanNameAndOmitsComponentStereotype() {
-        assertNull(new GuardedWriteProperties(1).transactionManagerBeanName());
-        assertNull(new GuardedWriteProperties(1, "   ").transactionManagerBeanName());
-        assertEquals("customTx", new GuardedWriteProperties(2, " customTx ").transactionManagerBeanName());
+        Duration wait = Duration.ofSeconds(1);
+        assertNull(new GuardedWriteProperties(1, wait).transactionManagerBeanName());
+        assertNull(new GuardedWriteProperties(1, wait, "   ").transactionManagerBeanName());
+        assertEquals("customTx", new GuardedWriteProperties(2, wait, " customTx ").transactionManagerBeanName());
         assertNull(GuardedWriteAdmission.class.getAnnotation(Component.class));
         assertNull(UtcTimestampColumns.class.getAnnotation(Component.class));
+    }
+
+    // TODO-CASE a wait for a turn that is zero or negative is refused
+    @ParameterizedTest
+    @ValueSource(strings = {"PT0S", "PT-1S"})
+    void aWaitThatIsNotPositiveIsRefused(String wait) {
+        Duration maxWait = Duration.parse(wait);
+        assertThrows(IllegalArgumentException.class, () -> new GuardedWriteProperties(1, maxWait));
+    }
+
+    @Configuration(proxyBeanMethods = false)
+    @EnableGuardedWrites
+    @Import(GuardedOnly.class)
+    static class NoSettingsContext {
+    }
+
+    // TODO-CASE a context that enables guarded writes without their settings does not start
+    @Test
+    void aContextWithoutTheSettingsDoesNotStart() {
+        new ApplicationContextRunner().withUserConfiguration(NoSettingsContext.class).run(context -> {
+            Throwable failure = context.getStartupFailure();
+            assertNotNull(failure, "the context started");
+            assertInstanceOf(NoSuchBeanDefinitionException.class, NestedExceptionUtils.getMostSpecificCause(failure));
+        });
+    }
+
+    /** No {@code @EnableTransactionManagement} and no AspectJ: only what the annotation brings applies the advisor. */
+    @Configuration(proxyBeanMethods = false)
+    @EnableGuardedWrites
+    @Import({Settings.class, InterfaceWrites.class})
+    static class WithoutTransactionManagementContext {
+    }
+
+    interface Held {
+        String hold() throws InterruptedException;
+
+        void awaitInside() throws InterruptedException;
+
+        void release();
+    }
+
+    static class InterfaceWrites implements Held {
+        private final CountDownLatch inside = new CountDownLatch(1);
+        private final CountDownLatch release = new CountDownLatch(1);
+
+        @Override
+        @GuardedWrite
+        public String hold() throws InterruptedException {
+            inside.countDown();
+            assertTrue(release.await(WAIT_SECONDS, TimeUnit.SECONDS));
+            return "held";
+        }
+
+        @Override
+        public void awaitInside() throws InterruptedException {
+            assertTrue(inside.await(WAIT_SECONDS, TimeUnit.SECONDS));
+        }
+
+        @Override
+        public void release() {
+            release.countDown();
+        }
+    }
+
+    // TODO-CASE enabling guarded writes guards a method without transaction management or AspectJ and forces no class proxy
+    @Test
+    void theAnnotationAloneAppliesTheTurnsThroughAnInterfaceProxy() {
+        new ApplicationContextRunner().withUserConfiguration(WithoutTransactionManagementContext.class).run(context -> {
+            Held service = context.getBean(Held.class);
+            assertTrue(AopUtils.isJdkDynamicProxy(service), "the proxy mode is not forced");
+            Future<String> holder = threads.submit(service::hold);
+            service.awaitInside();
+            Future<String> queued = submitQueued(service::hold);
+            assertFalse(queued.isDone());
+            service.release();
+            assertEquals("held", holder.get(WAIT_SECONDS, TimeUnit.SECONDS));
+            assertEquals("held", queued.get(WAIT_SECONDS, TimeUnit.SECONDS));
+        });
     }
 
     @Test
@@ -523,7 +614,8 @@ class GuardedWriteAdmissionTest {
 
     @Configuration(proxyBeanMethods = false)
     @EnableTransactionManagement(proxyTargetClass = true)
-    @Import({GuardedWriteAdmission.class, GuardedOnly.class})
+    @EnableGuardedWrites
+    @Import({Settings.class, GuardedOnly.class})
     static class AmbiguousManagersContext {
         @Bean
         EmbeddedDatabase firstDatabase() {
@@ -591,28 +683,36 @@ class GuardedWriteAdmissionTest {
     @Test
     void bindsGuardedWritePropertiesViaSpringBoot4BinderAndConfigurationProperties() {
         var sourceOnlyPermits = new org.springframework.boot.context.properties.source.MapConfigurationPropertySource(
-                Map.of("app.guarded.permits", "3"));
+                Map.of("app.guarded.permits", "3", "app.guarded.max-wait", "30s"));
         GuardedWriteProperties permitsOnly = new org.springframework.boot.context.properties.bind.Binder(sourceOnlyPermits)
                 .bindOrCreate("app.guarded", GuardedWriteProperties.class);
         assertEquals(3, permitsOnly.permits());
+        assertEquals(Duration.ofSeconds(30), permitsOnly.maxWait());
         assertNull(permitsOnly.transactionManagerBeanName());
 
         var sourceBoth = new org.springframework.boot.context.properties.source.MapConfigurationPropertySource(
-                Map.of("app.guarded.permits", "4", "app.guarded.transaction-manager-bean-name", " customTx "));
+                Map.of("app.guarded.permits", "4", "app.guarded.max-wait", "2m", "app.guarded.transaction-manager-bean-name", " customTx "));
         GuardedWriteProperties both = new org.springframework.boot.context.properties.bind.Binder(sourceBoth)
                 .bindOrCreate("app.guarded", GuardedWriteProperties.class);
         assertEquals(4, both.permits());
+        assertEquals(Duration.ofMinutes(2), both.maxWait());
         assertEquals("customTx", both.transactionManagerBeanName());
 
         var invalidSource = new org.springframework.boot.context.properties.source.MapConfigurationPropertySource(
-                Map.of("app.guarded.permits", "0"));
+                Map.of("app.guarded.permits", "0", "app.guarded.max-wait", "30s"));
         assertThrows(org.springframework.boot.context.properties.bind.BindException.class,
                 () -> new org.springframework.boot.context.properties.bind.Binder(invalidSource)
                         .bindOrCreate("app.guarded", GuardedWriteProperties.class));
 
+        var withoutWait = new org.springframework.boot.context.properties.source.MapConfigurationPropertySource(
+                Map.of("app.guarded.permits", "3"));
+        assertThrows(org.springframework.boot.context.properties.bind.BindException.class,
+                () -> new org.springframework.boot.context.properties.bind.Binder(withoutWait)
+                        .bindOrCreate("app.guarded", GuardedWriteProperties.class));
+
         new ApplicationContextRunner()
                 .withUserConfiguration(BindingConfig.class)
-                .withPropertyValues("app.guarded.write.permits=2", "app.guarded.write.transaction-manager-bean-name=primaryCustomTx")
+                .withPropertyValues("app.guarded.write.permits=2", "app.guarded.write.max-wait=5s", "app.guarded.write.transaction-manager-bean-name=primaryCustomTx")
                 .run(ctx -> {
                     BoundPropsTarget target = ctx.getBean(BoundPropsTarget.class);
                     assertEquals(2, target.write().permits());
@@ -630,13 +730,15 @@ class GuardedWriteAdmissionTest {
 
     @Configuration(proxyBeanMethods = false)
     @EnableTransactionManagement(proxyTargetClass = true)
-    @Import({GuardedWriteAdmission.class, GuardedOnly.class, NonTxNamedBeanConfig.class})
+    @EnableGuardedWrites
+    @Import({Settings.class, GuardedOnly.class, NonTxNamedBeanConfig.class})
     static class NonTxNamedWithZeroManagersConfig {
     }
 
     @Configuration(proxyBeanMethods = false)
     @EnableTransactionManagement(proxyTargetClass = true)
-    @Import({GuardedWriteAdmission.class, GuardedOnly.class, NonTxNamedBeanConfig.class})
+    @EnableGuardedWrites
+    @Import({Settings.class, GuardedOnly.class, NonTxNamedBeanConfig.class})
     static class NonTxNamedWithTwoManagersConfig {
         @Bean
         EmbeddedDatabase firstDatabase() {
@@ -661,7 +763,8 @@ class GuardedWriteAdmissionTest {
 
     @Configuration(proxyBeanMethods = false)
     @EnableTransactionManagement(proxyTargetClass = true)
-    @Import({GuardedWriteAdmission.class, GuardedOnly.class})
+    @EnableGuardedWrites
+    @Import({Settings.class, GuardedOnly.class})
     static class PrimaryAmongCustomNamedManagersConfig {
         @Bean
         EmbeddedDatabase firstDatabase() {
@@ -768,7 +871,8 @@ class GuardedWriteAdmissionTest {
 
     @Configuration(proxyBeanMethods = false)
     @EnableTransactionManagement(proxyTargetClass = true)
-    @Import({GuardedWriteAdmission.class})
+    @EnableGuardedWrites
+    @Import({Settings.class})
     static class DefaultNamedFallbackAmongTwoManagersConfig {
         @Bean
         EmbeddedDatabase firstDatabase() {
@@ -882,7 +986,8 @@ class GuardedWriteAdmissionTest {
 
     @Configuration(proxyBeanMethods = false)
     @EnableTransactionManagement(proxyTargetClass = true)
-    @Import({GuardedWriteAdmission.class, GuardedOnly.class})
+    @EnableGuardedWrites
+    @Import({Settings.class, GuardedOnly.class})
     static class ChildGuardedConfig {
     }
 

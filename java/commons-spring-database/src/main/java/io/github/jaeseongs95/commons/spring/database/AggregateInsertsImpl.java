@@ -3,10 +3,12 @@
 
 package io.github.jaeseongs95.commons.spring.database;
 
+import java.util.List;
+
 import org.springframework.context.annotation.Lazy;
 import org.springframework.data.jdbc.core.JdbcAggregateOperations;
 
-/** Found by its name by Spring Data. */
+/** Found by its name by Spring Data ({@code META-INF/spring.factories}). */
 class AggregateInsertsImpl<T> implements AggregateInserts<T> {
     private final JdbcAggregateOperations aggregates;
 
@@ -16,7 +18,12 @@ class AggregateInsertsImpl<T> implements AggregateInserts<T> {
     }
 
     @Override
-    public void insertNew(T aggregate) {
-        aggregates.insert(aggregate);
+    public T insert(T aggregate) {
+        return aggregates.insert(aggregate);
+    }
+
+    @Override
+    public void insertAll(List<T> newAggregates) {
+        aggregates.insertAll(newAggregates);
     }
 }
