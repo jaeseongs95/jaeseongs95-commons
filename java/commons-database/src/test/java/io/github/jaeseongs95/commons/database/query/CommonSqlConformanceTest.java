@@ -638,8 +638,8 @@ class CommonSqlConformanceTest {
         }
 
         @Override
-        public Optional<String> databaseTimeProbe() {
-            return Optional.empty();
+        public String databaseTimeProbe() {
+            return "SELECT LOCALTIMESTAMP";
         }
     }
 

@@ -12,6 +12,7 @@ import org.springframework.transaction.annotation.Isolation;
 import io.github.jaeseongs95.commons.crypto.PrivateStorage;
 import io.github.jaeseongs95.commons.database.jdbc.DataSourceFactory;
 import io.github.jaeseongs95.commons.database.jdbc.DatabaseConnectionConfig;
+import io.github.jaeseongs95.commons.database.jdbc.JarCopier;
 import io.github.jaeseongs95.commons.database.jdbc.JdbcDrivers;
 import io.github.jaeseongs95.commons.test.database.TestDatabaseProfile;
 
@@ -47,7 +48,7 @@ public final class CommonsTestDatabaseProfile implements TestDatabaseProfile {
 
     @Override
     public JdbcDrivers newDrivers() {
-        return new JdbcDrivers("test-jdbc-driver");
+        return new JdbcDrivers("test-jdbc-driver", JarCopier.temporaryFiles());
     }
 
     @Override

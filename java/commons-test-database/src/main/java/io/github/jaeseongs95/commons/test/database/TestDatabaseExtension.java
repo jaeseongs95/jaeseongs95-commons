@@ -170,7 +170,9 @@ public final class TestDatabaseExtension implements BeforeAllCallback {
     }
 
     private static HikariDataSource make() {
-        HikariDataSource made = dataSources().create(TestDatabase.config(POOL_SIZE));
+        // The fixtures of the tests write on the pool outside a transaction, and an empty text is NULL on every product of a run: both are options of this pool.
+        HikariDataSource made = dataSources().create(TestDatabase.config(POOL_SIZE),
+                DataSourceFactory.PoolOptions.defaults().withAutoCommit(true).withEmptyTextAsNull(true));
         try {
             verify(made);
         } catch (SQLException | RuntimeException failure) {

@@ -520,7 +520,7 @@ public record DatabaseConnectionConfig(String jdbcUrl, String ownerUser, Path ow
         return verification.requestedBy(verification.form.read(jdbcUrl));
     }
 
-    private static void checkUrl(@Nullable String url, TlsPolicy policy, Set<DatabaseProduct> refused) {
+    static void checkUrl(@Nullable String url, TlsPolicy policy, Set<DatabaseProduct> refused) {
         if (url == null) {
             throw new DatabaseException(DatabaseFailure.INVALID_DATABASE_CONFIG, "The JDBC URL is required.");
         }

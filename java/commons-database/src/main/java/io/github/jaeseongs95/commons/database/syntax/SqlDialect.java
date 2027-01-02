@@ -6,6 +6,7 @@ package io.github.jaeseongs95.commons.database.syntax;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeParseException;
+import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 
@@ -41,6 +42,21 @@ public interface SqlDialect extends JdbcDialect {
      */
     default @Untainted String rowLimit(@Untainted String parameter) {
         return "FETCH FIRST " + parameter + " ROWS ONLY";
+    }
+
+    /**
+     * {@code sql} with {@link #rowLimit} appended, checked: {@code parameter} is a JDBC placeholder ({@code ?} or {@code :name}) or a positive whole number of at most nine digits, and the
+     * query orders its rows itself. A limit without an order gives rows that differ from one run to the next.
+     *
+     * @param sql fixed SQL of a query with an {@code ORDER BY} of its own (one inside parentheses or a literal does not count)
+     * @param parameter the row limit: {@code ?}, {@code :name} or digits
+     * @return the limited query
+     * @throws IllegalArgumentException if the parameter has another shape or the query has no {@code ORDER BY}
+     */
+    default @Untainted String applyLimit(@Untainted String sql, @Untainted String parameter) {
+        RowLimitShape.requireParameter(parameter);
+        RowLimitShape.requireOrdered(sql);
+        return sql + " " + rowLimit(parameter);
     }
 
     /**
@@ -451,11 +467,84 @@ public interface SqlDialect extends JdbcDialect {
     boolean countsCodePoints();
 
     /**
-     * A query of one column, the local time of the database's clock; empty where the answer would not be the database's own.
+     * A query of one column, the local time of the database session's clock at the statement, as a {@code TIMESTAMP} without a time zone.
      *
-     * @return the database time probe query, or empty
+     * @return the database time probe query
      */
-    Optional<String> databaseTimeProbe();
+    String databaseTimeProbe();
+
+    /**
+     * Whether a failure of {@link #encodingProbe()} says that the database cannot take the text. ANSI: a data exception, SQLSTATE class 22.
+     *
+     * @param sqlState the first SQLSTATE of the failure
+     * @param errorCode the vendor error code that came with it
+     * @return {@code true} when the failure is about the text
+     */
+    default boolean refusesText(String sqlState, int errorCode) {
+        return sqlState.startsWith("22");
+    }
+
+    /**
+     * Whether {@code Connection.setSchema} of the product's driver changes the schema of unqualified names, with the driver's default settings.
+     *
+     * @return {@code true} when a connection's schema can be set
+     */
+    default boolean setsSessionSchema() {
+        return true;
+    }
+
+    /**
+     * Whether the product's driver takes {@code Connection.releaseSavepoint}.
+     *
+     * @return {@code true} when a savepoint can be released before the transaction ends
+     */
+    default boolean releasesSavepoints() {
+        return true;
+    }
+
+    /**
+     * One statement that inserts a row and, when a row of the same {@code keys} is there, updates it or leaves it, where the product has one. Its parameters are those of the
+     * {@code columns}, in their order. Only a conflict on {@code keys} is taken up; another unique key fails the statement.
+     *
+     * @param table the table, fixed SQL
+     * @param columns the columns of the insert
+     * @param keys the columns of the unique key the conflict is on
+     * @param replaced the columns an existing row takes from the new one
+     * @param incremented the columns of an existing row that go up by one; with {@code replaced} also empty, an existing row is left as it is
+     * @return the statement, or empty where the product has none (the caller then inserts under a savepoint)
+     */
+    default Optional<@Untainted String> insertOnConflict(@Untainted String table, List<@Untainted String> columns, List<@Untainted String> keys, List<@Untainted String> replaced,
+            List<@Untainted String> incremented) {
+        return Optional.empty();
+    }
+
+    /**
+     * A statement that keeps every other transaction from writing to the table until this transaction ends.
+     *
+     * @param table the table, fixed SQL
+     * @return the statement, or empty where the product has no table lock that lasts for the transaction
+     */
+    default Optional<@Untainted String> lockTableExclusive(@Untainted String table) {
+        return Optional.empty();
+    }
+
+    /**
+     * A query of one column, whose result is not 0 when the database's default collation finds a name equal to the same name in upper case or with an accent.
+     *
+     * @return the query, or empty where the product's collation is not checked by this library
+     */
+    default Optional<String> inexactDefaultCollationQuery() {
+        return Optional.empty();
+    }
+
+    /**
+     * A query of the columns ({@code table.column}) of the current schema whose collation may find two different texts equal.
+     *
+     * @return the query, or empty where the product's collation is not checked by this library
+     */
+    default Optional<String> inexactColumnsQuery() {
+        return Optional.empty();
+    }
 
     /**
      * A query of one column, the page size in bytes of the database, for the check before the migrations that the database can hold the keys of the tables; empty where the

@@ -170,18 +170,20 @@ public class ConnectedDialect implements RowLocks, SqlTarget {
     }
 
     /**
-     * Appends the dialect's row limit to an otherwise complete query.
+     * Appends the dialect's row limit to an ordered query, with the checks of {@link SqlDialect#applyLimit}.
      *
-     * @param statement the fixed SQL query without a row limit
+     * @param statement the fixed SQL query, with its {@code ORDER BY} and without a row limit
      * @param parameter a JDBC placeholder or integer literal for the row limit
      * @return the query with the dialect's row-limit clause appended
+     * @throws IllegalArgumentException if the parameter has another shape or the query has no {@code ORDER BY}
      */
     public @Untainted String applyLimit(@Untainted String statement, @Untainted String parameter) {
-        return statement + " " + rowLimit(parameter);
+        return dialect().applyLimit(statement, parameter);
     }
 
     /**
-     * Inserts a limited SELECT into fixed SQL surrounding a subquery; all arguments are fixed SQL, and the limit is a bound parameter.
+     * Inserts a limited SELECT into fixed SQL surrounding a subquery; all arguments are fixed SQL, and the limit is a bound parameter. It is for a batch of any rows (deleting
+     * old rows in pieces), so the query needs no {@code ORDER BY}; a limit whose rows matter is {@link #applyLimit}.
      *
      * @param prefix fixed SQL preceding the limited subquery
      * @param select fixed SQL {@code SELECT} statement to limit
@@ -189,7 +191,7 @@ public class ConnectedDialect implements RowLocks, SqlTarget {
      * @return the assembled SQL statement
      */
     public @Untainted String limitedSubquery(@Untainted String prefix, @Untainted String select, @Untainted String suffix) {
-        return prefix + applyLimit(select, "?") + suffix;
+        return prefix + select + " " + rowLimit("?") + suffix;
     }
 
     @Override

@@ -4,18 +4,27 @@
 package io.github.jaeseongs95.commons.database;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.sql.Connection;
 import java.sql.SQLException;
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Objects;
 import java.util.function.UnaryOperator;
 
+import javax.sql.DataSource;
+
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 import org.springframework.jdbc.datasource.SingleConnectionDataSource;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import io.github.jaeseongs95.commons.database.content.StoredValues;
 import io.github.jaeseongs95.commons.database.syntax.ColumnTypes;
@@ -38,6 +47,16 @@ class SqlMergeTest {
 
     private Connection connection;
     private JdbcClient jdbc;
+    private DataSource dataSource;
+    private TransactionTemplate transaction;
+
+    private int upsert(SqlMerge merge, UnaryOperator<@Nullable Object[]> bind) {
+        return Objects.requireNonNull(transaction.execute(_ -> merge.upsert(dataSource, bind)));
+    }
+
+    private boolean insertIfAbsent(SqlMerge merge) {
+        return Objects.requireNonNull(transaction.execute(_ -> merge.insertIfAbsent(dataSource, UnaryOperator.identity())));
+    }
 
     @BeforeEach
     void anotherRowOfTheSameToolAndScope() throws SQLException {
@@ -50,7 +69,9 @@ class SqlMergeTest {
                 + " NOT NULL, request_digest " + types.varcharType(64) + " NOT NULL, response " + types.clobType() + ", created_at " + types.timestampType()
                 + " NOT NULL, PRIMARY KEY (tool, scope, operation_key))").update();
         connection.setAutoCommit(false);
-        merge(OTHER).upsert(jdbc, UnaryOperator.identity());
+        dataSource = new SingleConnectionDataSource(connection, true);
+        transaction = new TransactionTemplate(new DataSourceTransactionManager(dataSource));
+        upsert(merge(OTHER), UnaryOperator.identity());
     }
 
     @AfterEach
@@ -68,7 +89,7 @@ class SqlMergeTest {
     }
 
     private static SqlMerge key(String key) {
-        return SqlMerge.into(QUALIFIED).key("tool", "t").key("scope", "s").key("operation_key", key);
+        return SqlMerge.into(TestDatabase.product(), QUALIFIED).key("tool", "t").key("scope", "s").key("operation_key", key);
     }
 
     private static SqlMerge merge(Row row) {
@@ -86,32 +107,59 @@ class SqlMergeTest {
     @Test
     @VeridgerCase("CF-TC-INT-0001")
     void anUpsertInsertsTheMissingRowAndThenUpdatesOnlyThatRowAndNotWhatIsForTheInsertAlone() {
-        assertEquals(1, merge(row("a", "first", FIRST)).upsert(jdbc, UnaryOperator.identity()));
+        assertEquals(1, upsert(merge(row("a", "first", FIRST)), UnaryOperator.identity()));
         assertEquals(List.of(row("a", "first", FIRST), OTHER), rows());
-        assertEquals(1, merge(row("b", "second", FIRST.plusDays(1))).upsert(jdbc, UnaryOperator.identity()));
+        assertEquals(1, upsert(merge(row("b", "second", FIRST.plusDays(1))), UnaryOperator.identity()));
         assertEquals(List.of(row("b", "second", FIRST), OTHER), rows());
     }
 
     @Test
     void anIdempotentReUpsertWithSameValuesAndStoredValuesBindSucceeds() {
         Row same = row("a", null, FIRST);
-        assertEquals(1, merge(same).upsert(jdbc, StoredValues::bind));
+        assertEquals(1, upsert(merge(same), StoredValues::bind));
         assertEquals(List.of(same, OTHER), rows());
         // Re-upserting the exact same values must not be mistaken for a missing row.
-        merge(same).upsert(jdbc, StoredValues::bind);
+        upsert(merge(same), StoredValues::bind);
         assertEquals(List.of(same, OTHER), rows());
     }
 
     @Test
     void anInsertIfAbsentLeavesTheRowThatIsThere() {
-        assertEquals(1, merge(row("a", "first", FIRST)).insertIfAbsent(jdbc, UnaryOperator.identity()));
-        assertEquals(0, merge(row("b", "second", FIRST.plusDays(1))).insertIfAbsent(jdbc, UnaryOperator.identity()));
+        assertTrue(insertIfAbsent(merge(row("a", "first", FIRST))));
+        assertFalse(insertIfAbsent(merge(row("b", "second", FIRST.plusDays(1)))));
         assertEquals(List.of(row("a", "first", FIRST), OTHER), rows());
     }
 
     @Test
     void anUpsertWithNothingToUpdateLeavesTheRowThatIsThere() {
-        assertEquals(0, key("other").insertOnly("created_at", FIRST.plusDays(1)).upsert(jdbc, UnaryOperator.identity()));
+        assertEquals(0, upsert(key("other").insertOnly("created_at", FIRST.plusDays(1)), UnaryOperator.identity()));
         assertEquals(List.of(OTHER), rows());
+    }
+
+    // TODO-CASE a write outside a transaction is refused instead of being lost on a pool without auto-commit
+    @Test
+    void aWriteOutsideATransactionIsRefused() {
+        assertThrows(IllegalStateException.class, () -> merge(row("a", "first", FIRST)).upsert(dataSource, UnaryOperator.identity()));
+        assertThrows(IllegalStateException.class, () -> merge(row("a", "first", FIRST)).insertIfAbsent(dataSource, UnaryOperator.identity()));
+        assertEquals(List.of(OTHER), rows());
+    }
+
+    // TODO-CASE an increment column starts at its initial value and goes up by one on each upsert that meets the row
+    @Test
+    void anIncrementColumnCountsTheWritesOfTheRow() throws SQLException {
+        String counted = TestTables.SCHEMA + ".sql_merge_counted";
+        TestTables.drop(connection, "sql_merge_counted");
+        String text = TestDatabase.product().columnTypes().varcharType(32);
+        jdbc.sql("CREATE TABLE " + counted + " (name " + text + " NOT NULL PRIMARY KEY, writes INTEGER NOT NULL)").update();
+        try {
+            SqlMerge merge = SqlMerge.into(TestDatabase.product(), counted).key("name", "n").increment("writes", 5);
+            for (int expected = 5; expected <= 7; expected++) {
+                assertEquals(1, upsert(merge, UnaryOperator.identity()));
+                assertEquals(expected, jdbc.sql("SELECT writes FROM " + counted).query(Integer.class).single());
+            }
+        } finally {
+            TestTables.drop(connection, "sql_merge_counted");
+            connection.commit();
+        }
     }
 }

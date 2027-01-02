@@ -44,7 +44,7 @@ public class H2Dialect extends JdbcH2Dialect implements SqlDialect {
     }
 
     @Override
-    public Optional<String> databaseTimeProbe() {
-        return Optional.of("SELECT LOCALTIMESTAMP");
+    public String databaseTimeProbe() {
+        return "SELECT LOCALTIMESTAMP";
     }
 }

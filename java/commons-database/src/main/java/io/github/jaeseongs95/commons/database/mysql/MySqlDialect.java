@@ -127,8 +127,20 @@ public class MySqlDialect extends JdbcMySqlDialect implements SqlDialect {
     }
 
     @Override
-    public Optional<String> databaseTimeProbe() {
-        return Optional.of("SELECT LOCALTIMESTAMP");
+    public String databaseTimeProbe() {
+        return "SELECT LOCALTIMESTAMP";
+    }
+
+    /** The drivers' default takes a database for a catalog, and then {@code setSchema} does nothing. */
+    @Override
+    public boolean setsSessionSchema() {
+        return false;
+    }
+
+    /** ER_TRUNCATED_WRONG_VALUE_FOR_FIELD (1366), a character the column cannot hold, has SQLSTATE HY000 on MySQL. */
+    @Override
+    public boolean refusesText(String sqlState, int errorCode) {
+        return SqlDialect.super.refusesText(sqlState, errorCode) || errorCode == 1366;
     }
 
     @Override

@@ -22,7 +22,9 @@ import io.github.jaeseongs95.commons.database.syntax.SqlFragmentSink;
  * <a href="https://docs.oracle.com/en/database/oracle/oracle-database/23/sqlrf/EXTRACT-datetime.html">EXTRACT</a> (HOUR and MINUTE need a TIMESTAMP, not a DATE).
  *
  * <p>Probes: <a href="https://docs.oracle.com/en/database/oracle/oracle-database/23/sqlrf/LENGTH.html">LENGTH</a> counts the characters of the database character set; the type is {@code VARCHAR2} and the
- * query has {@code FROM DUAL}, as before 23ai. There is no database time probe: the JDBC driver gives each session the time zone of the client's JVM.
+ * query has {@code FROM DUAL}, as before 23ai. The time probe is
+ * <a href="https://docs.oracle.com/database/122/SQLRF/LOCALTIMESTAMP.htm">LOCALTIMESTAMP</a>, in the session's time zone, which the JDBC driver takes from the client's JVM.
+ * Table lock: <a href="https://docs.oracle.com/en/database/oracle/oracle-database/19/sqlrf/LOCK-TABLE.html">LOCK TABLE</a>.
  */
 public class OracleDialect extends JdbcOracleDialect implements SqlDialect {
     /** Singleton instance for the Oracle query dialect. */
@@ -92,7 +94,17 @@ public class OracleDialect extends JdbcOracleDialect implements SqlDialect {
     }
 
     @Override
-    public Optional<String> databaseTimeProbe() {
-        return Optional.empty();
+    public String databaseTimeProbe() {
+        return "SELECT LOCALTIMESTAMP FROM DUAL";
+    }
+
+    @Override
+    public boolean releasesSavepoints() {
+        return false;
+    }
+
+    @Override
+    public Optional<@Untainted String> lockTableExclusive(@Untainted String table) {
+        return Optional.of("LOCK TABLE " + table + " IN EXCLUSIVE MODE");
     }
 }

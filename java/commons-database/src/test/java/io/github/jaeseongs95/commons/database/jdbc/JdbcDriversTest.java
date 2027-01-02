@@ -58,7 +58,7 @@ class JdbcDriversTest {
     private static final String FAKE_URL = FakeJdbcDriver.URL_PREFIX + "//127.0.0.1/app";
 
     /** A jar that holds the fake driver and announces it as a {@code java.sql.Driver} service. */
-    private static Path driverJar(Path folder, String name, boolean withService) throws IOException {
+    static Path driverJar(Path folder, String name, boolean withService) throws IOException {
         Path jar = folder.resolve(name);
         try (InputStream compiled = FakeJdbcDriver.class.getResourceAsStream("FakeJdbcDriver.class"); OutputStream file = Files.newOutputStream(jar);
                 JarOutputStream out = new JarOutputStream(file)) {
@@ -78,7 +78,7 @@ class JdbcDriversTest {
     @Test
     void d1ADriverJarIsReadByAClassLoaderOfItsOwnAndTheDriverTakesItsUrl(@TempDir Path folder) throws Exception {
         Path jar = driverJar(folder, "fake-driver.jar", true);
-        try (JdbcDrivers drivers = new JdbcDrivers(LOADER_NAME)) {
+        try (JdbcDrivers drivers = new JdbcDrivers(LOADER_NAME, JarCopier.temporaryFiles())) {
             Driver driver = drivers.find(jar, FAKE_URL);
             assertEquals(FakeJdbcDriver.class.getName(), driver.getClass().getName());
             assertNotSame(FakeJdbcDriver.class, driver.getClass(), "the driver is the jar's class, not the application's");
@@ -90,7 +90,7 @@ class JdbcDriversTest {
     @Test
     void d3AUrlNoDriverThereTakesIsRefusedAndTheDriversThatWereFoundAreNamed(@TempDir Path folder) throws IOException {
         Path jar = driverJar(folder, "fake-driver.jar", true);
-        try (JdbcDrivers drivers = new JdbcDrivers(LOADER_NAME)) {
+        try (JdbcDrivers drivers = new JdbcDrivers(LOADER_NAME, JarCopier.temporaryFiles())) {
             DatabaseException refused = assertThrows(DatabaseException.class, () -> drivers.find(jar, "jdbc:postgresql://127.0.0.1/app"));
             assertEquals(DatabaseFailure.DB_DRIVER_REJECTS_URL, refused.code());
             assertTrue(refused.getMessage().contains(FakeJdbcDriver.class.getName()), refused.getMessage());
@@ -103,7 +103,7 @@ class JdbcDriversTest {
         Files.writeString(plainFile, "not a jar");
         Path emptyFolder = Files.createDirectory(folder.resolve("empty"));
         Path noService = driverJar(folder, "no-service.jar", false);
-        try (JdbcDrivers drivers = new JdbcDrivers(LOADER_NAME)) {
+        try (JdbcDrivers drivers = new JdbcDrivers(LOADER_NAME, JarCopier.temporaryFiles())) {
             for (Path path : new Path[] {folder.resolve("missing.jar"), emptyFolder}) {
                 assertEquals(DatabaseFailure.DB_DRIVER_NOT_FOUND, assertThrows(DatabaseException.class, () -> drivers.find(path, FAKE_URL), path.toString()).code(), path.toString());
             }
@@ -116,7 +116,7 @@ class JdbcDriversTest {
     @Test
     void d5TheSamePathAskedTwiceIsReadOnce(@TempDir Path folder) throws IOException {
         Path jar = driverJar(folder, "fake-driver.jar", true);
-        try (JdbcDrivers drivers = new JdbcDrivers(LOADER_NAME)) {
+        try (JdbcDrivers drivers = new JdbcDrivers(LOADER_NAME, JarCopier.temporaryFiles())) {
             Driver first = drivers.find(jar, FAKE_URL);
             assertSame(first.getClass(), drivers.find(jar, FAKE_URL).getClass(), "the jar's driver class is loaded once");
             assertSame(first.getClass().getClassLoader(), drivers.find(folder.resolve(".").resolve("fake-driver.jar"), FAKE_URL).getClass().getClassLoader(), "the same location, spelled otherwise");
@@ -127,7 +127,7 @@ class JdbcDriversTest {
     void d6TheConnectionOfTheProductRefusesAUrlTheDriverAtThePathDoesNotTake(@TempDir Path folder) throws IOException {
         Path jar = driverJar(folder, "fake-driver.jar", true);
         Path password = Files.writeString(folder.resolve("account.pw"), "secret\n");
-        try (JdbcDrivers drivers = new JdbcDrivers(LOADER_NAME)) {
+        try (JdbcDrivers drivers = new JdbcDrivers(LOADER_NAME, JarCopier.temporaryFiles())) {
             DataSourceFactory factory = new DataSourceFactory(drivers, Isolation.DEFAULT, new TestPrivateStorage(),
                     new DataSourceFactory.PoolSettings("test-pool", Duration.ofSeconds(1), Duration.ofSeconds(10)));
             DatabaseConnectionConfig config = new DatabaseConnectionConfig("jdbc:postgresql://127.0.0.1:5432/app", "app_owner", password, jar, DatabaseConnectionConfig.TlsPolicy.LOOPBACK_PLAINTEXT, 2, Set.of());
@@ -153,7 +153,7 @@ class JdbcDriversTest {
             driverJar(folder, name, true);
         }
         Files.writeString(folder.resolve("0-not-a-jar.txt"), "not a jar");
-        try (JdbcDrivers drivers = new JdbcDrivers(LOADER_NAME)) {
+        try (JdbcDrivers drivers = new JdbcDrivers(LOADER_NAME, JarCopier.temporaryFiles())) {
             List<String> read = jarNames(assertInstanceOf(URLClassLoader.class, drivers.find(folder, FAKE_URL).getClass().getClassLoader()));
             assertEquals(List.of("B.jar", "B2.jar", "Z.jar", "_c.jar", "a.jar"), read);
         }
@@ -167,7 +167,7 @@ class JdbcDriversTest {
     @Test
     void d10ASearchAfterTheCloseOpensNothing(@TempDir Path folder) throws IOException {
         Path jar = driverJar(folder, "fake-driver.jar", true);
-        JdbcDrivers drivers = new JdbcDrivers(LOADER_NAME);
+        JdbcDrivers drivers = new JdbcDrivers(LOADER_NAME, JarCopier.temporaryFiles());
         drivers.close();
 
         assertThrows(IllegalStateException.class, () -> drivers.find(jar, FAKE_URL));
@@ -176,10 +176,10 @@ class JdbcDriversTest {
     @Test
     void d9OnlyTheDriversOfTheClosedOneAreTakenOff(@TempDir Path folder) throws Exception {
         Path jar = driverJar(folder, "fake-driver.jar", true);
-        try (JdbcDrivers staying = new JdbcDrivers(LOADER_NAME)) {
+        try (JdbcDrivers staying = new JdbcDrivers(LOADER_NAME, JarCopier.temporaryFiles())) {
             Driver stays = staying.find(jar, FAKE_URL);
             Driver closed;
-            try (JdbcDrivers closing = new JdbcDrivers(LOADER_NAME)) {
+            try (JdbcDrivers closing = new JdbcDrivers(LOADER_NAME, JarCopier.temporaryFiles())) {
                 closed = closing.find(jar, FAKE_URL);
                 assertTrue(registered(closed), "the jar's driver registered itself on loading, as a JDBC 4 driver does");
                 assertNotSame(stays.getClass(), closed.getClass(), "two class loaders, two classes of the same name");

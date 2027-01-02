@@ -153,7 +153,24 @@ public class SqlServerDialect extends JdbcSqlServerDialect implements SqlDialect
     }
 
     @Override
-    public Optional<String> databaseTimeProbe() {
-        return Optional.of("SELECT SYSDATETIME()");
+    public String databaseTimeProbe() {
+        return "SELECT SYSDATETIME()";
+    }
+
+    /** The driver logs a warning and sets nothing: SQL Server has no schema of a session. */
+    @Override
+    public boolean setsSessionSchema() {
+        return false;
+    }
+
+    @Override
+    public boolean releasesSavepoints() {
+        return false;
+    }
+
+    /** A read of one row, which an empty table answers too, with an exclusive lock of the table held to the end of the transaction. */
+    @Override
+    public Optional<@Untainted String> lockTableExclusive(@Untainted String table) {
+        return Optional.of("SELECT TOP (1) 1 FROM " + table + " WITH (TABLOCKX, HOLDLOCK)");
     }
 }

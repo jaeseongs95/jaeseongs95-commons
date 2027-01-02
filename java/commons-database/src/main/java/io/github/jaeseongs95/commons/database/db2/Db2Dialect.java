@@ -78,7 +78,12 @@ public class Db2Dialect extends JdbcDb2Dialect implements SqlDialect {
     }
 
     @Override
-    public Optional<String> databaseTimeProbe() {
-        return Optional.of("SELECT CURRENT TIMESTAMP FROM SYSIBM.SYSDUMMY1");
+    public String databaseTimeProbe() {
+        return "SELECT CURRENT TIMESTAMP FROM SYSIBM.SYSDUMMY1";
+    }
+
+    @Override
+    public Optional<@Untainted String> lockTableExclusive(@Untainted String table) {
+        return Optional.of("LOCK TABLE " + table + " IN EXCLUSIVE MODE");
     }
 }
