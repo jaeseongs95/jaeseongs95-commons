@@ -45,7 +45,8 @@ public final class FirefoxBrowser implements AutoCloseable {
     private String context = "";
     private int sent;
 
-    private FirefoxBrowser(FutureTask<@Nullable Void> process, Duration stuck) {
+    /** Keeps {@code process}, the run of the browser, on a thread of its own until {@link #close()}. */
+    FirefoxBrowser(FutureTask<@Nullable Void> process, Duration stuck) {
         this.stuck = stuck;
         this.process = process;
         keeper = Thread.ofPlatform().daemon().name("firefox-keeper").start(process);
@@ -74,15 +75,21 @@ public final class FirefoxBrowser implements AutoCloseable {
                     settings.lifetime(), settings.endWait());
             return null;
         }), settings.stuck());
-        boolean started = false;
+        return connected(browser, profile.resolve("WebDriverBiDiServer.json"));
+    }
+
+    /** Connects {@code browser} by what it writes to {@code server}; a browser that cannot be connected is closed, and what closing it throws is added to the failure. */
+    static FirefoxBrowser connected(FirefoxBrowser browser, Path server) throws IOException, InterruptedException, ExecutionException, TimeoutException {
         try {
-            browser.connect(profile.resolve("WebDriverBiDiServer.json"));
-            started = true;
+            browser.connect(server);
             return browser;
-        } finally {
-            if (!started) {
+        } catch (Throwable failure) {
+            try {
                 browser.close();
+            } catch (Throwable closing) {
+                failure.addSuppressed(closing);
             }
+            throw failure;
         }
     }
 
@@ -97,7 +104,7 @@ public final class FirefoxBrowser implements AutoCloseable {
             return process.isDone();
         }, stuck);
         if (!written || found.isEmpty()) {
-            throw new IllegalStateException("Firefox did not offer a connection");
+            throw new IllegalStateException("Firefox did not offer a connection", process.isDone() ? failureOfRun() : null);
         }
         JsonNode address = found.getFirst();
         socket = http.newWebSocketBuilder().buildAsync(URI.create("ws://" + address.path("ws_host").asString() + ":"
@@ -106,6 +113,16 @@ public final class FirefoxBrowser implements AutoCloseable {
         session.putObject("capabilities");
         call("session.new", session);
         context = call("browsingContext.getTree", JSON.createObjectNode()).path("contexts").path(0).path("context").asString();
+    }
+
+    /** What the run that has ended failed with, or {@code null} when the browser ended and nothing else went wrong. */
+    private @Nullable Throwable failureOfRun() throws InterruptedException {
+        try {
+            process.get();
+            return null;
+        } catch (ExecutionException failed) {
+            return failed.getCause();
+        }
     }
 
     /**

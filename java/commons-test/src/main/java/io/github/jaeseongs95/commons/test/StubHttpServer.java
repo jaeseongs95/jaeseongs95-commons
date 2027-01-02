@@ -34,7 +34,7 @@ import org.jspecify.annotations.Nullable;
  *
  * <p>A handler that fails is answered with status 500 and fails the test when the server is closed.
  */
-public final class TransferTestServer implements AutoCloseable {
+public final class StubHttpServer implements AutoCloseable {
 
     /**
      * One recorded request.
@@ -175,7 +175,7 @@ public final class TransferTestServer implements AutoCloseable {
     private final List<Request> requests = Collections.synchronizedList(new ArrayList<>());
     private final List<Throwable> failures = new CopyOnWriteArrayList<>();
 
-    private TransferTestServer(HttpServer server) {
+    private StubHttpServer(HttpServer server) {
         this.server = server;
     }
 
@@ -186,10 +186,10 @@ public final class TransferTestServer implements AutoCloseable {
      * @return the started server
      * @throws IOException if no port can be bound
      */
-    public static TransferTestServer start(Function<Request, Reply> handler) throws IOException {
+    public static StubHttpServer start(Function<Request, Reply> handler) throws IOException {
         Objects.requireNonNull(handler, "handler");
         HttpServer server = HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0);
-        TransferTestServer self = new TransferTestServer(server);
+        StubHttpServer self = new StubHttpServer(server);
         server.setExecutor(self.workers);
         server.createContext("/", exchange -> self.handle(exchange, handler));
         server.start();

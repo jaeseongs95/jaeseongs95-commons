@@ -49,7 +49,7 @@ class FilesLinkTest {
     private static Path openFolder(Path temp) throws IOException {
         Path target = Files.createDirectory(temp.resolve("target"));
         if (kindOf(target) == FileKind.ACL) {
-            ForeignAccess.grant(target);
+            ForeignAccess.grantRead(target);
         } else {
             Files.setPosixFilePermissions(target, PosixFilePermissions.fromString("rwxr-xr-x"));
         }

@@ -39,4 +39,22 @@ class HostShellsTest {
         assertFalse(HostShells.onPath("tool", empty.toString()).isPresent());
         assertFalse(HostShells.onPath("tool", "").isPresent());
     }
+
+    // TODO-CASE The shell of the system is /bin/sh and never one found on the path.
+    @Test
+    void theShellOfTheSystemIsBinShOnly() {
+        HostShells.posix().ifPresent(shell -> assertEquals(Path.of("/bin/sh"), shell));
+        assertEquals(Files.isExecutable(Path.of("/bin/sh")), HostShells.posix().isPresent());
+    }
+
+    // TODO-CASE The shell of a Git installation is found above the folder git names for its programs.
+    @Test
+    void theShellOfGitIsFoundAboveItsExecFolder() throws IOException {
+        Path install = work.resolve("git-install");
+        Path exec = Files.createDirectories(install.resolve("mingw64").resolve("libexec").resolve("git-core"));
+        Path shell = Files.createFile(Files.createDirectories(install.resolve("usr").resolve("bin")).resolve("sh"));
+        assertTrue(shell.toFile().setExecutable(true));
+
+        assertEquals(shell, HostShells.shellAbove(exec).orElseThrow());
+    }
 }

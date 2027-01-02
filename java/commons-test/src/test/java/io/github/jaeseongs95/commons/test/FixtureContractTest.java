@@ -106,7 +106,7 @@ class FixtureContractTest {
         new LocalPrivateStorage(new OwnerOnly(AccessPolicy.ownedBy(OwnerOnly.ownerOfNewFiles(file, ".probe-"), AccessPolicy.OwnerCheck.ONE_OF_OWNERS), OwnerOnly.AdministratorEntries.KEEP_EXISTING), LocalPrivateStorage.ReadCheck.NONE, 1024).createFile(file);
         assertFalse(ForeignAccess.isOpenToOthers(file), "control: a file made private to its owner");
 
-        ForeignAccess.grant(file);
+        ForeignAccess.grantRead(file);
 
         assertTrue(ForeignAccess.isOpenToOthers(file));
     }

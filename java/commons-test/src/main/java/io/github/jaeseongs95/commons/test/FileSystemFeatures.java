@@ -141,7 +141,7 @@ public final class FileSystemFeatures {
      * @return {@code true} if {@code sh} can be executed
      */
     public static boolean posixShell() {
-        return HostShells.posix().map(shell -> starts(shell.toString(), "-c", "exit 0")).orElse(false);
+        return HostShells.posix().or(() -> HostShells.onPath("sh")).map(shell -> starts(shell.toString(), "-c", "exit 0")).orElse(false);
     }
 
     /**

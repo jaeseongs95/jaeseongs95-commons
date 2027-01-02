@@ -3,7 +3,7 @@
 
 /**
  * Test support for JUnit that names no operating system: waiting, child JVMs and processes, what the file system does and how it fails, links, access, Git repositories, HTTP, TLS and
- * OpenID stand-ins, log capture, clocks, parallel runs and signing fixtures.
+ * OpenID stand-ins, raw HTTP, the logs and failures of programs, log capture, clocks, parallel runs and signing fixtures.
  */
 @NullMarked
 package io.github.jaeseongs95.commons.test;

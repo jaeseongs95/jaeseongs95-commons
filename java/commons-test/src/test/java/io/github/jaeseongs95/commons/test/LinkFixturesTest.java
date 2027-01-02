@@ -19,7 +19,9 @@ import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.util.List;
+import java.util.Objects;
 
+import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -167,6 +169,26 @@ class LinkFixturesTest {
         assertTrue(failure.getMessage().contains("mklink /J failed (3)"), failure.getMessage());
         assertTrue(failure.getMessage().contains("printed-by-the-shell"), failure.getMessage());
         assertInstanceOf(UnsupportedOperationException.class, failure.getCause().getCause());
+    }
+
+    // TODO-CASE The program that makes a junction is started by its absolute path, never by its name alone.
+    @Test
+    void theCommandInterpreterIsNamedByItsAbsolutePath() {
+        Assumptions.assumeTrue(HostShells.cmd().isPresent(), "this host has no cmd.exe");
+
+        String interpreter = Objects.requireNonNull(LinkFixtures.commandInterpreter());
+        assertTrue(Path.of(interpreter).isAbsolute(), interpreter);
+    }
+
+    // TODO-CASE Where there is no command interpreter, the failure says that this is why no junction was made.
+    @Test
+    void aHostWithNoCommandInterpreterSaysSo() throws IOException {
+        FaultFileSystem noLinks = new FaultFileSystem(work.getFileSystem());
+        Path target = noLinks.wrap(Files.createDirectory(work.resolve("target")));
+
+        IOException failure = assertThrows(IOException.class, () -> LinkFixtures.directoryLink(null, noLinks.wrap(work.resolve("link")), target, true));
+
+        assertTrue(failure.getMessage().contains("there is no cmd.exe"), failure.getMessage());
     }
 
     @Test
