@@ -9,6 +9,9 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.File;
 import java.io.IOException;
+import java.net.StandardProtocolFamily;
+import java.net.UnixDomainSocketAddress;
+import java.nio.channels.ServerSocketChannel;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
@@ -20,6 +23,8 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
+
+import io.github.jaeseongs95.commons.test.LinkFixtures;
 
 /** Where a run's program is looked for read from the system's own idea of a path so it holds on every operating system. */
 @VeridgerKind("UNIT")
@@ -84,6 +89,38 @@ class ProgramLocatorTest {
 
         assertEquals(Optional.of(command), locator.onPath("tool", environment));
         assertEquals(List.of(command, other, executable), locator.allOnPath(List.of("other", "tool"), environment));
+    }
+
+    // TODO-CASE A junction to a folder on the search path is not a program, and the program of a later folder is found.
+    @Test
+    void aJunctionToAFolderIsNotAProgram(@TempDir Path root) throws IOException {
+        Path first = Files.createDirectories(root.resolve("first"));
+        LinkFixtures.junctionOrSkip(first.resolve("tool"), Files.createDirectories(root.resolve("target")));
+        Path real = program(root.resolve("second"), "tool");
+
+        assertEquals(Optional.of(real), locator.onPath("tool", Map.of("PATH", first + File.pathSeparator + root.resolve("second"))));
+    }
+
+    // TODO-CASE A socket on the search path of a POSIX file system is not a program.
+    @Test
+    void aSocketIsNotAProgram(@TempDir Path root) throws IOException {
+        Assumptions.assumeTrue(root.getFileSystem().supportedFileAttributeViews().contains("posix"), "needs POSIX file types");
+        try (ServerSocketChannel socket = ServerSocketChannel.open(StandardProtocolFamily.UNIX)) {
+            socket.bind(UnixDomainSocketAddress.of(root.resolve("tool")));
+
+            assertEquals(Optional.empty(), locator.onPath("tool", Map.of("PATH", root.toString())));
+        }
+    }
+
+    // TODO-CASE The java of this process is its command, and the launcher of java.home where the system tells no command.
+    @Test
+    void theJavaOfThisProcessIsItsCommandOrTheLauncherOfItsHome(@TempDir Path launchers) throws IOException {
+        Path launcher = Files.createFile(launchers.resolve("java"));
+
+        assertEquals(Optional.of(Path.of("given")), ProgramLocator.javaOf(Optional.of("given"), launchers));
+        assertEquals(Optional.of(launcher), ProgramLocator.javaOf(Optional.empty(), launchers));
+        assertEquals(Optional.empty(), ProgramLocator.javaOf(Optional.empty(), launchers.resolve("missing")));
+        assertTrue(Files.isRegularFile(ProgramLocator.currentJava().orElseThrow()));
     }
 
     @Test

@@ -3,6 +3,7 @@
 
 package io.github.jaeseongs95.commons.process;
 
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.time.Duration;
@@ -175,8 +176,9 @@ public final class ProcessOutput {
      * @param drainGrace maximum time {@link #finish(UnaryOperator)} waits before and after releasing readers; must not be negative
      * @param stdoutLog log file for standard output; closed by this object when reading ends
      * @param stderrLog log file for standard error; closed by this object when reading ends
-     * @param headBytes maximum leading bytes kept in memory per stream; must not be negative
-     * @param tailBytes maximum trailing bytes kept in memory per stream; must not be negative
+     * @param headBytes maximum leading bytes kept in memory per stream; must not be negative; {@link Integer#MAX_VALUE} is no limit
+     * @param tailBytes maximum trailing bytes kept in memory per stream; must not be negative; {@link Integer#MAX_VALUE} is no limit. What is in neither part is counted by
+     *     {@link Kept#omitted()}
      * @return a running reader pair bound to {@code process}
      * @throws NullPointerException when any argument is null
      * @throws IllegalArgumentException when {@code drainGrace}, {@code headBytes}, or {@code tailBytes} is negative
@@ -248,10 +250,11 @@ public final class ProcessOutput {
         private final LogFile log;
         private final int tailBytes;
         private final PipeReader reader;
-        private final byte[] head;
-        private int headLength;
-        /** The last bytes after the head, a ring of {@code tailBytes}; made when the first byte past the head is read. */
-        private byte @Nullable [] ring;
+        private final int headBytes;
+        /** The first bytes; it grows with what is read, so a large limit takes no memory of its own. */
+        private final ByteArrayOutputStream head = new ByteArrayOutputStream();
+        /** The last bytes after the head: grows with what is read up to {@code tailBytes}, and is a ring of that size from then on. */
+        private byte[] ring = new byte[0];
         private int ringLength;
         /** Where the next byte goes in the ring. */
         private int ringPosition;
@@ -259,7 +262,7 @@ public final class ProcessOutput {
 
         Pump(ThreadFactory readers, InputStream source, LogFile log, int headBytes, int tailBytes) {
             this.log = log;
-            this.head = new byte[headBytes];
+            this.headBytes = headBytes;
             this.tailBytes = tailBytes;
             this.reader = new PipeReader(readers, "run-output", source, this::accept, log::close);
         }
@@ -272,9 +275,8 @@ public final class ProcessOutput {
 
         private synchronized void record(byte[] data, int length) {
             total += length;
-            int intoHead = Math.min(head.length - headLength, length);
-            System.arraycopy(data, 0, head, headLength, intoHead);
-            headLength += intoHead;
+            int intoHead = Math.min(headBytes - head.size(), length);
+            head.write(data, 0, intoHead);
             if (length > intoHead) {
                 keepTail(data, intoHead, length - intoHead);
             }
@@ -285,8 +287,11 @@ public final class ProcessOutput {
             if (tailBytes == 0) {
                 return;
             }
-            if (ring == null) {
-                ring = new byte[tailBytes];
+            int needed = (int) Math.min((long) ringLength + length, tailBytes);
+            if (needed > ring.length) {
+                // not yet a full ring: the bytes are in order from the start, and the next one goes behind them
+                ring = Arrays.copyOf(ring, (int) Math.min(tailBytes, Math.max(needed, 2L * ring.length)));
+                ringPosition = ringLength;
             }
             int capacity = ring.length;
             if (length >= capacity) {
@@ -305,7 +310,7 @@ public final class ProcessOutput {
 
         synchronized Kept kept() {
             byte[] tail;
-            if (ring == null || ringLength == 0) {
+            if (ringLength == 0) {
                 tail = new byte[0];
             } else if (ringLength < ring.length) {
                 tail = Arrays.copyOf(ring, ringLength);
@@ -315,7 +320,7 @@ public final class ProcessOutput {
                 System.arraycopy(ring, ringPosition, tail, 0, older);
                 System.arraycopy(ring, 0, tail, older, ringPosition);
             }
-            return new Kept(Arrays.copyOf(head, headLength), tail, total, log.truncated(), reader.failure());
+            return new Kept(head.toByteArray(), tail, total, log.truncated(), reader.failure());
         }
     }
 }

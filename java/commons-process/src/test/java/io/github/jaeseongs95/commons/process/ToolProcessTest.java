@@ -522,6 +522,67 @@ class ToolProcessTest {
         }
     }
 
+    // TODO-CASE A command refuses a blank program and a NUL character in any word without repeating the word.
+    @Test
+    void aCommandRefusesABlankProgramAndANulWithoutQuotingIt() {
+        assertThrows(IllegalArgumentException.class, () -> ToolProcess.Command.of(List.of(""), LONG, GRACE, WAIT));
+        assertThrows(IllegalArgumentException.class, () -> ToolProcess.Command.of(List.of(" "), LONG, GRACE, WAIT));
+        var refused = assertThrows(IllegalArgumentException.class, () -> ToolProcess.Command.of(List.of("cmd", "private\0word"), LONG, GRACE, WAIT));
+        assertFalse(refused.getMessage().contains("private"), refused.getMessage());
+    }
+
+    // TODO-CASE Input that the tool read to its end is told as delivered, and so is no input at all.
+    @Test
+    void inputThatTheToolReadIsToldAsDelivered() throws Exception {
+        assertTrue(ToolProcess.run(command("echo-input").withStdin(ToolProcess.Stdin.bytes(new byte[4 * MIB]))).inputDelivered());
+        assertTrue(ToolProcess.run(command("say", "0")).inputDelivered());
+        Path file = Files.writeString(temporary.resolve("delivered.in"), "x");
+        assertTrue(ToolProcess.run(command("echo-input").withStdin(ToolProcess.Stdin.file(file))).inputDelivered());
+    }
+
+    // TODO-CASE Input that a tool ended without reading is told as not delivered.
+    @Test
+    void inputThatTheToolNeverReadIsToldAsNotDelivered() throws Exception {
+        assertFalse(ToolProcess.run(command("fail").withStdin(ToolProcess.Stdin.bytes(new byte[4 * MIB]))).inputDelivered());
+    }
+
+    // TODO-CASE A process that holds the input pipe and does not read it does not hold the run, and the input is told as not delivered.
+    @Test
+    void aProcessThatHoldsTheInputDoesNotHoldTheRun() throws Exception {
+        Path leftover = temporary.resolve("holder.pid");
+        try {
+            var holding = ToolProcess.Command.of(probe("leave", leftover.toString()), LONG, GRACE, Duration.ofSeconds(2))
+                    .withStdin(ToolProcess.Stdin.bytes(new byte[4 * MIB]));
+            assertFalse(ToolProcess.run(holding).inputDelivered());
+        } finally {
+            end(leftover);
+        }
+    }
+
+    // TODO-CASE A tool that ended past its output limit and left a process running has that process ended.
+    @Test
+    void whatAToolPastItsLimitLeftRunningIsEnded() throws Exception {
+        Assumptions.assumeTrue(systemNamesTheChildOfAnEndedProcess(), "this system hands the children of an ended process to another one");
+        Path leftover = temporary.resolve("over.pid");
+        try {
+            ToolProcess.Result result = ToolProcess.run(command("leave", leftover.toString())
+                    .withOutput(ToolProcess.Capture.bytes(1, ToolProcess.Overflow.FAIL), ToolProcess.Capture.discard()));
+            assertTrue(result.overflowed());
+            assertDead(pid(leftover));
+        } finally {
+            end(leftover);
+        }
+    }
+
+    // TODO-CASE Integer.MAX_VALUE is an output limit that keeps everything, and a cut output is marked.
+    @Test
+    void theLargestLimitIsNoLimit() throws Exception {
+        var unlimited = ToolProcess.Capture.bytes(Integer.MAX_VALUE, ToolProcess.Overflow.KEEP_HEAD);
+        ToolProcess.Result result = ToolProcess.run(command("flood", Integer.toString(2 * MIB)).withOutput(unlimited, ToolProcess.Capture.discard()));
+        assertEquals(2 * MIB, result.stdout().bytes().length);
+        assertFalse(result.stdout().truncated());
+    }
+
     @Test
     @VeridgerCase("CF-TC-UNIT-0382")
     void anAncestorIsNeverEnded() throws Exception {

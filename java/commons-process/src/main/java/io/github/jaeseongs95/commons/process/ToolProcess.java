@@ -19,12 +19,15 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.OptionalInt;
+import java.util.Set;
+import java.util.TreeSet;
 import java.util.concurrent.ThreadFactory;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Predicate;
 import java.util.function.UnaryOperator;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 import org.jspecify.annotations.Nullable;
 
@@ -33,6 +36,9 @@ import org.jspecify.annotations.Nullable;
  * started and left holding them does not hold up the caller, and a full pipe never stops the tool. A tool that overruns its deadline or limit is ended with everything it
  * started ({@link ProcessTree}). Input bytes go to the tool through a pipe and are never written to disk. {@link #start(Command)} keeps the pipes open for a live protocol
  * process, whose caller controls the protocol deadline and owns the process lifetime.
+ *
+ * <p>The standard {@link ProcessBuilder} and {@link Process} are not enough on their own: they end no process tree, bound no output, and a read of a pipe that a left-over
+ * process holds open never returns.
  */
 public final class ToolProcess {
     /** The step of the wait: how late a deadline or an output limit can be noticed. */
@@ -45,7 +51,7 @@ public final class ToolProcess {
      * What to run. Command arguments are visible in the operating system's process list and included in {@link #toString()}, so secrets belong in the environment or the input
      * rather than the arguments; the text of a command shows neither.
      *
-     * @param command the program and its arguments; non-empty with no null elements
+     * @param command the program and its arguments; non-empty, the program not blank, with no null element and no NUL character
      * @param directory the working directory of the child, or {@code null} for this process's
      * @param environment what the child's environment is made of
      * @param stdin what the child reads from standard input
@@ -62,8 +68,8 @@ public final class ToolProcess {
          * Validates and copies.
          *
          * @throws NullPointerException when a component other than {@code directory} is null
-         * @throws IllegalArgumentException when {@code command} is empty, {@code timeout} or {@code endWait} is not strictly positive, {@code grace} is negative, {@code stdout} is
-         *     {@link Capture#mergedIntoStdout()}, or both outputs go to one file
+         * @throws IllegalArgumentException when {@code command} is empty, its program is blank or a word of it holds a NUL character, {@code timeout} or {@code endWait} is not
+         *     strictly positive, {@code grace} is negative, {@code stdout} is {@link Capture#mergedIntoStdout()}, or both outputs go to one file
          */
         public Command {
             command = List.copyOf(command);
@@ -77,6 +83,13 @@ public final class ToolProcess {
             Objects.requireNonNull(leftovers, "leftovers");
             if (command.isEmpty()) {
                 throw new IllegalArgumentException("A command needs a program.");
+            }
+            if (command.getFirst().isBlank()) {
+                throw new IllegalArgumentException("The program of a command is not blank.");
+            }
+            // the word is not repeated: an argument may be private
+            if (command.stream().anyMatch(word -> word.indexOf('\0') >= 0)) {
+                throw new IllegalArgumentException("A command holds no NUL character.");
             }
             if (timeout.isNegative() || timeout.isZero()) {
                 throw new IllegalArgumentException("A command needs a deadline: " + timeout);
@@ -168,19 +181,28 @@ public final class ToolProcess {
      *
      * @param inherit whether the child starts from this process's environment
      * @param remove takes the names of inherited variables that the child does not get
-     * @param set variables put over what is left
+     * @param set variables put over what is left; on a host whose names ignore case, no two of them differ in case only
      */
     public record Environment(boolean inherit, Predicate<String> remove, Map<String, String> set) {
         /**
          * Validates and copies.
          *
          * @throws NullPointerException when {@code remove}, {@code set} or a name or value of {@code set} is null
+         * @throws IllegalArgumentException when names of {@code set} differ in case only and the host takes them for one variable, which leaves the value to chance
          */
         public Environment {
             Objects.requireNonNull(remove, "remove");
             Map<String, String> copy = new LinkedHashMap<>();
             set.forEach((name, value) -> copy.put(Objects.requireNonNull(name, "environment name"), Objects.requireNonNull(value, "environment value")));
             set = Collections.unmodifiableMap(copy);
+            if (EnvironmentNames.hostIgnoresCase()) {
+                Set<String> names = new TreeSet<>(String.CASE_INSENSITIVE_ORDER);
+                for (String name : set.keySet()) {
+                    if (!names.add(name)) {
+                        throw new IllegalArgumentException("The environment variable " + name + " is given twice in different case.");
+                    }
+                }
+            }
         }
 
         /**
@@ -224,13 +246,33 @@ public final class ToolProcess {
         }
 
         /**
-         * A copy that puts {@code variables} over what is set already.
+         * A copy that also removes the inherited variables whose name begins with one of {@code prefixes}, whatever the letter case on every system.
+         *
+         * @param prefixes the beginnings of the names to remove, such as {@link EnvironmentNames#CODE_INJECTION}
+         * @return a new environment
+         * @throws NullPointerException when {@code prefixes} or a prefix is null
+         * @throws IllegalArgumentException when a prefix is blank, which would name every variable or none
+         */
+        public Environment removingPrefixes(Set<String> prefixes) {
+            Set<String> copy = Set.copyOf(prefixes);
+            if (copy.stream().anyMatch(String::isBlank)) {
+                throw new IllegalArgumentException("A prefix of variable names is not blank.");
+            }
+            return removing(name -> copy.stream().anyMatch(prefix -> name.regionMatches(true, 0, prefix, 0, prefix.length())));
+        }
+
+        /**
+         * A copy that puts {@code variables} over what is set already. On a host whose names ignore case, a variable also replaces one set before under another spelling.
          *
          * @param variables the variables
          * @return a new environment
+         * @throws IllegalArgumentException when names of {@code variables} differ in case only and the host takes them for one variable
          */
         public Environment setting(Map<String, String> variables) {
             Map<String, String> all = new LinkedHashMap<>(set);
+            if (EnvironmentNames.hostIgnoresCase()) {
+                all.keySet().removeIf(old -> variables.keySet().stream().anyMatch(old::equalsIgnoreCase));
+            }
             all.putAll(variables);
             return new Environment(inherit, remove, all);
         }
@@ -386,7 +428,7 @@ public final class ToolProcess {
         /**
          * Into memory, at most {@code max} bytes.
          *
-         * @param max the limit, not negative
+         * @param max the limit, not negative; {@link Integer#MAX_VALUE} is no limit. What was cut to it is marked ({@link Captured#truncated()})
          * @param overflow what happens past it
          * @return the capture
          */
@@ -432,13 +474,13 @@ public final class ToolProcess {
             /**
              * Validates the limit.
              *
-             * @throws IllegalArgumentException when {@code max} is negative or more than an array holds
+             * @throws IllegalArgumentException when {@code max} is negative
              * @throws NullPointerException when {@code overflow} is null
              */
             public InMemory {
                 Objects.requireNonNull(overflow, "overflow");
-                if (max < 0 || max > Integer.MAX_VALUE - 8) {
-                    throw new IllegalArgumentException("The output limit is not negative and fits an array: " + max);
+                if (max < 0) {
+                    throw new IllegalArgumentException("The output limit is not negative: " + max);
                 }
             }
         }
@@ -502,9 +544,12 @@ public final class ToolProcess {
      * @param stderr what was captured of the error output
      * @param timedOut whether the tool was still running at its deadline
      * @param overflowed whether an output captured with {@link Overflow#FAIL} went past its limit
+     * @param inputDelivered whether all of {@link Stdin#bytes} was written into the pipe and the pipe closed, which is also so for input that fits the buffer of the pipe although
+     *     the tool never read it; {@code true} for no input and for a file as the input
      * @param survivors the processes that were to be ended and are still running
      */
-    public record Result(OptionalInt exitCode, Captured stdout, Captured stderr, boolean timedOut, boolean overflowed, List<ProcessHandle> survivors) {
+    public record Result(OptionalInt exitCode, Captured stdout, Captured stderr, boolean timedOut, boolean overflowed, boolean inputDelivered,
+            List<ProcessHandle> survivors) {
         /**
          * Validates and copies.
          *
@@ -543,11 +588,14 @@ public final class ToolProcess {
     /**
      * Runs the tool to its end, deadline or limit. The call returns within the deadline, the grace and the waits of the command, whatever the processes the tool started do. Input
      * bytes are written by a virtual thread of their own; a process that keeps the input open and does not read it holds that thread until it ends, and never the caller. Input that
-     * did not reach the tool (it ended or closed its input first) is no failure of the run: it is logged at debug level and the result tells how the tool ended.
+     * did not reach the tool (it ended or closed its input first) is no failure of the run: it is logged at debug level and {@link Result#inputDelivered()} is false. A run that
+     * fails or is interrupted ends the tool and what it started; processes that are then still running are logged as a warning, and a failure of that clean-up is suppressed in the
+     * failure of the run.
      *
      * @param command what to run
      * @return how the run ended
-     * @throws RunFailure when the tool cannot be launched or its output cannot be read ({@link RunFailure#started()} tells which)
+     * @throws RunFailure when the tool cannot be launched, its output cannot be read, or the input of a tool that reads none cannot be closed ({@link RunFailure#started()} tells
+     *     which); a second output that could not be read is suppressed in the cause
      * @throws IOException as declared; every I/O failure of a run is a {@link RunFailure}
      * @throws InterruptedException when the calling thread is interrupted; the tool and what it started are killed first
      * @throws NullPointerException when {@code command} is null
@@ -570,8 +618,19 @@ public final class ToolProcess {
         return run(command, readers, UnaryOperator.identity());
     }
 
+    /** Starts the process of a builder; {@link ProcessBuilder#start()}. */
+    @FunctionalInterface
+    interface Launcher {
+        Process start(ProcessBuilder builder) throws IOException;
+    }
+
     /** As {@link #run(Command, ThreadFactory)}; {@code pipes} stands between each captured pipe and its reader. */
     static Result run(Command command, ThreadFactory readers, UnaryOperator<InputStream> pipes) throws IOException, InterruptedException {
+        return run(command, readers, pipes, ProcessBuilder::start);
+    }
+
+    /** As {@link #run(Command, ThreadFactory, UnaryOperator)}, with what starts the process. */
+    static Result run(Command command, ThreadFactory readers, UnaryOperator<InputStream> pipes, Launcher launcher) throws IOException, InterruptedException {
         Objects.requireNonNull(command, "command");
         Objects.requireNonNull(readers, "readers");
         ProcessBuilder builder;
@@ -588,7 +647,7 @@ public final class ToolProcess {
         long timeout = TimeUnit.NANOSECONDS.convert(command.timeout());
         Process process;
         try {
-            process = builder.start();
+            process = launcher.start(builder);
         } catch (IOException failure) {
             throw new RunFailure(false, failure);
         }
@@ -596,7 +655,6 @@ public final class ToolProcess {
         ProcessTree tree = ProcessTree.of(process);
         List<Collector> collectors = new ArrayList<>(2);
         boolean fed = false;
-        boolean finished = false;
         try {
             Collector stdout = Collector.of(command.stdout(), command.stdout() instanceof Capture.InMemory ? pipes.apply(process.getInputStream()) : null, readers, "tool-stdout");
             if (stdout != null) {
@@ -607,7 +665,7 @@ public final class ToolProcess {
                 collectors.add(stderr);
             }
             collectors.forEach(collector -> collector.reader.start());
-            feed(process, command.stdin());
+            Input input = feed(process, command.stdin());
             fed = true;
             boolean exited = false;
             boolean overflowed = false;
@@ -619,34 +677,56 @@ public final class ToolProcess {
                 timedOut = !exited && left <= 0;
             }
             List<ProcessHandle> survivors = List.of();
-            if (!exited || command.leftovers() == Leftovers.END_ALWAYS) {
+            boolean ended = !exited || overflowed || command.leftovers() == Leftovers.END_ALWAYS;
+            if (ended) {
                 survivors = tree.end(command.grace(), command.endWait());
             }
             finish(collectors, command.endWait());
-            // the output can be past its limit only once it was all read
+            // the output can be past its limit only once it was all read, and a tool that ended by itself may have left what it started
             overflowed = collectors.stream().anyMatch(Collector::failed);
+            if (overflowed && !ended) {
+                survivors = tree.end(command.grace(), command.endWait());
+            }
             if (!overflowed && !timedOut) {
-                for (Collector collector : collectors) {
-                    IOException failure = collector.reader.failure();
-                    if (failure != null) {
-                        throw new RunFailure(true, failure);
-                    }
-                }
+                requireRead(collectors);
             }
-            Result result = new Result(timedOut || overflowed ? OptionalInt.empty() : OptionalInt.of(process.exitValue()),
-                    captured(stdout), captured(stderr), timedOut, overflowed, survivors);
-            finished = true;
-            return result;
-        } finally {
-            if (!finished) {
-                // an interrupt or a failure ends the grace: nothing is waited for before the kill
-                tree.end(Duration.ZERO, command.endWait());
-                finish(collectors, command.endWait());
-                // once the input was handed to its writer, the writer alone touches the stream
-                if (!fed) {
-                    Stdio.release(process.getOutputStream());
-                }
+            return new Result(timedOut || overflowed ? OptionalInt.empty() : OptionalInt.of(process.exitValue()),
+                    captured(stdout), captured(stderr), timedOut, overflowed, input.delivered(command.endWait()), survivors);
+        } catch (Throwable failure) {
+            abandon(process, tree, collectors, command.endWait(), fed, failure);
+            throw failure;
+        }
+    }
+
+    private static void requireRead(List<Collector> collectors) throws RunFailure {
+        List<IOException> failures = collectors.stream().flatMap(collector -> Stream.ofNullable(collector.reader.failure())).toList();
+        if (failures.isEmpty()) {
+            return;
+        }
+        IOException first = failures.getFirst();
+        failures.stream().skip(1).forEach(first::addSuppressed);
+        throw new RunFailure(true, first);
+    }
+
+    /** Ends what a run that failed or was interrupted has started. Nothing that goes wrong here takes the place of {@code failure}. */
+    private static void abandon(Process process, ProcessTree tree, List<Collector> collectors, Duration wait, boolean fed, Throwable failure) {
+        try {
+            // an interrupt or a failure ends the grace: nothing is waited for before the kill
+            List<ProcessHandle> survivors = tree.end(Duration.ZERO, wait);
+            if (!survivors.isEmpty()) {
+                log().log(System.Logger.Level.WARNING, "Processes of a failed run are still running: {0}", ProcessTree.describe(survivors));
             }
+        } catch (RuntimeException | Error notEnded) {
+            failure.addSuppressed(notEnded);
+        }
+        try {
+            finish(collectors, wait);
+            // once the input was handed to its writer, the writer alone touches the stream
+            if (!fed) {
+                Stdio.release(process.getOutputStream());
+            }
+        } catch (RuntimeException | Error notReleased) {
+            failure.addSuppressed(notReleased);
         }
     }
 
@@ -668,36 +748,49 @@ public final class ToolProcess {
         PipeReader.await(wait, readers);
     }
 
+    /** The input of a run on its way: the thread that writes it, if one does, and whether all of it was written. */
+    private record Input(@Nullable Thread writer, AtomicBoolean complete) {
+        /** Waits at most {@code wait} for the writer, which a process that holds the pipe and does not read it can keep writing. */
+        boolean delivered(Duration wait) throws InterruptedException {
+            if (writer != null) {
+                writer.join(wait);
+            }
+            return complete.get();
+        }
+    }
+
     /** Gives the child its input. The write is on a thread of its own, which a process that does not read the pipe can hold; the caller is never held. */
-    private static void feed(Process process, Stdin stdin) {
-        switch (stdin) {
+    private static Input feed(Process process, Stdin stdin) throws RunFailure {
+        return switch (stdin) {
             case Stdin.NoInput _ -> {
                 try {
                     process.getOutputStream().close();
-                } catch (IOException undelivered) {
-                    inputNotDelivered(undelivered);
+                } catch (IOException open) {
+                    // a tool that does not see the end of its input would run to its deadline
+                    throw new RunFailure(true, open);
                 }
+                yield new Input(null, new AtomicBoolean(true));
             }
-            case Stdin.FromFile _ -> {
-            }
+            case Stdin.FromFile _ -> new Input(null, new AtomicBoolean(true));
             case Stdin.Bytes bytes -> {
                 byte[] content = bytes.content();
-                Thread.ofVirtual().name("tool-stdin").start(() -> {
-                    try (OutputStream input = process.getOutputStream()) {
-                        input.write(content);
+                AtomicBoolean complete = new AtomicBoolean();
+                Thread writer = Thread.ofVirtual().name("tool-stdin").start(() -> {
+                    try {
+                        try (OutputStream input = process.getOutputStream()) {
+                            input.write(content);
+                        }
+                        complete.set(true);
                     } catch (IOException undelivered) {
-                        inputNotDelivered(undelivered);
+                        // the tool ended or closed its input before it had it all, which is its own choice: how the run ended is told by the tool's exit
+                        log().log(System.Logger.Level.DEBUG, "The input of a command was not delivered to its end ({0})", undelivered.getClass().getSimpleName());
                     } finally {
                         Arrays.fill(content, (byte) 0);
                     }
                 });
+                yield new Input(writer, complete);
             }
-        }
-    }
-
-    /** The tool ended or closed its input before it had it all, which is its own choice: how the run ended is told by the tool's exit. */
-    private static void inputNotDelivered(IOException failure) {
-        log().log(System.Logger.Level.DEBUG, "The input of a command was not delivered to its end ({0})", failure.getClass().getSimpleName());
+        };
     }
 
     /** The captured part of one pipe. */

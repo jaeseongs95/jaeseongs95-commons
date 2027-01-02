@@ -18,8 +18,11 @@ class WindowsCommandLineTest {
     @Test
     @VeridgerCase("CF-TC-UNIT-0383")
     void refusesInvalidCommandArguments() {
-        assertThrows(IllegalArgumentException.class, () -> WindowsCommandLine.of(List.of()));
-        assertThrows(IllegalArgumentException.class, () -> WindowsCommandLine.of(List.of("cmd", "a\0b")));
+        assertEquals("command must not be empty", assertThrows(IllegalArgumentException.class, () -> WindowsCommandLine.of(List.of())).getMessage());
+        for (List<String> command : List.of(List.of("cmd", "a\0b"), List.of("cmd", "\0leading"))) {
+            assertEquals("command argument must not contain NUL characters",
+                    assertThrows(IllegalArgumentException.class, () -> WindowsCommandLine.of(command)).getMessage());
+        }
     }
 
     @Test

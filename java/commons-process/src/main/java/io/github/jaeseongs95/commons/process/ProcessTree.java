@@ -23,6 +23,7 @@ import java.util.function.Function;
 import java.util.function.Supplier;
 import java.util.function.UnaryOperator;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 import org.jspecify.annotations.Nullable;
 
@@ -36,7 +37,8 @@ import org.jspecify.annotations.Nullable;
  * process group or job object to a program it starts.
  *
  * <p>The system gives the id of an ended process to a new one. So a child counts only when it started within the lifetime of its parent, and before the process that has the
- * parent's id now when that is another one. A child whose start the system does not tell cannot be placed and is left alone.
+ * parent's id now when that is another one. A child whose start the system does not tell cannot be placed and is left alone. Where the system does not tell the start of a parent,
+ * its children are taken only when this program started it ({@link #add(Process)}) and it is still running; those of any other are left alone.
  *
  * <p>The current process and its ancestors are never asked to end. One that is added, and the current process where a listing finds it, is in the result of {@link #end}, as a
  * process of the tree that is still running; nothing is listed beneath the one that was added, which would give the other processes of the program that runs this one.
@@ -261,15 +263,21 @@ public final class ProcessTree {
     /** Adds the descendants of {@code owner} that are its own, and notes every listed one in {@code seen}. */
     private List<ProcessHandle> adopt(ProcessHandle owner, @Nullable Instant ended, Optional<ProcessHandle> spare, Set<ProcessHandle> seen) {
         Optional<Instant> ownerStart = starts.containsKey(owner) ? starts.get(owner) : owner.info().startInstant();
-        if (ownerStart == null || ownerStart.isEmpty()) {
+        Instant since;
+        if (ownerStart != null && ownerStart.isPresent()) {
+            since = ownerStart.orElseThrow();
+        } else if (isRunningChild(owner)) {
+            // a process of this program that is still running holds its id: what names it is its own
+            since = Instant.MIN;
+        } else {
             return List.of();
         }
-        Instant since = ownerStart.orElseThrow();
-        // the start of the process that has the id of an ended owner now: what it starts is not the owner's
-        Optional<Instant> newer = ended == null ? Optional.empty()
-                : lookup.apply(owner.pid()).flatMap(other -> other.info().startInstant()).filter(start -> !start.equals(since));
+        // the id may be given again while the descendants are listed, so its holder is asked for before and after
+        Optional<Instant> before = startOfAnother(owner.pid(), since);
+        List<ProcessHandle> listed = owner.descendants().toList();
+        Optional<Instant> newer = Stream.concat(before.stream(), startOfAnother(owner.pid(), since).stream()).min(Instant::compareTo);
         List<ProcessHandle> added = new ArrayList<>();
-        owner.descendants().forEach(child -> {
+        listed.forEach(child -> {
             seen.add(child);
             if (child.pid() == ProcessHandle.current().pid()) {
                 kept.add(child);
@@ -279,6 +287,16 @@ public final class ProcessTree {
             }
         });
         return added;
+    }
+
+    private boolean isRunningChild(ProcessHandle owner) {
+        Process process = started.get(owner);
+        return process != null && process.isAlive();
+    }
+
+    /** The start of the process that has {@code pid} now, when that is not the one that started at {@code since}: what it starts is not the owner's. */
+    private Optional<Instant> startOfAnother(long pid, Instant since) {
+        return lookup.apply(pid).flatMap(holder -> holder.info().startInstant()).filter(start -> !start.equals(since));
     }
 
     /**
@@ -321,7 +339,8 @@ public final class ProcessTree {
 
     /**
      * Ends the tree: lists it, asks every process to end and gives them {@code grace} together, lists it again, then kills what is left, and what each killed process had started,
-     * until a round finds nothing new. An interrupt ends the grace at once and stays set; the waits after a kill are not cut short.
+     * until a round finds nothing new; processes that did not end in a round in which nothing new was found are waited for through one more round. An interrupt ends the grace at
+     * once and stays set; the waits after a kill are not cut short.
      *
      * @param grace the time given to the processes to end by themselves; zero to kill without asking
      * @param wait how long each round of the kill waits for the processes it killed
@@ -420,13 +439,15 @@ public final class ProcessTree {
 
     /**
      * Kills every process of the tree and waits, at most {@code wait} in each round, until each is seen to end; then lists what each ended one had started and kills that too,
-     * until a round finds nothing. One that did not end in its round is listed as it runs, and is killed again with what that finds; when a round finds nothing new it is given
-     * up. The waits are not interrupted: what was killed is waited for, and an interrupt stays set.
+     * until a round finds nothing. One that did not end in its round is listed as it runs, and is killed again with what that finds; when a round finds nothing new it is waited
+     * for through one more round without being asked again, and given up when that one finds nothing either. The waits are not interrupted: what was killed is waited for, and an interrupt stays set.
      */
     List<ProcessHandle> kill(Duration wait, UnaryOperator<Duration> cap) {
         boolean interrupted = false;
         List<ProcessHandle> alive = new ArrayList<>();
         List<ProcessHandle> found = handles();
+        // a round in which the processes of the round before are only waited for, not killed again
+        boolean waitOnly = false;
         for (int round = 0; !found.isEmpty(); round++) {
             Optional<ProcessHandle> spare = spared.get();
             List<ProcessHandle> doomed = found.stream().filter(member -> !isSpared(member, spare)).toList();
@@ -438,7 +459,9 @@ public final class ProcessTree {
                 break;
             }
             List<CompletableFuture<Instant>> exits = doomed.stream().map(this::watch).toList();
-            doomed.forEach(this::destroyForcibly);
+            if (!waitOnly) {
+                doomed.forEach(this::destroyForcibly);
+            }
             long deadline = System.nanoTime() + TimeUnit.NANOSECONDS.convert(Objects.requireNonNull(cap.apply(wait), "cap returned null"));
             List<ProcessHandle> next = new ArrayList<>();
             List<ProcessHandle> stuck = new ArrayList<>();
@@ -465,12 +488,17 @@ public final class ProcessTree {
                     next.addAll(adopt(member, null, spare, new HashSet<>()));
                 }
             }
-            if (next.isEmpty()) {
-                alive.addAll(stuck);
+            waitOnly = !waitOnly && next.isEmpty() && !stuck.isEmpty();
+            if (waitOnly) {
+                found = stuck;
             } else {
-                next.addAll(stuck);
+                if (next.isEmpty()) {
+                    alive.addAll(stuck);
+                } else {
+                    next.addAll(stuck);
+                }
+                found = next;
             }
-            found = next;
         }
         if (interrupted) {
             Thread.currentThread().interrupt();

@@ -6,6 +6,7 @@ package io.github.jaeseongs95.commons.process;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.function.Function;
 
 import org.jspecify.annotations.Nullable;
@@ -19,6 +20,10 @@ import org.jspecify.annotations.Nullable;
  * through {@link #find}.
  */
 public final class EnvironmentNames {
+    /** Variables through which the loader of the system puts code of the caller's choice into any program, for {@link ToolProcess.Environment#removingPrefixes}. */
+    public static final Set<String> CODE_INJECTION = Set.of("LD_PRELOAD", "LD_AUDIT", "DYLD_INSERT_LIBRARIES");
+    /** {@link #CODE_INJECTION} and the variables through which options or classes get into a Java program. */
+    public static final Set<String> JAVA_OPTIONS = Set.of("LD_PRELOAD", "LD_AUDIT", "DYLD_INSERT_LIBRARIES", "JAVA_TOOL_OPTIONS", "_JAVA_OPTIONS", "JDK_JAVA_OPTIONS", "CLASSPATH");
     private static final boolean HOST_IGNORES_CASE = ignoresCase(System.getenv(), System::getenv);
 
     private EnvironmentNames() {

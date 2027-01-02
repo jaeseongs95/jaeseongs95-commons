@@ -18,6 +18,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.stream.Stream;
 
 import io.github.jaeseongs95.commons.base.SafeFailure;
 
@@ -75,8 +76,9 @@ public class ProgramLocator {
      * Every program of {@code names} on the search path of {@code environment}, folder by folder and within a folder in the order of the names: a program of an earlier folder
      * comes before another name's program of a later one. The operating system would search the path of this process, which may be another one. The variables {@code PATH} and
      * {@code PATHEXT} are found in the exact spelling first and then in any letter case. Where there is a {@code PATHEXT}, a name that ends in none of its endings is tried with each
-     * of them, in lower case, in their order. Only absolute folders are searched; a folder entry that is no path is passed over. A folder is not a program, and neither is a file the
-     * system would not run; a reparse point that only starting follows (an app execution alias) is one.
+     * of them, in lower case, in their order. Only absolute folders are searched; a folder entry that is no path is passed over. A folder or a link to one (a junction) is not a program,
+     * and neither is a file the system would not run, nor a FIFO, a socket or a device; on a file system without POSIX attributes, a reparse point that only starting follows (an
+     * app execution alias) is one.
      *
      * @param names the bare program names, without folders
      * @param environment the variables whose {@code PATH} is searched (and whose {@code PATHEXT}, when it has one)
@@ -106,6 +108,20 @@ public class ProgramLocator {
         return List.copyOf(found);
     }
 
+    /**
+     * The {@code java} program that runs this process: the command of the process where the system tells it, the launcher of {@code java.home} otherwise.
+     *
+     * @return the program, or empty when neither gives one
+     */
+    public static Optional<Path> currentJava() {
+        return javaOf(ProcessHandle.current().info().command(), Path.of(System.getProperty("java.home"), "bin"));
+    }
+
+    static Optional<Path> javaOf(Optional<String> command, Path launchers) {
+        return command.map(Path::of)
+                .or(() -> Stream.of("java", "java.exe").map(launchers::resolve).filter(Files::isRegularFile).findFirst());
+    }
+
     private static List<String> candidates(String name, List<String> endings) {
         String lower = name.toLowerCase(Locale.ROOT);
         if (endings.isEmpty() || endings.stream().anyMatch(lower::endsWith)) {
@@ -131,7 +147,9 @@ public class ProgramLocator {
         }
         try {
             // an app execution alias is a reparse point that only a start of the program follows
-            return Files.readAttributes(file, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS).isOther();
+            // where there are POSIX attributes, "other" is a FIFO, a socket or a device; a junction is "other" and a directory
+            BasicFileAttributes entry = Files.readAttributes(file, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS);
+            return entry.isOther() && !entry.isDirectory() && !file.getFileSystem().supportedFileAttributeViews().contains("posix");
         } catch (IOException absent) {
             log().log(System.Logger.Level.TRACE, "No program here ({0})", absent.getClass().getSimpleName());
             return false;

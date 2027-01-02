@@ -9,6 +9,8 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.io.InputStream;
+import java.io.OutputStream;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -16,6 +18,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
@@ -26,6 +29,7 @@ import java.util.stream.Stream;
 import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.NullMarked;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -68,7 +72,16 @@ class ProcessTreeTest {
         }
 
         Fake start(long pid, long parent, Duration afterT0) {
-            Fake process = new Fake(this, IDS + pid, IDS + parent, T0.plus(afterT0));
+            return add(pid, parent, T0.plus(afterT0));
+        }
+
+        /** A process whose start the system does not tell. */
+        Fake startUntimed(long pid, long parent) {
+            return add(pid, parent, null);
+        }
+
+        private Fake add(long pid, long parent, @Nullable Instant start) {
+            Fake process = new Fake(this, IDS + pid, IDS + parent, start);
             processes.add(process);
             return process;
         }
@@ -80,9 +93,9 @@ class ProcessTreeTest {
         /** As the JDK: the living processes naming the parent's id that started at or after it, and what those reach. */
         private void collect(long parent, Instant parentStart, List<ProcessHandle> all) {
             for (Fake process : List.copyOf(processes)) {
-                if (process.alive && process.parent == parent && !process.start.isBefore(parentStart) && !all.contains(process)) {
+                if (process.alive && process.parent == parent && (process.start == null || !process.start.isBefore(parentStart)) && !all.contains(process)) {
                     all.add(process);
-                    collect(process.pid, process.start, all);
+                    collect(process.pid, process.start == null ? parentStart : process.start, all);
                 }
             }
         }
@@ -103,7 +116,9 @@ class ProcessTreeTest {
         private final World world;
         private final long pid;
         private long parent;
-        private final Instant start;
+        private final @Nullable Instant start;
+        /** Runs while what is beneath the process is listed, before it is collected. */
+        private Runnable whileListed = () -> { };
         private boolean alive = true;
         private final CompletableFuture<ProcessHandle> exit = new CompletableFuture<>();
         /** How many times it must be asked to end before it is gone (more than one: a process that keeps running through the first request). */
@@ -114,7 +129,7 @@ class ProcessTreeTest {
         private Runnable onEnd = () -> { };
         private Runnable afterEnd = () -> { };
 
-        Fake(World world, long pid, long parent, Instant start) {
+        Fake(World world, long pid, long parent, @Nullable Instant start) {
             this.world = world;
             this.pid = pid;
             this.parent = parent;
@@ -139,8 +154,9 @@ class ProcessTreeTest {
         @Override
         public Stream<ProcessHandle> descendants() {
             listings++;
+            whileListed.run();
             List<ProcessHandle> all = new ArrayList<>();
-            world.collect(pid, start, all);
+            world.collect(pid, start == null ? Instant.MIN : start, all);
             return all.stream();
         }
 
@@ -162,6 +178,12 @@ class ProcessTreeTest {
         @Override
         public boolean destroy() {
             return destroyForcibly();
+        }
+
+        /** The process ends, as when it is done by itself. */
+        void finish() {
+            alive = false;
+            exit.complete(this);
         }
 
         @Override
@@ -196,14 +218,14 @@ class ProcessTreeTest {
         }
     }
 
-    private static void end(Fake command, World world) {
-        end(command, world, Optional::empty);
+    private static List<ProcessHandle> end(Fake command, World world) {
+        return end(command, world, Optional::empty);
     }
 
-    private static void end(Fake command, World world, Supplier<Optional<ProcessHandle>> spared) {
+    private static List<ProcessHandle> end(Fake command, World world, Supplier<Optional<ProcessHandle>> spared) {
         ProcessTree tree = world.tree().spare(spared);
         tree.add(command);
-        tree.end(Duration.ZERO, Duration.ofMillis(10));
+        return tree.end(Duration.ZERO, Duration.ofMillis(10));
     }
 
     @Test
@@ -215,7 +237,7 @@ class ProcessTreeTest {
         Fake[] late = new Fake[1];
         helper.onEnd = () -> late[0] = world.start(300, 200, 2);
 
-        end(command, world);
+        assertEquals(List.of(), end(command, world));
 
         assertFalse(command.isAlive(), "the command is ended");
         assertFalse(helper.isAlive(), "the helper is ended");
@@ -238,7 +260,7 @@ class ProcessTreeTest {
             unrelated[1] = world.start(400, 200, 6);
         };
 
-        end(command, world);
+        assertEquals(List.of(), end(command, world));
 
         assertFalse(command.isAlive(), "the command is ended");
         assertFalse(late[0].isAlive(), "the helper's late process is ended: it started before the id was given again");
@@ -256,7 +278,7 @@ class ProcessTreeTest {
         Fake server = world.start(300, 100, 2);
         Fake serverChild = world.start(400, 300, 3);
 
-        end(command, world, () -> Optional.of(server));
+        assertEquals(List.of(), end(command, world, () -> Optional.of(server)));
 
         assertFalse(command.isAlive(), "the command is ended");
         assertFalse(helper.isAlive(), "the helper is ended");
@@ -279,7 +301,7 @@ class ProcessTreeTest {
             unrelated[0].alive = false;
         };
 
-        end(command, world);
+        assertEquals(List.of(), end(command, world));
 
         assertFalse(command.isAlive(), "the command is ended");
         assertFalse(helper.isAlive(), "the helper is ended");
@@ -294,7 +316,7 @@ class ProcessTreeTest {
         Fake helper = world.start(200, 100, 1);
         Fake below = world.start(300, 200, 2);
 
-        end(command, world);
+        assertEquals(List.of(), end(command, world));
 
         assertFalse(command.isAlive(), "the command is ended");
         assertFalse(helper.isAlive(), "the helper is ended");
@@ -311,7 +333,7 @@ class ProcessTreeTest {
         helper.requestsToEnd = 2;
         helper.onEnd = () -> late[0] = world.start(300, 200, 2);
 
-        end(command, world);
+        assertEquals(List.of(), end(command, world));
 
         assertFalse(command.isAlive(), "the command is ended");
         assertFalse(helper.isAlive(), "the helper is ended by the second round");
@@ -326,7 +348,7 @@ class ProcessTreeTest {
         Fake child = world.start(200, 100, 1);
         Fake grandchild = world.start(300, 200, 2);
 
-        end(command, world, () -> Optional.of(command));
+        assertEquals(List.of(), end(command, world, () -> Optional.of(command)));
 
         assertTrue(command.isAlive(), "spared root remains alive");
         assertTrue(child.isAlive(), "child of spared root remains alive");
@@ -437,6 +459,7 @@ class ProcessTreeTest {
         assertEquals(1, running.size());
         assertEquals(101, tree.handles().size());
         assertEquals(0, ((Fake) running.getFirst()).requests, "found in the last round and not killed any more");
+        assertEquals(1, command.requests, "the first process is killed once");
     }
 
     /** The process starts a child as it is ended, which does the same. */
@@ -449,12 +472,165 @@ class ProcessTreeTest {
     void aProcessIsAddedOnce() {
         World world = new World();
         Fake command = world.start(100, 1, 0);
+        AtomicInteger seen = new AtomicInteger();
+        world.clock = () -> T0.plusSeconds(seen.incrementAndGet());
         ProcessTree tree = world.tree();
 
         tree.add(command);
         tree.add(command);
 
         assertEquals(List.of(command), tree.handles());
+        command.destroyForcibly();
+        assertEquals(1, seen.get(), "its end is seen once");
+        assertEquals(List.of(command), tree.handles());
+    }
+
+    // TODO-CASE A child whose start the system does not tell is left alone.
+    @Test
+    void aChildWithoutAStartIsLeftAlone() {
+        World world = new World();
+        Fake command = world.start(100, 1, 0);
+        Fake unknown = world.startUntimed(200, 100);
+
+        assertEquals(List.of(), end(command, world));
+
+        assertEquals(1, command.requests);
+        assertEquals(0, unknown.requests);
+    }
+
+    // TODO-CASE A running process that this program started and that has no start time has its descendants ended.
+    @Test
+    void theDescendantsOfAStartedProcessWithoutAStartTimeAreEnded() {
+        World world = new World();
+        Fake command = world.startUntimed(100, 1);
+        Fake helper = world.start(200, 100, 1);
+        Fake below = world.start(300, 200, 2);
+        Fake unknown = world.startUntimed(400, 100);
+        ProcessTree tree = world.tree();
+        tree.add(started(command));
+
+        assertEquals(List.of(), tree.end(Duration.ZERO, Duration.ofMillis(10)));
+        assertFalse(helper.isAlive());
+        assertFalse(below.isAlive());
+        assertEquals(0, unknown.requests);
+    }
+
+    // TODO-CASE The descendants of another's process that has no start time are left alone.
+    @Test
+    void theDescendantsOfAStrangersProcessWithoutAStartTimeAreLeftAlone() {
+        World world = new World();
+        Fake command = world.startUntimed(100, 1);
+        Fake helper = world.start(200, 100, 1);
+
+        assertEquals(List.of(), end(command, world));
+
+        assertFalse(command.isAlive());
+        assertEquals(0, helper.requests);
+    }
+
+    /** A process this program started, over a handle of the world. */
+    private static Process started(Fake handle) {
+        return new Process() {
+            @Override
+            public ProcessHandle toHandle() {
+                return handle;
+            }
+
+            @Override
+            public boolean isAlive() {
+                return handle.isAlive();
+            }
+
+            @Override
+            public boolean waitFor(long timeout, TimeUnit unit) {
+                return !handle.isAlive();
+            }
+
+            @Override
+            public int waitFor() {
+                return exitValue();
+            }
+
+            @Override
+            public int exitValue() {
+                return 0;
+            }
+
+            @Override
+            public void destroy() {
+                handle.destroy();
+            }
+
+            @Override
+            public Process destroyForcibly() {
+                handle.destroyForcibly();
+                return this;
+            }
+
+            @Override
+            public OutputStream getOutputStream() {
+                return OutputStream.nullOutputStream();
+            }
+
+            @Override
+            public InputStream getInputStream() {
+                return InputStream.nullInputStream();
+            }
+
+            @Override
+            public InputStream getErrorStream() {
+                return InputStream.nullInputStream();
+            }
+        };
+    }
+
+    // TODO-CASE A child of a process that got the id of the owner while the descendants were listed is left alone.
+    @Test
+    void anIdGivenAgainWhileTheDescendantsAreListedTakesNoStrangerIn() {
+        World world = new World();
+        Fake helper = world.start(200, 100, 1);
+        Fake[] unrelated = new Fake[2];
+        // The helper runs when its turn to be listed comes, ends, and its id goes to a stranger that starts a child, all before the listing collects.
+        helper.whileListed = () -> {
+            if (unrelated[0] == null) {
+                helper.finish();
+                unrelated[0] = world.start(200, 7, 5);
+                unrelated[1] = world.start(400, 200, 6);
+            }
+        };
+        ProcessTree tree = world.tree();
+        tree.add(helper);
+
+        assertEquals(List.of(), tree.end(Duration.ZERO, Duration.ofMillis(10)));
+
+        assertEquals(0, unrelated[1].requests, "it is the child of the process that has the id now");
+    }
+
+    // TODO-CASE A process that ends later than the wait of its round is waited for once more, and what it started by then is ended.
+    @Test
+    void aProcessThatEndsAfterItsRoundIsWaitedForOnceMore() {
+        World world = World.posix();
+        Fake command = world.start(100, 1, 0);
+        Fake slow = world.start(200, 100, 1);
+        slow.requestsToEnd = Integer.MAX_VALUE;
+        Fake[] late = new Fake[1];
+        AtomicInteger waits = new AtomicInteger();
+        ProcessTree tree = world.tree();
+        tree.add(command);
+
+        List<ProcessHandle> running = tree.end(Duration.ZERO, Duration.ofMillis(10), wait -> {
+            // the second round only waits: the process starts another one and ends in it
+            if (waits.incrementAndGet() == 2) {
+                late[0] = world.start(300, 200, 2);
+                slow.finish();
+            }
+            return wait;
+        });
+
+        assertEquals(List.of(), running);
+        assertEquals(1, slow.requests, "it was not asked again");
+        assertFalse(late[0].isAlive(), "what it had started by its end is ended");
+        assertEquals(3, waits.get(), "the first round, the round that only waits and the round that kills what was found");
     }
 
     @Test
@@ -466,7 +642,7 @@ class ProcessTreeTest {
         Fake older = world.start(300, 100, 1);
         Fake belowOlder = world.start(400, 300, 12);
 
-        end(command, world);
+        assertEquals(List.of(), end(command, world));
 
         assertFalse(real.isAlive(), "a child started after its parent is ended");
         assertTrue(older.isAlive(), "a process that only has the id of the parent on it is left alone");
@@ -484,7 +660,7 @@ class ProcessTreeTest {
         ProcessTree tree = new ProcessTree(() -> world.clock.get(), Set.of(protectedOne.pid()), world::of);
         tree.add(command);
 
-        tree.end(Duration.ZERO, Duration.ofMillis(10));
+        assertEquals(List.of(), tree.end(Duration.ZERO, Duration.ofMillis(10)));
 
         assertFalse(real.isAlive());
         assertEquals(0, protectedOne.requests);
