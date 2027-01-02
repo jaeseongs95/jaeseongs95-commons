@@ -72,13 +72,28 @@ class StrictJsonTest {
 
     @ParameterizedTest
     @VeridgerCase("CF-TC-UNIT-0037")
-    @CsvSource({"true, false, false", "false, true, false", "false, false, true", "true, true, true", "false, false, false"})
-    void eachRefusalIsChosenOnItsOwn(boolean unknown, boolean duplicate, boolean coercion) {
-        JsonMapper mapper = StrictJson.of(JsonMapper.builder().build(), new StrictJson.Strictness(unknown, duplicate, coercion));
+    @CsvSource({"true, false, false, false", "false, true, false, false", "false, false, true, false", "false, false, false, true", "true, true, true, true", "false, false, false, false"})
+    void eachRefusalIsChosenOnItsOwn(boolean unknown, boolean duplicate, boolean scalar, boolean otherTypes) {
+        JsonMapper mapper = StrictJson.of(JsonMapper.builder().build(), new StrictJson.Strictness(unknown, duplicate, scalar, otherTypes));
 
         assertRefusedOnlyWhen(unknown, mapper, "{\"other\":1}");
         assertRefusedOnlyWhen(duplicate, mapper, "{\"text\":\"a\",\"text\":\"b\"}");
-        assertRefusedOnlyWhen(coercion, mapper, "{\"text\":5}");
+        assertRefusedOnlyWhen(scalar, mapper, "{\"integer\":\"3\"}");
+        assertRefusedOnlyWhen(otherTypes, mapper, "{\"text\":5}");
+    }
+
+    // TODO-CASE unknown members and scalar conversions are refused while the other conversions stay as the base mapper has them
+    @Test
+    void scalarConversionIsRefusedWithoutTheOtherRefusals() {
+        JsonMapper mapper = StrictJson.of(JsonMapper.builder().build(), new StrictJson.Strictness(true, false, true, false));
+
+        assertThrows(JacksonException.class, () -> mapper.readValue("{\"integer\":\"3\"}", Input.class));
+        assertThrows(JacksonException.class, () -> mapper.readValue("{\"integer\":3.5}", Input.class));
+        assertThrows(JacksonException.class, () -> mapper.readValue("{\"flag\":\"true\"}", Input.class));
+        assertThrows(JacksonException.class, () -> mapper.readValue("{\"other\":1}", Input.class));
+        assertEquals("5", mapper.readValue("{\"text\":5}", Input.class).text());
+        assertEquals(Instant.ofEpochSecond(5), mapper.readValue("{\"instant\":5}", Input.class).instant());
+        assertEquals("b", mapper.readValue("{\"text\":\"a\",\"text\":\"b\"}", Input.class).text());
     }
 
     @Test
@@ -118,7 +133,7 @@ class StrictJsonTest {
 
         assertEquals(new Times(instant, OffsetDateTime.parse("2026-01-02T03:04:05+09:00").withOffsetSameInstant(read.offset().getOffset()),
                 LocalDate.of(2026, 1, 2), Duration.ofSeconds(1), Month.JANUARY, Date.from(instant), Arrays.asList(instant, null)), read);
-        JsonMapper lenient = StrictJson.of(JsonMapper.builder().build(), new StrictJson.Strictness(true, true, false));
+        JsonMapper lenient = StrictJson.of(JsonMapper.builder().build(), new StrictJson.Strictness(true, true, true, false));
         assertEquals(Instant.ofEpochSecond(5), lenient.readValue("{\"instant\":5}", Times.class).instant());
     }
 }
