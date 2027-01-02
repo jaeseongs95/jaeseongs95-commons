@@ -7,7 +7,7 @@ import org.checkerframework.checker.tainting.qual.Untainted;
 import org.jspecify.annotations.Nullable;
 
 /**
- * The order of a keyset list by a time column and, for rows of the same time, by an id column, both ascending or both descending. It writes the end of a page statement: the
+ * The order of a keyset list by a time column and, for rows of the same time, by an id column, each ascending or descending. It writes the end of a page statement: the
  * condition that starts the page next to a row ({@link KeysetSeek}) and the {@code ORDER BY}. The row limit follows it ({@link ConnectedDialect#applyLimit}).
  *
  * <p>The condition names the parameters {@code :dateAfter} (the time of the row of the place, bound as the column stores it; not named for a row without a time) and
@@ -20,12 +20,25 @@ import org.jspecify.annotations.Nullable;
  * @param idColumn the id column, unique among the rows of the list, with or without its table or alias
  * @param ascending whether the oldest row comes first
  * @param nullableTime whether the time column takes NULL
+ * @param idAscending whether, of rows with the same time or without one, the one with the smallest id comes first
  */
-public record KeysetOrder(@Untainted String timeColumn, @Untainted String idColumn, boolean ascending, boolean nullableTime) {
+public record KeysetOrder(@Untainted String timeColumn, @Untainted String idColumn, boolean ascending, boolean nullableTime, boolean idAscending) {
     /** Refuses a name that is no column name. */
     public KeysetOrder {
         Statements.requireQualifiedColumn(timeColumn);
         Statements.requireQualifiedColumn(idColumn);
+    }
+
+    /**
+     * The order of a list whose ids go in the direction of its times.
+     *
+     * @param timeColumn the time column
+     * @param idColumn the id column
+     * @param ascending whether the oldest row comes first, and of equal times the smallest id
+     * @param nullableTime whether the time column takes NULL
+     */
+    public KeysetOrder(@Untainted String timeColumn, @Untainted String idColumn, boolean ascending, boolean nullableTime) {
+        this(timeColumn, idColumn, ascending, nullableTime, ascending);
     }
 
     /**
@@ -93,7 +106,8 @@ public record KeysetOrder(@Untainted String timeColumn, @Untainted String idColu
 
     private @Untainted String orderBy(boolean backwards) {
         @Untainted String direction = ascending != backwards ? " ASC" : " DESC";
-        @Untainted String sorted = timeColumn + direction + ", " + idColumn + direction;
+        @Untainted String idDirection = idAscending != backwards ? " ASC" : " DESC";
+        @Untainted String sorted = timeColumn + direction + ", " + idColumn + idDirection;
         if (!nullableTime) {
             return " ORDER BY " + sorted;
         }
@@ -104,11 +118,12 @@ public record KeysetOrder(@Untainted String timeColumn, @Untainted String idColu
     private @Untainted String condition(boolean timed, boolean backwards) {
         @Untainted String beyond = ascending != backwards ? " > " : " < ";
         @Untainted String from = ascending != backwards ? " >= " : " <= ";
-        @Untainted String sameTime = "(" + timeColumn + " = :dateAfter AND " + idColumn + beyond + ":dateAfterId)";
+        @Untainted String idBeyond = idAscending != backwards ? " > " : " < ";
+        @Untainted String sameTime = "(" + timeColumn + " = :dateAfter AND " + idColumn + idBeyond + ":dateAfterId)";
         if (!timed) {
             // Among the rows without a time, which are the last of the list: after the place are those further on by id; before it, those and every row with a time.
-            return backwards ? " AND (" + timeColumn + " IS NOT NULL OR " + idColumn + beyond + ":dateAfterId)"
-                    : " AND " + timeColumn + " IS NULL AND " + idColumn + beyond + ":dateAfterId";
+            return backwards ? " AND (" + timeColumn + " IS NOT NULL OR " + idColumn + idBeyond + ":dateAfterId)"
+                    : " AND " + timeColumn + " IS NULL AND " + idColumn + idBeyond + ":dateAfterId";
         }
         if (nullableTime && !backwards) {
             return " AND (" + timeColumn + " IS NULL OR " + timeColumn + beyond + ":dateAfter OR " + sameTime + ")";

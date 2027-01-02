@@ -41,6 +41,17 @@ class SearchClausesTest {
                 new KeywordSearch(List.of("title"), KeywordSearch.Match.ALL).condition(DatabaseProduct.H2, List.of("a", "b")).sql());
     }
 
+    // TODO-CASE the text without values is that of the condition for as many keywords, and no keyword is refused
+    @Test
+    void writesTheTextBeforeTheValuesAreKnown() {
+        KeywordSearch search = new KeywordSearch(List.of("title", "d.summary"), KeywordSearch.Match.ALL);
+
+        assertEquals("((LOWER(title) LIKE LOWER(:keyword0) ESCAPE '!' OR LOWER(d.summary) LIKE LOWER(:keyword0) ESCAPE '!') AND "
+                + "(LOWER(title) LIKE LOWER(:keyword1) ESCAPE '!' OR LOWER(d.summary) LIKE LOWER(:keyword1) ESCAPE '!'))", search.sql(2));
+        assertEquals(search.condition(DatabaseProduct.H2, List.of("a", "b")).sql(), search.sql(2));
+        assertThrows(IllegalArgumentException.class, () -> search.sql(0));
+    }
+
     // TODO-CASE a search without a column, without a keyword or with a name that is no column is refused
     @Test
     void refusesASearchThatWouldBeNoCondition() {

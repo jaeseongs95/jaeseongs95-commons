@@ -41,6 +41,24 @@ React, Inertia, Base UI, Tailwind CSS를 비롯해 부품이 쓰는 라이브러
 | `./styles/theme.css`, `./styles/base.css`, `./styles/console.css` | 색 토큰, 기본 규칙, 기기별 규칙 |
 | `./messages/en.json`, `./messages/ko.json` | 부품이 쓰는 문구 |
 
+`./testing`과 `./vite`가 쓰는 라이브러리는 선택 peer 의존성입니다. 그 진입점을 쓰는 애플리케이션이 설치합니다. `./vite`에는 `vite`, `./testing`에는 `vitest`, `@testing-library/react`, `@testing-library/user-event`가 필요합니다. 판 범위는 패키지의 `peerDependencies`에 있습니다.
+
+### 애플리케이션의 시험
+
+jsdom에는 화면 부품이 쓰는 브라우저 기능 일부가 없습니다. Vitest의 setup 파일에서 `prepareDom()`을 부르면 그 기능을 채우고 시험마다 뒷정리를 합니다.
+
+```ts
+// test/setup.ts
+import { prepareDom } from "@jaeseongs95/commons-web/testing";
+
+prepareDom();
+```
+
+```ts
+// vitest.config.ts
+export default defineConfig({ test: { environment: "jsdom", setupFiles: ["test/setup.ts"] } });
+```
+
 ```css
 @import "@jaeseongs95/commons-web/styles/theme.css";
 @import "@jaeseongs95/commons-web/styles/base.css";
