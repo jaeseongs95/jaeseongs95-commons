@@ -24,6 +24,7 @@ import java.util.Comparator;
 import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.ServiceConfigurationError;
@@ -450,7 +451,7 @@ public final class JdbcDrivers implements AutoCloseable {
     }
 
     private static boolean isJar(Path file) {
-        return String.valueOf(file.getFileName()).toLowerCase(java.util.Locale.ROOT).endsWith(".jar");
+        return String.valueOf(file.getFileName()).toLowerCase(Locale.ROOT).endsWith(".jar");
     }
 
     private static DatabaseException refused(DriverFailure reason, String message, Map<String, Object> details, @Nullable Throwable cause) {
