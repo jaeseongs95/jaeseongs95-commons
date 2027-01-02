@@ -48,6 +48,7 @@ import tools.jackson.databind.JsonNode;
 public final class PageWalk {
 
     private static final String NAVIGATION_KEY = "nav:";
+    private static final double ANIMATION_SPEED = 50;
 
     private final WalkRules rules;
 
@@ -142,6 +143,10 @@ public final class PageWalk {
     private record State(List<Opener> openers, String mark) {
     }
 
+    /** What a press led to, and the state the page is in after it. */
+    private record Pressed(String outcome, State state) {
+    }
+
     /** One run of a walk: what its threads share. */
     private final class Run {
 
@@ -226,7 +231,7 @@ public final class PageWalk {
                 Walk walk = new Walk(browser, window, home, found, Set.of());
                 walk.load();
                 Set<String> keys = new HashSet<>();
-                for (Opener opener : walk.openers()) {
+                for (Opener opener : walk.state().openers()) {
                     if (opener.key().startsWith(NAVIGATION_KEY)) {
                         keys.add(opener.key());
                     }
@@ -307,12 +312,11 @@ public final class PageWalk {
             }
 
             /** What can be pressed in the state as it is; what is seen on or off is noted. */
-            private List<Opener> openers() {
-                return told(script("openers", "list-openers"));
+            private State state() {
+                return state(script("openers", "state"));
             }
 
-            private State state() {
-                JsonNode state = script("openers", "state");
+            private State state(JsonNode state) {
                 return new State(told(state.path("openers")), state.path("mark").asString());
             }
 
@@ -345,18 +349,20 @@ public final class PageWalk {
              */
             private int search(List<String> pressed, List<String> marks, Set<String> before) {
                 int count = 0;
-                List<Opener> openers = openers();
-                marks.set(pressed.size(), state().mark());
+                State here = state();
+                List<Opener> openers = here.openers();
+                marks.set(pressed.size(), here.mark());
                 for (Opener opener : openers) {
                     String key = opener.key();
                     if (opener.off() || before.contains(key) || taken(key) || !seen.add(key) || !returnTo(pressed, marks)) {
                         continue;
                     }
                     List<String> next = Stream.concat(pressed.stream(), Stream.of(key)).toList();
-                    String outcome = press(next);
-                    if (outcome == null) {
+                    Pressed press = press(next, marks.get(pressed.size()));
+                    if (press == null) {
                         continue;
                     }
+                    String outcome = press.outcome();
                     if (opener.declares() && ("nothing".equals(outcome) || "changed".equals(outcome))) {
                         report(next, "did-not-open", "says that it opens something and does not");
                     }
@@ -366,7 +372,7 @@ public final class PageWalk {
                     count++;
                     opened.merge(outcome, 1, Integer::sum);
                     // read before looking changes the window
-                    State inside = state();
+                    State inside = press.state();
                     Set<String> earlier = before;
                     if ("changed".equals(outcome)) {
                         earlier = new HashSet<>(before);
@@ -398,55 +404,75 @@ public final class PageWalk {
              * Presses the last of {@code trail} in the state that the presses before it lead to. The answer is what that opened,
              * or null when there is nothing to look at: it is not there, which is a finding, or it leads to another page, which
              * the screen of that path shows.
+             *
+             * @param before the mark of the state in which it is pressed
              */
-            private @Nullable String press(List<String> trail) {
+            private @Nullable Pressed press(List<String> trail, String before) {
                 String key = trail.getLast();
                 int depth = trail.size();
-                String before = state().mark();
                 String path = path();
+                long requests = browser.scriptRequests();
                 if (!script(Map.of("key", key, "depth", depth), "openers", "press").asBoolean()) {
                     report(trail, "gone", "not there a second time: " + key);
                     return null;
                 }
-                drawnAgain();
-                String now = path();
+                drawnAgain(requests);
+                JsonNode after = after(path, depth);
+                while (browser.scriptRequests() != requests) {
+                    // asked for while the page was watched
+                    requests = browser.scriptRequests();
+                    drawnAgain(-1);
+                    after = after(path, depth);
+                }
+                String now = after.path("path").asString();
                 if (!now.equals(path)) {
                     if (!rules.listedPath().test(now)) {
                         report(trail, "unlisted-page", "leads to " + now + ", which no screen shows");
                     }
                     return null;
                 }
-                int changes = script("still-changing").asInt();
-                if (changes > 0) {
+                if (after.path("changes").asInt() > 0) {
                     report(trail, "still-changing", "nodes are added or taken away without input");
                 }
-                String outcome = script(Map.of("depth", depth), "openers", "outcome").asString();
-                return "nothing".equals(outcome) && !state().mark().equals(before) ? "changed" : outcome;
+                State state = state(after.path("state"));
+                String outcome = after.path("outcome").asString();
+                return new Pressed("nothing".equals(outcome) && !state.mark().equals(before) ? "changed" : outcome, state);
             }
 
-            private void drawnAgain() {
-                script("still");
-                // what a press opens may come with the answer of the server
-                browser.settleRequests();
-                script("still");
+            private JsonNode after(String path, int depth) {
+                return script(Map.of("path", path, "depth", depth), "openers", "still-changing", "outcome", "state", "after-press");
             }
 
-            /** The window, the theme, the focus and the scroll that looking has changed, as they were. */
+            /**
+             * Waits for the frames and animations of a press and, when it has asked the server for something, for the answer.
+             *
+             * @param requests the number of requests before the press
+             */
+            private void drawnAgain(long requests) {
+                script("still");
+                if (browser.scriptRequests() != requests) {
+                    // what a press opens may come with the answer of the server
+                    browser.settleRequests();
+                    script("still");
+                }
+            }
+
+            /** Puts the page back as it was before it was looked at, and waits until it has drawn that. */
             private void restore() {
                 browser.setViewport(window.width(), window.height(), window.device());
-                script("restore");
-                script("still");
+                script("still", "restore");
             }
 
             /** Closes what the press of the depth opened, as a person does; a menu that a press in it has closed is left. */
             private void close(String outcome, int depth) {
                 restore();
+                long requests = browser.scriptRequests();
                 if (!"dialog".equals(outcome) && !"menu".equals(outcome)) {
                     script(Map.of("depth", depth), "back");
                 } else if (script(Map.of("depth", depth), "openers", "top").asBoolean()) {
                     browser.press(DevToolsBrowser.Key.ESCAPE);
                 }
-                drawnAgain();
+                drawnAgain(requests);
             }
 
             /**
@@ -463,10 +489,11 @@ public final class PageWalk {
                     marks.set(0, state().mark());
                 }
                 for (int i = at; i < keys.size(); i++) {
-                    if (press(keys.subList(0, i + 1)) == null) {
+                    Pressed press = press(keys.subList(0, i + 1), marks.get(i));
+                    if (press == null) {
                         return false;
                     }
-                    marks.set(i + 1, state().mark());
+                    marks.set(i + 1, press.state().mark());
                 }
                 return true;
             }
@@ -504,6 +531,8 @@ public final class PageWalk {
             page = fresh;
             // the copy buttons are pressed like the others: the browser of a person copies when they are pressed
             fresh.allowClipboard();
+            // every press waits for the end of the animations it starts, and is looked at after it
+            fresh.animationSpeed(ANIMATION_SPEED);
             if (signIn != null) {
                 signIn.accept(fresh);
             }

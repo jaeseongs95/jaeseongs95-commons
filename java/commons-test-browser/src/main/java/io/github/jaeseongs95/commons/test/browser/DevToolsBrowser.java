@@ -26,6 +26,7 @@ import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.BiConsumer;
 import java.util.function.Consumer;
@@ -87,6 +88,10 @@ public final class DevToolsBrowser implements AutoCloseable {
     private final Map<String, CompletableFuture<JsonNode>> events = new ConcurrentHashMap<>();
     /** The requests of the scripts of the page that have no end yet, by the id of the request. */
     private final Map<String, ScriptRequest> requests = new ConcurrentHashMap<>();
+    /** The number of requests that scripts of the page have started. */
+    private final AtomicLong scriptRequests = new AtomicLong();
+    /** The height of the window as it was set last, and zero before that. */
+    private int height;
     private final List<String> logErrors = new CopyOnWriteArrayList<>();
     private final List<String> runtimeExceptions = new CopyOnWriteArrayList<>();
     private final List<String> cspLogViolations = new CopyOnWriteArrayList<>();
@@ -310,13 +315,17 @@ public final class DevToolsBrowser implements AutoCloseable {
     }
 
     /**
-     * Switches the viewport size, mobile/coarse-pointer emulation, and matching User-Agent/Client-Hint headers.
+     * Switches the viewport size, mobile/coarse-pointer emulation, and matching User-Agent/Client-Hint headers. A page that has
+     * them already is left as it is.
      *
      * @param newWidth the width
      * @param newHeight the height
      * @param newDevice the device
      */
     public void setViewport(int newWidth, int newHeight, Device newDevice) {
+        if (newWidth == width && newHeight == height && newDevice == device) {
+            return;
+        }
         emulate(newWidth, newHeight, newDevice);
         evaluate(FRAMES_OF_THE_VIEWPORT.formatted(2, newDevice.touch, newWidth));
         settle();
@@ -324,6 +333,7 @@ public final class DevToolsBrowser implements AutoCloseable {
 
     private void emulate(int newWidth, int newHeight, Device newDevice) {
         this.width = newWidth;
+        this.height = newHeight;
         this.device = newDevice;
         ObjectNode uaParams = object().put("userAgent", device.userAgent());
         ObjectNode meta = uaParams.putObject("userAgentMetadata");
@@ -664,15 +674,55 @@ public final class DevToolsBrowser implements AutoCloseable {
     public void settleRequests() {
         try {
             do {
-                if (!Awaiting.within(requests::isEmpty, stuck)) {
-                    throw new IllegalStateException("requests still under way after " + stuck + ": " + requests.values());
-                }
+                awaitNoRequest();
                 settle();
             } while (!requests.isEmpty());
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             throw new IllegalStateException("interrupted while the requests of the page ran", e);
         }
+    }
+
+    /** Waits for the end of the last request, which {@link #requestsEnd} tells of. */
+    private void awaitNoRequest() throws InterruptedException {
+        long end = System.nanoTime() + stuck.toNanos();
+        synchronized (requests) {
+            while (!requests.isEmpty()) {
+                long left = end - System.nanoTime();
+                if (left <= 0) {
+                    throw new IllegalStateException("requests still under way after " + stuck + ": " + requests.values());
+                }
+                TimeUnit.NANOSECONDS.timedWait(requests, left);
+            }
+        }
+    }
+
+    private void requestsEnd(Runnable ends) {
+        synchronized (requests) {
+            ends.run();
+            requests.notifyAll();
+        }
+    }
+
+    /**
+     * The number of requests that scripts of the page have started since the browser opened it. When it is the same before and
+     * after a press and the frames that draw it, there is no answer to wait for ({@link #settleRequests}).
+     *
+     * @return the number, which only grows
+     */
+    public long scriptRequests() {
+        return scriptRequests.get();
+    }
+
+    /**
+     * Plays the animations and transitions of the page this many times as fast, in this document and the later ones. They still
+     * run to their end, so what a page shows after them is the same.
+     *
+     * @param rate the speed; 1 is the one of a person's browser
+     */
+    public void animationSpeed(double rate) {
+        call("Animation.enable", object());
+        call("Animation.setPlaybackRate", object().put("playbackRate", rate));
     }
 
     /**
@@ -831,8 +881,9 @@ public final class DevToolsBrowser implements AutoCloseable {
                     documentUrl = params.path("request").path("url").asString("");
                     awaitedLoader = loader;
                     // the requests of the document that is left may never be told to have ended
-                    requests.clear();
+                    requestsEnd(requests::clear);
                 } else if (List.of("XHR", "Fetch").contains(params.path("type").asString(""))) {
+                    scriptRequests.incrementAndGet();
                     requests.put(params.path("requestId").asString(""),
                             new ScriptRequest(params.path("request").path("url").asString(""), loader));
                 }
@@ -841,11 +892,12 @@ public final class DevToolsBrowser implements AutoCloseable {
                 JsonNode frame = params.path("frame");
                 if (pageFrame.equals(frame.path("id").asString(""))) {
                     // what the document that is left asked for while the new one was on its way may never be told to have ended
-                    requests.values().removeIf(request -> !request.loader().equals(frame.path("loaderId").asString("")));
+                    requestsEnd(() -> requests.values()
+                            .removeIf(request -> !request.loader().equals(frame.path("loaderId").asString(""))));
                 }
                 complete(method, params);
             }
-            case "Network.loadingFinished" -> requests.remove(params.path("requestId").asString(""));
+            case "Network.loadingFinished" -> requestsEnd(() -> requests.remove(params.path("requestId").asString("")));
             case "Network.responseReceived" -> {
                 int status = params.path("response").path("status").asInt();
                 if (isAwaited(params.path("requestId").asString("")) && status >= failingStatus) {
@@ -853,7 +905,7 @@ public final class DevToolsBrowser implements AutoCloseable {
                 }
             }
             case "Network.loadingFailed" -> {
-                requests.remove(params.path("requestId").asString(""));
+                requestsEnd(() -> requests.remove(params.path("requestId").asString("")));
                 if (isAwaited(params.path("requestId").asString("")) && !params.path("canceled").asBoolean(false)) {
                     failLoad(params.path("errorText").asString("") + " for " + documentUrl);
                 }
