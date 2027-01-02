@@ -9,8 +9,13 @@ description = "Installing a service on Windows and Linux: service definitions, m
 
 dependencies {
     implementation(project(":commons-base"))
-    implementation(project(":commons-files"))
+    api(project(":commons-files"))
     implementation(project(":commons-process"))
-    implementation(project(":commons-secure-files"))
+    api(project(":commons-secure-files"))
     testImplementation(project(":commons-test"))
+}
+
+tasks.withType<Test>().configureEach {
+    // The pinned folders of Windows call the system through JNA; a program that uses this module allows it the same way.
+    jvmArgs("--enable-native-access=ALL-UNNAMED")
 }
