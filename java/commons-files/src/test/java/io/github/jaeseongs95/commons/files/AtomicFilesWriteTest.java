@@ -123,10 +123,15 @@ class AtomicFilesWriteTest {
         assertThrows(FileAlreadyExistsException.class,
                 () -> AtomicFiles.write(taken, BYTES, protection, AtomicFiles.Existing.NOTHING, AtomicFiles.Durability.NONE, AtomicFiles.Retry.NONE));
         assertEquals("old", Files.readString(taken));
-        assertThrows(FileSystemException.class, () -> AtomicFiles.write(folder, BYTES, protection, AtomicFiles.Existing.ANY_FILE, AtomicFiles.Durability.NONE, AtomicFiles.Retry.NONE));
+        FileSystemException aFolder = assertThrows(FileSystemException.class,
+                () -> AtomicFiles.write(folder, BYTES, protection, AtomicFiles.Existing.ANY_FILE, AtomicFiles.Durability.NONE, AtomicFiles.Retry.NONE));
+        // the reason tells the refusal before anything is written from the failure of the move at the end
+        assertEquals("a directory is not replaced", aFolder.getReason());
         Path link = work.resolve("link");
         LinkFixtures.directoryLink(link, folder);
-        assertThrows(FileSystemException.class, () -> AtomicFiles.write(link, BYTES, protection, AtomicFiles.Existing.PLAIN_FILE, AtomicFiles.Durability.NONE, AtomicFiles.Retry.NONE));
+        FileSystemException aLink = assertThrows(FileSystemException.class,
+                () -> AtomicFiles.write(link, BYTES, protection, AtomicFiles.Existing.PLAIN_FILE, AtomicFiles.Durability.NONE, AtomicFiles.Retry.NONE));
+        assertEquals("not a plain file", aLink.getReason());
         AtomicFiles.write(work.resolve("fresh"), BYTES, protection, AtomicFiles.Existing.NOTHING, AtomicFiles.Durability.NONE, AtomicFiles.Retry.NONE);
         assertArrayEquals(BYTES, Files.readAllBytes(work.resolve("fresh")));
     }

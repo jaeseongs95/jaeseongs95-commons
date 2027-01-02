@@ -10,16 +10,20 @@ import java.io.IOException;
 import java.nio.file.Path;
 import java.nio.file.attribute.FileAttribute;
 import java.time.Duration;
-import java.util.ArrayList;
 import java.util.List;
-import java.util.concurrent.Callable;
+import java.util.Objects;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.FutureTask;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.adapter.junit5.VeridgerKind;
 
-import io.github.jaeseongs95.commons.test.Parallel;
+import io.github.jaeseongs95.commons.test.Awaiting;
 
 /** The protection that is chosen at its first use ({@link PathProtection#lazy}). */
 @VeridgerKind("UNIT")
@@ -30,7 +34,7 @@ class LazyPathProtectionTest {
     /** A protection that notes what is asked of it. */
     private static final class Noting implements PathProtection {
 
-        private final List<String> asked = new ArrayList<>();
+        private final List<String> asked = new CopyOnWriteArrayList<>();
         private final Settlement settlement = new Settlement(List.of(), true);
 
         private Settlement note(String call) {
@@ -120,15 +124,25 @@ class LazyPathProtectionTest {
     @DisplayName("two threads share one choice")
     void twoThreadsShareOneChoice() throws Exception {
         AtomicInteger choices = new AtomicInteger();
-        PathProtection lazy = PathProtection.lazy(() -> {
-            choices.incrementAndGet();
+        AtomicReference<@Nullable PathProtection> lazy = new AtomicReference<>();
+        FutureTask<Object> second = new FutureTask<>(() -> Objects.requireNonNull(lazy.get()).repair(PATH, true));
+        Thread other = Thread.ofPlatform().daemon().unstarted(second);
+        lazy.set(PathProtection.lazy(() -> {
+            // The first choice is held until the other thread waits for it, or has begun a choice of its own.
+            if (choices.incrementAndGet() == 1) {
+                other.start();
+                try {
+                    Awaiting.until(() -> other.getState() == Thread.State.BLOCKED || choices.get() > 1, Duration.ofSeconds(60), "the other thread at the choice");
+                } catch (InterruptedException interrupted) {
+                    throw new IllegalStateException(interrupted);
+                }
+            }
             return new Noting();
-        });
-        Callable<Object> use = () -> lazy.repair(PATH, true);
+        }));
 
-        List<Object> settlements = Parallel.values(Parallel.all(List.of(use, use), Duration.ofSeconds(60)));
+        Object first = Objects.requireNonNull(lazy.get()).repair(PATH, true);
 
+        assertThat(second.get(60, TimeUnit.SECONDS)).isSameAs(first);
         assertThat(choices).hasValue(1);
-        assertThat(settlements.getFirst()).isSameAs(settlements.getLast());
     }
 }

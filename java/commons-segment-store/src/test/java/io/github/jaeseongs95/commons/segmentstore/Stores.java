@@ -5,6 +5,7 @@ package io.github.jaeseongs95.commons.segmentstore;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
 import java.nio.ByteBuffer;
@@ -12,6 +13,9 @@ import java.nio.channels.FileChannel;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
+import java.nio.file.attribute.DosFileAttributes;
+import java.nio.file.attribute.PosixFileAttributeView;
+import java.nio.file.attribute.PosixFilePermissions;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.security.SecureRandom;
@@ -116,6 +120,16 @@ final class Stores {
             segments.add(segment);
         }
         return segments;
+    }
+
+    /** The mark of a closed file: the owner may only read it, or where there are no POSIX permissions the read-only attribute is set. */
+    static void assertReadOnly(Path file) throws IOException {
+        PosixFileAttributeView posix = Files.getFileAttributeView(file, PosixFileAttributeView.class);
+        if (posix != null) {
+            assertEquals(PosixFilePermissions.fromString(FileModes.PRIVATE_READ_ONLY), posix.readAttributes().permissions());
+        } else {
+            assertTrue(Files.readAttributes(file, DosFileAttributes.class).isReadOnly());
+        }
     }
 
     static void replace(Path file, byte[] bytes) throws IOException {

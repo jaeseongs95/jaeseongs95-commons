@@ -171,7 +171,9 @@ class SegmentStoreFaultTest {
         assertThat(store.list()).isEmpty();
         Stores.assertFails(UNSAFE, () -> store.remove(blob));
         Stores.assertFails(UNSAFE, () -> store.quarantine(blob));
-        assertThat(victim).exists();
+        Stores.assertFails(UNSAFE, () -> store.append(blob, key, 0, 0, SECOND, Stores.sha(SECOND)));
+        Stores.assertFails(UNSAFE, () -> store.read(blob, key, 0, 10));
+        assertThat(victim).hasBinaryContent(FIRST);
 
         Files.delete(shard);
         Path quarantine = root.resolve(Stores.QUARANTINE);
@@ -180,6 +182,10 @@ class SegmentStoreFaultTest {
         Stores.assertFails(UNSAFE, store::listQuarantined);
         Stores.assertFails(UNSAFE, () -> store.purge(_ -> true));
         assertThat(victim).exists();
+        store.append(other, key, 0, 0, SECOND, Stores.sha(SECOND));
+        Stores.assertFails(UNSAFE, () -> store.quarantine(other));
+        assertThat(outside.resolve(other.name())).doesNotExist();
+        assertThat(Stores.fileOf(root, other)).exists();
         Files.delete(quarantine);
     }
 

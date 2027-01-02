@@ -336,6 +336,7 @@ class OwnerOnlyCheckTest {
 
         Exposure first = userAlone(own).inspect(root, true).getFirst();
 
-        assertEquals(!superuser, first instanceof Exposure.NotOwner);
+        assertTrue(superuser ? first instanceof Exposure.Mode || first instanceof Exposure.Principal : first instanceof Exposure.NotOwner,
+                first.toString());
     }
 }

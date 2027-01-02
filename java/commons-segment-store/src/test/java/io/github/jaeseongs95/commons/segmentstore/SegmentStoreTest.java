@@ -271,9 +271,11 @@ class SegmentStoreTest {
         long finished = store.finish(blob, key, size, 1, CHUNK.length, sha);
         byte[] before = Files.readAllBytes(file());
         assertThat(finished).isEqualTo(size + SegmentCipher.OVERHEAD);
+        Stores.assertReadOnly(file());
         FileModes.makeWritable(file());
         assertThat(store.finish(blob, key, size, 1, CHUNK.length, sha)).isEqualTo(finished);
         assertThat(Files.readAllBytes(file())).isEqualTo(before);
+        Stores.assertReadOnly(file());
     }
 
     // TODO-CASE A chunk that was appended and not recorded makes a finish refuse without cutting it off, and a read-only bit does not close a file without an end mark.
@@ -333,6 +335,7 @@ class SegmentStoreTest {
         assertThat(store.read(other, fresh, 0, Stores.MOST).data()).isEqualTo(plain);
         assertThat(Files.readAllBytes(Stores.fileOf(root, other))).isNotEqualTo(old);
         assertThat(Files.readAllBytes(file())).isEqualTo(old);
+        Stores.assertReadOnly(Stores.fileOf(root, other));
         byte[] sealed = Files.readAllBytes(Stores.fileOf(root, other));
         assertThat(Stores.failureOf(IO, () -> store.rekey(blob, key, other, fresh)).getCause()).isInstanceOf(FileAlreadyExistsException.class);
         assertThat(Files.readAllBytes(Stores.fileOf(root, other))).isEqualTo(sealed);
