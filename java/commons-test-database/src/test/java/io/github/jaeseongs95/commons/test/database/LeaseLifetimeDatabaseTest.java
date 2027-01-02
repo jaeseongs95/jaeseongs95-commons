@@ -145,8 +145,7 @@ class LeaseLifetimeDatabaseTest {
 
     @Test
     // TODO-CASE An application account that cannot log in is named with the property that names it.
-    void aRefusedApplicationAccountIsNamed(DatabaseLease probe, @TempDir Path folder) throws IOException {
-        onPostgresql(probe);
+    void aRefusedApplicationAccountIsNamed(@TempDir Path folder) throws IOException {
         TestDatabaseSettings named = TestDatabaseSettings.from(new LeaseTestProfile());
         Path wrong = Files.writeString(folder.resolve("password"), "not-the-password\n");
         TestDatabaseSettings refused = new TestDatabaseSettings(named.url(), named.user(), named.passwordFile(), named.driverPath(), named.applicationUser(), Optional.of(wrong));

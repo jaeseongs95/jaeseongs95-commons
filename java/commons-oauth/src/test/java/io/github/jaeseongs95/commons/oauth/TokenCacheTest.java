@@ -277,8 +277,7 @@ class TokenCacheTest {
             assertThat(held.read()).as("the holder still holds and reads").isEmpty();
         }
         try (TokenCache.Locked again = hurried.lock(RESOURCE, RESOURCE, ISSUER)) {
-            again.close();
-            assertThat(again).isNotNull();
+            assertThat(again.read()).as("the next holder gets the lock").isEmpty();
         }
     }
 

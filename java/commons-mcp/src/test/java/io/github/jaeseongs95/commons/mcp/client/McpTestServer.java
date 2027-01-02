@@ -61,7 +61,7 @@ final class McpTestServer implements AutoCloseable {
         Context context = tomcat.addContext("", null);
         Wrapper servlet = Tomcat.addServlet(context, "mcp", transport);
         servlet.setAsyncSupported(true);
-        context.addServletMappingDecoded("/mcp", "mcp");
+        servlet.addMapping("/mcp");
         FilterDef definition = new FilterDef();
         definition.setFilterName("bearer");
         definition.setFilter(bearerFilter(bearer));
