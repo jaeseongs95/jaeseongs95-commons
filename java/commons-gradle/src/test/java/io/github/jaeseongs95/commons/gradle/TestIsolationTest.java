@@ -86,6 +86,15 @@ class TestIsolationTest {
         assertThrows(GradleException.class, () -> TestIsolation.resolveIsolatedFolder("commons.test.isolation.folders", taskRoot, relative));
     }
 
+    // TODO-CASE An isolated folder is refused for every name the files module reserves for a device, CLOCK$ included, also behind a dot or a space.
+    @ParameterizedTest
+    @ValueSource(strings = {"CLOCK$", "clock$.log", "nested/CLOCK$ ", "sub\\Clock$"})
+    void isolatedFoldersRejectTheDeviceNamesOfTheFilesModule(String relative) {
+        File taskRoot = folder.resolve("isolated/probe").toFile();
+        GradleException refused = assertThrows(GradleException.class, () -> TestIsolation.resolveIsolatedFolder("commons.test.isolation.folders", taskRoot, relative));
+        assertTrue(refused.getMessage().contains("reserved device name"), refused.getMessage());
+    }
+
     @Test
     void isolatedFoldersAcceptSafeRelativePathsUnderTaskRoot() {
         File taskRoot = folder.resolve("isolated/probe").toFile();
