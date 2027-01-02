@@ -3,8 +3,11 @@
 
 package io.github.jaeseongs95.commons.json;
 
+import java.io.Serial;
+
 /** A list of field paths that {@link FieldSelection#parse} refused. The application turns the reason into its own error. */
 public final class FieldSelectionException extends IllegalArgumentException {
+    @Serial
     private static final long serialVersionUID = 1L;
 
     /** Why the paths are refused. */
