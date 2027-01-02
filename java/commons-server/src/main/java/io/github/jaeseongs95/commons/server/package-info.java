@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Jaeseong Song
 
 /**
- * Server security and transport building blocks: attempt limits, stateless challenges, access tokens, body limits, security headers, header and body deadlines
+ * Server security and transport building blocks: attempt limits, stateless challenges, access tokens, body limits, security headers, a header timeout for Spring clients
  * and loopback binding. No type of this package names a product or branches on one.
  */
 @NullMarked

@@ -6,13 +6,13 @@ package io.github.jaeseongs95.commons.server;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
 import java.io.InputStream;
 import java.net.InetAddress;
 import java.net.ServerSocket;
 import java.net.Socket;
+import java.net.http.HttpTimeoutException;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -39,6 +39,8 @@ import com.nimbusds.jwt.JWTClaimsSet;
 import com.nimbusds.jwt.PlainJWT;
 
 import jakarta.servlet.ServletException;
+
+import io.github.jaeseongs95.commons.http.Deadline;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 
@@ -78,12 +80,10 @@ class EntranceRefusalTest {
         try (ServerSocket listener = new ServerSocket(0, 1, InetAddress.getLoopbackAddress());
                 Socket client = new Socket(listener.getInetAddress(), listener.getLocalPort());
                 Socket sender = listener.accept();
-                InputStream body = client.getInputStream();
-                BodyDeadline deadline = new BodyDeadline(body, Duration.ofMillis(200))) {
+                InputStream body = Deadline.after(Duration.ofMillis(200)).guard(client.getInputStream())) {
             sender.getOutputStream().write('[');
             sender.getOutputStream().flush();
-            assertThrows(IOException.class, body::readAllBytes);
-            assertTrue(deadline.passed());
+            assertThrows(HttpTimeoutException.class, body::readAllBytes);
         }
 
         String server = "https://server.example.test";
