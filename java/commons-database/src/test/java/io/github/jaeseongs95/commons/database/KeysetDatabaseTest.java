@@ -89,14 +89,15 @@ class KeysetDatabaseTest {
 
     // TODO-CASE pages walked forwards give every row once in list order, and the page before each page's first row is the page before it, also across equal and missing times
     @ParameterizedTest
-    @CsvSource({"true, true", "false, true", "true, false", "false, false"})
-    void pagesForwardsAndBackwardsGiveTheSameRows(boolean ascending, boolean nullableTime) {
-        KeysetOrder order = new KeysetOrder("made_at", "id", ascending, nullableTime);
+    @CsvSource({"true, true, true", "false, true, false", "true, false, true", "false, false, false",
+            "true, true, false", "false, true, true", "true, false, false", "false, false, true"})
+    void pagesForwardsAndBackwardsGiveTheSameRows(boolean ascending, boolean nullableTime, boolean idAscending) {
+        KeysetOrder order = new KeysetOrder("made_at", "id", ascending, nullableTime, idAscending);
         @Untainted String filter = nullableTime ? " WHERE 1 = 1" : " WHERE made_at IS NOT NULL";
         List<Item> all = read(order, filter, null, false);
 
         Comparator<LocalDateTime> times = ascending ? Comparator.naturalOrder() : Comparator.reverseOrder();
-        Comparator<String> ids = ascending ? Comparator.naturalOrder() : Comparator.reverseOrder();
+        Comparator<String> ids = idAscending ? Comparator.naturalOrder() : Comparator.reverseOrder();
         List<Item> expected = new ArrayList<>(all);
         expected.sort(Comparator.comparing(Item::madeAt, Comparator.nullsLast(times)).thenComparing(Item::id, ids));
         assertEquals(expected, all);

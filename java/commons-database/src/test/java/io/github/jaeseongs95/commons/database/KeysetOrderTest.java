@@ -52,6 +52,30 @@ class KeysetOrderTest {
         assertEquals(" AND (at IS NOT NULL OR id > :dateAfterId)" + backwards, order.page(KeysetSeek.before(null, "a")));
     }
 
+    // TODO-CASE ids that go against the times compare and sort their own way on the first page, after a row and before it
+    @Test
+    void theIdsGoTheirOwnDirection() {
+        KeysetOrder order = new KeysetOrder("created_at", "id", false, false, true);
+        assertEquals(" ORDER BY created_at DESC, id ASC", order.page(null));
+        assertEquals(" AND created_at <= :dateAfter AND (created_at < :dateAfter OR (created_at = :dateAfter AND id > :dateAfterId)) ORDER BY created_at DESC, id ASC",
+                order.page(KeysetSeek.after(AT, "a")));
+        assertEquals(" AND created_at >= :dateAfter AND (created_at > :dateAfter OR (created_at = :dateAfter AND id < :dateAfterId)) ORDER BY created_at ASC, id DESC",
+                order.page(KeysetSeek.before(AT, "a")));
+        assertEquals(" ORDER BY created_at ASC, id DESC", new KeysetOrder("created_at", "id", true, false, false).orderBy());
+    }
+
+    // TODO-CASE rows without a time are last and go by id in the direction of the ids, also where that is against the times
+    @Test
+    void rowsWithoutATimeFollowTheDirectionOfTheIds() {
+        KeysetOrder order = new KeysetOrder("at", "id", false, true, true);
+        assertEquals(" ORDER BY CASE WHEN at IS NULL THEN 1 ELSE 0 END ASC, at DESC, id ASC", order.orderBy());
+        assertEquals(" AND (at IS NULL OR at < :dateAfter OR (at = :dateAfter AND id > :dateAfterId))" + order.orderBy(), order.page(KeysetSeek.after(AT, "a")));
+        assertEquals(" AND at IS NULL AND id > :dateAfterId" + order.orderBy(), order.page(KeysetSeek.after(null, "a")));
+        String backwards = " ORDER BY CASE WHEN at IS NULL THEN 1 ELSE 0 END DESC, at ASC, id DESC";
+        assertEquals(" AND at >= :dateAfter AND (at > :dateAfter OR (at = :dateAfter AND id < :dateAfterId))" + backwards, order.page(KeysetSeek.before(AT, "a")));
+        assertEquals(" AND (at IS NOT NULL OR id < :dateAfterId)" + backwards, order.page(KeysetSeek.before(null, "a")));
+    }
+
     // TODO-CASE the text of a time range depends only on which ends are given
     @Test
     void writesTheRangeOfTimes() {
