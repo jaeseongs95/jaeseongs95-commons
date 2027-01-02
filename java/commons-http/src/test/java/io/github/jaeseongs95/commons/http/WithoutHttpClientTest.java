@@ -8,6 +8,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import java.io.File;
 import java.io.IOException;
 import java.net.InetAddress;
+import java.net.URI;
 import java.net.http.HttpClient;
 import java.nio.file.Path;
 import java.time.Duration;
@@ -55,8 +56,13 @@ class WithoutHttpClientTest {
             }
             HttpClient client = HttpClient.newBuilder().followRedirects(HttpClient.Redirect.NEVER).build();
             new HeaderTimeoutHttpClient(client, Duration.ofSeconds(1)).followRedirects();
-            try (BoundedDownloader _ = new BoundedDownloader(client, new BoundedDownloader.Policy(Set.of("a.invalid"), true, 0, Duration.ofSeconds(1), Map.of()))) {
-                Class.forName(DownloadException.class.getName());
+            try (BoundedDownloader downloader = new BoundedDownloader(client, new BoundedDownloader.Policy(Set.of("a.invalid"), true, 0, Duration.ofSeconds(1), Map.of()))) {
+                downloader.bytes(URI.create("https://b.invalid/"), 1);
+                throw new AssertionError("a host that is not allowed");
+            } catch (DownloadException refused) {
+                if (refused.reason() != DownloadException.Reason.DISALLOWED_HOST) {
+                    throw refused;
+                }
             }
         }
     }

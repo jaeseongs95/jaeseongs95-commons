@@ -6,6 +6,7 @@ package io.github.jaeseongs95.commons.http;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -310,7 +311,7 @@ class BoundedDownloaderTest {
             AtomicReference<InputStream> reached = new AtomicReference<>();
             DownloadException refused = assertThrows(DownloadException.class, () -> downloader.stream(URI.create(base + "/status404"), 128, reached::set));
             assertEquals(Reason.HTTP_STATUS, refused.reason());
-            assertEquals(null, reached.get());
+            assertNull(reached.get());
         }
     }
 
