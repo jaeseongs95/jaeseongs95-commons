@@ -17,6 +17,7 @@ import java.nio.file.attribute.UserPrincipal;
 import java.util.List;
 import java.util.Set;
 
+import io.github.jaeseongs95.commons.securefiles.PinnedDirectory;
 import io.github.jaeseongs95.commons.files.OwnerOnly;
 import io.github.jaeseongs95.commons.files.AccessPolicy;
 import io.github.jaeseongs95.commons.crypto.LocalPrivateStorage;
@@ -40,7 +41,7 @@ class AccessStandInsTest {
     @VeridgerCase("CF-TC-SEC-0033")
     void aPrivateFileIsOwnerOnlyAndAnOpenedOneIsNot() throws IOException {
         Path file = work.resolve("private");
-        new LocalPrivateStorage(new OwnerOnly(AccessPolicy.ownedBy(OwnerOnly.ownerOfNewFiles(file, ".probe-"), AccessPolicy.OwnerCheck.ONE_OF_OWNERS), OwnerOnly.AdministratorEntries.KEEP_EXISTING), LocalPrivateStorage.ReadCheck.NONE, 1024).createFile(file);
+        new LocalPrivateStorage(new OwnerOnly(AccessPolicy.ownedBy(OwnerOnly.ownerOfNewFiles(file, ".probe-"), AccessPolicy.OwnerCheck.ONE_OF_OWNERS), OwnerOnly.AdministratorEntries.KEEP_EXISTING), LocalPrivateStorage.ReadCheck.NONE, 1024, PinnedDirectory::fileKey).createFile(file);
         assertTrue(ForeignAccess.isOwnerOnly(file));
 
         ForeignAccess.grantReadWrite(file);
@@ -106,7 +107,7 @@ class AccessStandInsTest {
     @Test
     void aLinkIsAnsweredForItselfAndNotForWhatItLeadsTo() throws IOException {
         Path target = work.resolve("private-folder");
-        new LocalPrivateStorage(new OwnerOnly(AccessPolicy.ownedBy(OwnerOnly.ownerOfNewFiles(target, ".probe-"), AccessPolicy.OwnerCheck.ONE_OF_OWNERS), OwnerOnly.AdministratorEntries.KEEP_EXISTING), LocalPrivateStorage.ReadCheck.NONE, 1024).createFolder(target);
+        new LocalPrivateStorage(new OwnerOnly(AccessPolicy.ownedBy(OwnerOnly.ownerOfNewFiles(target, ".probe-"), AccessPolicy.OwnerCheck.ONE_OF_OWNERS), OwnerOnly.AdministratorEntries.KEEP_EXISTING), LocalPrivateStorage.ReadCheck.NONE, 1024, PinnedDirectory::fileKey).createFolder(target);
         assertTrue(ForeignAccess.isOwnerOnly(target), "control: the target is private");
         Path open = Files.createDirectory(work.resolve("open"));
         // What is made in it afterwards, the link, gets the access of everyone where the store keeps access lists; permission bits of a link are open by themselves.
@@ -141,7 +142,7 @@ class AccessStandInsTest {
 
     private Path privateFile(String name) throws IOException {
         Path file = work.resolve(name);
-        new LocalPrivateStorage(new OwnerOnly(AccessPolicy.ownedBy(OwnerOnly.ownerOfNewFiles(file, ".probe-"), AccessPolicy.OwnerCheck.ONE_OF_OWNERS), OwnerOnly.AdministratorEntries.KEEP_EXISTING), LocalPrivateStorage.ReadCheck.NONE, 1024).createFile(file);
+        new LocalPrivateStorage(new OwnerOnly(AccessPolicy.ownedBy(OwnerOnly.ownerOfNewFiles(file, ".probe-"), AccessPolicy.OwnerCheck.ONE_OF_OWNERS), OwnerOnly.AdministratorEntries.KEEP_EXISTING), LocalPrivateStorage.ReadCheck.NONE, 1024, PinnedDirectory::fileKey).createFile(file);
         return file;
     }
 

@@ -9,6 +9,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -33,8 +34,8 @@ import io.github.jaeseongs95.commons.test.LinkFixtures;
 /** The link checks: a symbolic link or a reparse point is refused by every read, never followed; and the check of a path a person gave. */
 @VeridgerKind("UNIT")
 class PathGuardsTest {
-    /** The identity the host gives, and the size where it gives none. */
-    private static final PathGuards.FileKeys KEYS = (_, attributes) -> attributes.fileKey() == null ? Long.valueOf(attributes.size()) : attributes.fileKey();
+    /** A fake identity that is the same on every host: the content of the file, read past a fault file system. */
+    private static final PathGuards.FileKeys KEYS = (file, _) -> Files.readString(FaultFileSystem.real(file), StandardCharsets.ISO_8859_1);
 
     @Test
     @VeridgerCase("CF-TC-UNIT-0287")
@@ -217,13 +218,14 @@ class PathGuardsTest {
     @VeridgerCase("CF-TC-UNIT-0294")
     void readPlainFileRefusesAFileThatWasSwappedIn(@TempDir Path temp) throws IOException {
         Path file = Files.writeString(temp.resolve("plain.txt"), "mine");
-        Path other = Files.writeString(temp.resolve("other.txt"), "foreign");
+        // the same size as the file it replaces: only its identity tells them apart
+        Path other = Files.writeString(temp.resolve("other.txt"), "them");
         FaultFileSystem swapsTheFile = new FaultFileSystem(FileSystems.getDefault())
                 .before(FaultFileSystem.Operation.READ, path -> Files.move(other, path, StandardCopyOption.REPLACE_EXISTING));
         Path folder = Files.createDirectory(temp.resolve("folder"));
         Path below = Files.writeString(folder.resolve("plain.txt"), "mine");
         Path otherFolder = Files.createDirectory(temp.resolve("other-folder"));
-        Files.writeString(otherFolder.resolve("plain.txt"), "foreign");
+        Files.writeString(otherFolder.resolve("plain.txt"), "them");
         FaultFileSystem swapsTheFolder = new FaultFileSystem(FileSystems.getDefault()).before(FaultFileSystem.Operation.READ, _ -> {
             Files.move(folder, temp.resolve("moved-away"));
             Files.move(otherFolder, folder);
@@ -231,7 +233,41 @@ class PathGuardsTest {
 
         for (Path swapped : new Path[] {swapsTheFile.wrap(file), swapsTheFolder.wrap(below)}) {
             assertTrue(assertThrows(FileSystemException.class, () -> PathGuards.readPlainFile(swapped, 10, KEYS)).getMessage().contains("changed while it was opened"));
-            assertEquals("foreign", Files.readString(FaultFileSystem.real(swapped)), "the file was swapped");
+            assertEquals("them", Files.readString(FaultFileSystem.real(swapped)), "the file was swapped");
         }
+    }
+
+    // TODO-CASE a file of which the host tells no identity is not read
+    @Test
+    void aFileWithoutAnIdentityIsRefused(@TempDir Path temp) throws IOException {
+        Path file = Files.writeString(temp.resolve("plain.txt"), "mine");
+        PathGuards.FileKeys none = (_, _) -> null;
+
+        assertTrue(assertThrows(FileSystemException.class, () -> PathGuards.readPlainFile(file, 10, none)).getMessage().contains("no key"));
+        assertTrue(assertThrows(FileSystemException.class, () -> PlainFile.inspect(file, none)).getMessage().contains("no key"));
+    }
+
+    // TODO-CASE a path under another spelling of a folder leads into it where the volume folds names
+    @Test
+    void anotherSpellingOfAFolderLeadsIntoItWhereTheVolumeFoldsNames(@TempDir Path temp) throws IOException {
+        Path folder = Files.createDirectory(temp.resolve("folder"));
+        Path spelled = temp.resolve("FOLDER");
+        assumeTrue(Files.exists(spelled), "this volume tells the spellings apart");
+
+        assertTrue(PathGuards.leadsInto(spelled.resolve("file"), folder));
+        assertTrue(PathGuards.leadsInto(spelled, folder));
+        assertTrue(PathGuards.leadsInto(spelled.resolve("missing").resolve("file"), folder.resolve("missing")));
+    }
+
+    // TODO-CASE a path leads into a folder that is still missing only when it is below its name
+    @Test
+    void aMissingFolderHoldsWhatIsBelowItsName(@TempDir Path temp) throws IOException {
+        Path folder = temp.resolve("missing").resolve("folder");
+        Files.createDirectory(temp.resolve("other"));
+
+        assertTrue(PathGuards.leadsInto(folder, folder));
+        assertTrue(PathGuards.leadsInto(folder.resolve("key"), folder));
+        assertFalse(PathGuards.leadsInto(temp.resolve("missing"), folder));
+        assertFalse(PathGuards.leadsInto(temp.resolve("other").resolve("key"), folder));
     }
 }

@@ -13,6 +13,8 @@ dependencies {
     implementation(libs.jna)
     testImplementation(project(":commons-test"))
     testImplementation(project(":commons-test-rules"))
+    testImplementation(libs.jimfs)
+    testImplementation(libs.guava) { because("CVE-2026-102554: jimfs 1.3.2 asks for 33.7.1-jre") }
 }
 
 tasks.withType<Test>().configureEach {

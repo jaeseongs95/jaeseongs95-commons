@@ -11,11 +11,13 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.FileSystem;
+import java.nio.file.FileSystemException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.FileAttribute;
@@ -35,6 +37,7 @@ import org.junit.jupiter.params.provider.EnumSource;
 import com.google.common.jimfs.Configuration;
 import com.google.common.jimfs.Jimfs;
 
+import io.github.jaeseongs95.commons.securefiles.PinnedDirectory;
 import io.github.jaeseongs95.commons.files.AtomicFiles.Existing;
 import io.github.jaeseongs95.commons.files.ExposedPathException;
 import io.github.jaeseongs95.commons.files.Exposure;
@@ -64,7 +67,7 @@ class LocalPrivateStorageProtectionTest {
     }
 
     private LocalPrivateStorage storage(LocalPrivateStorage.ReadCheck check, int maxBytes) {
-        return new LocalPrivateStorage(ownerOnly, check, maxBytes);
+        return new LocalPrivateStorage(ownerOnly, check, maxBytes, PinnedDirectory::fileKey);
     }
 
     private static String mode(Path path) throws IOException {
@@ -168,7 +171,7 @@ class LocalPrivateStorageProtectionTest {
             }
         };
 
-        LocalPrivateStorage storage = new LocalPrivateStorage(swapping, REFUSE, MAX_BYTES);
+        LocalPrivateStorage storage = new LocalPrivateStorage(swapping, REFUSE, MAX_BYTES, PinnedDirectory::fileKey);
 
         assertEquals(SecretStorageFailure.PRIVATE_STORAGE_NOT_PLAIN, failure(() -> storage.readSecret(file)));
     }
@@ -203,11 +206,22 @@ class LocalPrivateStorageProtectionTest {
         };
 
         assertThrows(FileAlreadyExistsException.class, () -> storage(REFUSE, MAX_BYTES).writeSecret(file, new byte[] {1}, Existing.NOTHING));
-        assertEquals(SecretStorageFailure.PRIVATE_STORAGE_EXPOSED, failure(() -> new LocalPrivateStorage(failing, NONE, MAX_BYTES).writeSecret(file, new byte[] {1}, Existing.PLAIN_FILE)));
+        assertEquals(SecretStorageFailure.PRIVATE_STORAGE_EXPOSED, failure(() -> new LocalPrivateStorage(failing, NONE, MAX_BYTES, PinnedDirectory::fileKey).writeSecret(file, new byte[] {1}, Existing.PLAIN_FILE)));
         assertArrayEquals(SECRET, Files.readAllBytes(file));
         assertEquals(List.of("key"), names(work));
         storage(REFUSE, MAX_BYTES).writeSecret(file, new byte[] {2}, Existing.PLAIN_FILE);
         assertArrayEquals(new byte[] {2}, Files.readAllBytes(file));
+    }
+
+    // TODO-CASE a secret of which the host tells no identity is not read
+    @Test
+    void aSecretWithoutAnIdentityIsNotRead() throws IOException {
+        Path file = work.resolve("secret.key");
+        new LocalPrivateStorage(ownerOnly, REFUSE, MAX_BYTES, PinnedDirectory::fileKey).writeSecret(file, SECRET, Existing.PLAIN_FILE);
+        LocalPrivateStorage blind = new LocalPrivateStorage(ownerOnly, REFUSE, MAX_BYTES, (_, _) -> null);
+
+        FileSystemException refused = assertThrows(FileSystemException.class, () -> blind.readSecret(file));
+        assertTrue(refused.getMessage().contains("no key"));
     }
 
     @Test
@@ -224,7 +238,7 @@ class LocalPrivateStorageProtectionTest {
                 return super.settleNew(justMade);
             }
         };
-        LocalPrivateStorage storage = new LocalPrivateStorage(recording, REFUSE, MAX_BYTES);
+        LocalPrivateStorage storage = new LocalPrivateStorage(recording, REFUSE, MAX_BYTES, PinnedDirectory::fileKey);
 
         storage.createFolder(work.resolve("a").resolve("b"));
         assertEquals(List.of(work.resolve("a"), work.resolve("a").resolve("b")), settled);

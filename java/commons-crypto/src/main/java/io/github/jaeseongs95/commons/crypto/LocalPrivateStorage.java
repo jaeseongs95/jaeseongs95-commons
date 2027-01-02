@@ -52,6 +52,7 @@ public final class LocalPrivateStorage implements PrivateStorage {
     private final PathProtection protection;
     private final ReadCheck check;
     private final int maxBytes;
+    private final PathGuards.FileKeys keys;
 
     /**
      * Creates a storage of secrets.
@@ -59,16 +60,19 @@ public final class LocalPrivateStorage implements PrivateStorage {
      * @param protection who may use what is created, and what counts as exposed in what exists; its owners include the account this process runs as
      * @param check what is looked at before an existing path is used
      * @param maxBytes the most bytes of a secret file, at least 1
-     * @throws NullPointerException when {@code protection} or {@code check} is {@code null}
+     * @param keys what tells one file from another while a secret is read with {@link ReadCheck#REFUSE}; a file of which it tells nothing is not read. The JDK gives no identity
+     *             on some hosts, so the caller supplies the one of its platform
+     * @throws NullPointerException when {@code protection}, {@code check} or {@code keys} is {@code null}
      * @throws IllegalArgumentException when {@code maxBytes} is less than 1
      */
-    public LocalPrivateStorage(PathProtection protection, ReadCheck check, int maxBytes) {
+    public LocalPrivateStorage(PathProtection protection, ReadCheck check, int maxBytes, PathGuards.FileKeys keys) {
         this.protection = Objects.requireNonNull(protection, "protection");
         this.check = Objects.requireNonNull(check, "check");
         if (maxBytes < 1) {
             throw new IllegalArgumentException("maxBytes must be at least 1");
         }
         this.maxBytes = maxBytes;
+        this.keys = Objects.requireNonNull(keys, "keys");
     }
 
     @Override
@@ -189,7 +193,7 @@ public final class LocalPrivateStorage implements PrivateStorage {
         }
         try {
             // The file is opened without following a link and looked at again, so what took its place after the checks above is not read through.
-            return PathGuards.readPlainFile(file, maxBytes, (_, read) -> read.fileKey());
+            return PathGuards.readPlainFile(file, maxBytes, keys);
         } catch (PathGuards.LinkException link) {
             throw new SecretStorageException(SecretStorageFailure.PRIVATE_STORAGE_NOT_PLAIN, file, link);
         }

@@ -56,6 +56,7 @@ import org.junit.jupiter.api.Test;
 import com.google.common.jimfs.Configuration;
 import com.google.common.jimfs.Jimfs;
 
+import io.github.jaeseongs95.commons.securefiles.PinnedDirectory;
 import io.github.jaeseongs95.commons.files.AccessPolicy;
 import io.github.jaeseongs95.commons.files.Exposure;
 import io.github.jaeseongs95.commons.files.OwnerOnly;
@@ -98,7 +99,7 @@ class LocalPrivateStorageEdgeCaseTest {
     void unsupportedFileStoreRefusesCreation() throws Exception {
         try (FileSystem fs = Jimfs.newFileSystem(Configuration.unix())) {
             LocalPrivateStorage storage = new LocalPrivateStorage(new OwnerOnly(new AccessPolicy(Set.of(), Set.of(), Set.of(), AccessPolicy.OwnerCheck.ONE_OF_OWNERS), OwnerOnly.AdministratorEntries.KEEP_EXISTING),
-                    LocalPrivateStorage.ReadCheck.NONE, TestStorages.MAX_BYTES);
+                    LocalPrivateStorage.ReadCheck.NONE, TestStorages.MAX_BYTES, PinnedDirectory::fileKey);
             Path dir = fs.getPath("/only-basic/sub");
             SecretStorageException dirError = assertThrows(SecretStorageException.class, () -> storage.createFolder(dir));
             assertEquals(SecretStorageFailure.PRIVATE_STORAGE_UNSUPPORTED, dirError.failure());
@@ -168,7 +169,7 @@ class LocalPrivateStorageEdgeCaseTest {
 
     private static LocalPrivateStorage refusing(Set<UserPrincipal> owners, Installed installed) {
         AccessPolicy policy = new AccessPolicy(owners, Set.of(installed.first(), installed.second(), installed.system()), Set.of(), AccessPolicy.OwnerCheck.ONE_OF_OWNERS);
-        return new LocalPrivateStorage(new OwnerOnly(policy, OwnerOnly.AdministratorEntries.KEEP_EXISTING), LocalPrivateStorage.ReadCheck.REFUSE, TestStorages.MAX_BYTES);
+        return new LocalPrivateStorage(new OwnerOnly(policy, OwnerOnly.AdministratorEntries.KEEP_EXISTING), LocalPrivateStorage.ReadCheck.REFUSE, TestStorages.MAX_BYTES, PinnedDirectory::fileKey);
     }
 
     private static SimulatedAclFs withAcl(FileSystem base, List<AclEntry> entries, List<List<AclEntry>> written) {

@@ -13,8 +13,13 @@ import java.nio.file.FileSystemException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.AclEntry;
+import java.nio.file.attribute.AclEntryFlag;
+import java.nio.file.attribute.AclEntryPermission;
+import java.nio.file.attribute.AclEntryType;
 import java.nio.file.attribute.UserPrincipal;
+import java.util.EnumSet;
 import java.util.List;
+import java.util.Objects;
 
 import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.Test;
@@ -108,6 +113,126 @@ class AclAccessTest {
 
         assertThatThrownBy(() -> AclAccess.keepingOutInherited().write(link, List.of())).isInstanceOf(PathGuards.LinkException.class);
         assertThatThrownBy(() -> AclAccess.keepsOutInherited(link)).isInstanceOf(PathGuards.LinkException.class);
+    }
+
+    // TODO-CASE keeping the entries of the folders above out changes no entry
+    @Test
+    void keepingTheFoldersAboveOutChangesNoEntry(@TempDir Path temp) throws IOException {
+        Path folder = Files.createDirectory(temp.resolve("folder"));
+        if (FilesFixtures.hostKind() == FileKind.ACL) {
+            List<AclEntry> before = AclAccess.read(folder);
+
+            AclAccess.keepOutInherited(folder);
+
+            assertThat(AclAccess.keepsOutInherited(folder)).isTrue();
+            assertThat(AclAccess.read(folder)).isEqualTo(before);
+        } else {
+            AclAccess.keepOutInherited(folder);
+        }
+    }
+
+    // TODO-CASE keeping the folders above out refuses a link and a file, and leaves a file system of another provider alone
+    @Test
+    void keepingTheFoldersAboveOutTakesAPlainFolderOnly(@TempDir Path temp) throws IOException {
+        Path folder = Files.createDirectory(temp.resolve("folder"));
+        Path file = Files.createFile(temp.resolve("file"));
+        Path link = temp.resolve("link");
+        LinkFixtures.directoryLink(link, folder);
+
+        assertThatThrownBy(() -> AclAccess.keepOutInherited(link)).isInstanceOf(PathGuards.LinkException.class);
+        assertThatThrownBy(() -> AclAccess.keepOutInherited(file)).isInstanceOf(IOException.class);
+        try (InMemoryFileSystem files = new InMemoryFileSystem(InMemoryFileSystem.ACL)) {
+            Node node = files.add(files.path("C:/folder"), true);
+
+            AclAccess.keepOutInherited(files.path("C:/folder"));
+
+            assertThat(node.aclChanges + node.ownerChanges).isZero();
+        }
+    }
+
+    // TODO-CASE a grant typed by hand above a closed folder reaches neither it nor what is closed below it, also after its access was put back
+    @Test
+    void aGrantByHandOpensNothingElse(@TempDir Path temp) throws IOException, InterruptedException {
+        Assumptions.assumeTrue(FilesFixtures.hostKind() == FileKind.ACL, "ACLs exist on a file system with ACLs only");
+        UserPrincipal self = Files.getOwner(temp);
+        UserPrincipal users = account(temp, WellKnownAccount.USERS);
+        UserPrincipal service = account(temp, WellKnownAccount.SERVICE);
+        UserPrincipal everyone = account(temp, WellKnownAccount.EVERYONE);
+        List<AclEntry> closed = List.of(handedDown(self));
+        Path above = Files.createDirectory(temp.resolve("above"));
+        AclAccess.set(above, List.of(handedDown(self), handedDown(users)));
+        Path home = Files.createDirectory(above.resolve("home"));
+        AclAccess.set(home, closed);
+        Path lib = Files.createDirectory(home.resolve("lib"));
+        AclAccess.set(lib, List.of(handedDown(self), handedDown(service)));
+        Path secrets = Files.createDirectory(lib.resolve("secrets"));
+        AclAccess.set(secrets, closed);
+        AclSnapshot.Saved saved = AclSnapshot.read(lib);
+        AclAccess.set(lib, closed);
+        AclSnapshot.putBack(List.of(saved), path -> self);
+
+        grantByHand(home);
+        grantByHand(lib);
+
+        assertThat(principals(home)).containsExactlyInAnyOrder(self, everyone);
+        assertThat(principals(lib)).containsExactlyInAnyOrder(self, service, everyone);
+        assertThat(principals(secrets)).containsExactly(self);
+    }
+
+    // TODO-CASE an entry that the folder above hands down too stays when a folder is closed
+    @Test
+    void theEntriesThatTheFolderAboveAlsoHasStay(@TempDir Path temp) throws IOException {
+        Assumptions.assumeTrue(FilesFixtures.hostKind() == FileKind.ACL, "ACLs exist on a file system with ACLs only");
+        UserPrincipal self = Files.getOwner(temp);
+        Path above = Files.createDirectory(temp.resolve("above"));
+        AclAccess.set(above, List.of(handedDown(self)));
+        Path home = Files.createDirectory(above.resolve("home"));
+
+        AclAccess.set(home, List.of(handedDown(self)));
+
+        assertThat(principals(home)).containsExactly(self);
+    }
+
+    // TODO-CASE an owner that writes an ACL which leaves it no entry still closes the folder to the folders above
+    @Test
+    void theOwnerClosesAFolderThatLeavesItNoEntry(@TempDir Path temp) throws IOException, InterruptedException {
+        Assumptions.assumeTrue(FilesFixtures.hostKind() == FileKind.ACL, "ACLs exist on a file system with ACLs only");
+        UserPrincipal self = Files.getOwner(temp);
+        Path home = Files.createDirectory(temp.resolve("home"));
+        AclAccess.set(home, List.of(handedDown(self)));
+        Path keys = Files.createDirectory(home.resolve("keys"));
+        List<AclEntry> forTheService = List.of(handedDown(account(temp, WellKnownAccount.SERVICE)));
+
+        AclAccess.set(keys, forTheService);
+        try {
+            grantByHand(home);
+
+            assertThat(AclAccess.read(keys)).isEqualTo(forTheService);
+        } finally {
+            // so that the folder of the test can be removed
+            AclAccess.set(keys, List.of(handedDown(self)));
+        }
+    }
+
+    private static AclEntry handedDown(UserPrincipal who) {
+        return AclEntry.newBuilder().setType(AclEntryType.ALLOW).setPrincipal(who).setPermissions(EnumSet.allOf(AclEntryPermission.class))
+                .setFlags(AclEntryFlag.FILE_INHERIT, AclEntryFlag.DIRECTORY_INHERIT).build();
+    }
+
+    private static UserPrincipal account(Path on, WellKnownAccount account) throws IOException {
+        return WellKnownAccounts.host().principal(on.getFileSystem(), account);
+    }
+
+    private static List<UserPrincipal> principals(Path path) throws IOException {
+        return AclAccess.read(path).stream().map(AclEntry::principal).toList();
+    }
+
+    /** What an administrator types to open a folder and what is below it to everybody. */
+    private static void grantByHand(Path folder) throws IOException, InterruptedException {
+        String icacls = Path.of(Objects.requireNonNull(System.getenv("SystemRoot")), "System32", "icacls.exe").toString();
+        Process process = new ProcessBuilder(icacls, folder.toString(), "/grant", "*S-1-1-0:(OI)(CI)(RX)")
+                .redirectOutput(ProcessBuilder.Redirect.DISCARD).redirectErrorStream(true).start();
+        assertThat(process.waitFor()).isZero();
     }
 
     @Test

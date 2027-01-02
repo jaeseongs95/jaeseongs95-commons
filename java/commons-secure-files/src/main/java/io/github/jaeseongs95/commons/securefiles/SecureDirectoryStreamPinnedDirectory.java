@@ -51,7 +51,6 @@ import io.github.jaeseongs95.commons.files.PathProtection;
 final class SecureDirectoryStreamPinnedDirectory implements PinnedDirectory {
 
     private static final int READ_BUFFER_BYTES = 8192;
-    private static final Path SELF_ENTRY = Path.of(".");
 
     @Getter
     private final Path path;
@@ -103,7 +102,7 @@ final class SecureDirectoryStreamPinnedDirectory implements PinnedDirectory {
         PinnedDirectory.requireChildName(name);
         ensureOpen();
         verifyUnchanged();
-        Path child = Path.of(name);
+        Path child = child(name);
         BasicFileAttributes attrs = readChildAttributes(child);
         if (PathGuards.isLinkOrReparse(attrs)) {
             throw new FileSystemException(path.resolve(name).toString(), null, "symbolic link or reparse point");
@@ -124,37 +123,72 @@ final class SecureDirectoryStreamPinnedDirectory implements PinnedDirectory {
         }
         ensureOpen();
         verifyUnchanged();
-        Path child = Path.of(name);
+        Path child = child(name);
         BasicFileAttributes before = requirePlainRegularFile(child);
-        try (SeekableByteChannel channel = stream.newByteChannel(
-                child, Set.of(StandardOpenOption.READ, LinkOption.NOFOLLOW_LINKS))) {
-            BasicFileAttributes after = requirePlainRegularFile(child);
-            if (before.fileKey() == null || !Objects.equals(before.fileKey(), after.fileKey())) {
-                throw new FileSystemException(path.resolve(name).toString(), null, "file changed while opening");
+        try (SeekableByteChannel channel = openToCopy(child, before)) {
+            String tooLarge = "larger than " + maxBytes + " bytes";
+            if (requirePlainRegularFile(child).size() > maxBytes) {
+                throw new FileSystemException(path.resolve(name).toString(), null, tooLarge);
             }
-            if (after.size() > maxBytes) {
-                throw new FileSystemException(path.resolve(name).toString(), null, "larger than " + maxBytes + " bytes");
+            copyBounded(channel, child, maxBytes, out, tooLarge);
+        }
+    }
+
+    @Override
+    public long copySizedTo(String name, OutputStream out) throws IOException {
+        PinnedDirectory.requireChildName(name);
+        Objects.requireNonNull(out, "out");
+        ensureOpen();
+        verifyUnchanged();
+        Path child = child(name);
+        BasicFileAttributes before = requirePlainRegularFile(child);
+        try (SeekableByteChannel channel = openToCopy(child, before)) {
+            long size = channel.size();
+            if (copyBounded(channel, child, size, out, "the file grew while it was copied") < size) {
+                throw new FileSystemException(path.resolve(name).toString(), null, "the file shrank while it was copied");
             }
-            ByteBuffer buffer = ByteBuffer.allocate(READ_BUFFER_BYTES);
-            long total = 0;
-            while (true) {
-                int read = channel.read(buffer);
-                if (read < 0) {
-                    break;
-                }
-                if (read == 0) {
-                    continue;
-                }
-                buffer.flip();
-                int chunk = buffer.remaining();
-                if (chunk > maxBytes - total) {
-                    throw new FileSystemException(
-                            path.resolve(name).toString(), null, "larger than " + maxBytes + " bytes");
-                }
-                out.write(buffer.array(), buffer.arrayOffset() + buffer.position(), chunk);
-                total += chunk;
-                buffer.clear();
+            return size;
+        }
+    }
+
+    /** Opens the file that {@code before} describes; another file that took its name since is refused. */
+    private SeekableByteChannel openToCopy(Path child, BasicFileAttributes before) throws IOException {
+        SeekableByteChannel channel = stream.newByteChannel(child, Set.of(StandardOpenOption.READ, LinkOption.NOFOLLOW_LINKS));
+        boolean same = false;
+        try {
+            Object key = before.fileKey();
+            same = key != null && Objects.equals(key, requirePlainRegularFile(child).fileKey());
+        } finally {
+            if (!same) {
+                channel.close();
             }
+        }
+        if (!same) {
+            throw new FileSystemException(path.resolve(child.toString()).toString(), null, "file changed while opening");
+        }
+        return channel;
+    }
+
+    /** Hands the open file over in pieces, at most {@code maxBytes}, and answers how many bytes that were; a byte more is refused as {@code tooMuch}. */
+    private long copyBounded(SeekableByteChannel channel, Path child, long maxBytes, OutputStream out, String tooMuch) throws IOException {
+        ByteBuffer buffer = ByteBuffer.allocate(READ_BUFFER_BYTES);
+        long total = 0;
+        while (true) {
+            int read = channel.read(buffer);
+            if (read < 0) {
+                return total;
+            }
+            if (read == 0) {
+                continue;
+            }
+            buffer.flip();
+            int chunk = buffer.remaining();
+            if (chunk > maxBytes - total) {
+                throw new FileSystemException(path.resolve(child.toString()).toString(), null, tooMuch);
+            }
+            out.write(buffer.array(), buffer.arrayOffset() + buffer.position(), chunk);
+            total += chunk;
+            buffer.clear();
         }
     }
 
@@ -165,9 +199,9 @@ final class SecureDirectoryStreamPinnedDirectory implements PinnedDirectory {
         Objects.requireNonNull(content, "content");
         ensureOpen();
         verifyUnchanged();
-        Path target = Path.of(name);
+        Path target = child(name);
         requireReplaceable(target, file.existing());
-        Path temp = Path.of(PinnedDirectory.newTemporaryName());
+        Path temp = child(PinnedDirectory.newTemporaryName());
         PathProtection protection = file.protection();
         FileAttribute<?>[] creation = protection == null
                 ? FileModes.creation(path, file.permissions()) : protection.creation(path.resolve(temp.toString()), false);
@@ -194,11 +228,33 @@ final class SecureDirectoryStreamPinnedDirectory implements PinnedDirectory {
                 verifyUnchanged();
                 requireReplaceable(target, file.existing());
                 requireSameFile(temp, written);
-                stream.move(temp, stream, target);
+                if (file.existing() == AtomicFiles.Existing.NOTHING) {
+                    publishNew(temp, target);
+                } else {
+                    stream.move(temp, stream, target);
+                }
                 requireSameFile(target, written);
                 unfinished.finish();
             }
         }
+    }
+
+    /**
+     * Gives the new file a name that has to be free. The directory stream has no rename that does not replace, so it is done by the paths, as {@link AtomicFiles#createNew}
+     * does it: a hard link, which the system refuses when the name is taken, and the turns of a lock file where there are no hard links. The folder is looked at before
+     * and after.
+     */
+    private void publishNew(Path temp, Path target) throws IOException {
+        Path folder = path.toAbsolutePath().normalize();
+        if (!AtomicFiles.createNew(folder.resolve(temp.toString()), folder.resolve(target.toString()))) {
+            throw new FileAlreadyExistsException(path.resolve(target.toString()).toString());
+        }
+        verifyUnchanged();
+    }
+
+    /** The name of an entry as a path of the file system of the folder, which the directory stream takes. */
+    private Path child(String name) {
+        return path.getFileSystem().getPath(name);
     }
 
     private static void writeAll(SeekableByteChannel channel, byte[] bytes, int offset, int length) throws IOException {
@@ -258,8 +314,8 @@ final class SecureDirectoryStreamPinnedDirectory implements PinnedDirectory {
         Objects.requireNonNull(existing, "existing");
         ensureOpen();
         verifyUnchanged();
-        Path source = Path.of(sourceName);
-        Path target = Path.of(targetName);
+        Path source = child(sourceName);
+        Path target = child(targetName);
         Object moved = requirePlainRegularFile(source).fileKey();
         if (Objects.equals(sourceName, targetName)) {
             return;
@@ -278,7 +334,7 @@ final class SecureDirectoryStreamPinnedDirectory implements PinnedDirectory {
         PinnedDirectory.requireChildName(name);
         ensureOpen();
         verifyUnchanged();
-        Path child = Path.of(name);
+        Path child = child(name);
         BasicFileAttributes attrs = readChildAttributesIfPresent(child);
         if (attrs == null) {
             return;
@@ -307,7 +363,7 @@ final class SecureDirectoryStreamPinnedDirectory implements PinnedDirectory {
         PinnedDirectory.requireChildName(name);
         ensureOpen();
         verifyUnchanged();
-        BasicFileAttributes attrs = readChildAttributesIfPresent(Path.of(name));
+        BasicFileAttributes attrs = readChildAttributesIfPresent(child(name));
         return attrs != null && !PathGuards.isLinkOrReparse(attrs) && attrs.isRegularFile();
     }
 
@@ -316,7 +372,7 @@ final class SecureDirectoryStreamPinnedDirectory implements PinnedDirectory {
         PinnedDirectory.requireChildName(name);
         ensureOpen();
         verifyUnchanged();
-        BasicFileAttributes attrs = readChildAttributesIfPresent(Path.of(name));
+        BasicFileAttributes attrs = readChildAttributesIfPresent(child(name));
         return attrs != null && !PathGuards.isLinkOrReparse(attrs) && attrs.isDirectory();
     }
 
@@ -325,7 +381,7 @@ final class SecureDirectoryStreamPinnedDirectory implements PinnedDirectory {
         ensureOpen();
         verifyUnchanged();
         List<String> names = new ArrayList<>();
-        try (DirectoryStream<Path> listing = stream.newDirectoryStream(SELF_ENTRY, LinkOption.NOFOLLOW_LINKS)) {
+        try (DirectoryStream<Path> listing = stream.newDirectoryStream(child("."), LinkOption.NOFOLLOW_LINKS)) {
             if (listing instanceof SecureDirectoryStream<Path> listedSecure) {
                 BasicFileAttributes listedAttrs =
                         listedSecure.getFileAttributeView(BasicFileAttributeView.class).readAttributes();

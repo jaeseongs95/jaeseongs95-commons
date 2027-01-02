@@ -39,6 +39,6 @@ public final class Main {
 
     private static LocalFileSealer sealer(Path keyFile) throws IOException {
         OwnerOnly ownerOnly = new OwnerOnly(AccessPolicy.ownedBy(OwnerOnly.ownerOfNewFiles(keyFile, "e2e-owner-"), AccessPolicy.OwnerCheck.ONE_OF_OWNERS), OwnerOnly.AdministratorEntries.KEEP_EXISTING);
-        return new LocalFileSealer(keyFile, new SecureRandom(), new LocalPrivateStorage(ownerOnly, LocalPrivateStorage.ReadCheck.NONE, 1024), "e2e");
+        return new LocalFileSealer(keyFile, new SecureRandom(), new LocalPrivateStorage(ownerOnly, LocalPrivateStorage.ReadCheck.NONE, 1024, (_, attributes) -> attributes.fileKey()), "e2e");
     }
 }
