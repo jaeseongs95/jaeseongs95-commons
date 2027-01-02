@@ -27,6 +27,7 @@ class ProgramLocatorTest {
     private final ProgramLocator locator = new ProgramLocator();
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0898")
     void aRelativePathIsLookedForFromTheRootAndNormalised(@TempDir Path root) {
         assertEquals(root.resolve("tools").resolve("run").toString(), locator.locate(Path.of("tools", "run").toString(), root));
         assertEquals(root.resolve("gradlew").toString(), locator.locate(Path.of(".", "gradlew").toString(), root), "./gradlew is the root's own gradlew");
@@ -34,12 +35,14 @@ class ProgramLocatorTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0899")
     void aSlashIsASeparatorOnEverySystemSoASlashPathIsFoundFromTheRoot(@TempDir Path root) {
         assertEquals(root.resolve("tools").resolve("run").toString(), locator.locate("tools/run", root));
         assertEquals(root.resolve("gradlew").toString(), locator.locate("./gradlew", root));
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0900")
     void aNameWithoutAPathAndAProgramWithARootAreLeftAsWritten(@TempDir Path root) {
         assertEquals("gradlew", locator.locate("gradlew", root), "the operating system's own search, not the root");
         assertEquals("gradlew.bat", locator.locate("gradlew.bat", root));

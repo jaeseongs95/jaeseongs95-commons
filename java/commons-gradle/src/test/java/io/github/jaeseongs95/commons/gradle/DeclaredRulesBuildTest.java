@@ -17,6 +17,8 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
  * The checks and the settings of {@code io.github.jaeseongs95.commons.java-conventions} in a real build of one module with test fixtures.
@@ -30,6 +32,7 @@ import org.junit.jupiter.params.provider.CsvSource;
  * entry without a separator   constraints, isolation folders, isolation variables   the build fails and names the property
  * </pre>
  */
+@VeridgerKind("CLI")
 class DeclaredRulesBuildTest {
     @TempDir
     Path project;
@@ -75,6 +78,7 @@ class DeclaredRulesBuildTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-CLI-0042")
     void aVersionStatedForTheFixturesAloneThatABomManagesIsRefused() {
         BuildResult result = build.fails(":module:checkManagedVersions", "-Pstated=fixtures");
 
@@ -83,6 +87,7 @@ class DeclaredRulesBuildTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-CLI-0043")
     void aVersionThatNamesItsCveIsAccepted() {
         BuildResult result = build.succeeds(":module:checkManagedVersions", "-Pstated=cve");
 
@@ -90,6 +95,7 @@ class DeclaredRulesBuildTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-CLI-0044")
     void aCompileTaskWithItsWarningsOffIsRefused() {
         assertEquals(TaskOutcome.SUCCESS, GradleFixture.outcome(build.succeeds(":module:checkCompilerWarnings"), ":module:checkCompilerWarnings"));
 
@@ -99,6 +105,7 @@ class DeclaredRulesBuildTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-CLI-0045")
     void aStatedConstraintCarriesItsReason() {
         BuildResult result = build.succeeds(":module:dependencyInsight", "--dependency", "checker-qual", "--configuration", "compileClasspath",
                 "-Pcommons.java.constraints=implementation:checker-qual", "-Pcommons.java.because.checker-qual=held-for-this-check");
@@ -107,6 +114,7 @@ class DeclaredRulesBuildTest {
     }
 
     @ParameterizedTest
+    @VeridgerCase("CF-TC-CLI-0046")
     @CsvSource({"commons.java.constraints, configuration:alias", "commons.test.isolation.folders, NAME:value", "commons.test.isolation.environment, NAME=value"})
     void anEntryWithoutItsSeparatorIsRefused(String property, String form) {
         BuildResult result = build.fails(":module:test", "--dry-run", "-P" + property + "=unseparated");

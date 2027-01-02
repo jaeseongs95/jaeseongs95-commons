@@ -14,7 +14,10 @@ import org.junit.jupiter.api.io.TempDir;
 
 import io.github.jaeseongs95.commons.test.Awaiting;
 import io.github.jaeseongs95.commons.test.ChildJvm;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
+@VeridgerKind("INT")
 public class ToolProcessGapTest {
     private static final Duration LONG = Duration.ofMinutes(1);
 
@@ -22,6 +25,7 @@ public class ToolProcessGapTest {
     Path temporary;
 
     @Test
+    @VeridgerCase("CF-TC-INT-0127")
     void stdioCloseWhileInterruptedKillsProcessAndPreservesInterruptFlag() throws Exception {
         Path pidFile = temporary.resolve("stdio-interrupt.pid");
         ToolProcess.Stdio stdio = ToolProcess.start(ToolProcess.Command

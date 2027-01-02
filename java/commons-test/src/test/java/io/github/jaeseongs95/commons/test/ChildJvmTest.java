@@ -60,6 +60,7 @@ class ChildJvmTest {
     Path work;
 
     @Test
+    @VeridgerCase("CF-TC-INT-0097")
     void aChildRunsOnTheTestsClassPathAndItsOutputIsReadAsUtf8() throws Exception {
         ChildJvm.Result result = ChildJvm.running(Probe.class, PREFIX).arguments("one", "two words").run();
 
@@ -70,11 +71,13 @@ class ChildJvmTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-INT-0098")
     void theExitCodeIsTheChildsOwn() throws Exception {
         assertEquals(7, ChildJvm.running(Probe.class, PREFIX).arguments("exit7").run().exitCode());
     }
 
     @Test
+    @VeridgerCase("CF-TC-INT-0099")
     void theHeapIsTheOneAskedFor() throws Exception {
         ChildJvm.Result result = ChildJvm.running(Probe.class, PREFIX).heap("48m").run();
         long heap = Long.parseLong(result.output().lines().filter(line -> line.startsWith("heap=")).findFirst().orElseThrow().substring("heap=".length()));
@@ -82,6 +85,7 @@ class ChildJvmTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-INT-0100")
     void aHeapThatIsNotSetAddsNoOption() {
         List<String> command = ChildJvm.running(Probe.class, PREFIX).heap(null).command();
         assertFalse(command.stream().anyMatch(part -> part.startsWith("-Xmx")), command.toString());
@@ -91,6 +95,7 @@ class ChildJvmTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-INT-0101")
     void theWorkingFolderAndTheEnvironmentAreTheOnesGiven() throws Exception {
         ChildJvm.Result result = ChildJvm.running(Probe.class, PREFIX).workingDirectory(work).environment("COMMONS_CHILD_JVM_TEST", "set-by-test").run();
         assertTrue(result.output().contains("dir=" + work.toRealPath()) || result.output().contains("dir=" + work), result.output());
@@ -99,6 +104,7 @@ class ChildJvmTest {
 
     /** The child says on its standard error that it has printed; then no time is left for it. */
     @Test
+    @VeridgerCase("CF-TC-INT-0102")
     void aChildThatDoesNotEndInTimeIsKilledAndTheFailureShowsWhatItPrinted() throws Exception {
         Path output = work.resolve("child.out");
         Process child = new ProcessBuilder(ChildJvm.running(Probe.class, PREFIX).arguments("sleep").command()).redirectOutput(output.toFile()).start();
@@ -195,6 +201,7 @@ class ChildJvmTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-INT-0103")
     void aStartedChildCanBeWaitedForByTheCaller() throws Exception {
         Process process = ChildJvm.running(Probe.class, PREFIX).arguments("exit3").start();
         assertTrue(process.waitFor(java.util.concurrent.TimeUnit.MINUTES.toSeconds(2), java.util.concurrent.TimeUnit.SECONDS));

@@ -116,6 +116,7 @@ class MutationTestingBuildTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-CLI-0053")
     void theModulesTheTestsRunAreMutatedAndTheMutantJvmIsIsolatedAsATestJvmIs() throws IOException {
         BuildResult result = build(true).succeeds(":app:show");
 
@@ -135,6 +136,7 @@ class MutationTestingBuildTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-CLI-0054")
     void theCommandLineNarrowsWhatIsMutated() throws IOException {
         BuildResult result = build(true).succeeds(":app:show", "-Ppitest.targetClasses=example.App");
 
@@ -143,6 +145,7 @@ class MutationTestingBuildTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-CLI-0055")
     void theMutantsOfADatabaseModuleRunOneAtATimeAndNotWithoutADatabase() throws IOException {
         GradleFixture build = build(true);
 
@@ -154,6 +157,7 @@ class MutationTestingBuildTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-CLI-0056")
     void aCatalogWithoutTheVersionOfPitIsRefused() throws IOException {
         BuildResult result = build(false).fails("help");
 

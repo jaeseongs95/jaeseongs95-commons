@@ -43,6 +43,7 @@ class TlsStandInTest {
     Path work;
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0799")
     void aClientThatTrustsTheWrittenAuthorityIsAnsweredAndItsRequestIsRecorded() throws Exception {
         try (TlsStandIn server = new TlsStandIn(work, request -> new TlsStandIn.Reply(201, "{\"path\":\"" + request.path() + "\"}"))) {
             Path authority = server.writeAuthority(work.resolve("authority.pem"));
@@ -64,6 +65,7 @@ class TlsStandInTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0800")
     void anEmptyReplyHasNoBodyAndAHeaderThatWasNotSentIsRecordedAsAbsent() throws Exception {
         try (TlsStandIn server = new TlsStandIn(work, _ -> new TlsStandIn.Reply(204, ""));
                 HttpClient client = HttpClient.newBuilder().sslContext(trusting(server.writeAuthority(work.resolve("authority.pem")))).build()) {
@@ -81,6 +83,7 @@ class TlsStandInTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0801")
     void aClientThatDoesNotTrustTheAuthorityRefusesTheServer() throws Exception {
         try (TlsStandIn server = new TlsStandIn(work, _ -> new TlsStandIn.Reply(200, "{}"));
                 HttpClient client = HttpClient.newHttpClient()) {
@@ -91,6 +94,7 @@ class TlsStandInTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0802")
     void keytoolExecutableDetectsPlainOrExeAndRejectsMissing() throws IOException {
         Path plainDir = Files.createDirectory(work.resolve("bin-plain"));
         Path plain = Files.createFile(plainDir.resolve("keytool"));

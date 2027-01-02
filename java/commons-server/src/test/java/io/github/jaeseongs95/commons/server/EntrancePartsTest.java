@@ -67,6 +67,7 @@ class EntrancePartsTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-SEC-0123")
     void aChallengeCarriesTheHashOfItsNonceAndItsEndInWholeSeconds() throws NoSuchAlgorithmException {
         Hands clock = new Hands();
         Challenges challenges = new Challenges(clock, Duration.ofMinutes(2));
@@ -90,6 +91,7 @@ class EntrancePartsTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-SEC-0124")
     void challengesRejectsNullAndNegativeArguments() {
         Hands clock = new Hands();
         assertThrows(NullPointerException.class, () -> new Challenges(nullValue(), Duration.ofSeconds(1)));
@@ -104,6 +106,7 @@ class EntrancePartsTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-SEC-0125")
     void aTextThatIsNotAnUnchangedChallengeIsNone() {
         Challenges challenges = new Challenges(new Hands(), Duration.ofMinutes(2));
         String text = challenges.issue("token");
@@ -127,6 +130,7 @@ class EntrancePartsTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-SEC-0126")
     void aWindowOfAttemptsEndsAndTellingWhetherItIsUsedUpDoesNotCount() {
         MutableClock time = new MutableClock(START);
         AttemptLimiter limiter = new AttemptLimiter(time.ticker(), 2, Duration.ofMinutes(1), 100);
@@ -147,6 +151,7 @@ class EntrancePartsTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-SEC-0127")
     void aFullLimiterRefusesANewKeyUntilAWindowEndsAndStillCountsTheKeysItHas() {
         MutableClock time = new MutableClock(START);
         int maxKeys = 5;
@@ -237,6 +242,7 @@ class EntrancePartsTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-SEC-0128")
     void attemptLimiterRejectsInvalidArguments() {
         LongSupplier clock = () -> 0L;
         assertThrows(NullPointerException.class, () -> new AttemptLimiter(nullValue(), 1, Duration.ofSeconds(1), 1));
@@ -253,6 +259,7 @@ class EntrancePartsTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-SEC-0129")
     void aCspNonceIsEighteenBytesOfTheGivenGeneratorInStandardBase64() {
         assertThrows(NullPointerException.class, () -> new CspNonce(nullValue()));
         SecureRandom counting = new SecureRandom() {
@@ -277,6 +284,7 @@ class EntrancePartsTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-SEC-0130")
     void securityHeadersExposeStandardBrowserHeaderNames() {
         assertEquals("Content-Security-Policy", SecurityHeaders.CONTENT_SECURITY_POLICY);
         assertEquals("Referrer-Policy", SecurityHeaders.REFERRER_POLICY);
@@ -285,6 +293,7 @@ class EntrancePartsTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-SEC-0131")
     void aSecretTextHasACharacterAndNoControlCharacter() {
         SecretTextValidator validator = new SecretTextValidator();
         ConstraintValidatorContext context = (ConstraintValidatorContext) Proxy.newProxyInstance(
@@ -305,6 +314,7 @@ class EntrancePartsTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-SEC-0132")
     void accessTokensValidatesArgumentsAndRejectsMissingBlankOrNonStringClaims() {
         ImmutableJWKSet<com.nimbusds.jose.proc.SecurityContext> emptyKeys = new ImmutableJWKSet<>(new JWKSet());
         Clock clock = Clock.fixed(START, ZoneOffset.UTC);

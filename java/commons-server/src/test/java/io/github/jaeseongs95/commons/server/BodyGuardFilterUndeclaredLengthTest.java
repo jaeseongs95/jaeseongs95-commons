@@ -138,6 +138,7 @@ class BodyGuardFilterUndeclaredLengthTest {
     }
 
     @ParameterizedTest
+    @VeridgerCase("CF-TC-SEC-0121")
     @ValueSource(booleans = {false, true})
     void undeclaredNonJsonBodyRejects415AfterReadingOnlyOneByte(boolean chunked) throws ServletException, IOException {
         AtomicInteger bytesRead = new AtomicInteger();
@@ -156,6 +157,7 @@ class BodyGuardFilterUndeclaredLengthTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-SEC-0122")
     void zeroMaxBodyBytesRejectsOneByteUndeclaredJsonWith413AndAllowsEmptyBody() throws ServletException, IOException {
         List<HttpStatusCode> zeroStatuses = new ArrayList<>();
         List<BodyGuardFilter.Reason> zeroReasons = new ArrayList<>();

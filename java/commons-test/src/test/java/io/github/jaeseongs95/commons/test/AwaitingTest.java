@@ -33,6 +33,7 @@ class AwaitingTest {
     Path work;
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0781")
     void theFirstAnswerIsReturnedAndNoLookFollowsIt() throws InterruptedException {
         AtomicInteger looks = new AtomicInteger();
 
@@ -43,6 +44,7 @@ class AwaitingTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0782")
     void theLookIsRepeatedUntilItAnswersOnTheCallersThread() throws InterruptedException {
         AtomicInteger looks = new AtomicInteger();
         Thread caller = Thread.currentThread();
@@ -56,6 +58,7 @@ class AwaitingTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0783")
     void noAnswerWithinTheLimitFailsAndNamesWhatWasWaitedFor() {
         AssertionError failure = assertThrows(AssertionError.class, () -> Awaiting.until(() -> false, Duration.ZERO, "the thing that never comes"));
 
@@ -63,6 +66,7 @@ class AwaitingTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0784")
     void aLookThatFailsEndsTheWaitWithItsFailure() {
         AtomicInteger looks = new AtomicInteger();
         IOException broken = new IOException("broken look");
@@ -157,6 +161,7 @@ class AwaitingTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0785")
     void aFileIsWaitedForUntilItIsThereAndItsTextUntilItHasOne() throws Exception {
         Path file = work.resolve("said.txt");
         assertThrows(AssertionError.class, () -> Awaiting.file(file, Duration.ZERO));

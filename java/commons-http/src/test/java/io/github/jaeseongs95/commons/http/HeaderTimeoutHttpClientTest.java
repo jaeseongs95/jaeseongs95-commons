@@ -210,6 +210,7 @@ class HeaderTimeoutHttpClientTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-SEC-0172")
     void validatesNullAndNonPositiveArguments() {
         Duration ok = Duration.ofSeconds(1);
         try (StubHttpClient stub = new StubHttpClient()) {

@@ -76,6 +76,7 @@ class LocalPrivateStorageEdgeCaseTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-SEC-0204")
     void posixCreateFolderFileAndSecretWalksExistingParentsAndSetsPrivateModes() throws Exception {
         try (FileSystem fs = posixFs()) {
             Path deep = fs.getPath("/work/a/b/c");
@@ -93,6 +94,7 @@ class LocalPrivateStorageEdgeCaseTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-SEC-0205")
     void unsupportedFileStoreRefusesCreation() throws Exception {
         try (FileSystem fs = Jimfs.newFileSystem(Configuration.unix())) {
             LocalPrivateStorage storage = new LocalPrivateStorage(new OwnerOnly(new AccessPolicy(Set.of(), Set.of(), Set.of())),
@@ -110,6 +112,7 @@ class LocalPrivateStorageEdgeCaseTest {
 
     /** The access is part of the creating call, for every folder on the way too: one entry, for the owner that the file system gives to a new file (not the owner of the folder above). */
     @Test
+    @VeridgerCase("CF-TC-SEC-0206")
     void whereThereIsAnAccessListWhatIsCreatedNamesItsOwnerAndNobodyElse() throws Exception {
         try (FileSystem base = windowsFs()) {
             Path root = Files.createDirectory(base.getPath("C:\\acl-work"));

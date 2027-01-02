@@ -35,6 +35,7 @@ class GitFixturesTest {
     private final GitFixtures git = new GitFixtures("Fixture Author");
 
     @Test
+    @VeridgerCase("CF-TC-INT-0104")
     void theCommitHasTheGivenAuthorOnTheMainBranch() throws Exception {
         git.init(work);
         Files.writeString(work.resolve("a.txt"), "line\n");
@@ -46,6 +47,7 @@ class GitFixturesTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-INT-0105")
     void aGitThatEndsWithAnErrorFailsTheTestWithWhatItPrinted() throws Exception {
         git.init(work);
 
@@ -56,6 +58,7 @@ class GitFixturesTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-INT-0106")
     void anAuthorIsRequired() {
         assertThrows(NullPointerException.class, () -> new GitFixtures(nullValue()));
     }

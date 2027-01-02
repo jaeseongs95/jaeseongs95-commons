@@ -36,6 +36,7 @@ class LinkFixturesTest {
     Path work;
 
     @Test
+    @VeridgerCase("CF-TC-SEC-0165")
     void aDirectoryLinkShowsTheFolderItPointsAtWhateverKindWasMade() throws IOException {
         Path target = Files.createDirectory(work.resolve("target"));
         Files.writeString(target.resolve("inside.txt"), "x");
@@ -52,6 +53,7 @@ class LinkFixturesTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-SEC-0166")
     void aSymbolicLinkMayPointAtAFileOrAtNothing() throws IOException {
         Path file = Files.writeString(work.resolve("file.txt"), "y");
         Path toFile = LinkFixtures.symbolicLink(work.resolve("to-file"), file);
@@ -65,6 +67,7 @@ class LinkFixturesTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-SEC-0167")
     void aTargetThatIsNotAFolderIsAMistakeOfTheTestAndIsNamed() {
         Path missing = work.resolve("no-such-folder");
         assertTrue(assertThrows(IllegalArgumentException.class, () -> LinkFixtures.directoryLink(work.resolve("link"), missing)).getMessage().contains("no-such-folder"));
@@ -72,12 +75,14 @@ class LinkFixturesTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-SEC-0168")
     void aMissingFolderForTheLinkIsAMistakeOfTheTestAndIsNotHiddenAsAnAssumption() throws IOException {
         Path target = Files.createDirectory(work.resolve("target"));
         assertThrows(java.nio.file.NoSuchFileException.class, () -> LinkFixtures.symbolicLink(work.resolve("no-folder").resolve("link"), target));
     }
 
     @Test
+    @VeridgerCase("CF-TC-SEC-0169")
     void aDirectoryLinkToAFolderThatIsGoneIsStillALink() throws IOException {
         Path missing = work.resolve("gone");
         Path link = work.resolve("link");
@@ -89,6 +94,7 @@ class LinkFixturesTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-SEC-0170")
     void aJunctionIsALinkThatIsNotASymbolicLink() throws IOException {
         Path target = Files.createDirectory(work.resolve("target"));
         Files.writeString(target.resolve("inside.txt"), "z");
@@ -119,6 +125,7 @@ class LinkFixturesTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-SEC-0171")
     void junctionPathValidationRejectsQuotesLineBreaksAndNul() {
         for (String bad : List.of("a\"b", "a\rb", "a\nb", "a\u0000b")) {
             Path fake = fakePath(bad);

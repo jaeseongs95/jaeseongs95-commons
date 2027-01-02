@@ -75,6 +75,7 @@ class EntranceTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0583")
     void onlyATokenOfThisServerThatHasNotExpiredIsDecoded() throws Exception {
         ECKey key = signingKey();
         JwtDecoder decoder = AccessTokens.decoder(new ImmutableJWKSet<>(new JWKSet(key.toPublicJWK())), SignatureAlgorithm.ES256, JwtTypeValidator.jwt(), SERVER, Clock.fixed(START, ZoneOffset.UTC));
@@ -94,6 +95,7 @@ class EntranceTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0584")
     void supportsDistinctIssuerAudienceAndNonEs256Algorithm() throws Exception {
         ECKey es384Key = new ECKeyGenerator(Curve.P_384).keyID("k384").generate();
         String issuer = "https://issuer.example.test";
@@ -145,6 +147,7 @@ class EntranceTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0585")
     void onlyATokenOfAnActivePrincipalIsAuthenticated() throws Exception {
         Jwt token = token(_ -> {
         }, signingKey());
@@ -164,6 +167,7 @@ class EntranceTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0586")
     void accessTokensSupportClockSkewAndAuthoritiesResolver() throws Exception {
         ECKey key = signingKey();
         String issuer = "https://issuer.example.test";
@@ -213,6 +217,7 @@ class EntranceTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0587")
     void aChallengeEndsAndBelongsToItsPurpose() {
         Challenges now = new Challenges(Clock.fixed(START, ZoneOffset.UTC), Duration.ofMinutes(2));
         String challenge = now.issue("token");
@@ -224,6 +229,7 @@ class EntranceTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0588")
     void challengesUsesInjectedSecureRandom() {
         Clock clock = Clock.fixed(START, ZoneOffset.UTC);
         assertThrows(NullPointerException.class, () -> new Challenges(clock, Duration.ofMinutes(1), nullValue()));
@@ -252,6 +258,7 @@ class EntranceTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0589")
     void attemptsBeyondTheWindowAreRefused() {
         AttemptLimiter limiter = new AttemptLimiter(() -> 0L, 2, Duration.ofMinutes(1), 100);
 

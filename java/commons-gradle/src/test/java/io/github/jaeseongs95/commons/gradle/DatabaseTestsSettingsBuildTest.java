@@ -94,6 +94,7 @@ class DatabaseTestsSettingsBuildTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0932")
     void theDefaultDatabaseOfALaneHasTheAccountOfThatLane() {
         String output = shown(":store:show");
 
@@ -104,6 +105,7 @@ class DatabaseTestsSettingsBuildTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0933")
     void theAccountOfALaneFollowsTheStatedPattern() {
         String output = shown(":store:show", "-Pproduct.test.database.default.laneUser={user}-{lane}");
 
@@ -111,6 +113,7 @@ class DatabaseTestsSettingsBuildTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0934")
     void aLaneThatIsNotNamedIsLaneOneAndANamedOneIsItsOwn() {
         String[] one = {":store:show", "-Pproduct.test.database.url=jdbc:one", "-Pproduct.test.database.user=one", "-Pproduct.test.database.passwordFile=one.pw"};
 
@@ -126,6 +129,7 @@ class DatabaseTestsSettingsBuildTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0935")
     void theMigrationsOfAnotherProductRunOnItsServerAndCompareWithTheDefaultDatabase() {
         String output = shown(":store:show", "-Pproduct.test.dbms=mariadb", "-Pproduct.test.dbms.url=jdbc:mariadb://elsewhere/db");
 
@@ -138,6 +142,7 @@ class DatabaseTestsSettingsBuildTest {
     }
 
     @ParameterizedTest
+    @VeridgerCase("CF-TC-UNIT-0936")
     @CsvSource(delimiter = '|', textBlock = """
             absent  | -Pproduct.test.dbms is one of [mariadb, partial]
             partial | The database product partial needs the property product.test.dbms.product.partial.url.
@@ -149,6 +154,7 @@ class DatabaseTestsSettingsBuildTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0937")
     void aPartOfASuiteInheritsItsSuitesLane() {
         String output = shown(":store:show", "-Pproduct.test.parts=true");
 
@@ -156,6 +162,7 @@ class DatabaseTestsSettingsBuildTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0938")
     void aPartiallyConfiguredLaneFailsClosedInsteadOfFallingBackToLaneOne() {
         BuildResult result = build.fails(
                 ":store:databaseTest",

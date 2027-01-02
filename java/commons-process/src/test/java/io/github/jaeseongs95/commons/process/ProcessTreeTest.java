@@ -207,6 +207,7 @@ class ProcessTreeTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0889")
     void aProcessStartedInTheInstantItsParentIsEndedIsEndedByALaterLook() {
         World world = new World();
         Fake command = world.start(100, 1, 0);
@@ -222,6 +223,7 @@ class ProcessTreeTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0890")
     void anUnrelatedProcessThatGotTheIdOfAnEndedOneIsNotTakenForItAndNeitherIsItsChild() {
         World world = new World();
         Fake command = world.start(100, 1, 0);
@@ -245,6 +247,7 @@ class ProcessTreeTest {
     }
 
     @ParameterizedTest(name = "orphans are given another parent: {0}")
+    @VeridgerCase("CF-TC-UNIT-0891")
     @ValueSource(booleans = {false, true})
     void theServerTheCommandLaunchedAndItsChildKeepRunning(boolean reparentsOrphans) {
         World world = new World(reparentsOrphans);
@@ -262,6 +265,7 @@ class ProcessTreeTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0892")
     void aChildOfAnUnrelatedProcessThatHadTheIdOfAnEndedOneAndEndedIsNotTakenForItsChild() {
         World world = new World();
         Fake command = world.start(100, 1, 0);
@@ -283,6 +287,7 @@ class ProcessTreeTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0893")
     void whereOrphansAreReparentedAProcessBelowARunningHelperIsEndedWithIt() {
         World world = World.posix();
         Fake command = world.start(100, 1, 0);
@@ -297,6 +302,7 @@ class ProcessTreeTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0894")
     void whereOrphansAreReparentedAHelperThatKeepsRunningThroughARoundHasWhatItStartedEndedByTheNext() {
         World world = World.posix();
         Fake command = world.start(100, 1, 0);
@@ -313,6 +319,7 @@ class ProcessTreeTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0895")
     void sparingRootSparesRootAndAllDescendants() {
         World world = new World();
         Fake command = world.start(100, 1, 0);
@@ -540,6 +547,7 @@ class ProcessTreeTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0896")
     void endRejectsInvalidArguments() {
         ProcessTree tree = new World().tree();
         assertThrows(NullPointerException.class, () -> tree.end(nullValue(), Duration.ZERO));

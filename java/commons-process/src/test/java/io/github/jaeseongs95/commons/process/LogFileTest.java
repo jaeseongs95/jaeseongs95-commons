@@ -29,6 +29,7 @@ class LogFileTest {
     Path temporary;
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0845")
     void writesUpToLimitAndMarksTruncation() throws IOException {
         Path path = temporary.resolve("run.log");
         try (LogFile log = LogFile.create(path, 5)) {
@@ -43,6 +44,7 @@ class LogFileTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0846")
     void zeroLimitMarksNonEmptyWriteTruncatedWithoutWriting() throws IOException {
         Path path = temporary.resolve("zero.log");
         try (LogFile log = LogFile.create(path, 0)) {
@@ -53,6 +55,7 @@ class LogFileTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0847")
     void writeAfterCloseMarksTruncated() throws IOException {
         Path path = temporary.resolve("closed.log");
         LogFile log = LogFile.create(path, 100);
@@ -68,6 +71,7 @@ class LogFileTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0848")
     void rejectsNegativeLimitIncluding32BitOverflowTrapAndInvalidWriteArguments() throws IOException {
         assertThrows(NullPointerException.class, () -> {
             try (LogFile log = LogFile.create(nullValue(), 10)) {

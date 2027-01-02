@@ -48,6 +48,7 @@ class ReleaseJarSignatureRefusalTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-SEC-0218")
     void anEntryWithTwoSignersIsRefused() throws Exception {
         Path twice = other.signedAs(release.signed("2.1.0"), "SECOND");
 
@@ -58,6 +59,7 @@ class ReleaseJarSignatureRefusalTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-SEC-0219")
     void entriesSignedByDifferentCertificatesAreRefused(@TempDir Path work) throws Exception {
         Path first = release.signed("2.1.0");
         Path second = other.signedAs(renamed(release.unsigned("2.1.0"), work), "SECOND");
@@ -81,6 +83,7 @@ class ReleaseJarSignatureRefusalTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-SEC-0220")
     void anEntryChangedAfterSigningIsRefusedWithTheVerifiersReason(@TempDir Path work) throws Exception {
         Path jar = release.signed("2.1.0");
         Path changed = work.resolve("changed.jar");
@@ -101,6 +104,7 @@ class ReleaseJarSignatureRefusalTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-SEC-0221")
     void aFolderEntryNeedsNoSignature(@TempDir Path work) throws Exception {
         Path jar = release.signed("2.1.0");
         Path withFolder = work.resolve("folder.jar");
@@ -116,6 +120,7 @@ class ReleaseJarSignatureRefusalTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-SEC-0222")
     void aSignedJarThatNamesNoVersionIsNotTheReleaseAskedFor(@TempDir Path work) throws Exception {
         Path plain = work.resolve("no-version.jar");
         Manifest manifest = new Manifest();
@@ -164,6 +169,7 @@ class ReleaseJarSignatureRefusalTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-SEC-0223")
     void forgedSignaturePairAlongsideRealSignatureIsRefused(@TempDir Path work) throws Exception {
         Path jar = release.signed("2.1.0");
         Path modified = work.resolve("injected-evil-pair.jar");
@@ -181,6 +187,7 @@ class ReleaseJarSignatureRefusalTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-SEC-0224")
     void aDirectoryEntryContainingDataIsRefused(@TempDir Path work) throws Exception {
         Path jar = release.signed("2.1.0");
         Path withNonEmptyDir = work.resolve("non-empty-dir.jar");
@@ -200,6 +207,7 @@ class ReleaseJarSignatureRefusalTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-SEC-0225")
     void duplicateZipEntryNamesAreRefused(@TempDir Path work) throws Exception {
         Path jar = release.signed("2.1.0");
         Path withTwoDirs = work.resolve("two-dirs.jar");

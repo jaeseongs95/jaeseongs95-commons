@@ -20,6 +20,8 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
  * What the convention plugins do to the tests of a module, in a real build of one module that applies {@code io.github.jaeseongs95.commons.database-tests}, with the property prefix
@@ -37,6 +39,7 @@ import org.junit.jupiter.params.provider.CsvSource;
  * connection not in full     the URL alone, for the suite and for a part of it        the task fails, names what is missing, and no test ran
  * </pre>
  */
+@VeridgerKind("CLI")
 class ConventionPluginsBuildTest {
     @TempDir
     Path folder;
@@ -123,6 +126,7 @@ class ConventionPluginsBuildTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-CLI-0030")
     void theTestsOfTheDatabaseAreATaskOfTheirOwnThatTheDefaultTestLeavesOut() throws IOException {
         build.succeeds(":database:test", ":database:databaseTest");
 
@@ -131,6 +135,7 @@ class ConventionPluginsBuildTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-CLI-0031")
     void aTestOfASeparateTagRunsInItsOwnTaskOnly() throws IOException {
         build.succeeds(":database:test", ":database:databaseTest", ":database:exampleTest");
 
@@ -140,6 +145,7 @@ class ConventionPluginsBuildTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-CLI-0032")
     void theVariablesOfTheProductNameFoldersAndValuesOfTheTask() throws IOException {
         build.succeeds(":database:test");
 
@@ -149,6 +155,7 @@ class ConventionPluginsBuildTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-CLI-0033")
     void aTestJvmSeesTheProcessorsOfTheMachineUnlessTheirNumberIsStated() throws IOException {
         build.succeeds(":database:test");
         assertFalse(jvmArguments().contains("ActiveProcessorCount"), jvmArguments());
@@ -158,6 +165,7 @@ class ConventionPluginsBuildTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-CLI-0034")
     void aSuiteWithPartsRunsItsTestsInThemAndNotInItsOwnTask() throws IOException {
         BuildResult result = build.succeeds(":database:clean", ":database:test", "-Pproduct.test.parts=true");
 
@@ -169,6 +177,7 @@ class ConventionPluginsBuildTest {
 
     /** A run that names another product gives the database tasks that product's test server, not PostgreSQL's. */
     @Test
+    @VeridgerCase("CF-TC-CLI-0035")
     void theTestsOfTheDatabaseRunOnTheProductTheRunNames() throws IOException {
         build.succeeds(":database:clean", ":database:databaseTest", "-Pproduct.test.dbms=mariadb");
 
@@ -180,6 +189,7 @@ class ConventionPluginsBuildTest {
 
     /** A request without the connection fails before the tests start; it is never a run that skips them. */
     @ParameterizedTest
+    @VeridgerCase("CF-TC-CLI-0036")
     @CsvSource({"databaseTest, false", "databaseTestPart1, true"})
     void theTestsOfTheDatabaseFailWithoutTheirConnection(String task, boolean parts) throws IOException {
         BuildResult result = build.fails(":database:clean", ":database:databaseTest", "-Pproduct.test.parts=" + parts, "-Pproduct.test.database.url=jdbc:postgresql://localhost/none");

@@ -41,6 +41,8 @@ import java.util.stream.Stream;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
  * The ledger of the heaps, with real files and real file locks, and for what only another process can show, real processes ({@link Requester}). Cases:
@@ -56,6 +58,7 @@ import org.junit.jupiter.api.io.TempDir;
  * dead holder, live holder                     files nobody holds; a live other process                     not counted and deleted; counted
  * </pre>
  */
+@VeridgerKind("INT")
 class HeapLedgerTest {
     /** The heap every ledger of these cases gives out. */
     private static final long LIMIT_MIB = 2048;
@@ -145,6 +148,7 @@ class HeapLedgerTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-INT-0128")
     void twoReservationsWithinTheLimitBothRun() throws Exception {
         HeapLedger ledger = ledger(Duration.ofSeconds(5));
         try (HeapLedger.BuildReservation a = request(ledger, "a", 1000); HeapLedger.BuildReservation b = request(ledger, "b", 1048)) {
@@ -156,6 +160,7 @@ class HeapLedgerTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-INT-0129")
     void aReservationThatPassesTheLimitWaitsUntilTheHolderCloses() throws Exception {
         HeapLedger ledger = ledger(Duration.ofSeconds(30));
         HeapLedger.BuildReservation first = request(ledger, "first", 1536);
@@ -171,6 +176,7 @@ class HeapLedgerTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-INT-0130")
     void aLargeRequestIsNotOvertakenByLaterSmallOnes() throws Exception {
         HeapLedger ledger = ledger(Duration.ofSeconds(30));
         HeapLedger.BuildReservation holder = request(ledger, "holder", 512);
@@ -191,6 +197,7 @@ class HeapLedgerTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-INT-0131")
     void aDeadHeadOfTheQueueIsSkipped() throws Exception {
         HeapLedger ledger = ledger(Duration.ofSeconds(60));
         HeapLedger.BuildReservation holder = request(ledger, "holder", 512);
@@ -208,6 +215,7 @@ class HeapLedgerTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-INT-0132")
     void aWaiterThatTimesOutLeavesNoTicket() throws InterruptedException {
         try (HeapLedger.BuildReservation holder = request(ledger(Duration.ofSeconds(30)), "holder", 1800)) {
             assertNotNull(holder);
@@ -218,6 +226,7 @@ class HeapLedgerTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-INT-0133")
     void aWaiterThatIsInterruptedLeavesNoTicket() throws Exception {
         HeapLedger ledger = ledger(Duration.ofSeconds(30));
         try (HeapLedger.BuildReservation holder = request(ledger, "holder", 1800)) {
@@ -249,6 +258,7 @@ class HeapLedgerTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-INT-0134")
     void anInterruptedCallerIsNotAdmittedAndAReleaseKeepsItsInterrupt() throws Exception {
         HeapLedger ledger = ledger(Duration.ofSeconds(5));
         Thread.currentThread().interrupt();
@@ -275,6 +285,7 @@ class HeapLedgerTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-INT-0135")
     void aWaitLoggerThatThrowsStillRemovesTheTicket() throws Exception {
         HeapLedger.BuildReservation holder = request(ledger(Duration.ofSeconds(30)), "holder", 1800);
         HeapLedger failing = new HeapLedger(folder, LIMIT_MIB, Duration.ofSeconds(30), Duration.ofMillis(50), _ -> {
@@ -291,6 +302,7 @@ class HeapLedgerTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-INT-0136")
     void anAdmittedBuildsTestPassesAWaitingAdmissionAndTheWaitingBuildFollows() throws Exception {
         HeapLedger ledger = ledger(Duration.ofSeconds(30));
         CompletableFuture<HeapLedger.BuildReservation> second;
@@ -311,6 +323,7 @@ class HeapLedgerTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-INT-0137")
     void aRequestWithAShortDeadlineBehindAWaitingHeadFailsAtItsDeadlineAndTheHeadKeepsWaiting() throws Exception {
         HeapLedger ledger = ledger(Duration.ofSeconds(30));
         HeapLedger.BuildReservation holder = request(ledger, "holder", 1536);
@@ -325,6 +338,7 @@ class HeapLedgerTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-INT-0138")
     void aReservationOfAHolderThatIsGoneIsNotCountedAndItsFilesAreDeleted() throws Exception {
         Path withLockFile = folder.resolve("gone-1.reservation");
         Path lockFile = folder.resolve("gone-1.reservation.lock");
@@ -340,6 +354,7 @@ class HeapLedgerTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-INT-0139")
     void aReservationOfAnotherLiveProcessIsCountedUntilItEnds() throws Exception {
         External holder = new External(512, "old-build");
         waitUntil(() -> holder.saw("ADMITTED"), 60);
@@ -356,6 +371,7 @@ class HeapLedgerTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-INT-0140")
     void closingDeletesTheReservationFiles() throws Exception {
         HeapLedger.BuildReservation reservation = request(ledger(Duration.ofSeconds(5)), "a", 100);
         assertEquals(1, reservationFiles());
@@ -365,6 +381,7 @@ class HeapLedgerTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-INT-0141")
     void aTestThatCannotFitWithItsDaemonFailsWithoutWaiting() throws Exception {
         HeapLedger ledger = ledger(Duration.ofSeconds(30));
         try (var build = ledger.registerBuild("build", 512, 2048)) {
@@ -383,6 +400,7 @@ class HeapLedgerTest {
      * for the others forever. The others are refused while the first has only its daemon, so the first gets its Test, and all three finish.
      */
     @Test
+    @VeridgerCase("CF-TC-INT-0142")
     void aBuildIsNotAdmittedWhileItCouldKeepAnAdmittedOneFromFinishing() throws Exception {
         HeapLedger ledger = ledger(Duration.ofSeconds(30));
         List<CompletableFuture<Long>> others = new ArrayList<>();
@@ -411,6 +429,7 @@ class HeapLedgerTest {
 
     /** Each Test is within the claim (500, of which the daemon has 100) and the ledger has room for both; together they pass the claim the other builds were admitted by. */
     @Test
+    @VeridgerCase("CF-TC-INT-0143")
     void theTestsOfABuildTogetherStayWithinItsClaim() throws Exception {
         HeapLedger ledger = ledger(Duration.ofSeconds(30));
         try (HeapLedger.BuildReservation build = ledger.registerBuild("build", 100, 500)) {
@@ -425,6 +444,7 @@ class HeapLedgerTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-INT-0144")
     void separateClassLoadersCoordinateTheGlobalFileLock() throws Exception {
         var classes = HeapLedger.class.getProtectionDomain().getCodeSource().getLocation();
         try (var first = new URLClassLoader(new URL[] {classes}, ClassLoader.getPlatformClassLoader());
@@ -460,6 +480,7 @@ class HeapLedgerTest {
      * admit itself over the limit. Only Linux shows it: Windows keeps the lock. The other process asks after the read, so its first try tells.
      */
     @Test
+    @VeridgerCase("CF-TC-INT-0145")
     void aReservationOfOneClassLoaderStaysHeldWhenAnotherReadsTheFolder() throws Exception {
         var classes = HeapLedger.class.getProtectionDomain().getCodeSource().getLocation();
         try (var first = new URLClassLoader(new URL[] {classes}, ClassLoader.getPlatformClassLoader());
@@ -491,6 +512,7 @@ class HeapLedgerTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-INT-0146")
     void processesAreAdmittedInTheOrderTheyAskedAsTheOnesBeforeThemEnd() throws Exception {
         External first = new External(1536, "first");
         waitUntil(() -> first.saw("ADMITTED"), 60);

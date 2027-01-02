@@ -11,6 +11,8 @@ import java.time.Duration;
 import java.util.concurrent.atomic.AtomicReference;
 
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
  * The deadline of a stop. The time is the machine's own, so no expectation here is a moment: a deadline that has passed is one of no length, and one that has not is far off.
@@ -23,10 +25,12 @@ import org.junit.jupiter.api.Test;
  * d5  not negative a negative deadline is refused
  * </pre>
  */
+@VeridgerKind("UNIT")
 class StopDeadlineTest {
     private static final Duration SHORT = Duration.ofMillis(30);
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0901")
     void whileNoStopIsGoingOnTheWholeDeadlineIsLeftAndAWaitIsNotLimited() {
         StopDeadline deadline = new StopDeadline(SHORT);
 
@@ -35,6 +39,7 @@ class StopDeadlineTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0902")
     void aWaitIsLimitedToWhatIsLeft() {
         StopDeadline deadline = new StopDeadline(Duration.ofMinutes(30));
         deadline.arm();
@@ -45,6 +50,7 @@ class StopDeadlineTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0903")
     void nothingIsLeftOnceTheDeadlineHasPassed() {
         StopDeadline passed = new StopDeadline(Duration.ZERO);
         passed.arm();
@@ -54,6 +60,7 @@ class StopDeadlineTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0904")
     void theFirstArmFixesTheMomentAndTheSecondOneDoesNotMoveIt() {
         StopDeadline deadline = new StopDeadline(Duration.ofHours(1));
         deadline.arm();
@@ -68,6 +75,7 @@ class StopDeadlineTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0905")
     void aResetGivesTheNextStopADeadlineOfItsOwn() {
         StopDeadline deadline = new StopDeadline(Duration.ZERO);
         deadline.arm();
@@ -85,6 +93,7 @@ class StopDeadlineTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0906")
     void aNegativeOrNullDeadlineOrWaitIsRefused() {
         assertThrows(NullPointerException.class, () -> new StopDeadline(nullValue()));
         assertThrows(IllegalArgumentException.class, () -> new StopDeadline(Duration.ofMillis(-1)));

@@ -79,6 +79,7 @@ class SegmentCipherTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-SEC-0229")
     void aSegmentIsALengthAnIvTheCiphertextAndATag() {
         byte[] key = key();
         byte[] plain = plain(100);
@@ -93,6 +94,7 @@ class SegmentCipherTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-SEC-0230")
     void everySealMakesANewIvAndSoANewCiphertext() {
         byte[] key = key();
         byte[] plain = plain(64);
@@ -106,6 +108,7 @@ class SegmentCipherTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-SEC-0231")
     void theAdditionalDataBindsTheStorageKeyTheNumberAndTheLastMark() {
         byte[] key = key();
         byte[] body = body(cipher.seal(key, STORAGE_KEY, 2, false, plain(40)));
@@ -120,6 +123,7 @@ class SegmentCipherTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-SEC-0232")
     void aChangedByteInTheIvTheCiphertextOrTheTagDoesNotOpen() {
         byte[] key = key();
         byte[] segment = cipher.seal(key, STORAGE_KEY, 0, false, plain(50));
@@ -132,6 +136,7 @@ class SegmentCipherTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-SEC-0233")
     void anotherKeyDoesNotOpenASegment() {
         byte[] body = body(cipher.seal(key(), STORAGE_KEY, 0, false, plain(10)));
 
@@ -139,6 +144,7 @@ class SegmentCipherTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-SEC-0234")
     void aBodyShorterThanTheIvAndTheTagIsRefusedAsShort() {
         byte[] key = key();
 
@@ -147,6 +153,7 @@ class SegmentCipherTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-SEC-0235")
     void plainBytesOfAnyLengthUpToTheLargestChunkComeBack() {
         byte[] key = key();
         int[] lengths = {0, 1, 255, 256, LARGEST_CHUNK};
@@ -178,6 +185,7 @@ class SegmentCipherTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-SEC-0236")
     void plainLengthValidatesMinimumOverhead() {
         assertEquals(0L, SegmentCipher.plainLength(SegmentCipher.IV_BYTES + SegmentCipher.TAG_BYTES));
         assertEquals(100L, SegmentCipher.plainLength(100L + SegmentCipher.IV_BYTES + SegmentCipher.TAG_BYTES));

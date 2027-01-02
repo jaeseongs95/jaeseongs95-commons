@@ -17,11 +17,14 @@ import org.gradle.testfixtures.ProjectBuilder;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
  * What CheckManagedVersionsTask reads from a project whose repository is a folder with a BOM ({@code example:bom}), a BOM it imports ({@code example:imported}) and three libraries: one that each
  * BOM manages and one, of the group of a managed one, that none does.
  */
+@VeridgerKind("UNIT")
 class CheckManagedVersionsTaskTest {
     @TempDir
     Path folder;
@@ -52,6 +55,7 @@ class CheckManagedVersionsTaskTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0927")
     void theLibrariesOfABomAndOfTheBomsItImportsAreManagedAndNoOtherOfTheirGroups() {
         List.of("example:library", "other:deep", "other:unmanaged:1").forEach(library -> project.getDependencies().add("implementation", library));
 
@@ -59,6 +63,7 @@ class CheckManagedVersionsTaskTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0928")
     void aDependencyWithAVersionIsReadWithItsReasonAndAPlatformIsNot() {
         project.getDependencies().add("implementation", "example:library:1");
         project.getDependencies().getConstraints().add("runtimeOnly", "other:deep:2", constraint -> constraint.because("CVE-2025-48924: fixed in 2"));
@@ -68,6 +73,7 @@ class CheckManagedVersionsTaskTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0929")
     void onlyAManagedLibraryWhoseVersionNamesNoCveIsAProblem() {
         Map<String, String> declared = Map.of("example:library:1", "", "example:named:1", "newer than the BOM's", "other:deep:2", "CVE-2025-48924: fixed in 2", "other:unmanaged:1", "");
 
@@ -75,6 +81,7 @@ class CheckManagedVersionsTaskTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0930")
     void richVersionConstraintsOnDependenciesAndConstraintsAreDetected() {
         ExternalModuleDependency preferred = (ExternalModuleDependency) project.getDependencies().create("example:library");
         preferred.version(v -> v.prefer("1.0"));
@@ -96,6 +103,7 @@ class CheckManagedVersionsTaskTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0931")
     void nonCveReasonWinsOverCveReasonWhenSameDependencyIsDeclaredInMultipleConfigurations() {
         project.getDependencies().getConstraints().add("implementation", "other:deep:2", constraint -> constraint.because("CVE-2026-1234"));
         project.getDependencies().getConstraints().add("runtimeOnly", "other:deep:2", constraint -> constraint.because("temporary bump"));

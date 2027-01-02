@@ -38,6 +38,7 @@ class TestIsolationTest {
     Path folder;
 
     @Test
+    @VeridgerCase("CF-TC-CLI-0057")
     void theSessionIsNotSeenAndTheFoldersOfTheTaskAreEmptiedAndPrivateBeforeItRuns() throws IOException {
         Project project = ProjectBuilder.builder().withProjectDir(folder.toFile()).build();
         JavaExec task = project.getTasks().register("probe", JavaExec.class).get();
@@ -87,6 +88,7 @@ class TestIsolationTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-CLI-0058")
     void isolatedFoldersAcceptSafeRelativePathsUnderTaskRoot() {
         File taskRoot = folder.resolve("isolated/probe").toFile();
         File resolved = TestIsolation.resolveIsolatedFolder("commons.test.isolation.folders", taskRoot, "nested/state");

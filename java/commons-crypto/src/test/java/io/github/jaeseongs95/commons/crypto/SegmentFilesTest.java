@@ -22,8 +22,11 @@ import java.util.Arrays;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /** Segments on disk: what is read back, and how a cut or damaged file is told before memory is asked for it. */
+@VeridgerKind("SEC")
 class SegmentFilesTest {
     private static final byte[] STORAGE_KEY = SegmentCipher.aadPrefix("storage-key");
     private static final int MOST = 64;
@@ -43,6 +46,7 @@ class SegmentFilesTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-SEC-0237")
     void segmentsWrittenOneAfterTheOtherAreReadAndOpenedAtTheirPlaces() throws IOException {
         random.nextBytes(key);
         byte[] plain = "first chunk".getBytes(StandardCharsets.UTF_8);
@@ -64,6 +68,7 @@ class SegmentFilesTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-SEC-0238")
     void aFileThatIsNotThereIsACorruptedFile() {
         SegmentException failure = assertThrows(SegmentException.class, () -> SegmentFiles.open(work.resolve("missing"), StandardOpenOption.READ).close());
         assertEquals(SegmentFailure.CORRUPTED, failure.failure());
@@ -73,6 +78,7 @@ class SegmentFilesTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-SEC-0239")
     void aFileThatEndsBeforeWhatIsAskedForIsShort() throws IOException {
         Path file = Files.write(work.resolve("short"), new byte[] {1, 2, 3});
         try (FileChannel channel = SegmentFiles.open(file, StandardOpenOption.READ)) {
@@ -82,6 +88,7 @@ class SegmentFilesTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-SEC-0240")
     void aSegmentThatCannotStartBeforeTheLimitIsOffTheBoundary() throws IOException {
         Path file = Files.write(work.resolve("boundary"), new byte[10]);
         try (FileChannel channel = SegmentFiles.open(file, StandardOpenOption.READ)) {
@@ -90,6 +97,7 @@ class SegmentFilesTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-SEC-0241")
     void aLengthThatNoSegmentOfThisFileCanHaveIsRefused() throws IOException {
         int smallest = SegmentCipher.IV_BYTES + SegmentCipher.TAG_BYTES;
         // below the smallest segment, above the largest chunk, negative, and past the limit of the file
@@ -107,6 +115,7 @@ class SegmentFilesTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-SEC-0242")
     void aKeyTheCipherCannotUseIsACipherFailureAndNotACorruptedFile() {
         byte[] wrongSize = new byte[5];
         byte[] body = new byte[SegmentCipher.IV_BYTES + SegmentCipher.TAG_BYTES];
@@ -121,6 +130,7 @@ class SegmentFilesTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-SEC-0243")
     void readSegmentHandlesMaxPlainBytesAndLongMaxPositionWithoutOverflow() throws IOException {
         int smallest = SegmentCipher.IV_BYTES + SegmentCipher.TAG_BYTES;
         byte[] segment = ByteBuffer.allocate(SegmentCipher.LENGTH_BYTES + smallest + 4).putInt(smallest + 4).array();
@@ -132,6 +142,7 @@ class SegmentFilesTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-SEC-0244")
     void negativeArgumentsAreRefusedWithIllegalArgumentException() throws IOException {
         Path file = Files.write(work.resolve("neg"), new byte[16]);
         try (FileChannel channel = SegmentFiles.open(file, StandardOpenOption.READ, StandardOpenOption.WRITE)) {

@@ -20,6 +20,8 @@ import org.gradle.testkit.runner.TaskOutcome;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
  * The heap ledger in a real Gradle build (<a href="https://docs.gradle.org/current/userguide/test_kit.html">Gradle TestKit</a>). The build is a small one of its own, three modules with one JUnit test
@@ -43,6 +45,7 @@ import org.junit.jupiter.api.io.TempDir;
  * JavaExec and Exec tasks      ledger on, a JavaExec task and an Exec task                 each reserves 512 MiB; the JavaExec JVM gets -Xmx512m, the Exec JVM reads -Xmx512m from JAVA_TOOL_OPTIONS
  * </pre>
  */
+@VeridgerKind("CLI")
 class HeapLedgerBuildTest {
     private static final List<String> MODULES = List.of("a", "b", "c");
     private static final Pattern MAXIMUM_CLAIM = Pattern.compile("Heap ledger: build daemon \\d+ MiB, maximum claim (\\d+) MiB");
@@ -63,6 +66,7 @@ class HeapLedgerBuildTest {
     Path ledgerFolder;
 
     @Test
+    @VeridgerCase("CF-TC-CLI-0047")
     void threeTestTasksOverTheLimitTogetherFinishWithTwoWorkers() {
 
         BuildResult result = build(false, ":a:test", ":b:test", ":c:test", "--max-workers=2", "--configuration-cache", "-Pcommons.heap.ledger=true", "-Pcommons.build.heapLimitMiB=2048");
@@ -75,6 +79,7 @@ class HeapLedgerBuildTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-CLI-0048")
     void theLedgerIsOffUnlessItsPropertyIsTrue() throws IOException {
 
         BuildResult withoutProperty = build(false, "help");
@@ -88,6 +93,7 @@ class HeapLedgerBuildTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-CLI-0049")
     void theLedgerOnRequiresItsLimitAndHasNoDefault() {
 
         BuildResult result = build(true, "help", "-Pcommons.heap.ledger=true");
@@ -97,6 +103,7 @@ class HeapLedgerBuildTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-CLI-0050")
     void theLimitHasNoUpperBound() {
         // A Test task with a 2 GiB heap claims 2048 + 768 MiB (its child JVMs); the build's maximum claim is its daemon and that, held to the limit and to nothing else.
         BuildResult result = build(false, ":a:test", "-Pcommons.test.heap=2g", "-Pcommons.heap.ledger=true", "-Pcommons.build.heapLimitMiB=4096");
@@ -109,6 +116,7 @@ class HeapLedgerBuildTest {
 
     /** Nothing would reserve the heap of such a task, so the build is refused before a task runs. */
     @Test
+    @VeridgerCase("CF-TC-CLI-0051")
     void aModuleThatStartsAJvmWithoutTheLedgersPluginIsRefused() {
 
         BuildResult result = build(true, ":without:test", "-Pcommons.heap.ledger=true", "-Pcommons.build.heapLimitMiB=2048");
@@ -118,6 +126,7 @@ class HeapLedgerBuildTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-CLI-0052")
     void javaExecAndExecTasksReserveToo() {
 
         BuildResult result = build(false, ":a:hello", ":a:javaVersion", "--max-workers=2", "-Pcommons.heap.ledger=true", "-Pcommons.build.heapLimitMiB=2048");

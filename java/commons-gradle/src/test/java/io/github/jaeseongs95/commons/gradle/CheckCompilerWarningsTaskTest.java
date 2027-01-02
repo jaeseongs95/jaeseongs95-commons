@@ -10,10 +10,14 @@ import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /** Which compiler arguments turn a warning off (CheckCompilerWarningsTask). */
+@VeridgerKind("UNIT")
 class CheckCompilerWarningsTaskTest {
     @ParameterizedTest
+    @VeridgerCase("CF-TC-UNIT-0924")
     @CsvSource(delimiter = '|', textBlock = """
             -Xlint:all,-processing -Werror -parameters     | 0
             -Xlint -Werror                                 | 0
@@ -30,11 +34,13 @@ class CheckCompilerWarningsTaskTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0925")
     void warningsTurnedOffInTheTaskAreAProblem() {
         assertEquals(1, CheckCompilerWarningsTask.problems(List.of("-Xlint:all", "-Werror", "options.isWarnings = false")).size());
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0926")
     void failOnErrorDisabledAndArgfilesAreProblems() {
         assertEquals(1, CheckCompilerWarningsTask.problems(List.of("-Xlint:all", "-Werror", "options.isFailOnError = false")).size());
         assertEquals(1, CheckCompilerWarningsTask.problems(List.of("-Xlint:all", "-Werror", "@extra-args.txt")).size());

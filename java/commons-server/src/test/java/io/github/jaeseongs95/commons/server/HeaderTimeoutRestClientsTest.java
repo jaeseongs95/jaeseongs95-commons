@@ -21,11 +21,15 @@ import org.springframework.boot.http.client.HttpRedirects;
 import org.springframework.web.client.ResourceAccessException;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.util.UriComponentsBuilder;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /** The client that gives the headers of an answer a time and the exchange as a whole none. */
+@VeridgerKind("UNIT")
 class HeaderTimeoutRestClientsTest {
     /** The headers that come too late end the request, although the client has no time limit over the whole exchange. */
     @Test
+    @VeridgerCase("CF-TC-UNIT-0590")
     @Timeout(60)
     void headersThatDoNotArriveInTimeEndTheRequest() throws IOException {
         HttpServer server = HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0);
@@ -45,6 +49,7 @@ class HeaderTimeoutRestClientsTest {
 
     /** What the client sends and follows is what the size limit of a reader counts on: no compressed answer is asked for, and a redirect is the answer itself. */
     @Test
+    @VeridgerCase("CF-TC-UNIT-0591")
     @Timeout(60)
     void theClientAsksForNoCompressionAndFollowsNoRedirectItWasNotToldTo() throws IOException {
         List<String> asked = new CopyOnWriteArrayList<>();
@@ -73,6 +78,7 @@ class HeaderTimeoutRestClientsTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0772")
     void refusesNullAndNonPositiveArguments() {
         Duration ok = Duration.ofSeconds(1);
 

@@ -41,6 +41,7 @@ class ReleaseJarSignatureTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-SEC-0226")
     void theSignedReleaseOfTheVersionPasses() throws Exception {
         Path jar = release.signed("2.1.0");
 
@@ -49,6 +50,7 @@ class ReleaseJarSignatureTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-SEC-0227")
     void whatIsNotThatReleaseIsRefused(@TempDir Path work) throws Exception {
         Path jar = release.signed("2.1.0");
         Path plain = release.unsigned("2.1.0");
@@ -87,6 +89,7 @@ class ReleaseJarSignatureTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-SEC-0228")
     void anEntryAddedAfterSigningIsRefused(@TempDir Path work) throws Exception {
         Path jar = release.signed("2.1.0");
         Path added = work.resolve("added.jar");

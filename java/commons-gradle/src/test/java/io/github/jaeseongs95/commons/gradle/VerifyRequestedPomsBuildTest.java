@@ -19,6 +19,8 @@ import org.gradle.testkit.runner.TaskOutcome;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
  * {@code verifyRequestedPoms} in a real build with dependency verification: one library whose version 1.0 a constraint pushes aside for 2.0, both in a repository of the fixture. The
@@ -32,6 +34,7 @@ import org.junit.jupiter.api.io.TempDir;
  * verifyRequestedPoms                lib 2.0 and the POM of 1.0      succeeds
  * </pre>
  */
+@VeridgerKind("CLI")
 class VerifyRequestedPomsBuildTest {
     private static final String METADATA = "gradle/verification-metadata.xml";
 
@@ -107,6 +110,7 @@ class VerifyRequestedPomsBuildTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-CLI-0059")
     void theGraphAloneDoesNotCheckThePomOfThePushedAsideVersion() throws IOException {
         verification(false);
 
@@ -114,6 +118,7 @@ class VerifyRequestedPomsBuildTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-CLI-0060")
     void thePomOfThePushedAsideVersionIsVerified() throws IOException {
         verification(false);
 
@@ -129,6 +134,7 @@ class VerifyRequestedPomsBuildTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-CLI-0061")
     void thePomIsVerifiedWithoutTheConfigurationCacheToo() throws IOException {
         verification(false);
 

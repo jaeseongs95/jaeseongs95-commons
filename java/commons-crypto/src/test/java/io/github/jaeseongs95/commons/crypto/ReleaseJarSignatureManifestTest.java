@@ -62,6 +62,7 @@ class ReleaseJarSignatureManifestTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-SEC-0217")
     void verifyOpensTheJarOncePreventingManifestSwapToctou() throws Exception {
         SignedReleaseJars release = SignedReleaseJars.in(folder.resolve("toctou"));
         Path valid = release.signed("2.1.0");

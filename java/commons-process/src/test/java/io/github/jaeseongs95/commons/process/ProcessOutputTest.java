@@ -56,6 +56,7 @@ class ProcessOutputTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0850")
     void whatIsKeptDoesNotShowTheOutputWhenItIsPrinted() {
         byte[] head = "a password".getBytes(StandardCharsets.UTF_8);
         byte[] tail = "a token".getBytes(StandardCharsets.UTF_8);
@@ -296,6 +297,7 @@ class ProcessOutputTest {
     private static final int READ_AT_A_TIME = 8192;
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0851")
     void aPipeThatAProcessHoldsOpenAndWritesNothingToIsReadAndClosedAndNoReaderWaitsOnIt() throws IOException {
         SilentPipe silent = new SilentPipe();
         try {
@@ -312,6 +314,7 @@ class ProcessOutputTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0852")
     void aPipeThatIsNeverEmptyIsClosedWhenTheGraceIsOverAndTheMemoryKeepsTheFirstAndTheLastBytesOnly() throws IOException, InterruptedException {
         FullPipe full = new FullPipe();
         ProcessOutput output = output(full, new ByteArrayInputStream(new byte[0]), Duration.ofMillis(200));
@@ -330,6 +333,7 @@ class ProcessOutputTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0853")
     void theReadersAreWaitedForOnlyOnceHoweverOftenTheRunFinishesTheOutput() throws IOException {
         ProcessOutput output = output(new ByteArrayInputStream(new byte[] {'x'}), new ByteArrayInputStream(new byte[0]), Duration.ofSeconds(30));
         AtomicInteger waits = new AtomicInteger();
@@ -345,6 +349,7 @@ class ProcessOutputTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0854")
     void whatFitsInTheMemoryIsKeptWholeAndOneByteMoreLeavesOneByteOutOfTheMiddle() throws IOException {
         byte[] exact = pattern(MEMORY);
         ProcessOutput whole = output(new ByteArrayInputStream(exact), new ByteArrayInputStream(new byte[0]), Duration.ofSeconds(30)).finish(UnaryOperator.identity());
@@ -380,6 +385,7 @@ class ProcessOutputTest {
 
     /** The memory of the last bytes is no multiple of the pieces, so it is full in the middle of one, at another place each time it is filled. */
     @ParameterizedTest
+    @VeridgerCase("CF-TC-UNIT-0855")
     @ValueSource(ints = {5000, 8191})
     void theFirstAndTheLastBytesAreRightWhereverTheReadsEnd(int piece) throws IOException {
         byte[] data = pattern(1_000_003);
@@ -392,6 +398,7 @@ class ProcessOutputTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0856")
     void theLogFileTakesEveryByteUpToItsLimitAndThenOnlyMarksWhileTheMemoryKeepsReading() throws IOException {
         byte[] data = pattern(300_000);
         Path file = logs.resolve("limited.log");
@@ -408,6 +415,7 @@ class ProcessOutputTest {
 
     /** The log file is removed after the first piece was written; the file system of the test then fails a write to it. */
     @Test
+    @VeridgerCase("CF-TC-UNIT-0857")
     void aLogFileThatFailsInTheMiddleMarksTheStreamAndTheReaderGoesOn() throws IOException {
         byte[] data = pattern(50_000);
         Path file = logs.resolve("removed.log");
@@ -435,6 +443,7 @@ class ProcessOutputTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0858")
     void aDetachedProcessThatHoldsThePipeDoesNotKeepTheReadOpenGetsABrokenPipeAndNothingPastTheLimitIsKept(@TempDir Path folder) throws Exception {
         Files.writeString(folder.resolve("FloodingHolder.java"), FLOODING_HOLDER);
         Process leader = startLeader(folder, "FloodingHolder");
@@ -468,6 +477,7 @@ class ProcessOutputTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0859")
     void theWaitsOfFinishAreWithinWhatIsLeftOfTheDeadlineOfTheStopThoughTheGraceIsLonger() throws Exception {
         FullPipe full = new FullPipe();
         // a grace for each of the two waits, and a pipe that is never empty: without the deadline the reader is waited for the whole grace, twice (a finish that keeps the deadline has
@@ -484,6 +494,7 @@ class ProcessOutputTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0860")
     void theOutputOfTheCommandIsKeptWholeAlthoughADetachedProcessHoldsThePipe(@TempDir Path folder) throws Exception {
         Files.writeString(folder.resolve("QuietHolder.java"), QUIET_HOLDER);
         Process leader = startLeader(folder, "QuietHolder");
@@ -516,6 +527,7 @@ class ProcessOutputTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0861")
     void supportsZeroHeadOrTailLimitsAndHugeDrainGrace() throws IOException {
         byte[] data = pattern(128);
         ProcessOutput zeroHead = new ProcessOutput(new ByteArrayInputStream(data), new ByteArrayInputStream(new byte[0]),
@@ -538,6 +550,7 @@ class ProcessOutputTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0862")
     void capThrowingDuringDrainStillReleasesPumps() throws Exception {
         FullPipe full = new FullPipe();
         ProcessOutput output = new ProcessOutput(full, new ByteArrayInputStream(new byte[0]), Duration.ofSeconds(1), log(), log(), 64, 64);
@@ -548,6 +561,7 @@ class ProcessOutputTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0863")
     void rejectsInvalidConstructorArguments() throws IOException {
         InputStream empty = new ByteArrayInputStream(new byte[0]);
         LogFile outLog = log();
