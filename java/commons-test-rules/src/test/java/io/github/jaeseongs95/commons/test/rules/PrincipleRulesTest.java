@@ -1,0 +1,325 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright (C) 2027 Jaeseong Song
+
+package io.github.jaeseongs95.commons.test.rules;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import com.tngtech.archunit.base.DescribedPredicate;
+import com.tngtech.archunit.core.domain.JavaClass;
+import com.tngtech.archunit.core.domain.JavaClasses;
+import com.tngtech.archunit.lang.ArchRule;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.function.Predicate;
+import java.util.function.Function;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import org.veridger.adapter.junit5.VeridgerKind;
+import io.github.jaeseongs95.commons.test.rules.principlefixture.Clean;
+import io.github.jaeseongs95.commons.test.rules.principlefixture.CleanSpring;
+import io.github.jaeseongs95.commons.test.rules.principlefixture.Planted;
+import io.github.jaeseongs95.commons.test.rules.principlefixture.PlantedSpring;
+import io.github.jaeseongs95.commons.test.rules.PrincipleRules.Finding;
+
+/**
+ * Each rule finds exactly what is planted for it, in
+ * {@link Planted} (bytecode rules) and in temporary sources (source rules), and nothing of the clean counterparts;
+ * and the allow list works as it is meant to (a reason, and an entry that is used).
+ */
+@VeridgerKind("UNIT")
+class PrincipleRulesTest {
+
+    /** The package of the own classes of the samples. */
+    private static final String OWN = "io.github.jaeseongs95.commons.test.rules";
+
+    /** Every class of the fixture, the planted ones and the clean ones. */
+    private static final JavaClasses FIXTURE = ArchitectureRules.classesWithTests(OWN + ".principlefixture");
+    private static final JavaClasses CLEAN = ArchitectureRules.classesOf(Clean.Answer.class, Clean.Mapped.class,
+            Clean.Registrations.class, Clean.ReadsOnly.class);
+
+    /** No class of the samples is a shared tool. */
+    private static final Predicate<JavaClass> NOT_SHARED = type -> false;
+
+    @TempDir
+    Path sources;
+
+    private static List<String> keys(List<Finding> findings) {
+        return findings.stream().map(Finding::key).toList();
+    }
+
+    /**
+     * The rule finds every planted sample when it is given that sample alone, so one violation never stands in for another; of the
+     * whole fixture it finds these samples and nothing else, and of the clean classes nothing.
+     *
+     * @param planted the samples of the rule and the key each is found by
+     */
+    private static void assertFindsOnly(Function<JavaClasses, List<Finding>> rule, Map<Class<?>, String> planted) {
+        planted.forEach((sample, key) -> assertThat(keys(rule.apply(ArchitectureRules.classesOf(sample))))
+                .as(sample.getSimpleName()).containsOnly(key));
+        assertThat(keys(rule.apply(FIXTURE))).hasSameElementsAs(planted.values());
+        assertThat(rule.apply(CLEAN)).isEmpty();
+    }
+
+    // TODO-CASE An Optional field or parameter is found and an Optional answer is not.
+    @Test
+    @DisplayName("an Optional field and an Optional parameter are found, an Optional answer is not")
+    void optionalStored() {
+        assertFindsOnly(PrincipleRules::optionalStoredOrPassed, Map.of(Planted.Stored.class, "Planted$Stored.maybe",
+                Planted.Passed.class, "Planted$Passed.accept"));
+    }
+
+    // TODO-CASE Optional.get is found and map and orElse are not.
+    @Test
+    @DisplayName("Optional.get() is found, map and orElse are not")
+    void optionalGet() {
+        assertFindsOnly(PrincipleRules::optionalGet, Map.of(Planted.TakenApart.class, "Planted$TakenApart.get"));
+    }
+
+    // TODO-CASE A transaction that writes a file is found, also through own methods, lambdas and templates, and a reading one is not.
+    @Test
+    @DisplayName("a transaction that writes a file, itself, through a method of ours or in a lambda it holds, is found, and so is one that a TransactionTemplate runs; one that only reads is not")
+    void fileWriteInTransaction() {
+        assertFindsOnly(classes -> PrincipleRules.fileWritesInTransactions(classes, OWN), Map.of(
+                Planted.DirectWrite.class, "Planted$DirectWrite.accept",
+                Planted.IndirectWrite.class, "Planted$IndirectWrite.accept",
+                Planted.WriteInALambda.class, "Planted$WriteInALambda.apply",
+                Planted.WriteInATemplate.class, "Planted$WriteInATemplate.accept"));
+    }
+
+    // TODO-CASE A hand-made transaction template or savepoint is found and a clean class passes.
+    @Test
+    @DisplayName("the rules that refuse a hand-made transaction find a TransactionTemplate and the savepoint of TransactionAspectSupport where they are planted, and nothing in the clean class")
+    void handMadeTransactions() {
+        Map<ArchRule, Class<?>> refused = Map.of(
+                ArchitectureRules.noTransactionTemplate(), Planted.WriteInATemplate.class,
+                ArchitectureRules.noHandMadeTransactionControl(), Planted.SavepointByHand.class);
+        refused.forEach((rule, sample) -> {
+            assertThat(rule.evaluate(ArchitectureRules.classesOf(sample)).hasViolation())
+                    .as("%s refuses %s", rule.getDescription(), sample.getSimpleName()).isTrue();
+            assertThat(rule.evaluate(CLEAN).hasViolation()).as("%s refuses a clean class", rule.getDescription()).isFalse();
+        });
+    }
+
+    // TODO-CASE A refused propagation is found and the default one is not.
+    @Test
+    @DisplayName("a @Transactional with NESTED, REQUIRES_NEW or MANDATORY is found; the default propagation is not")
+    void nonDefaultPropagation() {
+        assertFindsOnly(classes -> PrincipleRules.refusedPropagations(classes,
+                Set.of("NESTED", "REQUIRES_NEW", "MANDATORY")), Map.of(Planted.Nested.class, "Planted$Nested.run",
+                Planted.RequiresNew.class, "Planted$RequiresNew.run", Planted.Mandatory.class, "Planted$Mandatory.run"));
+    }
+
+    private void source(String name, String text) throws IOException {
+        Files.writeString(sources.resolve(name), text);
+    }
+
+    // TODO-CASE equals of two variables is found and safe comparisons are not.
+    @Test
+    @DisplayName("equals of two variables is found (also through calls); a literal, a constant, a type name, equalsIgnoreCase, a comment and a string are not")
+    void variableEquals() throws IOException {
+        source("Planted.java", "class Planted { boolean a(Object x, Object y) { return x.equals(y); } }");
+        source("PlantedCalls.java", "class PlantedCalls { boolean a(Entry e, Entry f) { return e.principal().equals(f.principal()); } }");
+        source("Clean.java", """
+                class Clean { static final String OWNER = "o"; boolean a(String x, String y) {
+                  // x.equals(y)
+                  String text = "x.equals(y)";
+                  return Objects.equals(x, y) || "lit".equals(x) || OWNER.equals(x) || Kind.OWNER.equals(x) || java.util.Arrays.equals(x, y)
+                      || Boolean.TRUE.equals(x) || Clean.class.equals(x) || x.equalsIgnoreCase(y) || x == y; } }""");
+
+        assertThat(keys(PrincipleRules.variableEquals(sources))).containsExactlyInAnyOrder("Planted.java",
+                "PlantedCalls.java");
+    }
+
+    private static final JavaClasses CLEAN_SPRING = ArchitectureRules.classesOf(CleanSpring.SampleBean.class,
+            CleanSpring.Accumulator.class, CleanSpring.Injected.class, CleanSpring.Assembly.class, CleanSpring.Early.class,
+            CleanSpring.Program.class, CleanSpring.Transactions.class);
+
+    /** What a test may do, which the code of the product may not. */
+    private static final JavaClasses CLEAN_TESTS = ArchitectureRules.classesOf(CleanSpring.Port.class, CleanSpring.Whole.class,
+            CleanSpring.TestsOneBean.class, CleanSpring.HandsAClientOn.class);
+
+    /**
+     * The rule refuses every planted sample, given with the bean that the samples depend on, and nothing of the clean classes.
+     */
+    private static void assertRefuses(Function<JavaClasses, ArchRule> rule, Class<?>... planted) {
+        for (Class<?> sample : planted) {
+            JavaClasses classes = ArchitectureRules.classesOf(sample, PlantedSpring.SampleBean.class);
+            assertThat(rule.apply(classes).evaluate(classes).hasViolation()).as("refuses %s", sample.getSimpleName()).isTrue();
+        }
+        assertThat(rule.apply(CLEAN_SPRING).evaluate(CLEAN_SPRING).getFailureReport().getDetails()).isEmpty();
+    }
+
+    // TODO-CASE A bean made by hand is found and the allowed places may make one.
+    @Test
+    @DisplayName("a bean made by hand is found, also in a static method; a configuration, a condition, a main class and a factory method of the bean may make one")
+    void beansAreMadeByTheContainer() {
+        assertRefuses(classes -> ArchitectureRules.beansAreMadeByTheContainerOnly(classes, OWN), PlantedSpring.MakesABean.class,
+                PlantedSpring.StaticAssembly.class);
+    }
+
+    // TODO-CASE A test that assembles beans by hand is found and one bean with a fake is not.
+    @Test
+    @DisplayName("a test that puts beans together by hand is found; the one bean under test with a fake is not")
+    void testsAssembleNoBeans() {
+        JavaClasses planted = ArchitectureRules.classesOf(PlantedSpring.AssemblesBeans.class, PlantedSpring.Whole.class,
+                PlantedSpring.SampleBean.class);
+
+        assertThat(ArchitectureRules.testsAssembleNoBeans(planted, OWN).evaluate(planted).getFailureReport().getDetails())
+                .hasSize(1).allMatch(violation -> violation.contains("a part of Whole"));
+        for (Class<?> fetching : List.of(PlantedSpring.AssemblesFetchedParts.class, PlantedSpring.AssemblesHelpedParts.class)) {
+            JavaClasses fetched = ArchitectureRules.classesOf(fetching, PlantedSpring.PartsHelper.class,
+                    PlantedSpring.Whole.class, PlantedSpring.SampleBean.class);
+            assertThat(ArchitectureRules.testsAssembleNoBeans(fetched, OWN).evaluate(fetched).getFailureReport().getDetails())
+                    .hasSize(1).allMatch(violation -> violation.contains("fetched from a container"));
+        }
+        JavaClasses asked = ArchitectureRules.classesOf(PlantedSpring.AssemblesAskedForParts.class,
+                PlantedSpring.PartsScene.class, PlantedSpring.PartsContainer.class, PlantedSpring.Whole.class,
+                PlantedSpring.SampleBean.class);
+        assertThat(ArchitectureRules.testsAssembleNoBeans(asked, OWN).evaluate(asked).getFailureReport().getDetails())
+                .hasSize(1).allMatch(violation -> violation.contains("fetched from a container"));
+        assertThat(ArchitectureRules.testsAssembleNoBeans(CLEAN_TESTS, OWN).evaluate(CLEAN_TESTS).hasViolation()).isFalse();
+    }
+
+    // TODO-CASE A test with its own client, connection or commit is found and one that hands a client on is not.
+    @Test
+    @DisplayName("a test that calls a client, a connection or a commit of its own is found; one that hands a client on is not")
+    void testsUseTheSharedTools() {
+        String samples = OWN + ".principlefixture..";
+        JavaClasses planted = ArchitectureRules.classesOf(PlantedSpring.BoundToHttp.class, PlantedSpring.BoundToJdbc.class,
+                PlantedSpring.CommitsAConnection.class);
+
+        assertThat(ArchitectureRules.testsUseNoClientOfTheirOwn(NOT_SHARED, samples).evaluate(planted).getFailureReport().getDetails())
+                .anyMatch(violation -> violation.contains("BoundToHttp"))
+                .anyMatch(violation -> violation.contains("BoundToJdbc"));
+        assertThat(ArchitectureRules.testsUseNoClientOfTheirOwn(NOT_SHARED, samples).evaluate(CLEAN_TESTS).hasViolation()).isFalse();
+        assertThat(ArchitectureRules.testsCommitThroughTheSharedTools(NOT_SHARED).evaluate(planted).hasViolation()).isTrue();
+        assertThat(ArchitectureRules.testsCommitThroughTheSharedTools(NOT_SHARED).evaluate(CLEAN_TESTS).hasViolation()).isFalse();
+    }
+
+    // TODO-CASE A bean that makes a collaborator taking a bean is found and a value is not.
+    @Test
+    @DisplayName("a bean that makes a collaborator which takes a bean is found; a value that takes none is not")
+    void beansDoNotMakeCollaborators() {
+        JavaClasses planted = ArchitectureRules.classesOf(PlantedSpring.MakesACollaborator.class,
+                PlantedSpring.Collaborator.class, PlantedSpring.SampleBean.class);
+
+        assertThat(ArchitectureRules.beansDoNotMakeTheirCollaborators(planted, OWN).evaluate(planted).hasViolation()).isTrue();
+        assertThat(ArchitectureRules.beansDoNotMakeTheirCollaborators(CLEAN_SPRING, OWN).evaluate(CLEAN_SPRING).hasViolation())
+                .isFalse();
+    }
+
+    // TODO-CASE A bean that fetches from the container is found and an object provider is not.
+    @Test
+    @DisplayName("a bean that fetches from the container or asks for it is found; an ObjectProvider is not")
+    void beansDoNotLookUp() {
+        assertRefuses(ArchitectureRules::beansDoNotLookUpBeans, PlantedSpring.Locator.class,
+                PlantedSpring.AsksForTheContainer.class);
+    }
+
+    // TODO-CASE A self call that skips a transaction is found and one that keeps it is not.
+    @Test
+    @DisplayName("a call inside a class that skips the transaction of the called method is found; one that keeps it is not")
+    void selfCallsDoNotSkipTransactions() {
+        assertRefuses(_ -> ArchitectureRules.transactionsAreNotBypassedBySelfCalls(), PlantedSpring.SelfCall.class,
+                PlantedSpring.WriteInAReading.class, PlantedSpring.PrivateTransaction.class, PlantedSpring.SelfCallThroughAHelper.class);
+    }
+
+    // TODO-CASE A commit by hand on a connection or manager is found.
+    @Test
+    @DisplayName("a commit on a connection and a transaction asked of the manager are found")
+    void noCommitByHand() {
+        assertRefuses(_ -> ArchitectureRules.noHandMadeCommit(), PlantedSpring.CommitsAConnection.class,
+                PlantedSpring.AsksTheManager.class);
+    }
+
+    // TODO-CASE A service bound to HTTP or JDBC is found and a configuration is not.
+    @Test
+    @DisplayName("a service bound to an HTTP client or to JDBC is found; a configuration is not")
+    void servicesAreNotBound() {
+        assertRefuses(_ -> ArchitectureRules.servicesAreNotBoundToHttpOrJdbc("..http..", OWN + ".principlefixture.."),
+                PlantedSpring.BoundToHttp.class, PlantedSpring.BoundToJdbc.class);
+    }
+
+    // TODO-CASE A bean that starts threads is found and a configuration may make them.
+    @Test
+    @DisplayName("a bean that starts a thread or makes an executor is found; a configuration may make one")
+    void beansStartNoThreads() {
+        assertRefuses(ArchitectureRules::beansStartNoThreads, PlantedSpring.OwnExecutor.class, PlantedSpring.OwnPool.class,
+                PlantedSpring.OwnThread.class, PlantedSpring.NewThread.class);
+    }
+
+    // TODO-CASE A repeated or handed-on sleep is found and one delay is not.
+    @Test
+    @DisplayName("a sleep that repeats or is handed on is found; one delay in straight code is not")
+    void handMadeWaits() throws IOException {
+        source("PlantedLoop.java", "class PlantedLoop { void a() throws Exception { while (true) { Thread.sleep(1); } } }");
+        source("PlantedCalled.java", """
+                class PlantedCalled { void a() throws Exception { for (int i = 0; i < 3; i++) { b(); } }
+                  void b() throws Exception { java.util.concurrent.TimeUnit.SECONDS.sleep(1); } }""");
+        source("PlantedReference.java", "class PlantedReference { Sleeper s = Thread::sleep; }");
+        source("PlantedLambda.java", "class PlantedLambda { Sleeper s = d -> Thread.sleep(d); }");
+        source("PlantedImported.java", """
+                import static java.util.concurrent.TimeUnit.SECONDS;
+                class PlantedImported { void a() throws Exception { while (true) { SECONDS.sleep(1); } } }""");
+        source("PlantedWildcard.java", """
+                import static java.util.concurrent.TimeUnit.*;
+                class PlantedWildcard { void a() throws Exception { while (true) { MILLISECONDS.sleep(1); } } }""");
+        source("Clean.java", """
+                class Clean { void delay(java.time.Duration d) throws Exception { if (!d.isZero()) { Thread.sleep(d); } }
+                  void other() { for (;;) { poller.sleep(1); } } }""");
+
+        assertThat(keys(PrincipleRules.handMadeWaits(sources))).containsExactlyInAnyOrder("PlantedLoop.java",
+                "PlantedCalled.java", "PlantedReference.java", "PlantedLambda.java", "PlantedImported.java",
+                "PlantedWildcard.java");
+    }
+
+    // TODO-CASE The allow list needs a reason and every entry to be used.
+    @Test
+    @DisplayName("the allow list: a finding with an entry is allowed, an entry without a reason and an entry that nothing uses are problems")
+    void allowList() {
+        List<Finding> findings = List.of(new Finding("A.a", "found a"), new Finding("B.b", "found b"));
+
+        assertThat(PrincipleRules.problems("optional-stored", findings, Map.of("A.a", "a reason", "B.b", "another reason")))
+                .isEmpty();
+        assertThat(PrincipleRules.problems("optional-stored", findings, Map.of("A.a", "a reason")))
+                .singleElement().asString().contains("B.b").contains("found b");
+        assertThat(PrincipleRules.problems("optional-stored", findings, Map.of("A.a", " ", "B.b", "another reason")))
+                .singleElement().asString().contains("A.a").contains("no reason");
+        assertThat(PrincipleRules.problems("optional-stored", findings,
+                Map.of("A.a", "a reason", "B.b", "another reason", "C.c", "a reason")))
+                .singleElement().asString().contains("C.c").contains("remove the entry");
+    }
+
+    // TODO-CASE A finding names the file and line also behind a block comment.
+    @Test
+    void findingsNameTheFileAndLine() throws IOException {
+        source("Planted.java", "class Planted {\n  /* two\n  lines */\n  boolean a(Object x, Object y) { return x.equals(y); } }");
+
+        assertThat(PrincipleRules.variableEquals(sources)).singleElement().extracting(Finding::message).asString()
+                .startsWith(sources.resolve("Planted.java") + ":4: x.equals(y)");
+        assertThat(PrincipleRules.optionalGet(ArchitectureRules.classesOf(Planted.TakenApart.class))).singleElement()
+                .extracting(Finding::message).asString().contains("Planted.java:");
+    }
+
+    // TODO-CASE A principle rule with no class or file fails instead of passing.
+    @Test
+    void aRuleWithoutAClassOrFileToReadFails() {
+        JavaClasses none = ArchitectureRules.classesOf(Clean.Answer.class)
+                .that(DescribedPredicate.describe("are none", (JavaClass type) -> false));
+
+        assertThatThrownBy(() -> PrincipleRules.optionalStoredOrPassed(none)).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> PrincipleRules.optionalGet(none)).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> PrincipleRules.fileWritesInTransactions(none, OWN)).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> PrincipleRules.refusedPropagations(none, Set.of("NESTED")))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> PrincipleRules.variableEquals(sources)).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> PrincipleRules.handMadeWaits(sources)).isInstanceOf(IllegalArgumentException.class);
+    }
+}
