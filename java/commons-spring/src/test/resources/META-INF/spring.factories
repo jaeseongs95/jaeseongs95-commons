@@ -1,0 +1,4 @@
+# What an application that uses the loaders of commons-spring registers, so that the order of the files of one place can be tested.
+org.springframework.boot.env.PropertySourceLoader=\
+io.github.jaeseongs95.commons.spring.settings.SettingsPropertiesFileLoader,\
+io.github.jaeseongs95.commons.spring.settings.SettingsFileLoader
