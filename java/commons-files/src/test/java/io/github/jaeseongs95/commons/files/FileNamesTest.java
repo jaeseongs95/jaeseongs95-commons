@@ -27,6 +27,7 @@ import org.veridger.adapter.junit5.VeridgerKind;
 @VeridgerKind("UNIT")
 class FileNamesTest {
     @Test
+    @VeridgerCase("CF-TC-UNIT-0632")
     void theStrictRuleRefusesWhatSomeFileSystemOfTheThreeRefusesAndNothingElse() {
         for (String name : List.of("a", "A.txt", "file name", "a.b", "a-b_c", ".hidden", "..x", "x..y", "é", "가나", "a#b", "a$", "CONIN", "COM10", "LPT", "console", "aux1")) {
             assertEquals(Optional.of(List.of(name)), FileNames.strictPortableNames(name), name);
@@ -43,6 +44,7 @@ class FileNamesTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0633")
     void aStrictPortableRelativePathIsReadByTheSlashAndEveryPartIsAStrictName() {
         assertEquals(Optional.of(List.of("a", "b", "c.txt")), FileNames.strictPortableNames("a/b/c.txt"));
         assertEquals(Optional.of(List.of("a")), FileNames.strictPortableNames("a"));
@@ -55,12 +57,14 @@ class FileNamesTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0634")
     void aStrictPortableRelativePathHasAtMost4096Characters() {
         assertTrue(FileNames.isStrictPortableRelative("a".repeat(4096)));
         assertFalse(FileNames.isStrictPortableRelative("a".repeat(4097)));
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0635")
     void theFileSystemOfThisMachineAnswersWhetherItTakesAName(@TempDir Path directory) throws Exception {
         for (String name : List.of("plain", "with space", "dots.in.name", ".hidden", "a-b_c")) {
             assertTrue(FileNames.acceptedByFileSystem(name), name);
@@ -81,6 +85,7 @@ class FileNamesTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0636")
     void aNameOutsideAsciiIsTakenWhereTheMachineCanMakeIt(@TempDir Path directory) throws Exception {
         String name = "가나다";
         io.github.jaeseongs95.commons.test.MakeableNames.assumeMakeable(name);
@@ -89,6 +94,7 @@ class FileNamesTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0637")
     void aNameThatIsAReservedWin32NameIsNotRefusedByAFileSystemThatTakesIt(@TempDir Path directory) throws Exception {
         // A zip file system is the file system of this test, and it takes the names that Win32 reserves: the user's folder is not refused on a rule of another platform.
         Path zip = directory.resolve("names.zip");
@@ -103,6 +109,7 @@ class FileNamesTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0638")
     void everyReservedDeviceNameOfWin32IsRecognizedInEitherCase() {
         List<String> names = new ArrayList<>(List.of("CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$", "CLOCK$"));
         for (String port : List.of("COM", "LPT")) {
@@ -118,6 +125,7 @@ class FileNamesTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0639")
     void aSegmentIsReservedByTheTextBeforeItsFirstDotWithoutTheSpacesBehindIt() {
         for (String segment : List.of("nul.", "nul.tar.gz", "nul  ", "COM3 .x")) {
             assertTrue(FileNames.isReservedSegment(segment), segment);
@@ -126,6 +134,7 @@ class FileNamesTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0640")
     void aDeviceNameWithAnExtensionIsAReservedSegmentButNotABareDeviceName() {
         assertFalse(FileNames.isReservedDeviceName(null));
         assertFalse(FileNames.isReservedDeviceName(""));
@@ -146,8 +155,8 @@ class FileNamesTest {
         }
     }
 
-    // TODO-CASE a device name followed by a stream is reserved, and control and direction characters make no strict name
     @Test
+    @VeridgerCase("CF-TC-UNIT-0275")
     void aStreamOfADeviceAndInvisibleCharactersAreRefused() {
         assertTrue(FileNames.isReservedSegment("nul:stream"));
         assertTrue(FileNames.isReservedSegment("clock$.txt"));

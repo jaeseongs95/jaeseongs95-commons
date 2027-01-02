@@ -17,6 +17,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.json.JsonMapper;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 
 /** A member takes the JSON type its record states and no other. */
@@ -32,12 +33,14 @@ class StrictJsonTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0530")
     void eachMemberTakesItsOwnType() {
         assertEquals(new Input("5", 3L, 1.5, true, Instant.parse("2026-01-02T03:04:05.006Z"), List.of("a", " "), Kind.FIRST),
                 STRICT.readValue("{\"text\":\"5\",\"integer\":3,\"fraction\":1.5,\"flag\":true,\"instant\":\"2026-01-02T03:04:05.006Z\",\"items\":[\"a\",\" \"],\"kind\":\"FIRST\"}", Input.class));
     }
 
     @ParameterizedTest
+    @VeridgerCase("CF-TC-UNIT-0531")
     @ValueSource(strings = {
         "{\"text\":5}", "{\"text\":1.5}", "{\"text\":true}",
         "{\"integer\":\"3\"}", "{\"integer\":\"\"}", "{\"integer\":\" \"}", "{\"integer\":3.0}", "{\"integer\":3.5}", "{\"integer\":true}",
@@ -54,14 +57,15 @@ class StrictJsonTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0532")
     void theSettingsOfTheGivenMapperAreKept() {
         assertThrows(JacksonException.class, () -> STRICT.readValue("{} {}", Input.class));
         assertThrows(NullPointerException.class, () -> StrictJson.of(nullValue(), StrictJson.Strictness.ALL));
         assertThrows(NullPointerException.class, () -> StrictJson.of(Json.MAPPER, nullValue()));
     }
 
-    // TODO-CASE Each refusal is chosen on its own and the others are left as the base mapper has them.
     @ParameterizedTest
+    @VeridgerCase("CF-TC-UNIT-0037")
     @CsvSource({"true, false, false", "false, true, false", "false, false, true", "true, true, true", "false, false, false"})
     void eachRefusalIsChosenOnItsOwn(boolean unknown, boolean duplicate, boolean coercion) {
         JsonMapper mapper = StrictJson.of(JsonMapper.builder().build(), new StrictJson.Strictness(unknown, duplicate, coercion));
@@ -71,8 +75,8 @@ class StrictJsonTest {
         assertRefusedOnlyWhen(coercion, mapper, "{\"text\":5}");
     }
 
-    // TODO-CASE The shared mapper refuses an object that has one name twice, as a tree and as a record.
     @Test
+    @VeridgerCase("CF-TC-UNIT-0038")
     void theSharedMapperRefusesADuplicateName() {
         assertThrows(JacksonException.class, () -> Json.MAPPER.readTree("{\"a\":1,\"a\":2}"));
         assertThrows(JacksonException.class, () -> Json.MAPPER.readTree("[{\"b\":{\"a\":1,\"a\":1}}]"));

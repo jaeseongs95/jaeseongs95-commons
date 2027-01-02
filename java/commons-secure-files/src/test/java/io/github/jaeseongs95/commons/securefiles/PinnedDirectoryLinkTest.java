@@ -28,6 +28,7 @@ import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
 import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 
 import io.github.jaeseongs95.commons.files.PathGuards;
@@ -67,8 +68,8 @@ class PinnedDirectoryLinkTest {
         return text.getBytes(StandardCharsets.UTF_8);
     }
 
-    // TODO-CASE a real hard link is refused as the source, the target and the file to read or delete, and the other name keeps its content; once the other name is gone the file is plain again
     @Test
+    @VeridgerCase("CF-TC-CLI-0011")
     void hardLinksAreRefused(@TempDir Path temp) throws IOException {
         Assumptions.assumeTrue(WindowsPinnedDirectory.isSupported(), WIN32_ONLY);
         Path outside = Files.writeString(temp.resolve("outside.txt"), "keep");
@@ -93,8 +94,8 @@ class PinnedDirectoryLinkTest {
         }
     }
 
-    // TODO-CASE a path that is given up is deleted in its own folder only: when a link to another folder has taken the place of a folder above it, the call fails and the entry of the same name behind the link stays
     @Test
+    @VeridgerCase("CF-TC-CLI-0012")
     void aPathIsGivenUpInItsOwnFolderOnly(@TempDir Path temp) throws IOException {
         Path root = temp.toRealPath();
         Path folder = Files.createDirectories(root.resolve("above").resolve("folder"));
@@ -119,8 +120,8 @@ class PinnedDirectoryLinkTest {
         assertThat(aside.resolve("folder")).isEmptyDirectory();
     }
 
-    // TODO-CASE a folder that is given up while it holds an entry is not deleted, and the failure says that it is not empty
     @Test
+    @VeridgerCase("CF-TC-CLI-0013")
     void aFolderWithAnEntryIsNotGivenUp(@TempDir Path temp) throws IOException {
         Path folder = Files.createDirectory(temp.toRealPath().resolve("work"));
         Path held = Files.createFile(folder.resolve("held"));
@@ -157,8 +158,8 @@ class PinnedDirectoryLinkTest {
         }
     }
 
-    // TODO-CASE a junction or a hard link that takes the name of the target right before the rename is refused: it stays, what it names is unchanged, and no temporary file is left
     @Test
+    @VeridgerCase("CF-TC-CLI-0014")
     void aTargetThatAppearsBeforeTheRenameIsRefused(@TempDir Path temp) throws IOException {
         Assumptions.assumeTrue(WindowsPinnedDirectory.isSupported(), WIN32_ONLY);
         Outside outside = Outside.in(temp);
@@ -182,8 +183,8 @@ class PinnedDirectoryLinkTest {
         }
     }
 
-    // TODO-CASE a protected file that gets a hard link before its first byte is refused before the content is asked for; one that gets it while it is written leaves nothing in the other name, and nobody can read it meanwhile
     @Test
+    @VeridgerCase("CF-TC-CLI-0015")
     void aLinkToANewFileKeepsNoContent(@TempDir Path temp) throws IOException {
         Assumptions.assumeTrue(WindowsPinnedDirectory.isSupported(), WIN32_ONLY);
         Path root = Files.createDirectory(temp.resolve("pinned"));
@@ -220,8 +221,8 @@ class PinnedDirectoryLinkTest {
         }
     }
 
-    // TODO-CASE a target that is swapped for a junction or a hard link right before it is replaced is never followed: what the link leads to is unchanged
     @Test
+    @VeridgerCase("CF-TC-CLI-0016")
     void aSwappedTargetIsNeverFollowed(@TempDir Path temp) throws IOException {
         Assumptions.assumeTrue(WindowsPinnedDirectory.isSupported(), WIN32_ONLY);
         Outside outside = Outside.in(temp);
@@ -251,8 +252,8 @@ class PinnedDirectoryLinkTest {
         }
     }
 
-    // TODO-CASE a file that is moved cannot be deleted or renamed by anybody else until it has its new name
     @Test
+    @VeridgerCase("CF-TC-CLI-0017")
     void aFileThatIsMovedIsHeld(@TempDir Path temp) throws IOException {
         Assumptions.assumeTrue(WindowsPinnedDirectory.isSupported(), WIN32_ONLY);
         Path source = Files.writeString(temp.resolve("source.txt"), "data");
@@ -267,8 +268,8 @@ class PinnedDirectoryLinkTest {
         assertThat(temp.resolve("moved.txt")).hasContent("data");
     }
 
-    // TODO-CASE a file that a reader has open is replaced, and the reader keeps the content it opened
     @Test
+    @VeridgerCase("CF-TC-CLI-0018")
     void anOpenTargetIsReplaced(@TempDir Path temp) throws IOException {
         try (PinnedDirectory pinned = PinnedDirectory.open(temp)) {
             pinned.writeAtomic("target.txt", bytes("old"));
@@ -280,8 +281,8 @@ class PinnedDirectoryLinkTest {
         }
     }
 
-    // TODO-CASE every operation works in a folder whose path is longer than 260 characters, and a link above it is still refused
     @Test
+    @VeridgerCase("CF-TC-CLI-0019")
     void longPathsWork(@TempDir Path temp) throws IOException {
         String name = "folder-with-a-long-name-0123456789";
         Path below = Path.of(name, name, name, name, name, name, name, name, name);
@@ -313,8 +314,8 @@ class PinnedDirectoryLinkTest {
         }).isInstanceOf(FileSystemException.class).hasMessageContaining("link");
     }
 
-    // TODO-CASE on the real kernel, a handle that fails to close is told, and the pinned directory can be used further
     @Test
+    @VeridgerCase("CF-TC-CLI-0020")
     void aFailureToCloseIsTold(@TempDir Path temp) throws IOException {
         Assumptions.assumeTrue(WindowsPinnedDirectory.isSupported(), WIN32_ONLY);
         boolean[] failing = {false};
@@ -328,8 +329,8 @@ class PinnedDirectoryLinkTest {
         }
     }
 
-    // TODO-CASE open rejects a directory link and a directory beneath an ancestor link
     @Test
+    @VeridgerCase("CF-TC-CLI-0021")
     void openRejectsLinksAndAncestorLinks(@TempDir Path temp) throws IOException {
         Path target = Files.createDirectory(temp.resolve("real-root"));
         Path nested = Files.createDirectory(target.resolve("nested"));
@@ -349,8 +350,8 @@ class PinnedDirectoryLinkTest {
         assertThat(Files.isDirectory(nested)).isTrue();
     }
 
-    // TODO-CASE every child operation refuses a child directory link and leaves the target untouched
     @Test
+    @VeridgerCase("CF-TC-CLI-0022")
     void childOperationsRefuseDirectoryLinks(@TempDir Path temp) throws IOException {
         Path outside = Files.createDirectory(temp.resolve("outside"));
         Path sentinel = Files.writeString(outside.resolve("secret.txt"), "keep");

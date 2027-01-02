@@ -10,13 +10,14 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.util.List;
 
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 
 /** What a reader sees in a text, and what a text may not hold. */
 @VeridgerKind("UNIT")
 class VisibleTextTest {
-    // TODO-CASE A text of one line may not hold control, format, surrogate, private-use, unassigned or separator characters.
     @Test
+    @VeridgerCase("CF-TC-UNIT-0148")
     void oneLineRefusesTheDisallowedCharacters() {
         assertEquals(-1, VisibleText.firstDisallowed("구현 v1 (\uD83D\uDD12)", false));
         for (String raw : List.of("a\tb", "a\nb", "a\rb", "a\u200Bb", "\u202EAdmin", "\uFEFFAdmin", "a\uD800b", "a\uE000b",
@@ -26,8 +27,8 @@ class VisibleTextTest {
         assertEquals(0x202E, VisibleText.firstDisallowed("\u202EAdmin", false));
     }
 
-    // TODO-CASE A control character alone or at an edge is found before anything is trimmed, and a text of many lines may hold LF and TAB.
     @Test
+    @VeridgerCase("CF-TC-UNIT-0149")
     void controlCharactersAreFoundAtTheEdges() {
         for (String raw : List.of("\t", "\n", "\u000B", "\u000C", "\u001C", "\u001F", "abc\u000B", "\u001Fabc", " \t ")) {
             assertTrue(VisibleText.firstDisallowed(VisibleText.normalize(raw, false), false) >= 0, raw);
@@ -42,8 +43,8 @@ class VisibleTextTest {
         assertFalse(VisibleText.hasVisibleGlyph("\t\n \n"));
     }
 
-    // TODO-CASE White space, fillers, blank signs, combining marks and variation selectors alone show nothing; edges are trimmed and the text is composed.
     @Test
+    @VeridgerCase("CF-TC-UNIT-0150")
     void blankAndEdges() {
         String hangulFiller = Character.toString(0x3164);
         String fillers = hangulFiller + Character.toString(0x115F) + Character.toString(0x1160)
@@ -61,8 +62,8 @@ class VisibleTextTest {
         assertFalse(VisibleText.isBlankOrControl('a'));
     }
 
-    // TODO-CASE The visible length counts a run of invisible characters once and a combining mark not at all.
     @Test
+    @VeridgerCase("CF-TC-UNIT-0151")
     void visibleLengthCountsWhatIsSeen() {
         String hangulFiller = Character.toString(0x3164);
         assertEquals(0, VisibleText.visibleLength(""));
@@ -74,8 +75,8 @@ class VisibleTextTest {
         assertEquals("a b", VisibleText.collapseInvisibleRuns(" a" + hangulFiller.repeat(3) + " b "));
     }
 
-    // TODO-CASE A token is looked up without its invisible edges; a text with a character that is not allowed stays as it is.
     @Test
+    @VeridgerCase("CF-TC-UNIT-0152")
     void tokenOfAClosedSet() {
         String hangulFiller = Character.toString(0x3164);
         assertEquals("", VisibleText.token(null));

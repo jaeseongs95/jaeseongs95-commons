@@ -30,6 +30,7 @@ import org.veridger.adapter.junit5.VeridgerKind;
 @VeridgerKind("UNIT")
 class CanonicalJsonTest {
     @Test
+    @VeridgerCase("CF-TC-UNIT-0513")
     void aControlCharacterIsWrittenAsFourLowerCaseHexDigitsAndALoneSurrogateIsRefused() {
         JsonNode text = Json.MAPPER.valueToTree("a\u0001\u001f\u007fbcé");
         assertEquals("\"a\\u0001\\u001f\u007fbcé\"", CanonicalJson.of(text));
@@ -39,6 +40,7 @@ class CanonicalJsonTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0514")
     void theShortEscapesAndAPairOfSurrogatesAreKept() {
         JsonNode text = Json.MAPPER.valueToTree("\b\f\n\r\t\"\\\ud83d\ude00");
         assertEquals("\"\\b\\f\\n\\r\\t\\\"\\\\\ud83d\ude00\"", CanonicalJson.of(text));
@@ -54,14 +56,15 @@ class CanonicalJsonTest {
 
     /** A number has the text ECMAScript gives the double it denotes, so 1, 1.0 and 1e0 are one value. */
     @ParameterizedTest
+    @VeridgerCase("CF-TC-UNIT-0515")
     @CsvSource({"1, 1", "1.0, 1", "1e0, 1", "-0.0, 0", "1.50, 1.5", "-12.25, -12.25", "9007199254740991, 9007199254740991", "-9007199254740991, -9007199254740991", "1e20, 100000000000000000000",
             "1e21, 1e+21", "1.5e300, 1.5e+300", "0.000001, 0.000001", "0.0000001, 1e-7", "0.00000125, 0.00000125", "5e-324, 5e-324"})
     void aNumberIsTheDoubleItDenotes(String written, String text) {
         assertEquals(text, CanonicalJson.of(Json.MAPPER.readTree(written)));
     }
 
-    // TODO-CASE An integer no double holds exactly is refused, and is its nearest double only where rounding is asked for.
     @ParameterizedTest
+    @VeridgerCase("CF-TC-UNIT-0034")
     @CsvSource({"9007199254740992, 9007199254740992", "9007199254740993, 9007199254740992", "100000000000000000000, 100000000000000000000"})
     void anIntegerBeyondTheExactRangeIsRefusedUnlessRoundingIsAskedFor(String written, String rounded) {
         JsonNode number = Json.MAPPER.readTree(written);
@@ -72,8 +75,8 @@ class CanonicalJsonTest {
                 new CanonicalText.Options(strict.maxDepth(), strict.omitNullMembers(), strict.excludedTopLevel(), CanonicalText.Numbers.ROUND)));
     }
 
-    // TODO-CASE The canonical text of a tree and of the same Java value are the same characters.
     @ParameterizedTest
+    @VeridgerCase("CF-TC-UNIT-0035")
     @ValueSource(strings = {"null", "true", "false", "0", "-0.0", "1e0", "1.50", "-12.25", "9007199254740991", "-9007199254740991", "1e21", "5e-324",
             "\"\"", "\"a\\u0000\\b\\t\\n\\f\\r\\u001f\\\"\\\\/é한\\ud83d\\ude00\"", "[]", "{}", "[1,[null,{}],\"a\"]",
             "{\"b\":{\"z\":null,\"a\":[]},\"a\":1.5,\"\\ufb33\":2,\"\\ud83d\\ude00\":3}"})
@@ -81,8 +84,8 @@ class CanonicalJsonTest {
         assertEquals(CanonicalText.of(Json.MAPPER.readValue(json, Object.class)), CanonicalJson.of(Json.MAPPER.readTree(json)));
     }
 
-    // TODO-CASE A tree nested deeper than 256 is refused.
     @Test
+    @VeridgerCase("CF-TC-UNIT-0036")
     void aTreeNestedTooDeepIsRefused() {
         assertEquals("[".repeat(257) + "]".repeat(257), CanonicalJson.of(Json.MAPPER.readTree("[".repeat(257) + "]".repeat(257))));
         JsonNode tooDeep = Json.MAPPER.readTree("[".repeat(258) + "]".repeat(258));
@@ -90,6 +93,7 @@ class CanonicalJsonTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0516")
     void whatIsNoFiniteNumberHasNoText() {
         assertThrows(IllegalArgumentException.class, () -> CanonicalJson.of(DoubleNode.valueOf(Double.POSITIVE_INFINITY)));
         assertThrows(IllegalArgumentException.class, () -> CanonicalJson.of(DoubleNode.valueOf(Double.NaN)));
@@ -101,11 +105,13 @@ class CanonicalJsonTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0517")
     void nullInputsAreRefused() {
         assertThrows(NullPointerException.class, () -> CanonicalJson.of(nullValue()));
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0518")
     void digestPrefixesTheCanonicalSha256AndDigestHexOmitsPrefix() {
         JsonNode first = Json.MAPPER.readTree("{\"b\":2,\"a\":1}");
         JsonNode second = Json.MAPPER.readTree("{\"a\":1,\"b\":2}");
@@ -117,6 +123,7 @@ class CanonicalJsonTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0519")
     void hmacSha256AcceptsArbitraryJsonNodesAndRejectsExcludedFieldsOnNonObjects() {
         byte[] key = "signing-key-bytes-0123456789abcd".getBytes(StandardCharsets.UTF_8);
         JsonNode array = Json.MAPPER.readTree("[2,1]");
@@ -155,6 +162,7 @@ class CanonicalJsonTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0520")
     void hmacSha256WithSecretValueMatchesRawKeyAndRemainsReusable() {
         byte[] rawKey = "secret-signing-key-0123456789abc".getBytes(StandardCharsets.UTF_8);
         String encoded = Base64.getUrlEncoder().withoutPadding().encodeToString(rawKey);

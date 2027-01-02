@@ -24,6 +24,7 @@ import java.util.Set;
 import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 
 import io.github.jaeseongs95.commons.files.AccessPolicy;
@@ -58,8 +59,8 @@ class PrivateFolderTest {
         return AccessPolicy.ownedBy(owner).entries(true);
     }
 
-    // TODO-CASE POSIX: a missing folder is made rwx------, an existing private one is used as it is, an open one is refused with its mode and not changed
     @Test
+    @VeridgerCase("CF-TC-UNIT-0429")
     void onPosix() throws IOException {
         try (InMemoryFileSystem files = new InMemoryFileSystem(InMemoryFileSystem.POSIX)) {
             Path made = files.path("/etc/app/update");
@@ -75,8 +76,8 @@ class PrivateFolderTest {
         }
     }
 
-    // TODO-CASE ACL: a missing folder is made with the access list of the policy and an existing one gets it
     @Test
+    @VeridgerCase("CF-TC-UNIT-0430")
     void onAcl() throws IOException {
         try (InMemoryFileSystem files = new InMemoryFileSystem(InMemoryFileSystem.ACL)) {
             Path made = files.path("C:/update");
@@ -93,8 +94,8 @@ class PrivateFolderTest {
         }
     }
 
-    // TODO-CASE an existing folder of another account is refused and nothing of it is changed, however closed it is and whatever it allows this account
     @Test
+    @VeridgerCase("CF-TC-UNIT-0431")
     void aFolderOfAnotherAccountIsRefused() {
         try (InMemoryFileSystem posix = new InMemoryFileSystem(InMemoryFileSystem.POSIX);
                 InMemoryFileSystem acl = new InMemoryFileSystem(InMemoryFileSystem.ACL)) {
@@ -117,8 +118,8 @@ class PrivateFolderTest {
         }
     }
 
-    // TODO-CASE ACL: an existing folder of an administrator of the policy is used, keeps its owner and gets the list of the owner alone
     @Test
+    @VeridgerCase("CF-TC-UNIT-0432")
     void aFolderOfAnAdministratorOfThePolicyIsUsed() throws IOException {
         try (InMemoryFileSystem files = new InMemoryFileSystem(InMemoryFileSystem.ACL)) {
             PathProtection protection = new FileProtection.Restricted(
@@ -136,8 +137,8 @@ class PrivateFolderTest {
         }
     }
 
-    // TODO-CASE ACL: a folder that stays open to an account the policy does not name is refused; one that the policy names is accepted
     @Test
+    @VeridgerCase("CF-TC-UNIT-0433")
     void anAclThatGrantsMoreIsRefused() throws IOException {
         Account stranger = new Account("stranger");
         try (InMemoryFileSystem leaky = new InMemoryFileSystem(InMemoryFileSystem.ACL).withPersistentExposure("stranger");
@@ -156,8 +157,8 @@ class PrivateFolderTest {
         }
     }
 
-    // TODO-CASE a file system with neither permission bits nor access lists is refused before anything is made
     @Test
+    @VeridgerCase("CF-TC-UNIT-0434")
     void aFileSystemWithNeitherIsRefused() {
         try (InMemoryFileSystem neither = new InMemoryFileSystem(Set.of("basic"))) {
             assertThatThrownBy(() -> PrivateFolder.ensure(neither.path("/f"), protection(ACCOUNT))).isInstanceOf(IOException.class)
@@ -166,8 +167,8 @@ class PrivateFolderTest {
         }
     }
 
-    // TODO-CASE a reparse point and a regular file are refused on either kind, before anything changes
     @Test
+    @VeridgerCase("CF-TC-UNIT-0435")
     void aReparsePointOrAFileIsRefused() {
         try (InMemoryFileSystem aclFs = new InMemoryFileSystem(InMemoryFileSystem.ACL);
                 InMemoryFileSystem posixFs = new InMemoryFileSystem(InMemoryFileSystem.POSIX)) {
@@ -186,8 +187,8 @@ class PrivateFolderTest {
         }
     }
 
-    // TODO-CASE on the host a missing folder is made private to the account of this process
     @Test
+    @VeridgerCase("CF-TC-UNIT-0436")
     void aMissingFolderOfTheHost(@TempDir Path temp) throws IOException {
         Path folder = temp.resolve("schema-update");
         FileProtection protection = new FileProtection.Restricted(AccessPolicy.ownedBy(ProcessAccount.principal(FileSystems.getDefault())));
@@ -201,8 +202,8 @@ class PrivateFolderTest {
         }
     }
 
-    // TODO-CASE on an ACL host an existing folder gets the access list of the policy and is private afterwards
     @Test
+    @VeridgerCase("CF-TC-UNIT-0437")
     void anExistingFolderOfAnAclHost(@TempDir Path temp) throws IOException {
         Assumptions.assumeTrue(FilesFixtures.hostKind() == FileKind.ACL, "ACLs are replaced on a file system with ACLs only");
         Path folder = Files.createDirectory(temp.resolve("schema-update"));
@@ -214,8 +215,8 @@ class PrivateFolderTest {
         assertThat(AclAccess.keepsOutInherited(folder)).isTrue();
     }
 
-    // TODO-CASE on a POSIX host an existing folder that group or other can reach is refused with its mode and not changed; a private one passes
     @Test
+    @VeridgerCase("CF-TC-UNIT-0438")
     void anExistingOpenFolderOfAPosixHost(@TempDir Path temp) throws IOException {
         Assumptions.assumeTrue(FilesFixtures.hostKind() == FileKind.POSIX, "modes exist on a POSIX file system only");
         Path open = Files.createDirectory(temp.resolve("open"));
@@ -230,8 +231,8 @@ class PrivateFolderTest {
         PrivateFolder.ensure(closed, protection);
     }
 
-    // TODO-CASE a folder that this call made and that another account can still reach is refused and gone again; one that was there is refused and stays
     @Test
+    @VeridgerCase("CF-TC-UNIT-0439")
     void aNewFolderThatStaysOpenIsGoneAgain() {
         try (InMemoryFileSystem leaky = new InMemoryFileSystem(InMemoryFileSystem.ACL).withPersistentExposure("stranger")) {
             Path existing = leaky.path("/existing");
@@ -246,8 +247,8 @@ class PrivateFolderTest {
         }
     }
 
-    // TODO-CASE a folder that stays open is not deleted through a link that has taken the place of the folder above it
     @Test
+    @VeridgerCase("CF-TC-UNIT-0440")
     void aNewFolderIsNotDeletedThroughALink() {
         try (InMemoryFileSystem files = new InMemoryFileSystem(InMemoryFileSystem.ACL)) {
             Node above = files.add(files.path("/above"), true);
@@ -268,8 +269,8 @@ class PrivateFolderTest {
         }
     }
 
-    // TODO-CASE no folder is made, and none that is there is changed, below a link
     @Test
+    @VeridgerCase("CF-TC-UNIT-0441")
     void nothingIsMadeOrChangedBelowALink() {
         try (InMemoryFileSystem files = new InMemoryFileSystem(InMemoryFileSystem.ACL)) {
             files.add(files.path("/above"), true).link = true;
@@ -284,8 +285,8 @@ class PrivateFolderTest {
         }
     }
 
-    // TODO-CASE a folder that this call made is gone again when its ACL cannot be set; one that was there stays
     @Test
+    @VeridgerCase("CF-TC-UNIT-0442")
     void aNewFolderWhoseAclCannotBeSetIsGoneAgain() {
         try (InMemoryFileSystem closed = new InMemoryFileSystem(InMemoryFileSystem.ACL).withoutView("acl")) {
             Path existing = closed.path("/existing");

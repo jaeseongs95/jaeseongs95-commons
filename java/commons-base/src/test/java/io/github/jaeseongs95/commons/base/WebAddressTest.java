@@ -13,6 +13,7 @@ import java.time.Duration;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 
 /** The rule for every address a program of the client side connects to or opens: {@code https}, or {@code http} for a loopback host only. */
@@ -21,8 +22,8 @@ class WebAddressTest {
     /** Long past what a linear judgement takes on any machine: it only ends a run that is stuck. */
     private static final Duration STUCK = Duration.ofMinutes(2);
 
-    // TODO-CASE Https of any host and http of a loopback host are allowed; every other address is not.
     @ParameterizedTest
+    @VeridgerCase("CF-TC-UNIT-0153")
     @ValueSource(strings = {"https://example.test", "HTTPS://Example.Test/mcp", "https://10.0.0.5:8443/x?y=1", "https://[2001:db8::1]",
             "https://127.0.0.1", "http://localhost", "http://LOCALHOST:8080/mcp", "http://127.0.0.1:8765", "http://127.1.2.3",
             "http://[::1]:9", "http://[0:0:0:0:0:0:0:1]", "http://[::ffff:127.0.0.1]", "HTTP://127.0.0.1"})
@@ -30,8 +31,8 @@ class WebAddressTest {
         assertTrue(WebAddress.isAllowed(URI.create(address)), address);
     }
 
-    // TODO-CASE Http of another host, another scheme, an opaque address, no host and no scheme are not allowed.
     @ParameterizedTest
+    @VeridgerCase("CF-TC-UNIT-0154")
     @ValueSource(strings = {"http://example.test", "http://example.test:80/mcp", "http://10.0.0.5", "http://192.168.1.2:8765",
             "http://0.0.0.0", "http://[2001:db8::1]", "http://[::ffff:10.0.0.5]", "http://localhost.example.test",
             "http://127.0.0.1.example.test", "https://256.1.1.1", "ftp://127.0.0.1", "file:///C:/Windows/System32/calc.exe",
@@ -41,8 +42,8 @@ class WebAddressTest {
         assertFalse(WebAddress.isAllowed(URI.create(address)), address);
     }
 
-    // TODO-CASE Only an address with a host that is not a loopback host is remote.
     @Test
+    @VeridgerCase("CF-TC-UNIT-0155")
     void remoteRequiresANonLoopbackHost() {
         assertTrue(WebAddress.isRemote(URI.create("https://example.test/mcp")));
         assertTrue(WebAddress.isRemote(URI.create("https://10.0.0.5:8443/mcp")));
@@ -52,16 +53,16 @@ class WebAddressTest {
         assertFalse(WebAddress.isRemote(URI.create("https:///no-host")));
     }
 
-    // TODO-CASE An address of four numbers or of IPv6 is a literal.
     @ParameterizedTest
+    @VeridgerCase("CF-TC-UNIT-0156")
     @ValueSource(strings = {"127.0.0.1", "0.0.0.0", "255.255.255.255", "1.2.3.4", "::1", "0:0:0:0:0:0:0:1", "2001:db8::1", "::",
             "::ffff:127.0.0.1", "1:2:3:4:5:6:1.2.3.4", "FE80::ABCD"})
     void anAddressOfFourNumbersOrOfIpv6IsALiteral(String name) {
         assertTrue(WebAddress.isLiteral(name));
     }
 
-    // TODO-CASE Any other text is not a literal address.
     @ParameterizedTest
+    @VeridgerCase("CF-TC-UNIT-0157")
     @ValueSource(strings = {"", ".", "...", "....", "1.2.3", "1.2.3.4.5", "1..2.3", ".1.2.3", "1.2.3.", "1234.1.1.1", "a.b.c.d",
             "localhost", "example.test", "127.0.0.1.example.test", "12345", "abcdef", "::g", "::1%eth0", "::1 ", "[::1]",
             "256.1.1.1", "999.0.0.1", "1.1.1.256", ":", ":::", "a:", ":.", "1.2.3.4:", "1.:", ":1.2.3.4.5.6", "1:2:3:4:5:6:7:8:9",
@@ -70,8 +71,8 @@ class WebAddressTest {
         assertFalse(WebAddress.isLiteral(name));
     }
 
-    // TODO-CASE A long text of colons or dots is judged in linear time.
     @Test
+    @VeridgerCase("CF-TC-UNIT-0158")
     void aLongColonOrDotTextIsJudgedInLinearTime() {
         // Long enough that a judgement that grows with the square of the length would take hours, so the bound only ends a
         // stuck run: a linear one is done in moments on any machine.

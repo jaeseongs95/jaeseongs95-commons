@@ -34,9 +34,12 @@ import com.google.common.jimfs.Jimfs;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.DisabledIf;
 import org.junit.jupiter.api.io.TempDir;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 import io.github.jaeseongs95.commons.test.FileSystemFeatures;
 
+@VeridgerKind("UNIT")
 class AtomicFilesTest {
     @TempDir
     Path folder;
@@ -54,6 +57,7 @@ class AtomicFilesTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0594")
     void aDraftIsMadeBesideItsTargetAndNoTwoDraftsShareAName() throws IOException {
         Path target = folder.resolve("settings.json");
         Set<Path> drafts = new HashSet<>();
@@ -68,6 +72,7 @@ class AtomicFilesTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0595")
     void aRelativeTargetGetsItsDraftInTheWorkingDirectory() throws IOException {
         Path target = Path.of("settings.json");
         Path draft = AtomicFiles.createDraft(target);
@@ -79,6 +84,7 @@ class AtomicFilesTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0596")
     void replaceTakesTheFileThatWasThereAndLeavesNoDraft() throws IOException {
         Path target = folder.resolve("a.json");
         Files.writeString(target, "old", StandardCharsets.UTF_8);
@@ -88,6 +94,7 @@ class AtomicFilesTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0597")
     void replaceMakesTheFileWhenNoneWasThere() throws IOException {
         Path target = folder.resolve("a.json");
         AtomicFiles.replace(draftWith(target, "first"), target);
@@ -96,6 +103,7 @@ class AtomicFilesTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0598")
     void replaceRemovesTheDraftAlsoWhenItCannotMoveIt() throws IOException {
         // A target that is a folder holding something cannot be replaced by a file on any file system.
         Path target = Files.createDirectory(folder.resolve("a.json"));
@@ -107,12 +115,14 @@ class AtomicFilesTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0599")
     void replaceOfADraftThatIsNotThereFails() {
         Path target = folder.resolve("a.json");
         assertThrows(NoSuchFileException.class, () -> AtomicFiles.replace(folder.resolve("no-draft.tmp"), target));
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0600")
     void replaceWithPropertiesPreservesRuntimeExceptionOverDeleteFailure() {
         java.nio.file.spi.FileSystemProvider delegate = folder.getFileSystem().provider();
         java.nio.file.spi.FileSystemProvider failing = new java.nio.file.spi.FileSystemProvider() {
@@ -222,6 +232,7 @@ class AtomicFilesTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0601")
     void createNewGivesTheDraftTheNameWhenNoFileHasIt() throws IOException {
         Path target = folder.resolve("host-id");
         assertTrue(AtomicFiles.createNew(draftWith(target, "mine"), target));
@@ -230,6 +241,7 @@ class AtomicFilesTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0602")
     void createNewNeverReplacesAFileThatHasTheName() throws IOException {
         Path target = folder.resolve("host-id");
         Files.writeString(target, "theirs", StandardCharsets.UTF_8);
@@ -239,6 +251,7 @@ class AtomicFilesTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0603")
     void createNewFailsAndRemovesTheDraftWhenTheFolderOfTheTargetIsNotThere() throws IOException {
         Path target = folder.resolve("missing").resolve("host-id");
         Path draft = draftWith(folder.resolve("host-id"), "mine");
@@ -247,6 +260,7 @@ class AtomicFilesTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0604")
     void ofManyWritersThatRaceForOneNameExactlyOneWinsAndTheFileIsItsWholeContent() throws Exception {
         Path target = folder.resolve("host-id");
         int writers = 16;
@@ -291,6 +305,7 @@ class AtomicFilesTest {
      * another handle has open with {@link AccessDeniedException}: then the file is as it was, and the draft is removed all the same.
      */
     @Test
+    @VeridgerCase("CF-TC-UNIT-0605")
     void aReaderThatIsInTheMiddleOfAFileThatIsReplacedReadsThatFileToItsEnd() throws Exception {
         String older = "old-".repeat(50_000);
         String newer = "new-".repeat(50_000);
@@ -311,6 +326,7 @@ class AtomicFilesTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0606")
     @DisabledIf(value = FileSystemFeatures.MANDATORY_LOCKS, disabledReason = "an open file is not renamed over where the system enforces sharing modes")
     void aFileIsReplacedUnderItsReaderWhereTheSystemAllowsIt() throws Exception {
         Path target = Files.writeString(folder.resolve("state.json"), "old", StandardCharsets.UTF_8);
@@ -322,6 +338,7 @@ class AtomicFilesTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0607")
     void createNewRefusesARootTargetAndDiscardsTheDraft() throws IOException {
         Path draft = draftWith(folder.resolve("seed.txt"), "data");
         assertThrows(IllegalArgumentException.class, () -> AtomicFiles.createNew(draft, folder.getRoot()));
@@ -329,6 +346,7 @@ class AtomicFilesTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0608")
     void rootAndDotSegmentTargetsAreRejectedAcrossAllOperations() throws IOException {
         Path empty = Path.of("");
         Path traversal = folder.resolve("sub").resolve("..").resolve("file.txt");
@@ -349,6 +367,7 @@ class AtomicFilesTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0609")
     void replaceReplacesAnExistingFileOnJimfsWithAtomicMoveAndReplaceExisting() throws IOException {
         try (FileSystem fs = Jimfs.newFileSystem(Configuration.unix())) {
             Path dir = Files.createDirectories(fs.getPath("/work/sub"));

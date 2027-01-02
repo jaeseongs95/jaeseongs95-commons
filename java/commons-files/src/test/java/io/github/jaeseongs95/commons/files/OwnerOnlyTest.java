@@ -31,6 +31,7 @@ class OwnerOnlyTest {
     Path work;
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0663")
     void aFolderAndAFileMadeWithTheAccessOfTheirOwnerAreAcceptedByTheCheck() throws IOException {
         UserPrincipal owner = OwnerOnly.ownerOfNewFiles(work.resolve("any"), PREFIX);
         OwnerOnly protection = new OwnerOnly(AccessPolicy.ownedBy(owner));
@@ -58,6 +59,7 @@ class OwnerOnlyTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0664")
     void theKindClimbsPastDanglingDirectoryLinks() throws IOException {
         Path link = work.resolve("dangling-dir");
         LinkFixtures.danglingDirectoryLink(link, work.resolve("missing-target"));
@@ -70,6 +72,7 @@ class OwnerOnlyTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0665")
     void theKindClimbsPastDanglingFileSymbolicLinks() throws IOException {
         Path link = LinkFixtures.symbolicLink(work.resolve("dangling-file"), work.resolve("missing.txt"));
         try {

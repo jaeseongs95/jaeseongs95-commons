@@ -29,6 +29,7 @@ import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.function.Executable;
 import org.junit.jupiter.api.io.TempDir;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 
 import io.github.jaeseongs95.commons.test.FaultFileSystem;
@@ -46,8 +47,8 @@ class FileLocksWaitTest {
         return () -> FileLocks.lock(file, limit).close();
     }
 
-    // TODO-CASE a second thread of the process waits its turn and gets the lock when the first lets go
     @Test
+    @VeridgerCase("CF-TC-UNIT-0233")
     void aSecondThreadWaitsForTheFirst() throws Exception {
         Path file = Files.createFile(dir.resolve("a.lck"));
         CountDownLatch waiting = new CountDownLatch(1);
@@ -66,8 +67,8 @@ class FileLocksWaitTest {
         }
     }
 
-    // TODO-CASE a wait past its limit is Busy and a hold can be closed twice and gives lock and turn back
     @Test
+    @VeridgerCase("CF-TC-UNIT-0234")
     void aWaitPastItsLimitIsBusy() throws Exception {
         Path file = Files.createFile(dir.resolve("b.lck"));
         FileLocks.Held held = FileLocks.lock(file, Duration.ofSeconds(5));
@@ -82,8 +83,8 @@ class FileLocksWaitTest {
         }
     }
 
-    // TODO-CASE a missing lock file is not made and the turn of the failed lock is given back
     @Test
+    @VeridgerCase("CF-TC-UNIT-0235")
     void aMissingLockFileIsNotMade() throws Exception {
         Path file = dir.resolve("missing.lck");
         assertThrows(NoSuchFileException.class, lockAndClose(file, Duration.ofSeconds(5)));
@@ -94,8 +95,8 @@ class FileLocksWaitTest {
         }
     }
 
-    // TODO-CASE the turn of a file is kept only while a thread holds or waits for it
     @Test
+    @VeridgerCase("CF-TC-UNIT-0236")
     void aTurnIsNotKeptAfterItsLastUser() throws Exception {
         Path file = Files.createFile(dir.resolve("turn.lck"));
         try (FileLocks.Held held = FileLocks.lock(file, Duration.ofSeconds(5))) {
@@ -110,8 +111,8 @@ class FileLocksWaitTest {
         assertFalse(FileLocks.hasTurn(file));
     }
 
-    // TODO-CASE a limit beyond the clock waits as long as it can and a negative limit does not wait
     @Test
+    @VeridgerCase("CF-TC-UNIT-0237")
     void aLimitBeyondTheClockIsTheLongestWait() throws Exception {
         Path file = Files.createFile(dir.resolve("long.lck"));
         for (Duration longest : new Duration[] {Duration.ofMillis(Long.MAX_VALUE), Duration.ofSeconds(Long.MAX_VALUE)}) {
@@ -124,8 +125,8 @@ class FileLocksWaitTest {
         assertTrue(new FileLocks.Busy(file, Duration.ofSeconds(Long.MAX_VALUE)).getMessage().contains(Long.MAX_VALUE + " ms"));
     }
 
-    // TODO-CASE a lock that the system refuses at once closes the channel that asked and gives the turn back
     @Test
+    @VeridgerCase("CF-TC-UNIT-0238")
     void aRefusedLockClosesItsChannel() throws Exception {
         FaultFileSystem files = new FaultFileSystem(FileSystems.getDefault());
         Path real = Files.createFile(dir.resolve("refused.lck"));
@@ -139,8 +140,8 @@ class FileLocksWaitTest {
         assertFalse(FileLocks.hasTurn(file));
     }
 
-    // TODO-CASE an Error while opening or waiting is thrown as it is, closes the channel, gives the turn back and keeps a close failure
     @Test
+    @VeridgerCase("CF-TC-UNIT-0239")
     void anErrorGivesTheTurnBack() throws Exception {
         Path real = Files.createFile(dir.resolve("error.lck"));
         LinkageError broken = new LinkageError("broken");

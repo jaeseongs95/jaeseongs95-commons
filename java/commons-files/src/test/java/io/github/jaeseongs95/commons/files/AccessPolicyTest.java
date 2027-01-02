@@ -18,6 +18,7 @@ import java.util.List;
 import java.util.Set;
 
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 
 /** The access lists that a policy makes and its judgment of access lists and permission bits. */
@@ -36,8 +37,8 @@ class AccessPolicyTest {
         return allow(who, EnumSet.allOf(AclEntryPermission.class));
     }
 
-    // TODO-CASE the list of an owner alone is one full-control entry, inherited in a folder and not set on a file
     @Test
+    @VeridgerCase("CF-TC-UNIT-0213")
     void theListOfTheOwnerAloneIsOneFullControlEntry() {
         AclEntry folder = ALONE.entries(true).getFirst();
 
@@ -49,8 +50,8 @@ class AccessPolicyTest {
         assertEquals(Set.of(), ALONE.entries(false).getFirst().flags());
     }
 
-    // TODO-CASE a reader gets the read of a folder with traversal or of a file without it, unless it is the owner
     @Test
+    @VeridgerCase("CF-TC-UNIT-0214")
     void aReaderGetsTheReadOfAFolderOrOfAFile() {
         List<AclEntry> folder = WITH_READER.entries(true);
         List<AclEntry> file = WITH_READER.entries(false);
@@ -65,8 +66,8 @@ class AccessPolicyTest {
         assertEquals(ALONE.entries(true), new AccessPolicy(Set.of(OWNER), Set.of(OWNER), Set.of()).entries(true));
     }
 
-    // TODO-CASE a reader may hold at most the read of the kind of the path, metadata rights are harmless for anybody
     @Test
+    @VeridgerCase("CF-TC-UNIT-0215")
     void anEntryOfAnotherAccountMayNotPassTheReadOfTheKind() {
         assertEquals(List.of(), WITH_READER.judge(OWNER, List.of(fullControl(OWNER), allow(OTHER, AccessPolicy.READ_FOLDER)), true));
         assertEquals(List.of(new Exposure.Principal("other", Set.of(AclEntryPermission.EXECUTE))),
@@ -78,8 +79,8 @@ class AccessPolicyTest {
         assertTrue(AccessPolicy.READ_FILE.contains(AclEntryPermission.READ_DATA) && AccessPolicy.READ_FILE.containsAll(AccessPolicy.HARMLESS));
     }
 
-    // TODO-CASE the exact entry set that an installation writes (owners full control, a service reading, administrators) is accepted
     @Test
+    @VeridgerCase("CF-TC-UNIT-0216")
     void anInstalledEntrySetIsAccepted() {
         UserPrincipal system = () -> "system";
         AccessPolicy installed = new AccessPolicy(Set.of(OWNER), Set.of(OTHER), Set.of(system));
@@ -89,8 +90,8 @@ class AccessPolicyTest {
         assertEquals(1, ALONE.judge(OWNER, List.of(fullControl(OWNER), fullControl(system)), false).size());
     }
 
-    // TODO-CASE an administrator may own a path with an access list and no path with permission bits
     @Test
+    @VeridgerCase("CF-TC-UNIT-0217")
     void anAdministratorMayOwnAPathWithAnAccessList() {
         AccessPolicy policy = new AccessPolicy(Set.of(OWNER), Set.of(), Set.of(OTHER));
 
@@ -99,8 +100,8 @@ class AccessPolicyTest {
         assertEquals(List.of(OWNER), policy.entries(true).stream().map(AclEntry::principal).toList());
     }
 
-    // TODO-CASE a list without an ALLOW entry, a wrong owner and any permission bit beyond the owner are exposures
     @Test
+    @VeridgerCase("CF-TC-UNIT-0218")
     void anEmptyListAWrongOwnerAndGroupBitsAreExposures() {
         assertEquals(List.of(new Exposure.EmptyAcl()), ALONE.judge(OWNER, List.of(), false));
         assertEquals(List.of(new Exposure.NotOwner("other")), ALONE.judge(OTHER, List.of(fullControl(OWNER)), false));
@@ -112,8 +113,8 @@ class AccessPolicyTest {
         assertThrows(IllegalStateException.class, () -> new AccessPolicy(Set.of(), Set.of(), Set.of()).entries(false));
     }
 
-    // TODO-CASE an exposure says what is open in one set of words
     @Test
+    @VeridgerCase("CF-TC-UNIT-0219")
     void anExposureDescribesWhatIsOpen() {
         assertEquals("an ACL without an entry", new Exposure.EmptyAcl().describe());
         assertEquals("rw-r-----", new Exposure.Mode(PosixFilePermissions.fromString("rw-r-----")).describe());

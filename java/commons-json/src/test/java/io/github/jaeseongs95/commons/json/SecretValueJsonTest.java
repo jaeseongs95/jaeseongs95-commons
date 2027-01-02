@@ -11,6 +11,8 @@ import java.util.List;
 import java.util.Map;
 
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import org.slf4j.LoggerFactory;
 
 import ch.qos.logback.classic.Logger;
@@ -24,6 +26,7 @@ import tools.jackson.databind.json.JsonMapper;
  * A secret is refused by a JSON writer and does not appear in a log line. The one JSON use is reading what a person typed (a key registration form, for example). The
  * shared mapper ({@link Json#MAPPER}) and a plain one are both tried: neither writes the value, and neither writes a masked stand-in that could be read back as a new secret.
  */
+@VeridgerKind("SEC")
 class SecretValueJsonTest {
     private static final String TEXT = "hunter2-token-value";
 
@@ -35,6 +38,7 @@ class SecretValueJsonTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-SEC-0116")
     void aJsonWriterRefusesASecretWhateverHoldsIt() {
         SecretValue secret = SecretValue.of(TEXT);
         for (JsonMapper mapper : mappers()) {
@@ -49,6 +53,7 @@ class SecretValueJsonTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-SEC-0117")
     void aSecretTypedByAPersonIsReadFromAJsonString() {
         for (JsonMapper mapper : mappers()) {
             Registration read = mapper.readValue("{\"name\":\"jev\",\"secret\":\"" + TEXT + "\"}", Registration.class);
@@ -63,6 +68,7 @@ class SecretValueJsonTest {
      * is read as an empty value, it never becomes a secret with content, and no other way makes an empty secret.
      */
     @Test
+    @VeridgerCase("CF-TC-SEC-0118")
     void anEmptySecretOnTheWireIsReadAsEmptyAndLeftToTheValidationOfTheRequest() {
         for (JsonMapper mapper : mappers()) {
             Registration read = mapper.readValue("{\"name\":\"jev\",\"secret\":\"\"}", Registration.class);
@@ -74,6 +80,7 @@ class SecretValueJsonTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-SEC-0119")
     void theLogLineOfASecretHasNoValue() {
         Registration holder = new Registration("jev", SecretValue.of(TEXT));
         assertFalse(holder.toString().contains("hunter2"), holder.toString());

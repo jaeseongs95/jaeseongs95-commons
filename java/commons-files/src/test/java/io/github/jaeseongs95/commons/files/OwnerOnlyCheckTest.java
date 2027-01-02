@@ -21,6 +21,7 @@ import java.util.stream.Stream;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 
 import io.github.jaeseongs95.commons.test.ForeignAccess;
@@ -39,6 +40,7 @@ class OwnerOnlyCheckTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0655")
     void aFileThatAnotherAccountWasGivenAccessToIsFoundAndSetBackToTheUserAlone() throws IOException {
         Path file = Files.writeString(temporary.resolve("token"), "secret");
         OwnerOnly protection = userAlone(file);
@@ -57,6 +59,7 @@ class OwnerOnlyCheckTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0656")
     void aFolderThatAnotherAccountWasGivenAccessToIsSetBackToTheUserAlone() throws IOException {
         Path folder = Files.createDirectory(temporary.resolve("state"));
         ForeignAccess.grant(folder);
@@ -68,6 +71,7 @@ class OwnerOnlyCheckTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0657")
     void aLinkToAPrivateFolderIsRefused() throws IOException {
         Path target = Files.createDirectory(temporary.resolve("target"));
         Path link = temporary.resolve("link");
@@ -82,6 +86,7 @@ class OwnerOnlyCheckTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0658")
     void prefixValidationRejectsShortAndUnsafePrefixes() {
         Path file = temporary.resolve("file");
         for (String bad : new String[] {"", "a", "ab", "a/b", "a\\b", "a..b", "a\0b"}) {
@@ -92,6 +97,7 @@ class OwnerOnlyCheckTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0659")
     void lookingWithAGivenOwnerMakesNoProbeFile() throws IOException {
         UserPrincipal owner = OwnerOnly.ownerOfNewFiles(temporary.resolve("any"), PREFIX);
         OwnerOnly protection = new OwnerOnly(AccessPolicy.ownedBy(owner));
@@ -113,6 +119,7 @@ class OwnerOnlyCheckTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0660")
     void readOnlyOwnedFolderAndModifiedTimeAreHandledSymmetrically() throws IOException {
         boolean posix = Files.getFileStore(temporary).supportsFileAttributeView("posix");
         Path folder = Files.createDirectory(temporary.resolve("mtime-dir"));
@@ -184,6 +191,7 @@ class OwnerOnlyCheckTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0661")
     void ownerOfNewFilesRejectsNormalizedRootAndPreservesPrimaryExceptionOverDeleteFailure() {
         Path root = temporary.toAbsolutePath().getRoot();
         assertThrows(OwnerOnly.OwnerUnknownException.class, () -> OwnerOnly.ownerOfNewFiles(root.resolve("."), PREFIX));
@@ -314,6 +322,7 @@ class OwnerOnlyCheckTest {
 
     /** The root of the file system is the superuser's: to anyone else it is another account's folder, however the system says who may use it. */
     @Test
+    @VeridgerCase("CF-TC-UNIT-0662")
     void theFolderOfTheSuperuserIsNotTheUsers() throws IOException {
         Path root = temporary.toAbsolutePath().getRoot();
         Path own = Files.writeString(temporary.resolve("own"), "");

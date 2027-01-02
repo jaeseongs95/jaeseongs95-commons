@@ -19,6 +19,7 @@ import java.util.List;
 import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 
 import io.github.jaeseongs95.commons.files.AccessPolicy;
@@ -33,8 +34,8 @@ import io.github.jaeseongs95.commons.test.LinkFixtures;
 @VeridgerKind("UNIT")
 class AclAccessTest {
 
-    // TODO-CASE the ACL is set, read back, and put back only when it changed; the owner stays; a file system without ACLs is refused
     @Test
+    @VeridgerCase("CF-TC-UNIT-0309")
     void setReadRestore() throws IOException {
         try (InMemoryFileSystem files = new InMemoryFileSystem(InMemoryFileSystem.ACL);
                 InMemoryFileSystem posix = new InMemoryFileSystem(InMemoryFileSystem.POSIX)) {
@@ -60,8 +61,8 @@ class AclAccessTest {
         }
     }
 
-    // TODO-CASE on an ACL host set gives the folder the owner-only ACL, read finds it, restore puts the first ACL back, twice over
     @Test
+    @VeridgerCase("CF-TC-UNIT-0310")
     void onAnAclHost(@TempDir Path temp) throws IOException {
         Assumptions.assumeTrue(FilesFixtures.hostKind() == FileKind.ACL, "ACLs exist on a file system with ACLs only");
         Path folder = Files.createDirectory(temp.resolve("folder"));
@@ -77,8 +78,8 @@ class AclAccessTest {
         assertThat(AclAccess.read(folder)).isEqualTo(before);
     }
 
-    // TODO-CASE the writer of a protection keeps out what the folders above give, for a folder and for a file, on an ACL host and is an IOException elsewhere
     @Test
+    @VeridgerCase("CF-TC-UNIT-0311")
     void inheritanceOnAnyHost(@TempDir Path temp) throws IOException {
         Path folder = Files.createDirectory(temp.resolve("folder"));
         Path file = Files.createFile(temp.resolve("file"));
@@ -98,8 +99,8 @@ class AclAccessTest {
         }
     }
 
-    // TODO-CASE neither asking nor keeping out what the folders above give goes through a link to a folder
     @Test
+    @VeridgerCase("CF-TC-UNIT-0312")
     void inheritanceRefusesALink(@TempDir Path temp) throws IOException {
         Path folder = Files.createDirectory(temp.resolve("folder"));
         Path link = temp.resolve("link");
@@ -109,16 +110,16 @@ class AclAccessTest {
         assertThatThrownBy(() -> AclAccess.keepsOutInherited(link)).isInstanceOf(PathGuards.LinkException.class);
     }
 
-    // TODO-CASE on a host without ACLs reading the ACL of a folder is an IOException that says so, not a null view
     @Test
+    @VeridgerCase("CF-TC-UNIT-0313")
     void onAHostWithoutAcls(@TempDir Path temp) {
         Assumptions.assumeTrue(FilesFixtures.hostKind() != FileKind.ACL, "this host has ACLs");
 
         assertThatThrownBy(() -> AclAccess.read(temp)).isInstanceOf(IOException.class).hasMessageContaining("no ACLs");
     }
 
-    // TODO-CASE the ACL access refuses a reparse point and changes nothing, and a file system that lists the view it does not hand out is an IOException
     @Test
+    @VeridgerCase("CF-TC-UNIT-0314")
     void aReparsePointAndAMissingViewAreRefused() {
         try (InMemoryFileSystem files = new InMemoryFileSystem(InMemoryFileSystem.ACL);
                 InMemoryFileSystem noAclView = new InMemoryFileSystem(InMemoryFileSystem.ACL).withoutView("acl")) {

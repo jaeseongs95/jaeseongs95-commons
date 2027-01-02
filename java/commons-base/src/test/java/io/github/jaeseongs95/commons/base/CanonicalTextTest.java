@@ -30,6 +30,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 
 /** The canonical JSON text of RFC 8785 that signatures and digests are taken over: one value has one text. */
@@ -48,8 +49,8 @@ class CanonicalTextTest {
         return result;
     }
 
-    // TODO-CASE The sample of RFC 8785 section 3.2.2 gives exactly the output of the RFC.
     @Test
+    @VeridgerCase("CF-TC-UNIT-0039")
     void theSampleOfTheRfc() {
         Map<String, @Nullable Object> input = object(
                 "numbers", List.of(333333333.33333329, 1E30, 4.50, 2e-3, 0.000000000000000000000000001),
@@ -75,8 +76,8 @@ class CanonicalTextTest {
                 Arguments.of(-9007199254740991L, "-9007199254740991"));
     }
 
-    // TODO-CASE A number has the ECMAScript text of its double, the same for every number type that holds it.
     @ParameterizedTest
+    @VeridgerCase("CF-TC-UNIT-0040")
     @MethodSource("numbers")
     void aNumberIsTheTextOfItsDouble(Number value, String expected) {
         assertEquals(expected, CanonicalText.of(value));
@@ -88,8 +89,8 @@ class CanonicalTextTest {
         }
     }
 
-    // TODO-CASE The integer types and float keep their exact text and the smallest doubles have the shortest decimal.
     @Test
+    @VeridgerCase("CF-TC-UNIT-0041")
     void eachNumberTypeKeepsItsText() {
         assertEquals("7", CanonicalText.of((byte) 7));
         assertEquals("-12", CanonicalText.of((short) -12));
@@ -106,8 +107,8 @@ class CanonicalTextTest {
                 BigInteger.TEN.pow(40));
     }
 
-    // TODO-CASE An integer beyond 2^53-1 is refused by default, alone and nested, and rounded only where the caller asks.
     @ParameterizedTest
+    @VeridgerCase("CF-TC-UNIT-0042")
     @MethodSource("integersOutOfRange")
     void anIntegerBeyondTheExactRangeIsRefused(Number integer) {
         for (Object value : List.of(integer, List.of(object("a", integer)), object("n", integer))) {
@@ -118,8 +119,8 @@ class CanonicalTextTest {
         assertEquals(CanonicalText.of(integer.doubleValue()), CanonicalText.of(integer, ROUNDING));
     }
 
-    // TODO-CASE A decimal is the text of its double, even beyond 2^53, and a type that is no JSON number is refused.
     @Test
+    @VeridgerCase("CF-TC-UNIT-0043")
     void aDecimalIsTheTextOfItsDouble() {
         assertEquals("0.1", CanonicalText.of(new BigDecimal("0.10")));
         assertEquals("1e+300", CanonicalText.of(new BigDecimal("1e300")));
@@ -128,8 +129,8 @@ class CanonicalTextTest {
         assertTrue(refused.getMessage().startsWith("not a JSON number type: "), refused.getMessage());
     }
 
-    // TODO-CASE Every power of two and the tiny subnormals are written with the fewest digits that read back.
     @Test
+    @VeridgerCase("CF-TC-UNIT-0044")
     void powersOfTwoAndSubnormalsHaveTheShortestDecimal() {
         assertEquals("5.960464477539063e-8", CanonicalText.of(Math.scalb(1.0, -24)));
         assertEquals("5.684341886080802e-14", CanonicalText.of(Math.scalb(1.0, -44)));
@@ -176,8 +177,8 @@ class CanonicalTextTest {
         return exact.round(new MathContext(17, RoundingMode.HALF_EVEN)).stripTrailingZeros();
     }
 
-    // TODO-CASE Strings have only the minimal escapes of RFC 8785 and member names are sorted by UTF-16 code units.
     @Test
+    @VeridgerCase("CF-TC-UNIT-0045")
     void stringsHaveTheMinimalEscapesAndMembersTheirOrder() {
         StringBuilder controls = new StringBuilder();
         for (char c = 0; c < 0x20; c++) {
@@ -209,8 +210,8 @@ class CanonicalTextTest {
         return Digests.sha256Hex(CanonicalText.of(value, SIGNED));
     }
 
-    // TODO-CASE A digest ignores member order, the spelling of numbers and an excluded top-level member, and differs for any other change.
     @Test
+    @VeridgerCase("CF-TC-UNIT-0046")
     void theDigestChangesWithTheContentOnly() {
         String digest = signedDigest(call());
 
@@ -237,8 +238,8 @@ class CanonicalTextTest {
         assertNotEquals(signedDigest(object("a", 1)), signedDigest(object("a", "1")));
     }
 
-    // TODO-CASE Where null members are left out they are left out at every depth.
     @Test
+    @VeridgerCase("CF-TC-UNIT-0047")
     void nullMembersAreLeftOutWhereAsked() {
         String without = signedDigest(object("operationKey", "k", "entity", "defect", "fields", object("title", "t"),
                 "ops", List.of(object("op", "save", "fields", object("title", "t")))));
@@ -256,8 +257,8 @@ class CanonicalTextTest {
         assertEquals("{\"a\":null}", CanonicalText.of(object("a", null)), "by default every member is written");
     }
 
-    // TODO-CASE The elements of a list stay, null or not, and keep their place.
     @Test
+    @VeridgerCase("CF-TC-UNIT-0048")
     void nullArrayElementsAreKept() {
         assertNotEquals(signedDigest(object("a", List.of())), signedDigest(object("a", Collections.singletonList(null))));
         assertNotEquals(signedDigest(object("a", List.of(1))), signedDigest(object("a", Arrays.asList(null, 1))));
@@ -276,8 +277,8 @@ class CanonicalTextTest {
         return value;
     }
 
-    // TODO-CASE A value at depth 256 is written and one at 257 is refused; only the top-level member of an excluded name is left out.
     @Test
+    @VeridgerCase("CF-TC-UNIT-0049")
     void theDepthLimitHoldsAndOnlyTheTopLevelMemberIsExcluded() {
         Map<String, @Nullable Object> deepWithNull = nested(300);
         deepWithNull.put("n", null);
@@ -316,16 +317,16 @@ class CanonicalTextTest {
                 Arguments.of("JSON value nested deeper than 256", nested(300)));
     }
 
-    // TODO-CASE Something that is not JSON is refused, never written as something else.
     @ParameterizedTest
+    @VeridgerCase("CF-TC-UNIT-0050")
     @MethodSource("notJson")
     void notJsonIsRefused(String reason, Map<?, ?> value) {
         IllegalArgumentException refused = assertThrows(IllegalArgumentException.class, () -> CanonicalText.of(value));
         assertTrue(refused.getMessage().contains(reason), refused.getMessage());
     }
 
-    // TODO-CASE A view reads a value of another model one level at a time, before a member is judged null.
     @Test
+    @VeridgerCase("CF-TC-UNIT-0051")
     void aViewGivesTheJavaModelOfEachLevel() {
         record Boxed(@Nullable Object value) {
         }
@@ -334,8 +335,8 @@ class CanonicalTextTest {
         assertEquals("{\"b\":[1]}", CanonicalText.of(value, SIGNED, item -> item instanceof Boxed boxed ? boxed.value() : item));
     }
 
-    // TODO-CASE Options without a depth or with a missing name are refused, and the excluded names are a copy.
     @Test
+    @VeridgerCase("CF-TC-UNIT-0052")
     void optionsAreCheckedAndCopied() {
         assertThrows(IllegalArgumentException.class, () -> new CanonicalText.Options(-1, false, Set.of(), CanonicalText.Numbers.EXACT));
         Set<String> names = new HashSet<>(Set.of("a"));

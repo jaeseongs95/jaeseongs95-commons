@@ -26,9 +26,12 @@ import java.util.stream.Stream;
 import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 import io.github.jaeseongs95.commons.files.CaseSensitivity.Verdict;
 
+@VeridgerKind("UNIT")
 class NormalizationSensitivityTest {
     private static final String PREFIX = ".norm-probe-test-";
     private static final String COMPOSED = "café";
@@ -56,6 +59,7 @@ class NormalizationSensitivityTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0645")
     void theFolderIsProbedAndTheAnswerIsTheFileSystemsOwn() throws IOException {
         Verdict expected = oracle(work);
         Assumptions.assumeTrue(expected != null, "this platform cannot spell the probe's letter");
@@ -64,6 +68,7 @@ class NormalizationSensitivityTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0646")
     void aFolderWithANonAsciiEntryIsProbedByItsNameWithoutWritingAnything() throws IOException {
         Verdict expected = oracle(work);
         Assumptions.assumeTrue(expected != null, "this platform cannot spell the probe's letter");
@@ -75,6 +80,7 @@ class NormalizationSensitivityTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0647")
     void theProbeFileLeavesTheTimeOfTheFoldersLastChangeAsItWas() throws IOException {
         Assumptions.assumeTrue(oracle(work) != null, "this platform cannot spell the probe's letter");
         Path folder = Files.createDirectory(work.resolve("untouched"));
@@ -87,6 +93,7 @@ class NormalizationSensitivityTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0648")
     void theProbeFileIsMadeInTheFolderAnswersLikeTheFileSystemAndIsDeleted() throws IOException {
         Verdict expected = oracle(work);
         Assumptions.assumeTrue(expected != null, "this platform cannot spell the probe's letter");
@@ -98,6 +105,7 @@ class NormalizationSensitivityTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0649")
     void aLocationThatIsAFileOrDoesNotExistYetIsProbedThroughTheNearestExistingFolder() throws IOException {
         Verdict expected = oracle(work);
         Assumptions.assumeTrue(expected != null, "this platform cannot spell the probe's letter");
@@ -108,6 +116,7 @@ class NormalizationSensitivityTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0650")
     void aProbeThatCannotAnswerIsUnknownAndIsTakenAsNotDistinguishing() throws IOException {
         // A read-only file system whose names are ASCII: no entry has a letter with two spellings, and no probe file can be made.
         URI zip = URI.create("jar:" + work.resolve("ascii.zip").toUri());
@@ -123,6 +132,7 @@ class NormalizationSensitivityTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0651")
     void aDefiniteAnswerIsRememberedForTheFolderAndAnUnknownOneIsNot() {
         AtomicInteger calls = new AtomicInteger();
         NormalizationSensitivity sensitive = new NormalizationSensitivity(_ -> {
@@ -146,6 +156,7 @@ class NormalizationSensitivityTest {
 
     /** Two folders of one volume may have two rules, so the answer of one is never given for the other. */
     @Test
+    @VeridgerCase("CF-TC-UNIT-0652")
     void theAnswerOfOneFolderIsNotGivenForAnotherOfTheSameVolume() throws IOException {
         Path first = Files.createDirectory(work.resolve("first"));
         Path second = Files.createDirectory(work.resolve("second"));
@@ -158,6 +169,7 @@ class NormalizationSensitivityTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0653")
     void theOtherFormOfANameIsTheOneItIsNotIn() {
         assertEquals(DECOMPOSED, NormalizationSensitivity.otherForm(COMPOSED));
         assertEquals(COMPOSED, NormalizationSensitivity.otherForm(DECOMPOSED));
@@ -168,6 +180,7 @@ class NormalizationSensitivityTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0654")
     void aTextIsComposedAndOnlyAsciiNeedsNoAnswer() {
         assertEquals(COMPOSED, NormalizationSensitivity.composed(DECOMPOSED));
         assertEquals(COMPOSED, NormalizationSensitivity.composed(COMPOSED));

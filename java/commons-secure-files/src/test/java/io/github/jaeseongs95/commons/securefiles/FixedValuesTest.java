@@ -32,6 +32,7 @@ import java.util.List;
 import java.util.Set;
 
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 
 import io.github.jaeseongs95.commons.files.AccessPolicy;
@@ -52,8 +53,8 @@ class FixedValuesTest {
         return AclEntry.newBuilder().setType(AclEntryType.ALLOW).setPrincipal(who).setPermissions(permissions).setFlags(flags).build();
     }
 
-    // TODO-CASE the access list that a new private folder and file get has full control for the owner and the read for a reader, inherited from a folder
     @Test
+    @VeridgerCase("CF-TC-UNIT-0321")
     void theEntriesOfANewPrivatePath() throws IOException {
         AccessPolicy policy = new AccessPolicy(Set.of(FilesFixtures.OWNER),
                 new LinkedHashSet<>(List.of(FilesFixtures.OTHER, FilesFixtures.OWNER)), Set.of());
@@ -71,8 +72,8 @@ class FixedValuesTest {
         }
     }
 
-    // TODO-CASE a new private folder is made rwx------ and a new private file rw------- where there are permission bits
     @Test
+    @VeridgerCase("CF-TC-UNIT-0322")
     void theModesOfANewPrivatePath() throws IOException {
         FileProtection protection = new FileProtection.Restricted(AccessPolicy.ownedBy(FilesFixtures.OWNER));
         try (InMemoryFileSystem files = new InMemoryFileSystem(InMemoryFileSystem.POSIX)) {
@@ -83,8 +84,8 @@ class FixedValuesTest {
         }
     }
 
-    // TODO-CASE the temporary file of a pinned write is named ..pinned-<uuid>.tmp
     @Test
+    @VeridgerCase("CF-TC-UNIT-0323")
     void theNameOfATemporaryFile() {
         assertThat(PinnedDirectory.newTemporaryName())
                 .matches("\\.\\.pinned-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\\.tmp");

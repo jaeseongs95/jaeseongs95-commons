@@ -23,6 +23,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 
 import io.github.jaeseongs95.commons.files.AccessPolicy;
@@ -43,8 +44,8 @@ class FileProtectionTest {
         return folder;
     }
 
-    // TODO-CASE select takes the policy of the caller for a volume with modes or ACLs, asked with the kind of the volume, and nothing for a volume with neither
     @Test
+    @VeridgerCase("CF-TC-UNIT-0315")
     void selectChoosesByTheVolume() throws IOException {
         AtomicInteger asked = new AtomicInteger();
         List<FileKind> kinds = new ArrayList<>();
@@ -69,8 +70,8 @@ class FileProtectionTest {
         }
     }
 
-    // TODO-CASE select and the private folder fail on a volume that cannot be read instead of taking the views of the file system
     @Test
+    @VeridgerCase("CF-TC-UNIT-0316")
     void aVolumeThatCannotBeKnownIsAnError() {
         try (InMemoryFileSystem unreadable = new InMemoryFileSystem(InMemoryFileSystem.POSIX).withStoreViews(Set.of("acl"))
                 .withUnreadableStore()) {
@@ -81,8 +82,8 @@ class FileProtectionTest {
         }
     }
 
-    // TODO-CASE Unprotected gives no creation attribute, finds and removes nothing and says that nothing is blocked, whatever the file
     @Test
+    @VeridgerCase("CF-TC-UNIT-0317")
     void unprotectedLeavesDefaults(@TempDir Path temp) throws IOException {
         FileProtection protection = new FileProtection.Unprotected();
         Path file = Files.createFile(temp.resolve("plain.txt"));
@@ -94,8 +95,8 @@ class FileProtectionTest {
         assertThat(protection.settleNew(file).removed()).isEmpty();
     }
 
-    // TODO-CASE settling a new path with an access list puts the entries of the policy in it and blocks inheritance; one that stays open is refused
     @Test
+    @VeridgerCase("CF-TC-UNIT-0318")
     void settlingBlocksInheritance() throws IOException {
         AccessPolicy policy = AccessPolicy.ownedBy(FilesFixtures.OWNER);
         FileProtection protection = new FileProtection.Restricted(policy);
@@ -117,8 +118,8 @@ class FileProtectionTest {
         }
     }
 
-    // TODO-CASE on an ACL host a file made with the owner-only ACL and opened to Everyone is reported, and repaired to private
     @Test
+    @VeridgerCase("CF-TC-UNIT-0319")
     void aclOnTheHost(@TempDir Path temp) throws IOException {
         Assumptions.assumeTrue(FilesFixtures.hostKind() == FileKind.ACL, "ACLs exist on a file system with ACLs only");
         FileProtection ownerOnly = new FileProtection.Restricted(AccessPolicy.ownedBy(ProcessAccount.principal(temp.getFileSystem())));
@@ -138,8 +139,8 @@ class FileProtectionTest {
         assertThat(WindowsPinnedDirectory.keepsOutInherited(file)).isTrue();
     }
 
-    // TODO-CASE on the host the protection chosen for a path that does not exist yet is the one of its volume, and the private temporary paths made there can be made read-only and writable again
     @Test
+    @VeridgerCase("CF-TC-UNIT-0320")
     void theCallersOnTheHost(@TempDir Path temp) throws IOException {
         Path nested = temp.resolve("a").resolve("b").resolve("leaf.txt");
         FileKind kind = FilesFixtures.hostKind();

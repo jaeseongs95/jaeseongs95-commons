@@ -45,6 +45,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 
 import io.github.jaeseongs95.commons.files.AccessPolicy;
@@ -64,8 +65,8 @@ class PinnedDirectoryTest {
     /** {@link #STAGED} as the kernel is asked for it, and as it names it. */
     private static final String STAGED_FINAL = "\\\\?\\C:\\staged";
 
-    // TODO-CASE open, writeAtomic, readAllBytes, moveWithin, openDirectory, listNames, deleteIfExists and idempotent close work
     @Test
+    @VeridgerCase("CF-TC-UNIT-0385")
     void lifecycleWorks(@TempDir Path temp) throws IOException {
         Path root = Files.createDirectory(temp.resolve("pinned"));
         PinnedDirectory closed;
@@ -133,8 +134,8 @@ class PinnedDirectoryTest {
         assertThatThrownBy(closed::verifyUnchanged).isInstanceOf(ClosedDirectoryStreamException.class);
     }
 
-    // TODO-CASE open rejects missing paths and regular files; readAllBytes enforces maxBytes; moveWithin rejects directories
     @Test
+    @VeridgerCase("CF-TC-UNIT-0386")
     void enforcesSizeAndTypeBoundaries(@TempDir Path temp) throws IOException {
         Path file = Files.writeString(temp.resolve("plain.txt"), "hello");
         assertThatThrownBy(() -> {
@@ -176,8 +177,8 @@ class PinnedDirectoryTest {
         }
     }
 
-    // TODO-CASE child operations reject unsafe single-segment names
     @ParameterizedTest
+    @VeridgerCase("CF-TC-UNIT-0387")
     @ValueSource(strings = {
             "", "   ", ".", "..", "a/b", "a\\b", "a:b", "a\0b", "../escape", "file.", "file ", "CON", "NUL.txt", "COM1",
             "LPT¹", "CLOCK$", "clock$.txt", "a\u202Etxt.exe", "\u2066a", "a\u200F"
@@ -198,8 +199,8 @@ class PinnedDirectoryTest {
         }
     }
 
-    // TODO-CASE path swap is either blocked by the pinned handle or detected by verifyUnchanged and child operations
     @Test
+    @VeridgerCase("CF-TC-UNIT-0388")
     void detectsOrBlocksDirectorySwap(@TempDir Path temp) throws IOException {
         Path target = Files.createDirectory(temp.resolve("live"));
         Path moved = temp.resolve("moved");
@@ -226,8 +227,8 @@ class PinnedDirectoryTest {
         }
     }
 
-    // TODO-CASE WindowsPinnedDirectory seam enforces share flags, reparse refusal, atomic write, disposition delete and swap detection
     @Test
+    @VeridgerCase("CF-TC-UNIT-0389")
     void windowsBoundarySeamChecksContract() throws IOException {
         FakeKernel32 fake = new FakeKernel32();
 
@@ -300,8 +301,8 @@ class PinnedDirectoryTest {
         })).isInstanceOf(IllegalStateException.class);
     }
 
-    // TODO-CASE content that comes in small pieces is written to a new file in pieces of 256 KiB, so that few writes wait for the disk
     @Test
+    @VeridgerCase("CF-TC-UNIT-0390")
     void smallPiecesAreGatheredIntoFewWrites() throws IOException {
         FakeKernel32 fake = new FakeKernel32();
         byte[] piece = new byte[8192];
@@ -318,8 +319,8 @@ class PinnedDirectoryTest {
         }
     }
 
-    // TODO-CASE a final path whose length the system gives above the range of an int refuses the folder with an I/O error
     @Test
+    @VeridgerCase("CF-TC-UNIT-0391")
     void aFinalPathLengthBeyondAnIntIsRefused() {
         FakeKernel32 fake = new FakeKernel32();
         fake.finalPathAnswer = -1;
@@ -330,8 +331,8 @@ class PinnedDirectoryTest {
         }).isInstanceOf(IOException.class).hasMessageContaining("no length that a path can have");
     }
 
-    // TODO-CASE a final path length at or above the longest a path can have refuses the folder before a buffer is made
     @ParameterizedTest
+    @VeridgerCase("CF-TC-UNIT-0392")
     @ValueSource(ints = {Integer.MAX_VALUE, WindowsPinnedDirectory.MAX_PATH_CHARS})
     void aFinalPathAtOrAboveTheLongestIsRefused(int length) {
         FakeKernel32 fake = new FakeKernel32();
@@ -344,8 +345,8 @@ class PinnedDirectoryTest {
         assertThat(fake.handles).as("every handle is closed").isEmpty();
     }
 
-    // TODO-CASE a final path one character below the longest is asked for with a buffer of the longest and read
     @Test
+    @VeridgerCase("CF-TC-UNIT-0393")
     void aFinalPathBelowTheLongestIsRead() {
         FakeKernel32 fake = new FakeKernel32();
         fake.finalPathAnswer = WindowsPinnedDirectory.MAX_PATH_CHARS - 1;
@@ -358,8 +359,8 @@ class PinnedDirectoryTest {
         assertThat(fake.lastFinalPathCapacity).isEqualTo(WindowsPinnedDirectory.MAX_PATH_CHARS);
     }
 
-    // TODO-CASE a file that has another name is refused by its open handle: read, moved, replaced, deleted and asked for as a file, and nothing is renamed or deleted
     @Test
+    @VeridgerCase("CF-TC-UNIT-0394")
     void windowsBoundaryRefusesHardLinks() throws IOException {
         FakeKernel32 fake = new FakeKernel32();
         fake.addFile("plain.bin", 1);
@@ -382,8 +383,8 @@ class PinnedDirectoryTest {
         assertThat(fake.handles).as("every handle is closed").isEmpty();
     }
 
-    // TODO-CASE an entry that takes the name of the target after it was looked at is looked at as well: a link or a second name is refused and the temporary file is gone, a plain file is replaced, and a name that keeps coming and going is an error
     @Test
+    @VeridgerCase("CF-TC-UNIT-0395")
     void windowsBoundaryLooksAtATargetThatAppears() throws IOException {
         String target = STAGED_FINAL + "\\item.bin";
         for (Entry intruder : new Entry[] {
@@ -416,8 +417,8 @@ class PinnedDirectoryTest {
         assertThat(flapping.renames).hasSize(3);
     }
 
-    // TODO-CASE a volume without POSIX renames is asked for the plain rename; another error of the rename is told with its number and leaves neither a temporary file nor an open handle
     @Test
+    @VeridgerCase("CF-TC-UNIT-0396")
     void windowsBoundaryFallsBackToThePlainRename() throws IOException {
         for (int unsupported : new int[] {WindowsPinnedDirectory.ERROR_INVALID_FUNCTION,
                 WindowsPinnedDirectory.ERROR_NOT_SUPPORTED, WindowsPinnedDirectory.ERROR_INVALID_PARAMETER}) {
@@ -443,8 +444,8 @@ class PinnedDirectoryTest {
         assertThat(denied.handles).isEmpty();
     }
 
-    // TODO-CASE a failure to close or to clean up is kept as a suppressed exception of what failed before, with its error number, and is thrown itself when nothing else failed
     @Test
+    @VeridgerCase("CF-TC-UNIT-0397")
     void windowsBoundaryKeepsTheFirstFailure() throws IOException {
         FakeKernel32 fake = new FakeKernel32();
         fake.addFile("item.bin", 1);
@@ -523,8 +524,8 @@ class PinnedDirectoryTest {
         }
     }
 
-    // TODO-CASE copyTo hands a file over in small pieces, refuses one that is larger than the limit, is a directory or is missing, passes a failure of the target on, and leaves the file free afterwards
     @Test
+    @VeridgerCase("CF-TC-UNIT-0398")
     void copiesAFileInPieces(@TempDir Path temp) throws IOException {
         byte[] content = new byte[1_000_003];
         new Random(7).nextBytes(content);
@@ -556,8 +557,8 @@ class PinnedDirectoryTest {
         }
     }
 
-    // TODO-CASE a file that grows past the limit while it is copied is refused, whatever size its handle told first
     @Test
+    @VeridgerCase("CF-TC-UNIT-0399")
     void refusesAFileThatGrowsWhileItIsCopied() throws IOException {
         FakeKernel32 fake = new FakeKernel32();
         fake.addFile("growing.bin", 1);
@@ -582,8 +583,8 @@ class PinnedDirectoryTest {
         }
     }
 
-    // TODO-CASE a content that is written in pieces replaces the file at once when it is complete; one that fails, is refused by its writer or meets a folder in place of the file leaves the file as it was and no part of the new one
     @Test
+    @VeridgerCase("CF-TC-UNIT-0400")
     void replacesAFileByAContentInPieces(@TempDir Path temp) throws IOException {
         Path root = Files.createDirectory(temp.resolve("pinned"));
         Path file = Files.writeString(root.resolve("data.bin"), "old");
@@ -622,8 +623,8 @@ class PinnedDirectoryTest {
         }
     }
 
-    // TODO-CASE another file that takes the place of the new one while it is written never gets the name and is not deleted: the host refuses to replace an open file, or the write is refused
     @Test
+    @VeridgerCase("CF-TC-UNIT-0401")
     void aSwappedNewFileNeverGetsTheName(@TempDir Path temp) throws IOException {
         Path root = Files.createDirectory(temp.resolve("pinned"));
         Path file = Files.writeString(root.resolve("data.bin"), "old");
@@ -696,8 +697,8 @@ class PinnedDirectoryTest {
         };
     }
 
-    // TODO-CASE a protected file is private to this account before its first byte and stays so under its name; a refused protection leaves the old file, and the name of the new one starts with two dots
     @Test
+    @VeridgerCase("CF-TC-UNIT-0402")
     void protectsANewFileBeforeItsFirstByte(@TempDir Path temp) throws IOException {
         Path root = Files.createDirectory(temp.resolve("pinned"));
         Path file = Files.writeString(root.resolve("secret"), "old");
@@ -727,8 +728,8 @@ class PinnedDirectoryTest {
         }
     }
 
-    // TODO-CASE a protected file whose first channel cannot be closed is not left behind, and neither is the handle that holds it
     @Test
+    @VeridgerCase("CF-TC-UNIT-0403")
     void windowsBoundaryCleansUpWhenTheFirstChannelDoesNotClose(@TempDir Path temp) throws IOException {
         assumeTrue(WindowsPinnedDirectory.isSupported(), "the boundary of a Windows host");
         Path root = Files.createDirectory(temp.resolve("pinned"));
@@ -743,8 +744,8 @@ class PinnedDirectoryTest {
         }
     }
 
-    // TODO-CASE a protected file that is swapped between its creation and the handle that writes it is refused before a byte is written to it
     @Test
+    @VeridgerCase("CF-TC-UNIT-0404")
     void windowsBoundaryRefusesAFileSwappedAfterItsCreation(@TempDir Path temp) throws IOException {
         assumeTrue(WindowsPinnedDirectory.isSupported(), "the boundary of a Windows host");
         Path root = Files.createDirectory(temp.resolve("pinned"));
@@ -770,8 +771,8 @@ class PinnedDirectoryTest {
         assertThat(file).hasContent("old");
     }
 
-    // TODO-CASE a new file that may replace nothing leaves what has the name, also when that comes in between; one that may replace any file takes the place of a second name and leaves the file behind it
     @Test
+    @VeridgerCase("CF-TC-UNIT-0405")
     void replacesOnlyWhatTheNewFileAllows(@TempDir Path temp) throws IOException {
         Path root = Files.createDirectory(temp.resolve("pinned"));
         Path taken = Files.writeString(root.resolve("taken"), "old");
@@ -811,8 +812,8 @@ class PinnedDirectoryTest {
         assertThat(fake.entries.keySet()).noneMatch(path -> path.contains(".pinned-"));
     }
 
-    // TODO-CASE a file with any number of names but one is refused by its open handle, and no byte of it is read
     @Test
+    @VeridgerCase("CF-TC-UNIT-0406")
     void windowsBoundaryAcceptsExactlyOneName() throws IOException {
         for (int names : new int[] {0, 2, -1, Integer.MIN_VALUE}) {
             FakeKernel32 fake = new FakeKernel32();
@@ -832,8 +833,8 @@ class PinnedDirectoryTest {
         }
     }
 
-    // TODO-CASE a new file that has a second name already gets no byte of the content, and one that gets it later is emptied before it is deleted; neither is renamed
     @Test
+    @VeridgerCase("CF-TC-UNIT-0407")
     void aNewFileWithASecondNameKeepsNoContent() throws IOException {
         FakeKernel32 early = new FakeKernel32();
         early.namesOfANewFile = 2;
@@ -861,8 +862,8 @@ class PinnedDirectoryTest {
         assertThat(late.entries.keySet()).noneMatch(path -> path.contains(".pinned-"));
     }
 
-    // TODO-CASE a folder that is asked for by a name with a tilde is accepted only when the file system tells that name as its short name
     @Test
+    @VeridgerCase("CF-TC-UNIT-0408")
     void windowsBoundaryChecksAShortName() throws IOException {
         Path asked = Path.of("C:\\safe\\OTHERD~1");
         String actual = "\\\\?\\C:\\safe\\other directory";
@@ -881,8 +882,8 @@ class PinnedDirectoryTest {
         }
     }
 
-    // TODO-CASE a drive that leads to another place is refused, unless it is a substituted drive of exactly that folder
     @Test
+    @VeridgerCase("CF-TC-UNIT-0409")
     void windowsBoundaryChecksADrive() throws IOException {
         Path drive = Path.of("X:\\");
         for (String device : new String[] {"\\Device\\HarddiskVolume3", "\\??\\C:\\real\\deeper", "\\??\\C:\\re"}) {
@@ -910,8 +911,8 @@ class PinnedDirectoryTest {
                 .satisfies(close -> assertThat(close).hasMessageContaining("CloseHandle failed with error 6"));
     }
 
-    // TODO-CASE a handle whose final path is not the entry the path names, or whose identity is not that of the path, is refused at once and closed; a substituted drive, another case and a short name are the same place
     @Test
+    @VeridgerCase("CF-TC-UNIT-0410")
     void windowsBoundaryChecksWhereAHandleLed() throws IOException {
         Path nested = Path.of("C:\\safe\\staged");
         for (String elsewhere : new String[] {"\\\\?\\D:\\evil\\target", "\\\\?\\D:\\safe\\staged", "\\\\?\\C:\\staged",
@@ -947,8 +948,8 @@ class PinnedDirectoryTest {
         assertThat(same.handles).isEmpty();
     }
 
-    // TODO-CASE the kernel is given every path in its extended-length form: a drive path, a path of a share and a path that is one already
     @Test
+    @VeridgerCase("CF-TC-UNIT-0411")
     void windowsBoundaryOpensExtendedLengthPaths() throws IOException {
         FakeKernel32 fake = new FakeKernel32();
         fake.addDirectory("\\\\?\\UNC\\host\\share\\", "\\\\?\\UNC\\host\\share", 4);

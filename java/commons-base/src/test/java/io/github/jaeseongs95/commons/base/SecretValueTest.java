@@ -15,6 +15,7 @@ import java.util.Arrays;
 import java.util.List;
 
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
@@ -26,6 +27,7 @@ class SecretValueTest {
     private static final String TEXT = "hunter2-password-value";
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0556")
     void itsTextIsAFixedTextWithoutTheValue() {
         SecretValue secret = SecretValue.of(TEXT);
         assertEquals("SecretValue[redacted]", secret.toString());
@@ -36,6 +38,7 @@ class SecretValueTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0557")
     void theValueComesOutOnlyThroughTheExplicitMethodsAndAsACopy() {
         SecretValue secret = SecretValue.of(TEXT);
         char[] chars = secret.reveal();
@@ -51,6 +54,7 @@ class SecretValueTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0558")
     void theInputIsCopiedIn() {
         byte[] source = {1, 2, 3, 4};
         SecretValue secret = SecretValue.ofBytes(source);
@@ -60,6 +64,7 @@ class SecretValueTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0559")
     void aKeyThatIsNoTextIsASecretToo() {
         byte[] key = {(byte) 0xff, (byte) 0xfe, 0, 7};
         assertArrayEquals(key, SecretValue.ofBytes(key).revealBytes());
@@ -67,11 +72,13 @@ class SecretValueTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0560")
     void textOutsideAsciiSurvivesTheRoundTrip() {
         assertEquals("비밀번호-값", new String(SecretValue.of("비밀번호-값").reveal()));
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0561")
     void equalByContentWithAHashCodeThatTellsOnlyTheLength() {
         assertEquals(SecretValue.of("abc"), SecretValue.of("abc"));
         assertEquals(SecretValue.of("abc"), SecretValue.ofBytes("abc".getBytes(StandardCharsets.UTF_8)));
@@ -83,6 +90,7 @@ class SecretValueTest {
 
     /** A value that its holder is done with is the JDK's {@link javax.security.auth.Destroyable}: its bytes are zeros afterward, and it cannot be read. */
     @Test
+    @VeridgerCase("CF-TC-UNIT-0562")
     void aDestroyedSecretHasZeroBytesAndCannotBeRead() throws Exception {
         SecretValue secret = SecretValue.of(TEXT);
         assertFalse(secret.isDestroyed());
@@ -104,6 +112,7 @@ class SecretValueTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0563")
     void aDestroyedSecretEqualsOnlyItselfAndDoesNotEqualAZeroedOne() {
         SecretValue destroyed = SecretValue.ofBytes(new byte[] {1, 2, 3});
         SecretValue zeros = SecretValue.ofBytes(new byte[] {0, 0, 0});
@@ -114,8 +123,8 @@ class SecretValueTest {
         assertEquals(zeros, SecretValue.ofBytes(new byte[] {0, 0, 0}));
     }
 
-    // TODO-CASE A text with an unpaired surrogate is refused instead of becoming the same secret as another text.
     @Test
+    @VeridgerCase("CF-TC-UNIT-0134")
     void aTextThatHasNoUtf8FormIsRefused() {
         for (String text : List.of("a\uD800", "a\uD801", "a\uDC00b", "\uDE00\uD83D")) {
             assertThrows(IllegalArgumentException.class, () -> SecretValue.of(text));
@@ -130,6 +139,7 @@ class SecretValueTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0564")
     void aSecretIsNeverEmpty() {
         assertThrows(IllegalArgumentException.class, () -> SecretValue.of(""));
         assertThrows(IllegalArgumentException.class, () -> SecretValue.ofBytes(new byte[0]));
@@ -139,6 +149,7 @@ class SecretValueTest {
 
     /** What a person typed is read as it is, an empty text included, so that the request's own validation names the field; only that entry makes an empty value. */
     @Test
+    @VeridgerCase("CF-TC-UNIT-0565")
     void anEmptyTextOfTheJsonEntryIsReadAndLeftToTheValidationOfTheRequest() {
         SecretValue empty = SecretValue.fromJson("");
         assertEquals(0, empty.length());

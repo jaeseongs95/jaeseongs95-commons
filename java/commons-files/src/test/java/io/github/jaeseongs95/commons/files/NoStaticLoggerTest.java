@@ -18,14 +18,15 @@ import java.util.List;
 import java.util.stream.Stream;
 
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 
 /** No class of the module makes a logger when it is loaded: a program that starts only to answer must not start a logging system for it. */
 @VeridgerKind("UNIT")
 class NoStaticLoggerTest {
 
-    // TODO-CASE no class of the module keeps a logger in a static field
     @Test
+    @VeridgerCase("CF-TC-UNIT-0279")
     void noClassKeepsALoggerInAStaticField() throws IOException, URISyntaxException, ClassNotFoundException {
         URI location = FileNames.class.getProtectionDomain().getCodeSource().getLocation().toURI();
         List<String> classes = classNames(Path.of(location));

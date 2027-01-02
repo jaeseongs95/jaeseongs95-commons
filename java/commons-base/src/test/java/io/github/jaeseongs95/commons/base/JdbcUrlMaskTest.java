@@ -11,14 +11,15 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 
 /** The JDBC URL as a message shows it ({@link JdbcUrlPassword#mask}) and as a command line judges it ({@link JdbcUrlPassword#possiblyCarriedBy}). */
 @VeridgerKind("UNIT")
 class JdbcUrlMaskTest {
 
-    // TODO-CASE A password in a JDBC URL is masked whole, also one that holds an at sign or a slash, and a URL without one stays as it is.
     @ParameterizedTest
+    @VeridgerCase("CF-TC-UNIT-0056")
     @CsvSource({
         "jdbc:postgresql://user:p@ss@host/db, jdbc:postgresql://user:***@host/db",
         "jdbc:postgresql://user:p/a@ss@host:5432/db, jdbc:postgresql://user:***@host:5432/db",
@@ -34,8 +35,8 @@ class JdbcUrlMaskTest {
         assertEquals(shown, JdbcUrlPassword.mask(url));
     }
 
-    // TODO-CASE A password parameter is masked whole, also one in braces that holds a semicolon or an escaped brace, one with spaces around its equals sign, and one named passwd.
     @ParameterizedTest
+    @VeridgerCase("CF-TC-UNIT-0057")
     @CsvSource(delimiter = '|', value = {
         "jdbc:sqlserver://host:1433;user=sa;password={a;b}}c};encrypt=true | jdbc:sqlserver://host:1433;user=sa;password=***;encrypt=true",
         "jdbc:sqlserver://host:1433;user=sa;password={a;b};encrypt=true | jdbc:sqlserver://host:1433;user=sa;password=***;encrypt=true",
@@ -46,8 +47,8 @@ class JdbcUrlMaskTest {
         assertEquals(shown, JdbcUrlPassword.mask(url));
     }
 
-    // TODO-CASE A password parameter is masked up to the next delimiter outside braces, whatever braces it holds.
     @ParameterizedTest
+    @VeridgerCase("CF-TC-UNIT-0058")
     @CsvSource(delimiter = '|', value = {
         "jdbc:postgresql://host/db?password={my}secret&ssl=true | jdbc:postgresql://host/db?password=***&ssl=true",
         "jdbc:mysql://host/db?passwd={p1}p2{p3}&ssl=true | jdbc:mysql://host/db?passwd=***&ssl=true",
@@ -58,8 +59,8 @@ class JdbcUrlMaskTest {
         assertEquals(shown, JdbcUrlPassword.mask(url));
     }
 
-    // TODO-CASE All up to the last at sign is masked where a password cannot be told from a port and a parameter.
     @ParameterizedTest
+    @VeridgerCase("CF-TC-UNIT-0059")
     @CsvSource(delimiter = '|', value = {
         "jdbc:postgresql://host:5432/db?user=a@b | jdbc:postgresql://host:***@b",
         "jdbc:sqlserver://host:1433;user=sa@corp;encrypt=true | jdbc:sqlserver://host:***@corp;encrypt=true",
@@ -72,8 +73,8 @@ class JdbcUrlMaskTest {
         assertEquals(shown, JdbcUrlPassword.mask(url));
     }
 
-    // TODO-CASE A password that begins like a port or a parameter, or holds an at sign before what looks like a parameter, is masked whole.
     @ParameterizedTest
+    @VeridgerCase("CF-TC-UNIT-0060")
     @CsvSource(delimiter = '|', value = {
         "jdbc:postgresql://user:?a=1@host/db | jdbc:postgresql://user:***@host/db",
         "jdbc:postgresql://user:123?a=1@host/db | jdbc:postgresql://user:***@host/db",
@@ -95,8 +96,8 @@ class JdbcUrlMaskTest {
         assertEquals(shown, JdbcUrlPassword.mask(url));
     }
 
-    // TODO-CASE A password parameter of a query ends at an ampersand and one of a property list at a semicolon, and the other of the two is part of it.
     @ParameterizedTest
+    @VeridgerCase("CF-TC-UNIT-0061")
     @CsvSource(delimiter = '|', value = {
         "jdbc:sqlserver://h;password={a}b&c;encrypt=true | jdbc:sqlserver://h;password=***;encrypt=true",
         "jdbc:sqlserver://h;password=a&b;encrypt=true | jdbc:sqlserver://h;password=***;encrypt=true",
@@ -107,8 +108,8 @@ class JdbcUrlMaskTest {
         assertEquals(shown, JdbcUrlPassword.mask(url));
     }
 
-    // TODO-CASE No part of a password with a question mark, a slash, a semicolon or an at sign stays in a URL of any driver.
     @ParameterizedTest
+    @VeridgerCase("CF-TC-UNIT-0062")
     @CsvSource(delimiter = '|', value = {
         "jdbc:postgresql://user:my?secret@host:5432 | jdbc:postgresql://user:***@host:5432 | my?secret",
         "jdbc:postgresql://user:p@ss?foo@host:5432 | jdbc:postgresql://user:***@host:5432 | ss?foo",
@@ -135,8 +136,8 @@ class JdbcUrlMaskTest {
         assertFalse(JdbcUrlPassword.mask(url).contains(secret), secret);
     }
 
-    // TODO-CASE A URL whose parameter holds an at sign may be masked further, and no password parameter or user information stays in it.
     @ParameterizedTest
+    @VeridgerCase("CF-TC-UNIT-0063")
     @CsvSource(delimiter = '|', value = {
         "jdbc:postgresql://host:5432/db?user=a@b&sslrootcert=/etc/ca.pem | "
                 + "jdbc:postgresql://host:***@b&sslrootcert=/etc/ca.pem | a@b",
@@ -149,8 +150,8 @@ class JdbcUrlMaskTest {
         assertFalse(JdbcUrlPassword.mask(url).contains(secret), secret);
     }
 
-    // TODO-CASE A URL of 40 KB with many at signs, braces or slashes is masked the same way.
     @Test
+    @VeridgerCase("CF-TC-UNIT-0064")
     void aLargeUrlIsMasked() {
         assertEquals("jdbc:postgresql://u:***@", JdbcUrlPassword.mask("jdbc:postgresql://u:" + "@".repeat(40_000)));
         String slashes = "jdbc:postgresql:" + "//a".repeat(14_000) + ":secret";
@@ -158,8 +159,8 @@ class JdbcUrlMaskTest {
         assertEquals("jdbc:sqlserver://host;password=***", JdbcUrlPassword.mask("jdbc:sqlserver://host;password={" + "}}".repeat(20_000) + ";tail"));
     }
 
-    // TODO-CASE No part of a password stays in any form of a JDBC URL, and every such URL is refused on a command line.
     @ParameterizedTest
+    @VeridgerCase("CF-TC-UNIT-0065")
     @ValueSource(strings = {
         "jdbc:oracle:thin:\"alice@corp.com\"/Zq7#Kx9v@//host:1521/svc",
         "jdbc:oracle:thin:alice@corp/Zq7#Kx9v@host:1521:orcl",
@@ -197,8 +198,8 @@ class JdbcUrlMaskTest {
         assertTrue(JdbcUrlPassword.possiblyCarriedBy(url));
     }
 
-    // TODO-CASE A JDBC URL without a password is shown as it is and is not refused on a command line.
     @ParameterizedTest
+    @VeridgerCase("CF-TC-UNIT-0066")
     @ValueSource(strings = {
         "jdbc:postgresql://host/db",
         "jdbc:postgresql://[::1]:5432/db?ssl=true",
@@ -217,8 +218,8 @@ class JdbcUrlMaskTest {
         assertFalse(JdbcUrlPassword.possiblyCarriedBy(url));
     }
 
-    // TODO-CASE A secret parameter is masked and refused however the words of its name are joined.
     @ParameterizedTest
+    @VeridgerCase("CF-TC-UNIT-0067")
     @ValueSource(strings = {
         "api_key", "api-key", "API%5FKEY", "secret_key", "access_key", "password_1", "passphrase", "passcode",
         "private_key", "private.key", "privateKey", "private_key_base64", "private_key_file_pwd", "keyVaultProviderClientKey",
@@ -230,8 +231,8 @@ class JdbcUrlMaskTest {
         assertTrue(JdbcUrlPassword.possiblyCarriedBy(url));
     }
 
-    // TODO-CASE A JDBC URL with a password is found: a parameter whose name ends like that of a password (any case, blanks ignored, URL decoded) after ? and & or after ;, or user:password@ up to the last at sign.
     @ParameterizedTest
+    @VeridgerCase("CF-TC-UNIT-0068")
     @ValueSource(strings = { "jdbc:postgresql://h/db?password=x", "jdbc:postgresql://h/db?user=a&PASSWORD=x",
         "jdbc:postgresql://h/db?user=a&Password=x&ssl=true", "JDBC:sqlserver://h:1433;databaseName=x;password=x",
         "  jdbc:postgresql://h/db?password=x  ", "jdbc:postgresql://h/db?%70assword=x", "jdbc:postgresql://h/db?pass%77ord=x",
@@ -244,8 +245,8 @@ class JdbcUrlMaskTest {
         assertTrue(JdbcUrlPassword.possiblyCarriedBy(value));
     }
 
-    // TODO-CASE A value that holds no password is not found: a JDBC URL without one (passwordFile, passfile, a similar name, a name without a value, user without a password), a value that is no JDBC URL, an empty value.
     @ParameterizedTest
+    @VeridgerCase("CF-TC-UNIT-0069")
     @ValueSource(strings = { "", "jdbc", "jdbc:", "jdbc:postgresql://h/db", "jdbc:postgresql://h/db?user=x&ssl=true",
         "jdbc:postgresql://h/db?passwordFile=/x", "jdbc:postgresql://h/db?passfile=/x", "jdbc:postgresql://h/db?user=x&Password",
         "jdbc:postgresql://h/db?passwordx=x", "jdbc:postgresql://h/db?pass%zzword=x",
@@ -256,8 +257,8 @@ class JdbcUrlMaskTest {
         assertFalse(JdbcUrlPassword.possiblyCarriedBy(value));
     }
 
-    // TODO-CASE A password of the user information with a question mark, a slash, a semicolon or an at sign is found in a URL of any driver.
     @ParameterizedTest
+    @VeridgerCase("CF-TC-UNIT-0070")
     @ValueSource(strings = {
         "jdbc:postgresql://user:my?secret@host:5432",
         "jdbc:postgresql://user:p@ss?foo@host:5432",

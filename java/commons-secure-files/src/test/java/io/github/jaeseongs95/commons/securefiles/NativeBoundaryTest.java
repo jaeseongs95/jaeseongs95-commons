@@ -17,6 +17,7 @@ import java.util.stream.Stream;
 import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 
 import io.github.jaeseongs95.commons.files.AccessPolicy;
@@ -63,8 +64,8 @@ class NativeBoundaryTest {
         return found;
     }
 
-    // TODO-CASE JNA is used by the two Windows boundary classes only, which are not public and are reached only through their callers
     @Test
+    @VeridgerCase("CF-TC-CLI-0009")
     void jnaStaysBehindTheBoundary() throws IOException {
         assertThat(sourcesWith("com\\.sun\\.jna")).containsExactlyInAnyOrder("WindowsAccountNames.java", "WindowsPinnedDirectory.java");
         assertThat(sourcesWith("WindowsAccountNames\\b"))
@@ -75,8 +76,8 @@ class NativeBoundaryTest {
         assertThat(Files.readString(SOURCES.resolve("WindowsPinnedDirectory.java"))).contains("\nfinal class WindowsPinnedDirectory");
     }
 
-    // TODO-CASE on a host without ACLs no class of JNA is loaded while the module is used
     @Test
+    @VeridgerCase("CF-TC-CLI-0010")
     void aHostWithoutAclsLoadsNoJna(@TempDir Path temp) throws Exception {
         Assumptions.assumeFalse(FileSystems.getDefault().supportedFileAttributeViews().contains("acl"), "a host without ACLs");
 

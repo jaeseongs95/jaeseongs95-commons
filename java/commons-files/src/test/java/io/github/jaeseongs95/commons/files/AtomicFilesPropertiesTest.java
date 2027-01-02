@@ -18,6 +18,8 @@ import java.util.stream.Stream;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
  * Writing a properties file whole ({@link AtomicFiles#replaceWithProperties}), with real files in a temporary folder. Case table (input: what is at the name; expected: the file and the folder after):
@@ -26,11 +28,13 @@ import org.junit.jupiter.api.io.TempDir;
  * <li>a folder with a file in it (a move onto it fails on every system): an {@link IOException}, the folder is as it was and no draft is left beside it</li>
  * </ol>
  */
+@VeridgerKind("UNIT")
 class AtomicFilesPropertiesTest {
     @TempDir
     Path folder;
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0592")
     void anOlderFileIsReplacedWhole() throws IOException {
         Path file = folder.resolve("state.properties");
         AtomicFiles.replaceWithProperties(file, properties("port", "1", "pid", "7"), "first");
@@ -44,6 +48,7 @@ class AtomicFilesPropertiesTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0593")
     void aMoveThatFailsLeavesTheNameAsItWasAndNoDraft() throws IOException {
         Path file = folder.resolve("state.properties");
         Files.createDirectory(file);

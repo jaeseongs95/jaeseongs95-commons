@@ -15,6 +15,7 @@ import java.util.Set;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 
 import io.github.jaeseongs95.commons.files.FileKind;
@@ -24,8 +25,8 @@ import io.github.jaeseongs95.commons.test.LinkFixtures;
 @VeridgerKind("UNIT")
 class HeldFolderTest {
 
-    // TODO-CASE a folder that was held while it was open gets its private mode again when it lets nobody in, and a link and a file are not held
     @Test
+    @VeridgerCase("CF-TC-UNIT-0324")
     void aClosedFolderIsReopened(@TempDir Path temp) throws IOException {
         Path folder = Files.createDirectory(temp.resolve("closed"));
         boolean modes = FilesFixtures.hostKind() == FileKind.POSIX;

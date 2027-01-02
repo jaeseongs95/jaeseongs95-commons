@@ -25,6 +25,7 @@ import java.util.concurrent.TimeUnit;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 
 import io.github.jaeseongs95.commons.test.ChildJvm;
@@ -37,8 +38,8 @@ class FileLocksProcessTest {
     @TempDir
     Path dir;
 
-    // TODO-CASE against another process the wait blocks until it lets go and is Busy while it keeps the lock
     @Test
+    @VeridgerCase("CF-TC-CLI-0004")
     void anotherProcessIsWaitedFor() throws Exception {
         Path file = Files.createFile(dir.resolve("c.lck"));
         Process process = ChildJvm.running(Holder.class).arguments(file.toString()).heap("32m").start();
@@ -65,8 +66,8 @@ class FileLocksProcessTest {
         }
     }
 
-    // TODO-CASE two names of one lock file share one turn
     @Test
+    @VeridgerCase("CF-TC-CLI-0005")
     void twoNamesOfOneFileShareATurn() throws Exception {
         Path real = Files.createDirectory(dir.resolve("real"));
         Path file = Files.createFile(real.resolve("dup.lck"));

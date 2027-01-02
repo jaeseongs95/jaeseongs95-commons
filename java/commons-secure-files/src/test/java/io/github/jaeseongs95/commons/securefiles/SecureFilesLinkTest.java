@@ -21,6 +21,7 @@ import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
 import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 
 import io.github.jaeseongs95.commons.files.AccessPolicy;
@@ -65,8 +66,8 @@ class SecureFilesLinkTest {
         assertThat(protectionOf(target)).isEqualTo(before);
     }
 
-    // TODO-CASE reading, setting and restoring an access list refuse a link
     @Test
+    @VeridgerCase("CF-TC-CLI-0025")
     void theAclAccessRefusesALink(@TempDir Path temp) throws IOException {
         Assumptions.assumeTrue(FilesFixtures.hostKind() == FileKind.ACL, "ACLs exist on a file system with ACLs only");
         Path target = Files.createDirectory(temp.resolve("real-folder"));
@@ -78,8 +79,8 @@ class SecureFilesLinkTest {
                 () -> AclAccess.restore(link, before));
     }
 
-    // TODO-CASE a private folder is never made through a link, and the target stays open
     @Test
+    @VeridgerCase("CF-TC-CLI-0026")
     void thePrivateFolderRefusesALink(@TempDir Path temp) throws IOException {
         Path target = Files.createDirectory(temp.resolve("real-target"));
         openToEveryone(target);
@@ -89,8 +90,8 @@ class SecureFilesLinkTest {
         assertRefusedAndTargetUnchanged(target, () -> PrivateFolder.ensure(link, protection));
     }
 
-    // TODO-CASE temporary paths made in a folder open to every account are still private, and a link to that folder is refused
     @Test
+    @VeridgerCase("CF-TC-CLI-0027")
     void temporaryPathsInAnOpenFolder(@TempDir Path temp) throws IOException {
         Path open = Files.createDirectory(temp.resolve("open-parent"));
         openToEveryone(open);
@@ -108,8 +109,8 @@ class SecureFilesLinkTest {
         }
     }
 
-    // TODO-CASE a default temporary folder that the host names through a link is used by its real path, so that further temporary paths can be made in the new folder
     @Test
+    @VeridgerCase("CF-TC-CLI-0028")
     void aDefaultTemporaryFolderNamedThroughALink(@TempDir Path temp) throws IOException {
         Path target = Files.createDirectory(temp.resolve("real-tmp"));
         Path linked = link(temp, "linked-tmp", target);
@@ -120,8 +121,8 @@ class SecureFilesLinkTest {
         assertThat(PrivateTemp.file(created, "out-", ".txt")).isEmptyFile();
     }
 
-    // TODO-CASE a new temporary folder whose parent is a link is refused, and the entry of the same name behind the link stays
     @Test
+    @VeridgerCase("CF-TC-CLI-0029")
     void aTemporaryFolderBehindALinkIsRefused(@TempDir Path temp) throws IOException {
         Path target = Files.createDirectory(temp.resolve("real-tmp"));
         Path linked = link(temp, "linked-tmp", target);

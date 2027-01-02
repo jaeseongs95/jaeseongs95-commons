@@ -16,6 +16,7 @@ import java.util.Objects;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 
 import io.github.jaeseongs95.commons.files.AccessPolicy;
@@ -37,8 +38,8 @@ class PrivateTempTest {
         return new FileProtection.Restricted(AccessPolicy.ownedBy(ProcessAccount.principal(HOST)));
     }
 
-    // TODO-CASE POSIX: a temporary file is made rw------- and a folder rwx------ from their first moment; a parent that is a link, a reparse point or a file, or that is reached through a link, is refused and nothing is made
     @Test
+    @VeridgerCase("CF-TC-UNIT-0443")
     void onPosix() throws IOException {
         try (InMemoryFileSystem posix = new InMemoryFileSystem(InMemoryFileSystem.POSIX)) {
             Path parent = posix.path("/parent");
@@ -70,8 +71,8 @@ class PrivateTempTest {
         }
     }
 
-    // TODO-CASE ACL: a temporary file and folder get the owner-only ACL of the account of this process; a link parent is refused; a path that is still exposed after the settlement is deleted and the call fails
     @Test
+    @VeridgerCase("CF-TC-UNIT-0444")
     void onAcl() throws IOException {
         String processUser = ProcessAccount.name().orElseThrow();
         try (InMemoryFileSystem clean = new InMemoryFileSystem(InMemoryFileSystem.ACL).withUser(processUser);
@@ -101,8 +102,8 @@ class PrivateTempTest {
         }
     }
 
-    // TODO-CASE the check of a new folder of the default temporary folder gives back that folder when its parent and itself are plain folders, and deletes it when it is not a plain folder
     @Test
+    @VeridgerCase("CF-TC-UNIT-0445")
     void theDefaultParentCheck() throws IOException {
         try (InMemoryFileSystem files = new InMemoryFileSystem(InMemoryFileSystem.POSIX)) {
             files.add(files.path("/tmp"), true);
@@ -117,8 +118,8 @@ class PrivateTempTest {
         }
     }
 
-    // TODO-CASE the check refuses a path that has no parent folder
     @Test
+    @VeridgerCase("CF-TC-UNIT-0446")
     void aPathWithoutParentIsRefused() {
         Path withoutParent = Path.of("temp-without-parent");
 
@@ -127,8 +128,8 @@ class PrivateTempTest {
         assertThat(withoutParent).doesNotExist();
     }
 
-    // TODO-CASE on the host a private temporary file is a new empty regular file with the prefix and suffix, private to its owner
     @Test
+    @VeridgerCase("CF-TC-UNIT-0447")
     void aTemporaryFileOfTheHost(@TempDir Path temp) throws IOException {
         FileProtection protection = hostProtection();
         Path folder = Files.createDirectory(temp.resolve("private"), protection.creation(temp, true));
@@ -143,8 +144,8 @@ class PrivateTempTest {
         }
     }
 
-    // TODO-CASE two temporary files of one folder are two files: a name is never used twice
     @Test
+    @VeridgerCase("CF-TC-UNIT-0448")
     void twoTemporaryFilesAreTwoFiles(@TempDir Path temp) throws IOException {
         Path first = PrivateTemp.file(temp, "private-", ".tmp");
         Path second = PrivateTemp.file(temp, "private-", ".tmp");
@@ -153,8 +154,8 @@ class PrivateTempTest {
         assertThat(second).exists();
     }
 
-    // TODO-CASE on the host a private temporary folder is a new empty folder in the parent, private to its owner
     @Test
+    @VeridgerCase("CF-TC-UNIT-0449")
     void aTemporaryFolderOfTheHost(@TempDir Path temp) throws IOException {
         FileProtection protection = hostProtection();
         Path parent = Files.createDirectory(temp.resolve("private"), protection.creation(temp, true));
@@ -169,8 +170,8 @@ class PrivateTempTest {
         }
     }
 
-    // TODO-CASE a private temporary folder in the default temporary folder of the host is empty, has the prefix and is private
     @Test
+    @VeridgerCase("CF-TC-UNIT-0450")
     void aTemporaryFolderInTheDefaultLocation() throws IOException {
         Path folder = PrivateTemp.directory("test-private");
         try {

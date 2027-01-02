@@ -10,13 +10,14 @@ import java.util.List;
 import java.util.Objects;
 
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 
 /** Names in the order a person reads release names. */
 @VeridgerKind("UNIT")
 class NaturalOrderTest {
-    // TODO-CASE Runs of digits compare by number, beyond a long and with leading zeros, and names equal by number keep a total order by their text.
     @Test
+    @VeridgerCase("CF-TC-UNIT-0132")
     void namesCompareAsReleaseNumbers() {
         List<String> names = new ArrayList<>(List.of("v1.0.10", "1.0.10", "10.0.0", "1.0.9", "v1.0.9", "9.0.0", "1.0",
                 "1.01", "1.1", "1.0.9-rc1", "1.0.9-rc10", "1.0.9-rc2", "99999999999999999999", "100000000000000000000", "a",

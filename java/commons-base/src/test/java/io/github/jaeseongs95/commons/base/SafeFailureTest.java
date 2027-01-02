@@ -13,13 +13,17 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.io.Serial;
 
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 import ch.qos.logback.classic.spi.ThrowableProxy;
 import ch.qos.logback.classic.spi.ThrowableProxyUtil;
 
 /** What the log is given of a failure: which failures there were and where, and not one word of what they say. */
+@VeridgerKind("SEC")
 class SafeFailureTest {
     @Test
+    @VeridgerCase("CF-TC-SEC-0120")
     void theCopyKeepsTheGraphAndTheStacksAndNeverReadsAMessage() {
         class MessageTrap extends RuntimeException {
             @Serial
