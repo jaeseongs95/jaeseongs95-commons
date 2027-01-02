@@ -74,7 +74,8 @@ public class DataSourceFactory {
      * @param maxLifetimeMillis maximum connection lifetime in milliseconds ({@code 0} for infinite)
      * @param keepaliveTimeMillis idle connection keepalive interval in milliseconds ({@code 0} to disable, else at least 30 seconds: HikariCP turns a shorter one off
      *     with a warning)
-     * @param minimumIdle desired minimum idle connections, or {@link #FILL_TO_MAXIMUM} ({@code -1}) to match the pool size
+     * @param minimumIdle desired minimum idle connections, or {@link #FILL_TO_MAXIMUM} ({@code -1}) to match the pool size. With {@code 0} a new pool still holds the
+     *     connection it was opened with, for the first borrower, until {@code idleTimeoutMillis} closes it
      * @param emptyTextAsNull whether an empty text is written as {@code NULL} ({@link EmptyTextAsNullDataSource}) on a product other than Oracle, which always does: Oracle
      *     takes an empty text for {@code NULL} itself and its long texts are bound as {@code Clob}
      * @param checks what is asked of the database before the pool is handed out
@@ -416,7 +417,9 @@ public class DataSourceFactory {
         hikari.setIdleTimeout(options.idleTimeoutMillis());
         hikari.setMaximumPoolSize(size);
         int effectiveMinimumIdle = options.minimumIdle() == PoolOptions.FILL_TO_MAXIMUM ? size : Math.min(options.minimumIdle(), size);
-        hikari.setMinimumIdle(effectiveMinimumIdle);
+        // HikariCP closes the connection it opened to see that the database answers when minimumIdle is 0 at that moment (HikariPool.checkFailFast), and the first borrower opens
+        // another. The pool starts with 1, which keeps it, and gets the 0 once it is made; idleTimeout then closes it as any idle connection.
+        hikari.setMinimumIdle(Math.max(1, effectiveMinimumIdle));
         hikari.setConnectionTimeout(borrowWait.toMillis());
         hikari.setValidationTimeout(options.validationTimeoutMillis());
         hikari.setMaxLifetime(options.maxLifetimeMillis());
@@ -448,6 +451,9 @@ public class DataSourceFactory {
                 hikari.setInitializationFailTimeout(Math.max(1, firstConnectionMillis - TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started)));
                 return new HikariDataSource(hikari);
             });
+            if (effectiveMinimumIdle == 0) {
+                created.setMinimumIdle(0);
+            }
             waitUntilFilled(created, effectiveMinimumIdle, started, firstConnectionMillis);
             return created;
         } catch (HikariPool.PoolInitializationException unreachable) {

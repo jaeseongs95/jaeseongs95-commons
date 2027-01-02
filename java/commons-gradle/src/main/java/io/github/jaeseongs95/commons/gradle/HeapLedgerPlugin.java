@@ -154,17 +154,18 @@ public abstract class HeapLedgerPlugin implements Plugin<Project> {
         ProviderFactory providers = project.getProviders();
         Gradle gradle = project.getGradle();
         ConsumerSettings settings = new ConsumerSettings(providers);
-        Provider<Long> limit = settings.property("build.heapLimitMiB").map(Long::parseLong);
-        if (!limit.isPresent()) {
+        if (!settings.property("build.heapLimitMiB").isPresent()) {
             throw new GradleException("The heap ledger is on (" + settings.name("heap.ledger") + "=true) and its limit is not stated: give -P" + settings.name("build.heapLimitMiB") + "=<MiB>");
         }
+        long limit = settings.wholeNumber("build.heapLimitMiB", 1, 0);
+        // A build that waits for heap fails after an hour instead of holding its place for ever; -P<prefix>.heap.maxWaitMinutes changes it.
+        long maxWaitMinutes = settings.wholeNumber("heap.maxWaitMinutes", 0, 60);
         // The first project registers the services and the later ones get the same ones.
         Provider<HeapReservationService> heapReservation = gradle.getSharedServices().registerIfAbsent(RESERVATION_SERVICE, HeapReservationService.class, spec -> {
             HeapReservationService.Parameters parameters = spec.getParameters();
             parameters.getLedgerFolder().set(settings.property("heap.ledgerDir").orElse(new File(gradle.getGradleUserHomeDir(), settings.prefix() + "-heap-ledger").getPath()));
-            parameters.getLimitMiB().set(limit.get());
-            // A build that waits for heap fails after an hour instead of holding its place for ever; -P<prefix>.heap.maxWaitMinutes changes it.
-            parameters.getMaxWaitMinutes().set(settings.property("heap.maxWaitMinutes").map(Long::parseLong).getOrElse(60L));
+            parameters.getLimitMiB().set(limit);
+            parameters.getMaxWaitMinutes().set(maxWaitMinutes);
             parameters.getOwner().set(ownerName(project.getRootDir()));
         });
         getEventsListenerRegistry().onTaskCompletion(heapReservation);

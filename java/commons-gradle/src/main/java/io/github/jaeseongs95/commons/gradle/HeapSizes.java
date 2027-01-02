@@ -29,7 +29,7 @@ record HeapSizes(Provider<String> stated, Provider<String> test, Provider<String
         Provider<String> stated = size(settings, "test.heap");
         Provider<String> test = stated.orElse(GRADLE_FORK_HEAP);
         return new HeapSizes(stated, test, size(settings, "test.childHeap").orElse(test), size(settings, "exec.heap").orElse(GRADLE_FORK_HEAP),
-                settings.property("heap.childrenFloorMiB").map(Long::parseLong).getOrElse(0L));
+                settings.wholeNumber("heap.childrenFloorMiB", 0, 0));
     }
 
     /** The property {@code <prefix>.<name>} as a JVM size, checked now. */

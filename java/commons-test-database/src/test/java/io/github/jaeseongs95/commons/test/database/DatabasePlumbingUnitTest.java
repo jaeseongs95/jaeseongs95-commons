@@ -283,4 +283,22 @@ class DatabasePlumbingUnitTest {
 
         names.forEach((url, name) -> assertEquals(name, TestDatabaseSettings.databaseName(url), url));
     }
+
+    @Test
+    // TODO-CASE closePools는 임대가 연 것만 닫고 DB와 임대의 예약 연결은 close까지 둠
+    void closingThePoolsKeepsTheDatabaseAndTheReservedConnections() {
+        List<String> ran = new ArrayList<>();
+        try (TestDatabases databases = new TestDatabases(new LeaseTestProfile(), settings("jdbc:postgresql://h/db"))) {
+            Lease lease = new Lease(databases, "jdbc:postgresql://h/db", () -> ran.add("database"));
+            lease.returnsAtTheEnd(() -> ran.add("connections"));
+            lease.closedAtTheEnd(() -> ran.add("pool"));
+
+            lease.closePools();
+
+            assertEquals(List.of("pool"), ran);
+            lease.close();
+            assertEquals(List.of("pool", "database", "connections"), ran);
+            assertThrows(IllegalStateException.class, lease::closePools);
+        }
+    }
 }

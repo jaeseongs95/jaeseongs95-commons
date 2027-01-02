@@ -146,4 +146,19 @@ class PoolFirstConnectionTest {
                 () -> DataSourceFactory.pool("unreachable", refusing, 2, Isolation.READ_COMMITTED, BORROW_WAIT, 1_500, lease.product() == DatabaseProduct.ORACLE).close());
         assertEquals(DatabaseFailure.STORE_UNREACHABLE, failure.code(), failure.toString());
     }
+
+    @Test
+    // TODO-CASE minimumIdle이 0인 새 풀은 연 첫 연결을 첫 대여에 씀
+    void aPoolThatKeepsNoIdleConnectionLendsTheOneItWasOpenedWith(DatabaseLease lease) throws Exception {
+        AtomicInteger opened = new AtomicInteger();
+        try (HikariDataSource pool = DataSourceFactory.pool("no-idle", slowToOpen(lease, opened), 2, Isolation.READ_COMMITTED, BORROW_WAIT, FIRST_CONNECTION.toMillis(),
+                lease.product() == DatabaseProduct.ORACLE, DataSourceFactory.PoolOptions.defaults().withMinimumIdle(0))) {
+            assertEquals(0, pool.getMinimumIdle());
+            assertEquals(1, pool.getHikariPoolMXBean().getTotalConnections(), "the pool held its first connection when it was handed out");
+            try (Connection first = pool.getConnection()) {
+                assertTrue(first.isValid(5));
+            }
+            assertEquals(1, opened.get(), "the borrow took the connection the pool had opened");
+        }
+    }
 }

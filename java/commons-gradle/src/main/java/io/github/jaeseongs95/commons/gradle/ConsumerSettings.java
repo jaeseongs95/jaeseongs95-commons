@@ -73,6 +73,24 @@ record ConsumerSettings(ProviderFactory providers) {
         throw new GradleException(name(name) + " must be a positive whole number, not '" + value + "'");
     }
 
+    /** {@code <prefix>.<name>} as a whole number of at least {@code minimum}. */
+    long wholeNumber(String name, long minimum, long fallback) {
+        String value = property(name).getOrNull();
+        if (value == null) {
+            return fallback;
+        }
+        String refusal = name(name) + " must be a whole number of at least " + minimum + ", not '" + value + "'";
+        try {
+            long parsed = Long.parseLong(value.strip());
+            if (parsed >= minimum) {
+                return parsed;
+            }
+        } catch (NumberFormatException notANumber) {
+            throw new GradleException(refusal, notANumber);
+        }
+        throw new GradleException(refusal);
+    }
+
     /** The words of a property that separates them with white space (compiler arguments hold commas); none when it is not given. */
     List<String> words(String name) {
         return property(name).map(value -> Stream.of(value.split("\\s+")).filter(word -> !word.isEmpty()).toList()).getOrElse(List.of());

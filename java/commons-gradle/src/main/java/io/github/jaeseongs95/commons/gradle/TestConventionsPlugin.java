@@ -45,6 +45,7 @@ public abstract class TestConventionsPlugin implements Plugin<Project> {
         String timeZone = settings.property("test.timeZone").getOrElse("UTC");
         String concurrent = settings.property("test.concurrentClasses").getOrNull();
         Integer threads = concurrent == null || "processors".equals(concurrent) ? null : settings.positiveInt("test.concurrentClasses", 1);
+        Integer processors = settings.property("test.cpus").isPresent() ? settings.positiveInt("test.cpus", 1) : null;
         project.getTasks().withType(Test.class).configureEach(test -> {
             test.useJUnitPlatform();
             RandomTestOrder.apply(project, test);
@@ -62,9 +63,8 @@ public abstract class TestConventionsPlugin implements Plugin<Project> {
                 test.systemProperty(settings.name("test.statedHeap"), sizes.stated().get());
             }
             // -P<prefix>.test.cpus=<n> states the processors a test JVM sees; without it the JVM sees them all.
-            Provider<String> processors = settings.property("test.cpus");
-            if (processors.isPresent() && !measurementTasks.contains(test.getName())) {
-                test.jvmArgs("-XX:ActiveProcessorCount=" + processors.get());
+            if (processors != null && !measurementTasks.contains(test.getName())) {
+                test.jvmArgs("-XX:ActiveProcessorCount=" + processors);
             }
             // The child JVMs a test starts with java itself get -Xmx from this property. The heap ledger counts two of them at once per test JVM, or the stated floor when that is more
             // (HeapLedgerPlugin).

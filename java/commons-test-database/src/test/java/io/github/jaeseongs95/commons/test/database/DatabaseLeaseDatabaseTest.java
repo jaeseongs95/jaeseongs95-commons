@@ -15,6 +15,7 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 
 import javax.sql.DataSource;
@@ -170,5 +171,20 @@ class DatabaseLeaseDatabaseTest {
         String account = TestDatabaseSettings.from(new LeaseTestProfile()).applicationUser().orElseThrow();
 
         assertEquals(account, TestSql.client(lease.application()).sql("SELECT current_user").query(String.class).single());
+    }
+
+    // TODO-CASE 프로필의 드라이버 속성은 임대의 풀과 풀 밖 연결에 전해짐
+    @Test
+    @EnabledOnDatabase(value = DatabaseProduct.POSTGRESQL, reason = "the driver property and the statement are PostgreSQL's")
+    void theDriverPropertiesOfTheProfileReachEveryConnection() throws SQLException {
+        LeaseTestProfile profile = new LeaseTestProfile(Map.of("ApplicationName", "commons-driver-property"));
+        try (TestDatabases databases = new TestDatabases(profile, TestDatabaseSettings.from(profile)); DatabaseLease lease = databases.newDatabase()) {
+            assertEquals("commons-driver-property", TestSql.client(lease.owner()).sql("SHOW application_name").query(String.class).single());
+            try (Connection direct = lease.dataSources().direct(lease.config(1)).getConnection(); Statement statement = direct.createStatement();
+                    ResultSet shown = statement.executeQuery("SHOW application_name")) {
+                assertTrue(shown.next());
+                assertEquals("commons-driver-property", shown.getString(1));
+            }
+        }
     }
 }

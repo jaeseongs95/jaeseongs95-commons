@@ -6,6 +6,7 @@ package io.github.jaeseongs95.commons.test.database;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -186,6 +187,50 @@ class LeaseLifetimeDatabaseTest {
             source.owner();
 
             assertTrue(assertThrows(IllegalStateException.class, () -> databases.copyOf(source)).getMessage().contains("open pool"));
+        }
+    }
+
+    @Test
+    // TODO-CASE 풀을 쓴 임대는 closePools 뒤에 복사되고, 그 뒤에 부른 풀과 관찰 연결은 새로 열림
+    void aSourceWhosePoolsWereClosedIsCopiedAndOpensThemAgain() {
+        try (TestDatabases databases = new TestDatabases(new LeaseTestProfile(), TestDatabaseSettings.from(new LeaseTestProfile()))) {
+            // Closed by the test; the databases close it after a failure.
+            DatabaseLease source = databases.newDatabase();
+            DataSource before = source.owner();
+            TestSql.client(before).sql(FIRST_ROW).update();
+            source.application();
+            LockWaits observed = source.lockWaits();
+            HikariDataSource own = source.newPool(1, List.of());
+            assertThrows(IllegalStateException.class, () -> databases.copyOf(source));
+
+            source.closePools();
+
+            assertTrue(own.isClosed());
+            try (DatabaseLease copy = databases.copyOf(source)) {
+                assertEquals(1, count(copy.owner()));
+            }
+            assertNotSame(before, source.owner());
+            assertEquals(1, count(source.owner()));
+            assertNotSame(observed, source.lockWaits());
+            source.close();
+            assertThrows(IllegalStateException.class, source::closePools);
+        }
+    }
+
+    @Test
+    // TODO-CASE closePools는 newPool이 예약한 연결을 돌려줌
+    void closingThePoolsGivesTheConnectionsOfNewPoolsBack() {
+        TestDatabaseSettings named = ownerOnly(TestDatabaseSettings.from(new LeaseTestProfile()));
+        try (TestDatabases databases = new TestDatabases(new LeaseTestProfile(), named, true, new ConnectionLimits(ONE_LEASE + 2, Integer.MAX_VALUE, Integer.MAX_VALUE));
+                DatabaseLease lease = databases.newDatabase()) {
+            lease.newPool(2, List.of());
+
+            lease.closePools();
+
+            // Without the two connections of the first pool this waits for them and fails.
+            try (HikariDataSource again = lease.newPool(2, List.of())) {
+                assertEquals(0, count(again));
+            }
         }
     }
 }

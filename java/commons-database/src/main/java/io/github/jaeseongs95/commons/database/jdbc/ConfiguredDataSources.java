@@ -5,6 +5,7 @@ package io.github.jaeseongs95.commons.database.jdbc;
 
 import java.nio.file.Path;
 import java.sql.Driver;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Properties;
 import java.util.function.Function;
@@ -25,6 +26,7 @@ public final class ConfiguredDataSources {
     private final JdbcDrivers drivers;
     private final PrivateStorage storages;
     private final DataSourceFactory factory;
+    private final Map<String, String> driverProperties;
 
     /**
      * Creates the data sources of configured accounts.
@@ -34,6 +36,20 @@ public final class ConfiguredDataSources {
      * @param factory makes the data sources and pools
      */
     public ConfiguredDataSources(JdbcDrivers drivers, PrivateStorage storages, DataSourceFactory factory) {
+        this(drivers, storages, factory, Map.of());
+    }
+
+    /**
+     * The same with further properties of the driver for every connection, pooled or not. The library's own properties (those that keep row values out of error messages) and
+     * the account of the configuration win over them.
+     *
+     * @param drivers the user-provided JDBC driver loader
+     * @param storages the port of the storage of secrets, through which the password file is read
+     * @param factory makes the data sources and pools
+     * @param driverProperties the driver's own names and values; the application's own text, never built from input
+     */
+    public ConfiguredDataSources(JdbcDrivers drivers, PrivateStorage storages, DataSourceFactory factory, Map<String, String> driverProperties) {
+        this.driverProperties = Map.copyOf(driverProperties);
         this.drivers = Objects.requireNonNull(drivers, "drivers");
         this.storages = Objects.requireNonNull(storages, "storages");
         this.factory = Objects.requireNonNull(factory, "factory");
@@ -86,7 +102,9 @@ public final class ConfiguredDataSources {
         }
     }
 
-    private static Account account(DatabaseConnectionConfig config, Driver driver, Supplier<char[]> password) {
-        return new Account(driver, new ConnectionSettings(config.jdbcUrl(), config.ownerUser(), password, null, new Properties()));
+    private Account account(DatabaseConnectionConfig config, Driver driver, Supplier<char[]> password) {
+        Properties extra = new Properties();
+        extra.putAll(driverProperties);
+        return new Account(driver, new ConnectionSettings(config.jdbcUrl(), config.ownerUser(), password, null, extra));
     }
 }

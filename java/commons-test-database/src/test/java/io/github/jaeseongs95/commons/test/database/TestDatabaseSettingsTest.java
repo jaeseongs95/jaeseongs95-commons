@@ -100,6 +100,21 @@ class TestDatabaseSettingsTest {
         assertTrue(refusal(Map.of("p.url", "jdbc:postgresql://h/db", "p.user", "owner")).contains("p.passwordFile"));
     }
 
+    // TODO-CASE 지원하는 DB의 JDBC URL이 아니면 설정 단계에서 속성을 알려 거절하고 URL은 싣지 않음
+    @Test
+    void aUrlOfNoSupportedDatabaseIsRefused(@TempDir Path folder) throws IOException {
+        Path file = Files.writeString(folder.resolve("owner.pw"), "secret", StandardCharsets.UTF_8);
+        for (String url : new String[] {"h:5432/db?password=hidden", "jdbc:nothing://h/db?password=hidden"}) {
+            Map<String, String> values = values(folder, file);
+            values.put("p.url", url);
+
+            String message = refusal(values);
+
+            assertTrue(message.contains("p.url") && message.contains("P_URL"), message);
+            assertFalse(message.contains("hidden"), message);
+        }
+    }
+
     // TODO-CASE 메시지의 DB 이름은 URL의 선택 사항을 싣지 않음
     @Test
     void theNameOfADatabaseLeavesTheOptionsOut() {

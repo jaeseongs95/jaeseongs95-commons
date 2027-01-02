@@ -9,6 +9,7 @@ import java.sql.SQLException;
 import java.sql.Statement;
 import java.time.Duration;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.OptionalInt;
 
@@ -31,6 +32,22 @@ public final class LeaseTestProfile implements TestDatabaseProfile {
     static final String SECOND_TABLE = "lease_v2";
     private static final List<String> TABLES = List.of(FIRST_TABLE, SECOND_TABLE);
     private static final String COLUMNS = " (id INTEGER NOT NULL PRIMARY KEY, amount INTEGER NOT NULL)";
+
+    private final Map<String, String> driverProperties;
+
+    /** The profile that {@code META-INF/services} names. */
+    public LeaseTestProfile() {
+        this(Map.of());
+    }
+
+    LeaseTestProfile(Map<String, String> driverProperties) {
+        this.driverProperties = driverProperties;
+    }
+
+    @Override
+    public Map<String, String> driverProperties() {
+        return driverProperties;
+    }
 
     @Override
     public String propertyPrefix() {
