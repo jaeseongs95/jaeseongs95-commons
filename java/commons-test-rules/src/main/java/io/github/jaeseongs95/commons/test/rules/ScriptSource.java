@@ -197,7 +197,16 @@ public final class ScriptSource {
                 .map(MatchResult::group).toList();
     }
 
-    private static String withoutMarkupComments(String source) {
+    /**
+     * A script that holds markup, such as a {@code .tsx} file, without its block and line comments, each replaced by one space.
+     * A {@code //} behind a colon or a backslash is kept: it is that of an address or of a regular expression. The strings are
+     * not read, so what looks like a comment inside one is taken out too; {@link #withoutComments()} reads a script that holds
+     * no markup exactly.
+     *
+     * @param source the text of the file
+     * @return the text without the comments
+     */
+    public static String withoutMarkupComments(String source) {
         return MARKUP_COMMENT.matcher(source).replaceAll(" ");
     }
 

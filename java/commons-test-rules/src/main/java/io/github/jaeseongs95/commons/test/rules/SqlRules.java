@@ -53,49 +53,66 @@ public final class SqlRules {
     }
 
     /**
+     * The methods of a build that make a write and take its table as their first argument. A declaration of such a method is no
+     * call. Where the first argument is no name that the scan can read, the call is a write of the expression that stands there.
+     *
+     * @param upserts the names of the methods that insert a row or change the one that is there
+     * @param inserts the names of the methods that only insert
+     */
+    public record WriteCalls(Set<String> upserts, Set<String> inserts) {
+
+        /** Keeps a copy of the names. */
+        public WriteCalls {
+            upserts = Set.copyOf(upserts);
+            inserts = Set.copyOf(inserts);
+        }
+    }
+
+    /**
      * The writes of one of the tables in a Java source, or in a piece of it (bare SQL is read too; a double-quoted name only
      * inside a Java string). The statements are read however they are written: joined strings and text blocks, string constants of
      * the source, comments and any white space between the words, a list of tables of a {@code DELETE} or {@code TRUNCATE}, a
-     * conflict clause that a later statement of the code appends, an upsert or insert that {@code SqlMerge} makes and an upsert that
-     * a method of {@code upsertCalls} makes. A write whose table the scan cannot read, because it is joined or formatted in at run time, is one
+     * conflict clause that a later statement of the code appends, what {@code SqlMerge.into} a table makes and what a method of
+     * {@code calls} makes. {@code SqlMerge.into} is an insert, whatever runs it later (also a batch of rows), and an upsert when
+     * {@code upsert} follows it in its statement or is called on the variable that holds it. A write whose table the scan cannot read, because it is joined or formatted in at run time, is one
      * of them: nothing shows that its table may be written. Table names are compared without case. A {@code SELECT}, a row lock
      * and the words inside a quoted value write nothing.
      *
-     * @param source      the source
-     * @param tables      the table names without schema
-     * @param upsertCalls the names of methods that make an upsert of the table that their first argument names
+     * @param source the source
+     * @param tables the table names without schema
+     * @param calls  the methods of the build that make a write
      * @return the writes, each verb and table once
      */
-    public static List<Write> writesTo(String source, Set<String> tables, String... upsertCalls) {
-        return List.copyOf(new TableWrites(tables, upsertCalls).ofJava(source));
+    public static List<Write> writesTo(String source, Set<String> tables, WriteCalls calls) {
+        return List.copyOf(new TableWrites(tables, calls).ofJava(source));
     }
 
     /**
-     * As {@link #writesTo(String, Set, String...)}, but only the writes that change a row that exists: every verb but
+     * As {@link #writesTo(String, Set, WriteCalls)}, but only the writes that change a row that exists: every verb but
      * {@code INSERT}. This is what a table that is only appended to may not have.
      *
-     * @param source      the source
-     * @param tables      the table names without schema
-     * @param upsertCalls the names of methods that make an upsert of the table that their first argument names
+     * @param source the source
+     * @param tables the table names without schema
+     * @param calls  the methods of the build that make a write
      * @return the changes, each verb and table once
      */
-    public static List<Write> changesTo(String source, Set<String> tables, String... upsertCalls) {
-        return changes(writesTo(source, tables, upsertCalls));
+    public static List<Write> changesTo(String source, Set<String> tables, WriteCalls calls) {
+        return changes(writesTo(source, tables, calls));
     }
 
     /**
-     * The writes of one of the tables in the Java and SQL files under the roots, see {@link #writesTo(String, Set, String...)}. A
+     * The writes of one of the tables in the Java and SQL files under the roots, see {@link #writesTo(String, Set, WriteCalls)}. A
      * SQL file is read statement by statement.
      *
-     * @param roots       folders or single files
-     * @param tables      the table names without schema
-     * @param upsertCalls the names of methods that make an upsert of the table that their first argument names
+     * @param roots  folders or single files
+     * @param tables the table names without schema
+     * @param calls  the methods of the build that make a write
      * @return the writes of each file that has some
      * @throws IllegalArgumentException when the roots hold no Java or SQL file
      * @throws UncheckedIOException     when a file cannot be read
      */
-    public static Map<Path, List<Write>> writesTo(List<Path> roots, Set<String> tables, String... upsertCalls) {
-        TableWrites scan = new TableWrites(tables, upsertCalls);
+    public static Map<Path, List<Write>> writesTo(List<Path> roots, Set<String> tables, WriteCalls calls) {
+        TableWrites scan = new TableWrites(tables, calls);
         Map<Path, List<Write>> writes = new LinkedHashMap<>();
         for (Path file : SourceFiles.required(SourceFiles.under(roots, ".java", ".sql"), roots)) {
             Set<Write> found = new LinkedHashSet<>();
@@ -112,18 +129,18 @@ public final class SqlRules {
     }
 
     /**
-     * As {@link #writesTo(List, Set, String...)}, but only the writes that change a row that exists.
+     * As {@link #writesTo(List, Set, WriteCalls)}, but only the writes that change a row that exists.
      *
-     * @param roots       folders or single files
-     * @param tables      the table names without schema
-     * @param upsertCalls the names of methods that make an upsert of the table that their first argument names
+     * @param roots  folders or single files
+     * @param tables the table names without schema
+     * @param calls  the methods of the build that make a write
      * @return the changes of each file that has some
      * @throws IllegalArgumentException when the roots hold no Java or SQL file
      * @throws UncheckedIOException     when a file cannot be read
      */
-    public static Map<Path, List<Write>> changesTo(List<Path> roots, Set<String> tables, String... upsertCalls) {
+    public static Map<Path, List<Write>> changesTo(List<Path> roots, Set<String> tables, WriteCalls calls) {
         Map<Path, List<Write>> changed = new LinkedHashMap<>();
-        writesTo(roots, tables, upsertCalls).forEach((file, writes) -> {
+        writesTo(roots, tables, calls).forEach((file, writes) -> {
             List<Write> found = changes(writes);
             if (!found.isEmpty()) {
                 changed.put(file, found);

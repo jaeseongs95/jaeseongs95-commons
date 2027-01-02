@@ -5,6 +5,7 @@ package io.github.jaeseongs95.commons.test.rules;
 
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.BitSet;
 import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -81,5 +82,61 @@ public final class ScriptRules {
             }
         }
         return problems;
+    }
+
+    /**
+     * As {@link #differingLines(Path, Path, Pattern, UnaryOperator)} for scripts whose lines name nothing of their own.
+     *
+     * @param first  one script
+     * @param second the other
+     * @param lines  the pattern of the lines
+     * @return one text per problem
+     * @throws java.io.UncheckedIOException when a script cannot be read
+     */
+    public static List<String> differingLines(Path first, Path second, Pattern lines) {
+        return differingLines(first, second, lines, UnaryOperator.identity());
+    }
+
+    /**
+     * Lines that two scripts carry without a name, unlike a {@linkplain #function function}, and that do not have the same text in
+     * both. From each script the lines that the pattern matches are taken in their order. The pattern is read over the whole text,
+     * with {@code ^} and {@code $} at each line, so a match may cover several lines, all of which are taken. A script without such
+     * a line is a problem too: nothing was compared for it.
+     *
+     * @param first     one script
+     * @param second    the other
+     * @param lines     the pattern of the lines
+     * @param normalize removes what names the script itself, such as the prefix of its variables, from the lines joined by newlines
+     * @return one text per problem: a script without a line, or both texts where they differ
+     * @throws java.io.UncheckedIOException when a script cannot be read
+     */
+    public static List<String> differingLines(Path first, Path second, Pattern lines, UnaryOperator<String> normalize) {
+        Pattern multiline = Pattern.compile(lines.pattern(), lines.flags() | Pattern.MULTILINE);
+        List<String> one = matchingLines(first, multiline);
+        List<String> two = matchingLines(second, multiline);
+        List<String> problems = new ArrayList<>();
+        if (one.isEmpty()) {
+            problems.add(first + ": has no line that matches " + lines.pattern());
+        }
+        if (two.isEmpty()) {
+            problems.add(second + ": has no line that matches " + lines.pattern());
+        }
+        if (problems.isEmpty()) {
+            String left = normalize.apply(String.join("\n", one));
+            String right = normalize.apply(String.join("\n", two));
+            if (!left.equals(right)) {
+                problems.add(first + " and " + second + ": the lines differ:\n" + left + "\nand:\n" + right);
+            }
+        }
+        return problems;
+    }
+
+    private static List<String> matchingLines(Path script, Pattern pattern) {
+        String text = SourceFiles.read(script).replace("\r\n", "\n");
+        BitSet matched = new BitSet();
+        pattern.matcher(text).results().forEach(match -> matched.set((int) SourceFiles.lineOf(text, match.start()) - 1,
+                (int) SourceFiles.lineOf(text, Math.max(match.start(), match.end() - 1))));
+        List<String> all = text.lines().toList();
+        return matched.stream().filter(line -> line < all.size()).mapToObj(all::get).toList();
     }
 }

@@ -329,6 +329,35 @@ public final class PrincipleRules {
     // ---------------------------------------------------------------- source rules
 
     /**
+     * A source that holds a text that the pattern matches, comments and literals included, such as the name of a profile that
+     * bypasses the product for tests. {@link SourceRules#forbiddenText} reports every such line of a list of files; this rule is
+     * for one that a build allows file by file, with a reason for each.
+     *
+     * @param refused the pattern of the text, not empty
+     * @param why     why the text may not be there, for the text of the failure
+     * @param roots   folders or single files
+     * @return the first finding of each file, keyed by the path of the file
+     * @throws IllegalArgumentException when the pattern is empty or the roots hold no Java file
+     */
+    public static List<Finding> textInSources(Pattern refused, String why, Path... roots) {
+        if (refused.pattern().isEmpty()) {
+            throw new IllegalArgumentException("no text to look for");
+        }
+        List<Finding> found = new ArrayList<>();
+        List<Path> files = SourceFiles.requiredJavaUnder(roots);
+        Path base = SourceFiles.commonFolder(roots);
+        for (Path file : files) {
+            String text = SourceFiles.read(file);
+            Matcher matcher = refused.matcher(text);
+            if (matcher.find()) {
+                found.add(new Finding(SourceFiles.key(base, file),
+                        file + ":" + SourceFiles.lineOf(text, matcher.start()) + ": " + matcher.group() + ": " + why));
+            }
+        }
+        return found;
+    }
+
+    /**
      * {@code a.equals(b)} where neither side is a literal, a constant or a class literal and the receiver is no type name.
      *
      * @param roots folders or single files

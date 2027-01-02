@@ -3,6 +3,9 @@
 
 package io.github.jaeseongs95.commons.test.rules;
 
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.math.BigInteger;
 import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -14,9 +17,11 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import lombok.AccessLevel;
 import lombok.NoArgsConstructor;
+import org.jspecify.annotations.Nullable;
 
 /** Rules of documents: their links lead somewhere and two languages say the same. */
 @NoArgsConstructor(access = AccessLevel.PRIVATE)
@@ -24,9 +29,13 @@ public final class DocumentRules {
 
     private static final Pattern EXTERNAL = Pattern.compile("(?i)[a-z][a-z0-9+.-]*:");
 
+    /** The anchor that GitHub gives a line, or a range of lines, of a file that it shows as text. */
+    private static final Pattern LINES = Pattern.compile("L(\\d+)(?:-L(\\d+))?");
+
     /**
      * The relative links of Markdown documents that lead nowhere: to a file or folder that is not there, or to an anchor that no
-     * heading of the target makes. An anchor on a link to a folder leads nowhere, as a folder has no heading. Links with a
+     * heading of the target makes. Only a Markdown file has headings: an anchor on a link to a folder leads nowhere, and so does
+     * one on a link to another file, unless it names lines that the file has ({@code #L12}, {@code #L12-L20}). Links with a
      * scheme, such as {@code https:} or {@code mailto:}, and links in code spans and code blocks are not checked.
      *
      * @param documents the Markdown files, at least one
@@ -49,7 +58,14 @@ public final class DocumentRules {
                     broken.add(document + ": " + link + " (no such file)");
                 } else if (hash >= 0 && Files.isDirectory(target)) {
                     broken.add(document + ": " + link + " (a folder has no heading)");
-                } else if (hash >= 0 && Files.isRegularFile(target) && target.toString().endsWith(".md")) {
+                } else if (hash >= 0 && Files.isRegularFile(target) && !target.toString().endsWith(".md")) {
+                    Matcher lines = LINES.matcher(link.substring(hash + 1));
+                    if (!lines.matches()) {
+                        broken.add(document + ": " + link + " (only a Markdown file has headings)");
+                    } else if (!hasLines(target, lines.group(1), lines.group(2))) {
+                        broken.add(document + ": " + link + " (no such line)");
+                    }
+                } else if (hash >= 0 && Files.isRegularFile(target)) {
                     String anchor = URLDecoder.decode(link.substring(hash + 1).replace("+", "%2B"), StandardCharsets.UTF_8)
                             .toLowerCase(Locale.ROOT);
                     if (!anchors.computeIfAbsent(target, file -> Markdown.of(SourceFiles.read(file)).headingSlugs())
@@ -60,6 +76,29 @@ public final class DocumentRules {
             }
         }
         return broken;
+    }
+
+    /** Whether the file has the lines from {@code first} to {@code last}, or the line {@code first} when {@code last} is null. */
+    private static boolean hasLines(Path file, String first, @Nullable String last) {
+        byte[] bytes;
+        try {
+            bytes = Files.readAllBytes(file);
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+        // counted in the bytes, as a file that is linked to need not be text in UTF-8
+        long count = 0;
+        for (byte b : bytes) {
+            if (b == '\n') {
+                count++;
+            }
+        }
+        if (bytes.length > 0 && bytes[bytes.length - 1] != '\n') {
+            count++;
+        }
+        BigInteger from = new BigInteger(first);
+        BigInteger to = last == null ? from : new BigInteger(last);
+        return from.signum() > 0 && from.compareTo(to) <= 0 && to.compareTo(BigInteger.valueOf(count)) <= 0;
     }
 
     /**

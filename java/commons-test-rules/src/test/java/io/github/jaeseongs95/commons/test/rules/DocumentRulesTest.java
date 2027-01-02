@@ -77,6 +77,25 @@ class DocumentRulesTest {
                 document + ": guides#setup (a folder has no heading)", document + ": guides/#setup (a folder has no heading)");
     }
 
+    // TODO-CASE an anchor on a file that is no Markdown is broken unless it names lines that the file has
+    @Test
+    void onlyLinesAreAnchorsOfOtherFiles(@TempDir Path dir) throws IOException {
+        Files.writeString(dir.resolve("Main.java"), "one\ntwo\nthree");
+        Files.write(dir.resolve("image.bin"), new byte[] {(byte) 0xff, '\n'});
+        Path document = Files.writeString(dir.resolve("doc.md"), """
+                [file](Main.java) [line](Main.java#L1) [range](Main.java#L2-L3) [byte](image.bin#L1)
+                [past](Main.java#L4) [over](Main.java#L3-L4) [back](Main.java#L3-L2) [none](Main.java#L0)
+                [heading](Main.java#setup) [lower](Main.java#l1) [empty](Main.java#)
+                """);
+
+        assertThat(DocumentRules.brokenLinks(List.of(document))).containsExactly(
+                document + ": Main.java#L4 (no such line)", document + ": Main.java#L3-L4 (no such line)",
+                document + ": Main.java#L3-L2 (no such line)", document + ": Main.java#L0 (no such line)",
+                document + ": Main.java#setup (only a Markdown file has headings)",
+                document + ": Main.java#l1 (only a Markdown file has headings)",
+                document + ": Main.java# (only a Markdown file has headings)");
+    }
+
     // TODO-CASE two languages with other sections, names or code are reported
     @Test
     void bothLanguagesSayTheSame(@TempDir Path dir) throws IOException {

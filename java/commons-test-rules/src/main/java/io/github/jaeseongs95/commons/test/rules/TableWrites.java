@@ -14,11 +14,10 @@ import java.util.regex.MatchResult;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
-import java.util.stream.Stream;
 import org.jspecify.annotations.Nullable;
 
 /**
- * Finds the statements of a source that write one of some tables, see {@link SqlRules#writesTo(String, Set, String...)}. The
+ * Finds the statements of a source that write one of some tables, see {@link SqlRules#writesTo(String, Set, SqlRules.WriteCalls)}. The
  * patterns read the text that {@link #sqlText} makes of a Java source: its strings without their inner quotes and comments, joined
  * strings as one, string constants in place of their names, and one space for any white space.
  */
@@ -48,9 +47,12 @@ final class TableWrites {
     private static final Pattern BEFORE_INSERT = Pattern.compile("(?i)(?=\\binsert into )");
     private static final Pattern CONFLICT_UPDATE =
             Pattern.compile("(?i)\\bon conflict\\b.*?\\bdo update\\b|\\bon duplicate key update\\b");
-    /** A write of {@code SqlMerge}: {@code into} the table, with the call that runs it at the end of the same statement. */
-    private static final Pattern MERGE_CALL = Pattern.compile(
-            "\\bSqlMerge\\.into ?\\( ?[^,;]+?, ?(?:\"" + TABLE + "\"|([^,()]+))\\)[^;]*?\\. ?(upsert|insertIfAbsent) ?\\(");
+    /** The rest of a statement, up to the semicolon outside the literals; it goes back into the stack once per literal only. */
+    private static final Pattern STATEMENT_REST = Pattern.compile("[^\";]*+(?:\"[^\"]*+\"[^\";]*+)*+");
+    /** {@code SqlMerge.into} a table; the first group is the variable that is given the builder, when there is one. */
+    private static final Pattern MERGE_CALL = Pattern.compile("(?:(?<!\\w)(\\w++) ?= ?)?\\bSqlMerge\\.into ?\\( ?[^,;]+?, ?"
+            + "(?:(?i:\"" + TABLE + "\")|([^,()]+))\\)");
+    private static final Pattern UPSERT_RUN = Pattern.compile("\\. ?upsert ?\\(");
     private static final Pattern STRING_CONSTANT =
             Pattern.compile("\\b(?:static\\s+final|final\\s+static)\\s+String\\s+(\\w+)\\s*=\\s*\"([^\"]*)\"\\s*;");
     /** What follows a name that is given a value: an assignment or an append, up to the semicolon outside the literals. */
@@ -70,12 +72,17 @@ final class TableWrites {
 
     private final Set<String> tables;
     private final List<Pattern> upsertCalls;
+    private final List<Pattern> insertCalls;
 
-    TableWrites(Set<String> tables, String... upsertCalls) {
+    TableWrites(Set<String> tables, SqlRules.WriteCalls calls) {
         this.tables = tables.stream().map(table -> table.toLowerCase(Locale.ROOT)).collect(Collectors.toSet());
-        // The first argument of a call; the declaration of the method, whose first word is a type, is no call.
-        this.upsertCalls = Stream.of(upsertCalls).map(name -> Pattern.compile(
-                "\\b" + Pattern.quote(name) + " ?\\( ?(?i:\"" + TABLE + "\" ?,|(?!String )([^,]+),)")).toList();
+        this.upsertCalls = calls.upserts().stream().sorted().map(TableWrites::callOf).toList();
+        this.insertCalls = calls.inserts().stream().sorted().map(TableWrites::callOf).toList();
+    }
+
+    /** The first argument of a call; the declaration of the method, whose first word is a type, is no call. */
+    private static Pattern callOf(String name) {
+        return Pattern.compile("\\b" + Pattern.quote(name) + " ?\\( ?(?i:\"" + TABLE + "\" ?[,)]|(?!String )([^,]+),)");
     }
 
     /** The writes of a Java source. */
@@ -119,17 +126,36 @@ final class TableWrites {
                 add(writes, updates ? "UPSERT" : "INSERT", into.group(1), into.group(2));
             }
         }
-        for (Pattern pattern : upsertCalls) {
-            Matcher call = pattern.matcher(text);
-            while (call.find()) {
-                add(writes, "UPSERT", call.group(1), call.group(2));
-            }
-        }
+        addCalls(writes, "UPSERT", upsertCalls, text);
+        addCalls(writes, "INSERT", insertCalls, text);
         Matcher merge = MERGE_CALL.matcher(text);
         while (merge.find()) {
-            add(writes, "upsert".equals(merge.group(3)) ? "UPSERT" : "INSERT", merge.group(1), merge.group(2));
+            String variable = merge.group(1);
+            boolean upsert = upsertFollows(text, merge.end()) || variable != null && upsertOn(variable, text);
+            add(writes, upsert ? "UPSERT" : "INSERT", merge.group(2), merge.group(3));
         }
         return writes;
+    }
+
+    private void addCalls(Set<SqlRules.Write> writes, String verb, List<Pattern> calls, String text) {
+        for (Pattern pattern : calls) {
+            Matcher call = pattern.matcher(text);
+            while (call.find()) {
+                add(writes, verb, call.group(1), call.group(2));
+            }
+        }
+    }
+
+    /** Whether some statement calls {@code upsert} on the variable, directly or at the end of a chain of calls. */
+    private static boolean upsertOn(String variable, String text) {
+        return Pattern.compile("(?<!\\w)" + variable + "(?= ?\\.)").matcher(text).results()
+                .anyMatch(use -> upsertFollows(text, use.end()));
+    }
+
+    /** Whether {@code upsert} is called between {@code from} and the end of its statement. */
+    private static boolean upsertFollows(String text, int from) {
+        Matcher rest = STATEMENT_REST.matcher(text).region(from, text.length());
+        return rest.lookingAt() && UPSERT_RUN.matcher(text).region(from, rest.end()).find();
     }
 
     /** A table that cannot be read is always one of them: nothing shows that it may be written. */
