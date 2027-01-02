@@ -10,7 +10,13 @@ description = "A program that stays running for one user: its single instance, i
 dependencies {
     implementation(project(":commons-base"))
     implementation(project(":commons-files"))
-    implementation(project(":commons-process"))
+    // UserAutostart takes a ToolRunner in its signature.
+    api(project(":commons-process"))
     implementation(project(":commons-secure-files"))
     testImplementation(project(":commons-test"))
+}
+
+tasks.withType<Test>().configureEach {
+    // The pinned folders of secure-files call Windows through JNA.
+    jvmArgs("--enable-native-access=ALL-UNNAMED")
 }
