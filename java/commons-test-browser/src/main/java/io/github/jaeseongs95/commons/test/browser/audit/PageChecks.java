@@ -205,11 +205,28 @@ public final class PageChecks {
      * @return the findings, each with the selector, the name and the whole markup of the element
      */
     public List<String> axe(DevToolsBrowser browser, String axeSource, String theme) {
+        return axe(browser, axeSource, theme, false);
+    }
+
+    /**
+     * What breaks the one rule of {@link #axe} that a theme decides, the contrast of the colors. A page that is looked at in
+     * several themes needs all the rules in one of them and only this one in the others: a theme changes no name, role or size.
+     *
+     * @param browser the page
+     * @param axeSource the text of {@code axe.min.js}
+     * @param theme the name of the theme, which is left shown
+     * @return the findings, as those of {@link #axe}
+     */
+    public List<String> axeColors(DevToolsBrowser browser, String axeSource, String theme) {
+        return axe(browser, axeSource, theme, true);
+    }
+
+    private List<String> axe(DevToolsBrowser browser, String axeSource, String theme, boolean colorsOnly) {
         if (!browser.evaluate("Boolean(window.axe)").asBoolean()) {
             browser.evaluate(axeSource + "\n;true");
         }
         theme(browser, theme);
-        return texts(browser, Map.of("theme", theme), "axe-violations");
+        return texts(browser, Map.of("theme", theme, "colorsOnly", colorsOnly), "axe-violations");
     }
 
     private List<String> texts(DevToolsBrowser browser, Map<String, ?> args, String... files) {

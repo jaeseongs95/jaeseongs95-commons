@@ -105,6 +105,11 @@ final class TestIsolation {
         WithheldEnvironment.remove(project, task);
         List.of("HOME", "USERPROFILE").forEach(variable -> state(task, variable, home.getAbsolutePath()));
         List<File> folders = new ArrayList<>(List.of(home, temporary));
+        // A profile of Windows always has this folder, and a program that asks the system for it gets no answer when it is missing: Chrome then takes every profile folder for the default one and
+        // refuses to be debugged.
+        if (task.getEnvironment().keySet().stream().anyMatch("LOCALAPPDATA"::equalsIgnoreCase)) {
+            folders.add(new File(home, "AppData/Local"));
+        }
         File taskRoot = new File(root, name);
         for (String entry : settings.list("test.isolation.folders", List.of())) {
             String[] pair = pair(settings.name("test.isolation.folders"), entry, ':');
