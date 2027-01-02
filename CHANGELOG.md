@@ -6,6 +6,218 @@ All notable changes to this repository are documented here. The format follows [
 
 ## [Unreleased]
 
+This release changes public APIs. Read **Changed** and **Removed** before you upgrade from 0.5.2.
+
+### Added
+
+- Six modules. There are now 17 published modules.
+  - `commons-secure-files`: owner-only files and folders, pinned folders, access lists and private temporary folders. Run with `--enable-native-access=ALL-UNNAMED`.
+  - `commons-http`: one deadline per exchange, bounded downloads, pinned GET requests and public address checks. `PinnedHttpGet` needs `httpclient5`, which you declare.
+  - `commons-spring-database`: the Spring and Spring Data parts that need a database. They were in `commons-spring`.
+  - `commons-test-database`: database test support, with a database of its own for each test. It was in `commons-test`. H2 cannot be leased.
+  - `commons-test-browser`: headless Chrome, Chromium, Edge and Firefox for tests.
+  - `commons-test-rules`: ArchUnit and source rules. A rule that finds nothing to check fails.
+- `commons-base`: `CanonicalText`, `NaturalOrder`, `VisibleText`, `WebAddress`, `Digests.stream`, `FrozenValues.shallowList`/`shallowMap` and a depth argument for `freeze`.
+- `commons-json`: `CanonicalJson.of(JsonNode, CanonicalText.Options)` and `StrictJson.Strictness`.
+- `commons-files`: `AccessPolicy`, `PathProtection`, `Exposure`, `FileKind`, `PathGuards`, `FolderRemoval`, `FileModes`, `PosixAccess`, `FileLocks.lock` with a time limit, `AtomicFiles.write` and a retry for `AtomicFiles.replace`.
+- `commons-crypto`: `Ed25519`, `Ed25519Jws`, `SshSignatureVerifier`, `LocalPrivateStorage.writeSecret` and `repair`.
+- `commons-process`: `ProcStat`, `ProcessAccount`, `WindowsCommandLine`, `ProgramLocator.onPath` and `allOnPath`.
+- `commons-database`: `InLists`, `TableLocks`, `IdentifierCollation`, `ConnectionSettings` (its schema is refused on MySQL, MariaDB and SQL Server), `UrlCheck`, `DataSourceFactory.create` and `direct` for a caller's driver, drivers pinned by SHA-256 (`JdbcDrivers.pin`, `load`), `SqlMerge.increment`.
+- `commons-migration`: `HistoryMigrator.prepare`, `readHistory` and `verify`, accepted digests, a typed history and a per-attempt `AttemptBody`.
+- `commons-spring`: settings file loaders with a readable startup failure (`spring.settings`) and `web.AcceptedEncodingResolver`. The library registers no loader; the application does.
+- `commons-server`: `DelayBudget`, `LoopbackListener`, `SealedTickets` and `oauth2.CorrelatedAuthorizationRequestRepository`.
+- `commons-test`: in-memory and fault-injecting file systems, a mock OIDC provider, a software passkey, HTTP stand-ins, `LogCapture` (needs Logback in the test), `MutableClock`, `Parallel`, `ChildProcesses` and more.
+- `commons-gradle`: the plugins `test-isolation`, `compiler-checks`, `coverage`, `test-time-summary`, `third-party-notices`, `trusted-artifacts` and `runtime-classpath`. `database-tests` takes `maxParallelForks`, `maxParallelTasks` and `-P<prefix>.test.database.connections`. `mutation-testing` has a `mutationTesting` extension.
+- Pull requests are built on Linux and Windows, and the database tests run on six products.
+
+### Changed
+
+#### Behavior
+
+- Canonical JSON refuses unpaired surrogates and integers beyond 2^53-1. Choose `CanonicalText.Numbers.ROUND` to round.
+- `Json.MAPPER` refuses an object that has one name twice.
+- `SecretValue.of` and `fromJson` refuse a text with an unpaired surrogate. `of` and `ofBytes` already refused an empty value. An empty text in a request is still read as an empty value.
+- `FrozenValues.freeze*` refuses keys or elements that become equal once frozen, and values nested deeper than 256.
+- File name checks refuse more names (see **Fixed**). Access list entries that only allow metadata are not reported as exposure.
+- Every exception rolls a transaction back, checked exceptions too.
+- A new pool has auto-commit off, so write inside a transaction. An empty text is written as `NULL` on Oracle only. To keep the old behavior use `withAutoCommit(true)` and `withEmptyTextAsNull(true)`.
+- A new pool checks the product and its version, the encoding and UTC. The JVM needs `-Duser.timezone=UTC`.
+- `SqlStatement.limit` needs an `ORDER BY` and a parameter of the accepted shape, else `IllegalArgumentException`.
+- The migration runner makes its own transactions and refuses to run inside one. It accepts only well-formed file names from one folder. It refuses a failed-only version whose file is missing, and a success followed by a failure. Products whose DDL commits at once need a `DataSourceTransactionManager`. Existing history tables are read as they are.
+- `CatalogMessageSource` translates resolvable arguments, and refuses duplicate keys, values that are not text and an empty file.
+- Test support in `commons-test`: `LinkFixtures` link methods fail instead of skipping (`...OrSkip` variants skip). `GitFixtures` fails without git and passes no `GIT_*` variable. `ChildJvm` removes `CLASSPATH`, `JAVA_TOOL_OPTIONS`, `_JAVA_OPTIONS` and `JDK_JAVA_OPTIONS` from children. `TlsStandIn.close()` throws `AssertionError` when an answer failed.
+- Gradle: tests run in random order (seed `-P<prefix>.test.seed`), in UTC and UTF-8, and get no pipeline token (`<prefix>.test.withheldEnvironment`). `<prefix>.test.timeZone` changes the zone.
+- Gradle: `database-tests` no longer turns on JUnit extension autodetection. Set `junit.jupiter.extensions.autodetection.enabled=true` yourself if an extension of yours relies on it.
+- Gradle: `database-tests` and `mutation-testing` no longer apply `java-conventions`. Apply it yourself if you need it.
+- Gradle: `mutation-testing` applies PIT only when the run asks for `pitest` (full task name) or passes `-Ppitest=true`, and `commons-gradle` no longer brings PIT. Add `id("info.solidsoft.pitest") version "..." apply false` to your `plugins` block.
+- Publishing runs the same checks first, does not run for prereleases, and can resume after a partial upload.
+
+#### API changes: how to move
+
+**`commons-base`**
+
+| 0.5.2 | Now |
+|---|---|
+| `Timestamps.format/toTimestamp/toTimestampOrNull` (static) | `new Timestamps(ChronoUnit.MILLIS).format(...)` and so on. `parse`, `toInstant` and `toInstantOrNull` stay static |
+
+**`commons-json`**
+
+| 0.5.2 | Now |
+|---|---|
+| `CanonicalJson.number(value)` | `CanonicalText.of(value)` |
+| `CanonicalJson.hmacSha256(ObjectNode, byte[], ...)` | `hmacSha256(JsonNode, byte[], ...)` (source compatible; recompile) |
+| `StrictJson.of(mapper)` | `StrictJson.of(mapper, StrictJson.Strictness.ALL)`. `ALL` also refuses unknown properties and duplicate names |
+
+**`commons-crypto`**
+
+| 0.5.2 | Now |
+|---|---|
+| `new LocalPrivateStorage(prefix[, strict])`, `LocalPrivateStorage.strict(prefix)` | `new LocalPrivateStorage(protection, ReadCheck.REFUSE or NONE, maxBytes)`, where `protection` is for example `new OwnerOnly(AccessPolicy.ownedBy(owner))` |
+| A `PrivateStorage` implementation | Also implement `writeSecret(Path, byte[], AtomicFiles.Existing)` |
+| `SecretStorageFailure.PRIVATE_STORAGE_USER_UNKNOWN` | Gone. New: `PRIVATE_STORAGE_NOT_OWNED`, `PRIVATE_STORAGE_EXPOSED`, `PRIVATE_STORAGE_TOO_LARGE` |
+| `SegmentCipher.seal/open(key, storageKey, ...)` | `seal/open(key, SegmentCipher.aadPrefix(storageKey), ...)`. The stored bytes do not change |
+
+**`commons-process`**
+
+| 0.5.2 | Now |
+|---|---|
+| `ToolProcess.Request`, `run(request, home, prefix, killGrace)` | `ToolProcess.Command.of(command, timeout, grace, endWait)` with `run(command)` |
+| `withInput` | `withStdin(Stdin.bytes(...))` |
+| `limitedTo` | `Capture.bytes(max, Overflow.FAIL or KEEP_HEAD)` with `withOutput` |
+| A `null` environment value | `Environment.without(name)` |
+| `Stderr`, `Outcome`, `Finished`, `TimedOut`, `Overflowed` | `Capture` and `Result` (`exitCode`, `timedOut`, `overflowed`, `survivors`) |
+| `startStdio(...)` | `start(command)`. `Stdio.end()` returns the processes that survived |
+| `ProcessTree.sample()` | `look()` |
+| `ProcessTree.kill(grace[, cap])` returns `boolean` | `end(grace, wait[, cap])` returns the survivors. An empty list is success |
+| Static `ProcessTree.end(...)`, `ProcessTree.Processes` | `ProcessTree.empty().spare(...)`, `add`, `end` |
+| `new ProcessOutput.Kept(head, tail, total, logTruncated)` | Also pass `readFailure` |
+| `LogFile.create(path, limit)` | Same call after recompiling. It now takes file attributes and makes an owner-only file by default |
+
+**`commons-database`**
+
+| 0.5.2 | Now |
+|---|---|
+| `SqlMerge.into(table)` | `into(SqlTarget, table)`. Names are `[A-Za-z_][A-Za-z0-9_]*`; a table may have `schema.`; duplicate columns are refused |
+| `upsert(JdbcClient, bind)` | `upsert(DataSource, bind)` inside a Spring transaction |
+| `int insertIfAbsent(JdbcClient, bind)` | `boolean insertIfAbsent(DataSource, bind)` |
+| `new JdbcDrivers(name)` | `new JdbcDrivers(name, JarCopier.temporaryFiles())` |
+| `PoolOptions` with 6 components | 11 components. Start from `PoolOptions.defaults()` |
+| `DataSourceFactory.verifyEncoding(Connection)` | `verifyEncoding(DataSource)`, returns `EncodingAnswer` |
+| `verifyPageSize(Connection, bytes)` | `verifyPageSize(DataSource, bytes)` |
+| `DatabaseClock.requireUtc(Connection, clock)` | `requireUtc(DataSource, clock[, tolerance])`, one minute by default |
+| `Optional<String> SqlDialect.databaseTimeProbe()` | `String` |
+| `DatabaseFailure` | New: `DB_DRIVER_DIGEST_MISMATCH`, `DB_VERSION_TOO_OLD`, `DATABASE_COLLATION_INSENSITIVE` |
+
+**`commons-migration`**
+
+| 0.5.2 | Now |
+|---|---|
+| `new HistoryMigrator(clock, name[, overrides])` | `new HistoryMigrator(dataSource, transactionManager, clock, MigrationOptions.of(name, new Timestamps(ChronoUnit.MICROS)).withColumnTypes(overrides))` |
+| `run(connection, target, scripts)` | `migrate(target, scripts)`, returns the scripts it applied |
+| A `SqlTarget` argument | `options.withTarget(target)` |
+| `TimestampBindings`, guards, `ScriptExecutor`, `ClaimCheck` | `migrate(target, scripts, (attempt, statements) -> { check(); statements.run(); after(attempt.appliedAt()); })` |
+| `SQLException`, `CommitOutcomeUnknown` | `MigrationException`; code `COMMIT_OUTCOME_UNKNOWN` |
+| `MigrationScript.load(location)` | `load(resolver, folder)` |
+| `MigrationCode` | Six new constants: `PENDING`, `RECORDED_FAILED`, `COMMIT_OUTCOME_UNKNOWN`, `DUPLICATE_VERSION`, `FILE_NAME`, `CONCURRENT_RUNNER`. Exhaustive `switch` must add them |
+
+**`commons-spring` → `commons-spring-database`**
+
+| 0.5.2 | Now |
+|---|---|
+| `commons.spring.AggregateInserts`, `EntityConverters`, `GuardedWrite`, `GuardedWriteProperties`, `UtcTimestampColumns`, `UtcTimestampConversions`, `CommonsDatabaseTypeProperties`, `CommonsDatabaseTypesAutoConfiguration` | Same names in `commons.spring.database`, module `commons-spring-database` |
+| `AggregateInserts.insertNew(x)` | `insert(x)` (returns the stored object) or `insertAll(list)` |
+| `new UtcTimestampColumns()`, `converters()`, `toColumn()` | Pass a `Timestamps` to each |
+| `EntityConverters.of(codec)` | `of(codec, timestamps)` |
+| `UtcTimestampConversions` | Needs a `Timestamps` bean |
+| `@Import(GuardedWriteAdmission.class)` | `@EnableGuardedWrites` |
+| `GuardedWriteAdmission.ORDER` | `GuardedWrite.ORDER` |
+| `new GuardedWriteProperties(permits[, name])` | `(permits, maxWait[, name])`. `maxWait` is required |
+| Bean names `secureRandom`, `idGenerator` (`RandomConfiguration`, still in `commons-spring`) | `commonsSecureRandom`, `commonsIdGenerator` |
+
+**`commons-server`**
+
+| 0.5.2 | Now |
+|---|---|
+| `AccessTokens.decoder(keys, algorithm, issuer, ...)` | `decoder(keys, algorithm, types, issuer, ...)`. For RFC 9068 use `new JwtTypeValidator("at+jwt", "application/at+jwt")` |
+| `new AttemptLimiter(clock, ...)` | `new AttemptLimiter(System::nanoTime, ...)` |
+| `new BodyGuardFilter(max, unguarded, [types,] refusals)` | `BodyGuardFilter.of(new BodyGuardFilter.Settings(max, contentTypes, unguarded, maxFormParameters), refusals)`, or `Settings.json(max)` |
+| `Refusals.refuse(request, response, status, reason)` | A last parameter `@Nullable String detail` |
+| `Reason.CONTENT_TYPE_NOT_JSON` | `CONTENT_TYPE_UNREADABLE`, `CONTENT_TYPE_NOT_ACCEPTED`, `CHARSET_UNSUPPORTED`; also new `FORM_INVALID` |
+| `BodyGuardFilter.doFilterInternal` override | The class can be extended, but this method is `final`. Override `limit(request)` |
+| `new Challenges(clock, lifetime)` under one second | `IllegalArgumentException` |
+
+**`commons-gradle`**
+
+| 0.5.2 | Now |
+|---|---|
+| Property `test.classOrder` | Gone. Order is random; set `-P<prefix>.test.seed` to repeat a run |
+| `SignedJars.requireSameContent` | `verifySameContent` |
+| `JavaConventionsPlugin.executionFiles` | `CoveragePlugin.executionFiles` |
+| `HeapLedgerPlugin` counting PIT by itself | `mutation-testing` counts it. A build that applies PIT alone must call `HeapLedgerPlugin.claim` |
+
+#### Dependencies
+
+Declare what you used only because another module brought it.
+
+| Module | Change since 0.5.2 |
+|---|---|
+| `commons-base` | Jackson annotations are now for compiling only |
+| `commons-crypto` | `commons-files` is now `api` |
+| `commons-migration` | `commons-base` is now `api` |
+| `commons-process` | No longer depends on `commons-files` |
+| `commons-server` | No longer brings Spring Security Web, Spring Security OAuth2 JOSE or the Actuator auto-configuration. Adds `commons-http`. Declare `spring-security-oauth2-jose` for `AccessTokens`, and `spring-security-oauth2-client` with `jackson-databind` for `server.oauth2` |
+| `commons-spring` | No longer brings `commons-database`, Boot auto-configuration, Spring Data JDBC, Spring AOP, AspectJ or Spring Web MVC. Declare `commons-spring-database` or the Spring modules you use |
+| `commons-test` | No longer brings `commons-database`, `commons-migration` or HikariCP. Use `commons-test-database` |
+
+### Removed
+
+| 0.5.2 | Replacement |
+|---|---|
+| `commons.server.StableVersion` (`BigInteger`, `of(Matcher)`) | `commons.base.StableVersion` (`int`, up to nine digits a part) |
+| `commons.process.Utf8Boundary` | `commons.base.Utf8Boundary` |
+| `commons.database.JdbcUrlPassword` | `commons.base.JdbcUrlPassword` |
+| `StoredValues.randomHex`, `randomBase64Url` | `commons.base.RandomText.hex`, `base64Url` |
+| `commons.json.ImmutableValues` `list`, `map` | `FrozenValues.shallowList`, `shallowMap` |
+| `ImmutableValues` `json`, `jsonMap` | `ImmutableJson.freeze`, `freezeMap` |
+| `OwnerOnly` static methods, `Kind`, `Problem`, `RefusedException` | `new OwnerOnly(policy)` (`inspect`, `repair`, `settleNew`), `FileKind.of`, `Exposure`, `ExposedPathException`, `PathGuards.LinkException` |
+| `SegmentFiles.makeReadOnly`, `makeWritable` | `commons.files.FileModes`. `makeWritable` now adds only the owner's write bit |
+| `ToolProcess.Request` and its types, `StreamOutput` | `ToolProcess.Command` and `Result` |
+| `commons.server.Ed25519Verifiers.verifies(key, message, signature)` | `Ed25519.publicKey(key)` then `Ed25519.verifies(publicKey, message, signatureBytes)` |
+| `commons.server.ReleaseJarSignature`, `JarSignatureException` | Same names in `commons.crypto` |
+| `commons.server.BodyDeadline` with `passed()` | `commons.http.Deadline.after(time).guard(body)`; a late read throws `HttpTimeoutException`; a zero time is refused |
+| `commons.server.HeaderTimeoutHttpClient` | `commons.http.HeaderTimeoutHttpClient` |
+| `HeaderTimeoutHttpClient.restClient` | `commons.server.HeaderTimeoutRestClients.restClient` |
+| `commons.spring.GuardedWriteAdmission` (public) | `@EnableGuardedWrites` |
+| `commons.test.FileNames.assumeMakeable` | `commons.test.MakeableNames.assumeMakeable` |
+| `commons.test.database.*` in `commons-test` | `commons-test-database`, see below |
+
+**Database tests (`commons-test-database`).** The static `TestDatabase` and the automatically found `TestDatabaseExtension` are gone. A test method or `@BeforeEach`/`@AfterEach` method of a `@DatabaseTest` class takes a `DatabaseLease` parameter.
+
+| 0.5.2 | Now |
+|---|---|
+| `TestDatabase.config()`, `config(n)`, `product()`, `dataSources()` | `lease.config()`, `config(n)`, `product()`, `dataSources()` |
+| `TestDatabase.pool()` | `lease.owner()` or `lease.application()`; `lease.newPool(size, initSql)` |
+| `LockWaits` static methods | `LockWaits.observing(dataSource)`, or `lease.lockWaits()` |
+| `ScarcePool.leaving(free)` | `lease.leaving(free)` |
+| `Overlap.of(manager, dataSource, ...)`, `queuedFor(...)` | Also pass the `LockWaits` and a time limit |
+| `TestDatabaseProfile.keptTables`, `afterClear` | Gone. Each test gets a migrated database |
+
+### Fixed
+
+- File name checks refuse `CLOCK$`, a device name followed by a stream name, C1 controls and direction controls.
+- Case and normalization are probed per folder.
+- `commons-files` makes its loggers when they are used.
+
+### Security
+
+- Signed jar checks in `commons-crypto` and `commons-gradle` refuse a jar that lacks a signed entry.
+- Private storage and file access checks are stricter: the caller states who may use a file, and secret size is limited.
+- Secret, storage key and canonical JSON inputs that have no exact byte form are refused, and shared JSON mapping refuses duplicate names.
+- Transactions roll back on every exception.
+- Database connections check more before use, and JDBC drivers can be pinned by digest.
+- Passwords in JDBC URLs are detected and masked in more forms.
+- Gradle tests no longer receive pipeline tokens.
+
 ## [0.5.2] - 2026-12-31
 
 ### Fixed

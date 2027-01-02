@@ -8,12 +8,13 @@
 
 ```text
 .github/workflows/
+  ci.yml                      # PR 검증(Ubuntu·Windows 빌드와 시험, 6종 DB 시험). 발행도 부른다
   publish-java.yml            # Java 발행 워크플로(태그 vX.Y.Z)
 dev/test-db/                  # 모든 언어가 공유하는 6종 시험 DB Docker Compose
 docs/                         # 공통 가이드·시험·발행·새 언어 추가 절차(영·한)
 java/                         # Java 공통 프레임워크 독립 루트
   gradlew, gradlew.bat        # Gradle 9.9.4 래퍼
-  settings.gradle.kts         # Java 모듈 목록(모듈은 여기에만 추가)
+  settings.gradle.kts         # Java 모듈 목록(발행 모듈 17개, 모듈은 여기에만 추가)
   build.gradle.kts            # 통합 커버리지 보고서(testCodeCoverageReport)
   gradle.properties           # Java 전체 버전(SemVer)과 group
   gradle/libs.versions.toml   # Spring Boot BOM 밖의 버전만
@@ -63,7 +64,7 @@ java/                         # Java 공통 프레임워크 독립 루트
 | H2 | 2.2+ | H2 2.x (Spring Boot BOM) |
 
 - `SqlTarget` 확장성 및 닫힌 ANSI SQL 범위:
-  - `SqlTarget`(`dialect()`, `columnTypes()`, `ddl()`, `overrideKey()`)으로 향후 데이터베이스 대상을 컴파일러·이미터 핵심 코드 수정 없이 쿼리 컴파일러(`CommonSql`), 인덱스 DDL(`DdlSyntax`), `SchemaMetadata(Connection, String, DdlSyntax)`/`forCurrentSchema(Connection, DdlSyntax)`, `HistoryMigrator`(`SqlTarget` 오버로드 및 `ConfiguredColumnTypes`), 적합성 시험에 연결할 수 있다(내장 연결 자동 판별은 기존 `DatabaseProduct`를 계속 사용한다).
+  - `SqlTarget`(`dialect()`, `columnTypes()`, `ddl()`, `overrideKey()`)으로 향후 데이터베이스 대상을 컴파일러·이미터 핵심 코드 수정 없이 쿼리 컴파일러(`CommonSql`), 인덱스 DDL(`DdlSyntax`), `SchemaMetadata(Connection, String, DdlSyntax)`/`forCurrentSchema(Connection, DdlSyntax)`, `HistoryMigrator`(`MigrationOptions.withTarget` 및 `ConfiguredColumnTypes`), 적합성 시험에 연결할 수 있다(내장 연결 자동 판별은 기존 `DatabaseProduct`를 계속 사용한다).
   - 닫힌 ANSI SQL 컴파일러(`CommonSql.compile`/`ConnectedDialect.compile` → `CompiledQuery`)는 벤더 전용 함수·힌트·문법을 제외한다. 비-ANSI 변환은 애플리케이션 계층(Java)에서 수행한다.
   - `DdlSyntax`의 교차 DBMS 인덱스 DDL(`IndexDefinition`, `IndexColumn`, `SortDirection`, `IndexRef`, `createIndex`, `dropIndex(IndexRef)`)에서 `UNIQUE` 인덱스는 `NOT NULL` 열에만 약속한다.
   - 문자 단위 계약: `OCTET_LENGTH`는 비-LOB 문자 식(`CLOB`/`clobType` 제외 — `Utf8Size` 사용)에서 7개 엔진 모두 동일한 UTF-8 바이트 길이를 보장한다(SQL Server 비-UTF-8 콜레이션 포함). `SUBSTRING`/`POSITION`은 BMP 문자에서 7개 엔진 모두, 보충 문자(supplementary character)에서 서버 엔진 6종이 모두(`varcharType`, `nvarcharType`, 리터럴, `:named` 파라미터) 유니코드 코드 포인트 단위로 일치한다(H2만 UTF-16 `char` 단위이므로 H2도 대상으로 하는 보충 문자 자르기·위치 탐색은 Java에서 처리한다).
@@ -82,7 +83,7 @@ java/                         # Java 공통 프레임워크 독립 루트
 
 1. 변경할 일을 이슈로 연다(무엇을, 왜, 공개 API 영향).
 2. 아래 GitFlow대로 가지를 따서 고친다. 커밋 메시지는 Conventional Commits 1.0.0(`feat(database): …`)을 따른다. 한 커밋에는 한 가지 변경만 담고, 커밋은 서명한다(저장소 규칙이 서명 없는 커밋을 거부한다).
-3. 시험을 함께 쓴다. 고친 동작을 실패로 보여 주는 시험을 먼저 쓰고 고친다. 기대값은 요구에서 정하며, 통과시키려고 기대값을 바꾸지 않는다. 시험을 빼거나 줄이거나 skip하지 않는다.
+3. 시험을 함께 쓴다. 고친 동작을 실패로 보여 주는 시험을 먼저 쓰고 고친다. 기대값은 요구에서 정하며, 통과시키려고 기대값을 바꾸지 않는다. 시험을 빼거나 줄이거나 skip하지 않는다. 시험은 무작위 차례로 돌며, 출력된 씨앗을 `-Pcommons.test.seed=N`으로 주면 같은 차례를 다시 돌린다. DB 시험은 시험마다 `DatabaseLease` 하나를 받는다.
 4. `java/` 안에서 `./gradlew build`가 통과해야 한다. 시험 실행 시 시험 전용 `org.veridger:ledger-test-adapter` 의존성을 해석하므로 GitHub Packages `read:packages` 자격증명(`githubUser`/`githubToken` 또는 `GitHubPackagesUsername`/`GitHubPackagesPassword`, 혹은 `GITHUB_ACTOR`/`GITHUB_TOKEN`), `-PveridgerLocalRepository=<dir>`, 또는 `--init-script`가 필요하다(`docs/TESTING.ko.md`). DB에 닿는 시험은 각 DBMS의 시험 DB에서 돌린다(`cd java && ./gradlew databaseTest`, 띄우는 방법과 DBMS별 명령은 `docs/TESTING.ko.md`).
 5. PR 본문에 Why / What / Trade-offs / Verification과 공개 API 영향을 적고, 주인이 검토한 뒤 merge 커밋으로 합친다.
 
@@ -122,9 +123,10 @@ java/                         # Java 공통 프레임워크 독립 루트
 
 모듈은 **GitHub Packages**(이 저장소의 Maven 레지스트리 `https://maven.pkg.github.com/jaeseongs95/jaeseongs95-commons`)로 제공한다. 다른 곳(Maven Central, 사내 저장소, 프록시 미러)에 따로 올리거나 프록시하지 않으며, 쓰는 쪽은 GitHub Packages에서 직접 받는다.
 
-- Java 발행은 GitHub Release(`vX.Y.Z`)를 발행하면 워크플로 `.github/workflows/publish-java.yml`이 두 잡으로 나누어 처리한다: `build` 잡(`contents: read`, `packages: read`)에서 태그 `vX.Y.Z` 형식, 태그가 `main`의 커밋인지, `java/gradle.properties`의 `version`과 태그가 같은지 확인 → `java/` 디렉터리에서 `./gradlew --no-daemon build publishAllPublicationsToStagingRepository` 및 SHA-256 매니페스트 생성·업로드 → `publish` 잡(`packages: write`)에서 체크섬과 허용 좌표를 검증한 뒤 검증된 산출물만 GitHub Packages에 올린다. 자격은 `publish` 잡의 `GITHUB_TOKEN`(`packages: write`)이다.
+- Java 발행은 GitHub Release(`vX.Y.Z`)를 발행하면 워크플로 `.github/workflows/publish-java.yml`이 네 잡으로 나누어 처리한다: `check` 잡(`contents: read`)에서 태그 `vX.Y.Z` 형식, 태그가 `main`의 커밋인지, `java/gradle.properties`의 `version`과 태그가 같은지 확인 → `test` 잡이 `ci.yml`을 불러 태그 커밋을 검증 → `stage` 잡(`contents: read`, `packages: read`)에서 산출물과 SHA-256 매니페스트만 만들어 업로드 → `publish` 잡(`packages: write`)에서 체크섬과 허용 좌표를 검증한 뒤 올린다. prerelease는 발행하지 않는다. 자격은 `publish` 잡의 `GITHUB_TOKEN`(`packages: write`)이다.
+- 올리다가 멈추면 실패한 작업만 다시 실행한다(30일 안). 같은 내용으로 이미 올라간 파일은 건너뛰고, 내용이 다르면 멈춘다. POM·module은 마지막에 올린다.
 - 손으로 발행하지 않는다. 꼭 필요하면 `write:packages` 토큰을 자기 컴퓨터의 Gradle 사용자 홈 `gradle.properties`에 `GitHubPackagesUsername`·`GitHubPackagesPassword`로 두고 `java/`에서 `./gradlew publish`한다. 토큰은 저장소에 넣지 않는다.
-- 한 번 올린 버전은 다시 올리지 않는다(GitHub Packages는 같은 버전을 덮어쓰지 않는다). 고칠 것이 있으면 다음 버전을 낸다.
+- 한 번 올린 버전은 다시 올리지 않는다(GitHub Packages는 같은 버전을 덮어쓰지 않는다. 끊긴 발행을 이어 올리는 것은 빠진 파일만이다). 고칠 것이 있으면 다음 버전을 낸다.
 - 쓰는 쪽은 공개 패키지라도 로그인이 필요하다(GitHub Packages의 제약). `read:packages` 권한 토큰을 쓰고, GitHub Actions에서는 `GITHUB_TOKEN`을 쓴다. 받는 설정은 README에 있다.
 - 절차 전체는 `docs/RELEASING.ko.md`를 따른다. 워크플로는 액션을 40자리 커밋 SHA로 고정하고 권한을 최소로 둔다(`permissions: {}` 기본, 작업에만 `contents: read`, `packages: read`, `packages: write`).
 

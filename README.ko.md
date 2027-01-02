@@ -16,21 +16,27 @@
 
 ## Java 모듈 (`java/`)
 
-`java/` 아래로 옮긴 뒤에도 Maven 좌표(`io.github.jaeseongs95.commons:commons-<영역>:<버전>`)와 Java 패키지 이름은 바뀌지 않습니다.
+발행하는 모듈은 17개입니다. `java/` 아래로 옮긴 뒤에도 Maven 좌표(`io.github.jaeseongs95.commons:commons-<영역>:<버전>`)와 Java 패키지 이름은 바뀌지 않습니다.
 
 | 아티팩트 | 하는 일 |
 |---|---|
-| `commons-base` | 로그에 새지 않는 비밀 값, 해시, 시간 변환, 불변 값, 안전한 실패 요약 |
-| `commons-files` | 원자적 파일 게시, 소유자 전용 파일, 이식 가능한 경로, 대소문자·유니코드 정규화 탐침, 이식 가능한 glob, 파일 잠금, 정렬 순회 |
-| `commons-crypto` | 저장 비밀 봉인(키 파일 기반 AES-GCM), 비밀 저장소, 조각 암호화 |
+| `commons-base` | 로그에 새지 않는 비밀 값, 해시, 정규 JSON 글자, 시간 변환, 불변 값, 릴리스 버전, 보이는 글자, 웹 주소, JDBC URL 비밀번호, 안전한 실패 요약 |
+| `commons-files` | 원자적 파일 게시, 소유자 전용 파일과 접근 정책, 경로 검사, 이식 가능한 경로와 glob, 대소문자·유니코드 정규화 탐침, 파일 잠금, 정렬 순회 |
+| `commons-secure-files` | 소유자 전용·공유 파일과 폴더, 고정한 폴더, 접근 목록, 비공개 임시 폴더 |
+| `commons-crypto` | 저장 비밀 봉인(키 파일 기반 AES-GCM), 비밀 저장소, 조각 암호화, Ed25519와 compact JWS, SSH 서명과 서명 jar 검사 |
 | `commons-process` | 기한·출력 상한이 있는 OS 도구 실행, 프로세스 트리, 프로세스 식별, 실행 파일 찾기 |
 | `commons-json` | Jackson 3 매퍼: 공용, 엄격, 해시가 있는 정규 JSON, 불변 JSON |
-| `commons-database` | Spring Data JDBC 위의 PostgreSQL·Oracle·MySQL·MariaDB·SQL Server·Db2·H2 SQL 방언 및 `SqlTarget` 추상화, 닫힌 ANSI SQL 컴파일러(`CommonSql`), 교차 DBMS 인덱스 DDL, 문장 조립, 연결 설정, 트랜잭션, 오류 번역, 암호화 열 |
+| `commons-http` | 교환 하나의 기한, 상한이 있는 내려받기, 주소를 고정한 GET, 공개 주소 확인 |
+| `commons-database` | Spring Data JDBC 위의 PostgreSQL·Oracle·MySQL·MariaDB·SQL Server·Db2·H2 SQL 방언 및 `SqlTarget` 추상화, 닫힌 ANSI SQL 컴파일러(`CommonSql`), 교차 DBMS 인덱스 DDL, 문장 조립, 검사한 연결, 고정한 드라이버, 트랜잭션, 동시 쓰기, 오류 번역, 암호화 열 |
 | `commons-migration` | 연결된 DB 제품의 방언으로 번역하는 이력 기반 SQL 스크립트 마이그레이션 |
-| `commons-spring` | UTC 시간 변환기, insert 전용 저장소 조각, 보호 쓰기, 카탈로그 메시지, 검증 제약 |
-| `commons-server` | 서버 진입 부품: 시도 제한, 저장 없는 challenge, Ed25519 키, JWT 해석, 보안 헤더, 본문 제한, 서명 jar 검사, loopback 바인딩 |
-| `commons-test` | JUnit 시험 보조: 자식 JVM, 파일 시스템 기능, 링크, Git 저장소, TLS 대역, 실제 시험 DB |
-| `commons-gradle` | Gradle 플러그인: Java 규약, 커버리지, 시험 모음, 기계 전체 힙 장부, 변이 시험, 컴파일 경고·BOM 버전 검사, jar 서명, DB 시험 lane |
+| `commons-spring` | 카탈로그 메시지, 검증 제약, 설정 파일 로더, 난수 생성 빈, 받아들이는 인코딩에 맞춘 리소스 |
+| `commons-spring-database` | UTC 시간 변환기, insert 전용 저장소 조각, 보호 쓰기, 컬럼 타입 오버라이드 |
+| `commons-server` | 서버 진입 부품: 시도 제한, 지연 예산, 저장 없는 challenge, 봉인한 티켓, JWT 해석, 보안 헤더, 본문 제한, loopback 바인딩, OAuth2 로그인 쿠키 |
+| `commons-test` | JUnit 시험 보조: 자식 JVM과 프로세스, 메모리·결함 파일 시스템, 링크, Git 저장소, TLS·HTTP·OIDC 대역, 소프트웨어 패스키, 로그 수집 |
+| `commons-test-database` | 시험마다 자기 데이터베이스, 잠금 대기, 겹치는 트랜잭션 |
+| `commons-test-browser` | 헤드리스 Chrome, Chromium, Edge, Firefox |
+| `commons-test-rules` | ArchUnit 규칙과 소스 규칙 |
+| `commons-gradle` | Gradle 플러그인: Java 규약, 컴파일 검사, 시험 격리, 커버리지, 시험 시간 요약, 서드파티 고지, 신뢰 규칙, 실행 클래스 경로, 기계 전체 힙 장부, 변이 시험, jar 서명, DB 시험 lane |
 
 ## 빠른 시작
 
@@ -56,6 +62,7 @@ dependencyResolutionManagement {
 dependencies {
     implementation("io.github.jaeseongs95.commons:commons-database:<버전>")
     testImplementation("io.github.jaeseongs95.commons:commons-test:<버전>")
+    testImplementation("io.github.jaeseongs95.commons:commons-test-database:<버전>")
 }
 ```
 
@@ -82,11 +89,11 @@ cd java
 
 `commons-database` 주요 계약:
 
-- **`SqlTarget` 확장성**: `SqlTarget`(`dialect()`, `columnTypes()`, `ddl()`, `overrideKey()`)으로 향후 데이터베이스 대상을 컴파일러·이미터 핵심 코드 수정 없이 쿼리 컴파일러(`CommonSql`), 인덱스 DDL(`DdlSyntax`), `SchemaMetadata(Connection, String, DdlSyntax)` / `forCurrentSchema(Connection, DdlSyntax)`, `HistoryMigrator`(`SqlTarget` 오버로드 및 `ConfiguredColumnTypes`), 적합성 시험에 연결할 수 있습니다. 내장 연결 자동 판별은 기존 `DatabaseProduct`를 계속 사용합니다.
+- **`SqlTarget` 확장성**: `SqlTarget`(`dialect()`, `columnTypes()`, `ddl()`, `overrideKey()`)으로 향후 데이터베이스 대상을 컴파일러·이미터 핵심 코드 수정 없이 쿼리 컴파일러(`CommonSql`), 인덱스 DDL(`DdlSyntax`), `SchemaMetadata(Connection, String, DdlSyntax)` / `forCurrentSchema(Connection, DdlSyntax)`, `HistoryMigrator`(`MigrationOptions.withTarget` 및 `ConfiguredColumnTypes`), 적합성 시험에 연결할 수 있습니다. 내장 연결 자동 판별은 기존 `DatabaseProduct`를 계속 사용합니다.
 - **닫힌 ANSI SQL 컴파일러**: `CommonSql.compile` / `ConnectedDialect.compile`(`CompiledQuery`)은 닫힌 ANSI SQL 부분집합(ANSI `DATE 'YYYY-MM-DD'` 리터럴 및 `SMALLINT`·`INTEGER`·`DECIMAL(p, s)`·`BIGINT`·`VARCHAR(n)`·`DATE`·`TIMESTAMP`로의 `CAST` 포함)만 수용하며 벤더 전용 함수·힌트·문법을 제외합니다. 비-ANSI 변환은 애플리케이션 계층(Java)에서 수행합니다.
 - **교차 DBMS 인덱스 DDL**: `DdlSyntax`가 `IndexDefinition`, `IndexColumn`, `SortDirection`, `IndexRef`, `createIndex`, `dropIndex(IndexRef)`를 제공합니다. `UNIQUE` 인덱스는 `NOT NULL` 열에만 약속합니다.
 - **문자 단위 계약**: `OCTET_LENGTH`는 비-LOB 문자 식(`CLOB`/`clobType` 제외 — `Utf8Size` 사용)에서 SQL Server의 비-UTF-8 콜레이션을 포함해 7개 엔진 모두 동일한 UTF-8 바이트 길이를 보장합니다. `SUBSTRING`/`POSITION`은 BMP 문자에서 7개 엔진 모두 일치합니다. 보충 문자(예: 이모지)는 `varcharType(...)`, `nvarcharType(...)`, 리터럴, `:named` 파라미터 모두에서 서버 엔진 6종이 유니코드 코드 포인트 단위로 일치하고 H2만 UTF-16 코드 단위로 동작하므로, H2도 대상으로 하는 보충 문자 자르기·위치 탐색은 Java의 `String.codePoints()`로 처리합니다.
-- **트랜잭션 및 다중 데이터소스 구성**: `DatabaseTransactionConfiguration`은 `proxyTargetClass`를 강제하지 않고 기본 `DataSource` 위에 `transactionManager`, `databaseJdbcClient`, `databaseErrorTranslationAdvisor`(선택적 `AdvisedPackages`, 미등록 시 `AdvisedPackages.EMPTY`), `databaseTransactionBinding` 빈을 등록합니다. 여러 데이터소스를 쓰는 애플리케이션은 `DatabaseTransactionSupport` 정적 팩토리로 각각 직접 구성할 수 있습니다.
+- **트랜잭션 및 다중 데이터소스 구성**: `DatabaseTransactionConfiguration`은 `proxyTargetClass`를 강제하지 않고 기본 `DataSource` 위에 `transactionManager`, `databaseJdbcClient`, `databaseErrorTranslationAdvisor`(선택적 `AdvisedPackages`, 미등록 시 `AdvisedPackages.EMPTY`), `databaseTransactionBinding` 빈을 등록합니다. 검사 예외를 포함한 모든 예외에서 트랜잭션을 롤백합니다. 여러 데이터소스를 쓰는 애플리케이션은 `DatabaseTransactionSupport` 정적 팩토리로 각각 직접 구성할 수 있습니다.
 
 ### 표준 컬럼 타입과 물리 상한
 
@@ -108,9 +115,9 @@ cd java
 | `varbinaryType(n)` | `BYTEA` (약 1 GB) | `RAW(n)` (2,000바이트, EXTENDED 32,767) | `VARBINARY(n)` (행 65,535B) | `VARBINARY(n)` (행 65,535B) | `VARBINARY(n)` (8,000바이트) | `VARBINARY(n)` (32,672바이트) | `VARBINARY(n)` |
 | `blobType()` | `BYTEA` (약 1 GB) | `BLOB` | `LONGBLOB` (약 4 GB) | `LONGBLOB` (약 4 GB) | `VARBINARY(MAX)` (약 2 GB) | `BLOB(2147483647)` | `BINARY LARGE OBJECT(2147483647)` |
 
-### YAML 컬럼 타입 오버라이드 (`commons-spring`)
+### YAML 컬럼 타입 오버라이드 (`commons-spring-database`)
 
-`commons-spring`이 클래스패스에 있으면 `CommonsDatabaseTypesAutoConfiguration`이 `commons.database.types.*` 설정을 검증된 `ColumnTypeOverrides` 빈으로 바인딩합니다(제품별 항목이 `defaults`를 덮어쓰고, `defaults`가 기본 매핑을 덮어씁니다).
+`commons-spring-database`가 클래스패스에 있으면 `CommonsDatabaseTypesAutoConfiguration`이 `commons.database.types.*` 설정을 검증된 `ColumnTypeOverrides` 빈으로 바인딩합니다(제품별 항목이 `defaults`를 덮어쓰고, `defaults`가 기본 매핑을 덮어씁니다).
 
 ```yaml
 commons:
