@@ -3,37 +3,36 @@
 import { Head, usePage } from "@inertiajs/react";
 import { ChevronDown, ChevronLeft, ChevronRight, LayoutGrid, SlidersHorizontal } from "lucide-react";
 import { type ReactNode, useEffect, useId, useState } from "react";
-import { askedFor } from "@/lib/asked";
+import { askedFor } from "../../inertia/asked.js";
 import { t } from "../../core/i18n.js";
 import { holdComposingEnter } from "../../core/ime.js";
 import type { Query } from "../../core/links.js";
-import { SearchBox } from "@/records/controls";
-import { useDates } from "@/records/dates";
-import { chosenOf, isActive, useFilters, valueText, withAsked } from "@/records/filters";
-import { Pager } from "@/records/pager";
-import { Button, ButtonLink } from "@/ui/button";
-import { Choices } from "@/ui/choices";
-import { cx } from "@/ui/cx";
-import { Dialog } from "@/ui/dialog";
-import { DialogFooter } from "@/ui/dialog-footer";
-import { Choice, Field, Input, Select } from "@/ui/field";
-import { type Action, Menu } from "@/ui/menu";
-import { Title, useRows } from "@/ui/more";
-import { MultiSelect } from "@/ui/multi-select";
-import { PageRefusal } from "@/ui/refusal";
-import { Detail } from "../detail";
-import { Finder } from "../finder";
-import type { Filter, FiltersProps, Kit, PageProps, RecordsProps } from "../kit";
-import { type NavItem, navHref, navLabel } from "../nav";
-import { NavPanel } from "../nav-panel";
-import { Flash, MAIN_ID, SkipLink, useNav, useProjectSwitch, useSettings } from "../shared";
-import { Link } from "@/ui/link";
-
-const BAR = ["overview", "issues", "tasks", "milestones"];
+import { SearchBox } from "../controls.js";
+import { useDates } from "../dates.js";
+import { chosenOf, isActive, useFilters, valueText, withAsked } from "../filters.js";
+import { Pager } from "../pager.js";
+import { Button, ButtonLink } from "../../ui/button.js";
+import { Choices } from "../../ui/choices.js";
+import { cx } from "../../ui/cx.js";
+import { Dialog } from "../../ui/dialog.js";
+import { DialogFooter } from "../../ui/dialog-footer.js";
+import { Choice, Field, Input, Select } from "../../ui/field.js";
+import { type Action, Menu } from "../../ui/menu.js";
+import { Title, useRows } from "../../ui/more.js";
+import { MultiSelect } from "../../ui/multi-select.js";
+import { PageRefusal } from "../../inertia/refusal.js";
+import { Detail } from "../detail.js";
+import { FinderSlot } from "../finder.js";
+import { type Filter, type FiltersProps, type Frame, type Kit, type PageProps, type RecordsProps, useKit } from "../kit.js";
+import type { NavItem } from "../nav.js";
+import { NavPanel } from "../nav-panel.js";
+import { Flash, MAIN_ID, SkipLink } from "../shared.js";
+import { Link } from "../../ui/provider.js";
 
 function Settings() {
-  const { app } = useNav();
-  const { themes, devices, help, signOut } = useSettings();
+  const { useAccount, useAbout } = useKit().frame;
+  const { themes, devices, links, signOut } = useAccount();
+  const { version, sourceUrl } = useAbout();
   const row = (label: string, actions: Action[]) => (
     <Menu
       label={label}
@@ -51,14 +50,16 @@ function Settings() {
     <div className="border-t pt-3">
       {row(t("theme.label"), themes)}
       {row(t("viewMode.label"), devices)}
-      <a href={help} className="flex min-h-11 items-center px-2">
-        {t("ui.help")}
-      </a>
-      <a href={app.sourceUrl} className="flex min-h-11 items-center gap-2 px-2">
+      {links.map((link) => (
+        <a key={link.label} href={link.href} className="flex min-h-11 items-center px-2">
+          {link.label}
+        </a>
+      ))}
+      <a href={sourceUrl} className="flex min-h-11 items-center gap-2 px-2">
         <span className="flex-1">{t("ui.source")}</span>
-        <span className="text-muted">{t("ui.version", app.version)}</span>
+        <span className="text-muted">{t("ui.version", version)}</span>
       </a>
-      {app.signedIn && (
+      {signOut && (
         <Button className="mt-2 w-full" onClick={signOut}>
           {t("nav.logout")}
         </Button>
@@ -68,8 +69,9 @@ function Settings() {
 }
 
 function BottomBar({ openMenu }: { openMenu: () => void }) {
-  const { groups, current, project } = useNav();
-  const items = BAR.map((key) => groups.flatMap((group) => group.items).find((item) => item.key === key)).filter(
+  const { useMenu, bar } = useKit().frame;
+  const { groups, current, hrefOf } = useMenu();
+  const items = bar.map((key) => groups.flatMap((group) => group.items).find((item) => item.key === key)).filter(
     (item): item is NavItem => !!item,
   );
   // a name is never broken or cut: the cells are equally wide and grow with the text, so items that do not fit side by side take
@@ -83,9 +85,9 @@ function BottomBar({ openMenu }: { openMenu: () => void }) {
       className="fixed inset-x-0 bottom-0 z-30 max-[11.25em]:static grid grid-cols-[repeat(auto-fit,minmax(min(3.75rem,100%),1fr))] border-t bg-surface pb-[env(safe-area-inset-bottom)]"
     >
       {items.map((item) => (
-        <Link key={item.key} href={navHref(item, project)} aria-current={item === current ? "page" : undefined} className={look}>
+        <Link key={item.key} href={hrefOf(item)} aria-current={item === current ? "page" : undefined} className={look}>
           <item.icon aria-hidden="true" className="size-5" />
-          {navLabel(item)}
+          {item.label}
         </Link>
       ))}
       <button
@@ -137,7 +139,7 @@ function Page({ title, subtitle, description, back, badges, primary, actions = [
       </Button>
     ));
   const beside = !!back && !!primary && !!badges;
-  const shown = useProjectSwitch();
+  const shown = useKit().frame.useSwitch();
   return (
     <>
       <Head title={title} />
@@ -157,11 +159,11 @@ function Page({ title, subtitle, description, back, badges, primary, actions = [
         <div className="ml-auto flex min-w-0 items-center gap-1">
           {!back && shown && shown.choices.length > 1 && (
             <Choices
-              label={t("ui.switchProject")}
+              label={shown.label}
               trigger={
                 <button
                   type="button"
-                  aria-label={`${t("ui.switchProject")}: ${shown.name}`}
+                  aria-label={`${shown.label}: ${shown.name}`}
                   className="flex h-11 min-w-0 max-w-[min(7rem,40vw)] min-[360px]:max-w-[min(10rem,40vw)] items-center gap-1 rounded-md px-2 text-muted"
                 >
                   <span className="truncate">{shown.name}</span>
@@ -171,7 +173,7 @@ function Page({ title, subtitle, description, back, badges, primary, actions = [
               choices={shown.choices}
             />
           )}
-          <Finder />
+          <FinderSlot />
           <Menu actions={actions} narrow />
         </div>
       </header>
@@ -226,7 +228,7 @@ function FilterSheet({
   const [values, setValues] = useState<Query>({});
   const id = useId();
   const dates = filters.find((filter): filter is Extract<Filter, { type: "dates" }> => filter.type === "dates");
-  const range = useDates(dates ?? { type: "dates", name: "dates", label: "", field: null, from: null, to: null });
+  const range = useDates(dates ?? { type: "dates", name: "dates", label: "", field: null, fields: [], from: null, to: null });
   const set = (name: string, value: string | boolean | string[]) =>
     setValues((before) => ({ ...before, [name]: value === true ? "true" : value === false ? null : value }));
   const several = (filter: Extract<Filter, { type: "select" }>, control: object) => {
@@ -449,4 +451,5 @@ function Records<T>(props: RecordsProps<T>) {
   );
 }
 
-export const kit: Kit = { device: "phone", touch: true, sheet: true, Shell, Page, Filters, Records, Pager, Detail };
+/** The parts of the console on a phone. */
+export const createKit = (frame: Frame): Kit => ({ frame, device: "phone", touch: true, sheet: true, Shell, Page, Filters, Records, Pager, Detail });

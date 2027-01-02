@@ -4,16 +4,16 @@
 import { Popover } from "@base-ui/react/popover";
 import { ChevronDown, SlidersHorizontal } from "lucide-react";
 import { useRef, useState } from "react";
-import { askedFor, sameChoices, useAsked } from "@/lib/asked";
+import { askedFor, sameChoices, useAsked } from "../inertia/asked.js";
 import { t } from "../core/i18n.js";
 import type { Query } from "../core/links.js";
-import { SearchBox } from "@/records/controls";
-import { useDates } from "@/records/dates";
-import { chosenOf, isActive, useFilters, valueText, withAsked } from "@/records/filters";
-import { Button } from "@/ui/button";
-import { cx } from "@/ui/cx";
-import { MultiSelect } from "@/ui/multi-select";
-import { type Filter, type FiltersProps, useKit } from "./kit";
+import { SearchBox } from "./controls.js";
+import { useDates } from "./dates.js";
+import { chosenOf, isActive, useFilters, valueText, withAsked } from "./filters.js";
+import { Button } from "../ui/button.js";
+import { cx } from "../ui/cx.js";
+import { MultiSelect } from "../ui/multi-select.js";
+import { type Filter, type FiltersProps, useKit } from "./kit.js";
 
 function usePill(active: boolean): string {
   const { touch } = useKit();

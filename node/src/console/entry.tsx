@@ -2,10 +2,10 @@
 // Copyright (C) 2027 Jaeseong Song
 import { Head } from "@inertiajs/react";
 import type { ReactNode } from "react";
-import { Logo, MAIN_ID } from "@/devices/shared";
-import { useApp } from "@/lib/app";
 import { t } from "../core/i18n.js";
-import { NotChecked } from "@/ui/standing";
+import { NotChecked } from "../inertia/standing.js";
+import { useKit } from "./kit.js";
+import { MAIN_ID, Mark } from "./shared.js";
 
 /** The page before the console: one card in the middle, without a menu. */
 export function EntryCard({ title, children, wide }: { title: string; children: ReactNode; wide?: boolean }) {
@@ -18,13 +18,15 @@ export function EntryCard({ title, children, wide }: { title: string; children: 
   );
 }
 
+/** The frame of a page without a menu: the product above, its source and version below. */
 export function Entry({ children }: { children: ReactNode }) {
-  const { sourceUrl, version } = useApp();
+  const { brand, useAbout } = useKit().frame;
+  const { sourceUrl, version } = useAbout();
   return (
     <div className="flex min-h-dvh flex-col gap-6 px-4 py-8">
       <p className="mx-auto flex items-center gap-2.5 text-md font-semibold">
-        <Logo className="size-7" />
-        Veridger
+        <Mark logo={brand.logo} className="size-7" />
+        {brand.name}
       </p>
       <main id={MAIN_ID} className="grid flex-1 grid-cols-[minmax(0,1fr)] items-start wrap-anywhere sm:items-center">
         <div>

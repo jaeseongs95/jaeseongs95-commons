@@ -2,7 +2,7 @@
 // Copyright (C) 2027 Jaeseong Song
 import { MIN_WIDTH } from "../core/columns.js";
 import { t } from "../core/i18n.js";
-import { useColumnResize } from "./column-drag";
+import { useColumnResize } from "./column-drag.js";
 
 const STEP = 16;
 

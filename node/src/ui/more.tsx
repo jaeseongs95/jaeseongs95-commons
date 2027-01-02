@@ -17,8 +17,8 @@ import { useScrollStop } from "./scrolls.js";
  * that grew by a button made the page longer on every use.
  */
 export function useFew<T>(items: T[], size?: number): { shown: T[]; more: ReactNode } {
-  const here = useContext(PageRows);
-  return usePages(items, size ?? here);
+  const here = usePageRows();
+  return usePages(items, size ?? here.size);
 }
 
 /** The rows of a list, and whether the server divides it into pages. */
@@ -34,8 +34,18 @@ export const PAGE_ROWS = 25;
  * The rows of one page here: a list on a page of its own shows {@link PAGE_ROWS}, a list inside one tab of a record fewer, so that the
  * tab stays within about a screen.
  */
-export const PageRows = createContext(PAGE_ROWS);
+/** The rows of one page of a list on a page of its own; an application with another number provides it. */
+export const WholePageRows = createContext(PAGE_ROWS);
+/** The rows of one page of a list that stands in a part of a page, such as a tab of a record; null outside of such a part. */
+export const PageRows = createContext<number | null>(null);
 export const PART_ROWS = 10;
+
+/** The rows of one page of a list here, and whether the list stands in a part of a page. */
+export function usePageRows(): { size: number; part: boolean } {
+  const part = useContext(PageRows);
+  const whole = useContext(WholePageRows);
+  return { size: part ?? whole, part: part !== null };
+}
 
 /**
  * A list that the server does not divide into pages is divided here, with the same pager as the others: a list that grew by a
@@ -46,16 +56,16 @@ export function useRows<T>(
   { rows, paged }: ListRows<T>,
   list?: RefObject<Element | null>,
 ): { shown: T[]; more: ReactNode } {
-  const here = useContext(PageRows);
+  const here = usePageRows();
   const { rows: store } = useUi();
   // a list on a page of its own takes the rows that the person chose, or those that the window shows, as the server lists do
-  const own = !paged && here === PAGE_ROWS;
+  const own = !paged && !here.part;
   const chosen = own ? store.chosenRows() : null;
   const [fitting, setFitting] = useState<number | null>(null);
   useLayoutEffect(() => {
-    if (own && chosen === null && fitting === null) setFitting(fittingRows(list?.current, store.sizes, PAGE_ROWS));
+    if (own && chosen === null && fitting === null) setFitting(fittingRows(list?.current, store.sizes, here.size));
   });
-  return usePages(rows, paged ? rows.length : (chosen ?? (own ? fitting : null) ?? here));
+  return usePages(rows, paged ? rows.length : (chosen ?? (own ? fitting : null) ?? here.size));
 }
 
 /**
@@ -103,7 +113,7 @@ function Pager({ ref, now, size, shown, total, turn, waiting }: { ref: RefObject
  * the rows after those. The list is `paged`. What was fetched belongs to one `first`: a new answer of the page starts anew.
  */
 export function useParts<T>(first: T[], total: number, fetchFrom: (from: number) => Promise<T[]>): { shown: T[]; more: ReactNode; failed: boolean } {
-  const size = useContext(PageRows);
+  const { size } = usePageRows();
   const [held, setHeld] = useState({ first, rows: first, page: 0 });
   const [waiting, setWaiting] = useState(false);
   const [failed, setFailed] = useState(false);

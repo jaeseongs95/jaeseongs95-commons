@@ -5,15 +5,14 @@ import { Dialog as Base } from "@base-ui/react/dialog";
 import { X } from "lucide-react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { t } from "../core/i18n.js";
-import { Button } from "@/ui/button";
-import { cx } from "@/ui/cx";
-import { useEdges } from "@/ui/edges";
-import { groupLabel, navHref, navLabel } from "./nav";
-import { useNav } from "./shared";
-import { Link } from "@/ui/link";
+import { Button } from "../ui/button.js";
+import { cx } from "../ui/cx.js";
+import { useEdges } from "../ui/edges.js";
+import { useKit } from "./kit.js";
+import { Link } from "../ui/provider.js";
 
 export function NavPanel({ open, onClose, footer, full }: { open: boolean; onClose: () => void; footer?: ReactNode; /** Takes the whole screen. */ full?: boolean }) {
-  const { groups, current, project } = useNav();
+  const { groups, current, hrefOf } = useKit().frame.useMenu();
   // the menu is drawn only while the panel is open: the state tells when it is there, the ref gives it to the fading
   const box = useRef<HTMLElement | null>(null);
   const [menu, setMenu] = useState<HTMLElement | null>(null);
@@ -42,18 +41,18 @@ export function NavPanel({ open, onClose, footer, full }: { open: boolean; onClo
             aria-label={t("nav.label")} className={cx("min-h-0 flex-1 space-y-5 overflow-y-auto overscroll-contain px-3 py-4", edges)}>
             {groups.map((group) => (
               <div key={group.key}>
-                <p className="px-2 pb-1 text-sm font-medium text-muted">{groupLabel(group)}</p>
+                <p className="px-2 pb-1 text-sm font-medium text-muted">{group.label}</p>
                 <ul className="grid grid-cols-[repeat(auto-fill,minmax(8rem,1fr))] gap-1">
                   {group.items.map((item) => (
                     <li key={item.key}>
                       <Link
-                        href={navHref(item, project)}
+                        href={hrefOf(item)}
                         onClick={onClose}
                         aria-current={item === current ? "page" : undefined}
                         className="flex min-h-11 scroll-my-12 items-center gap-2.5 rounded-md px-2 aria-[current]:bg-accent-soft aria-[current]:font-medium aria-[current]:text-accent"
                       >
                         <item.icon aria-hidden="true" className="size-5 shrink-0 text-muted" />
-                        <span className="min-w-0">{navLabel(item)}</span>
+                        <span className="min-w-0">{item.label}</span>
                       </Link>
                     </li>
                   ))}

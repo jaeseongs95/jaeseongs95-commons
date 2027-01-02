@@ -3,17 +3,18 @@
 import { Popover } from "@base-ui/react/popover";
 import { ArrowDown, ArrowUp } from "lucide-react";
 import { useEffect, useLayoutEffect, useReducer, useRef, useState } from "react";
-import type { Column, RecordsProps } from "@/devices/kit";
-import { sortAsAsked, useAsked } from "@/lib/asked";
-import { MIN_WIDTH, useColumns } from "../core/columns.js";
+import { type Column, type RecordsProps, useKit } from "./kit.js";
+import { sortAsAsked, useAsked } from "../inertia/asked.js";
+import { consoleStores } from "../inertia/running.js";
+import { MIN_WIDTH } from "../core/columns.js";
 import { t } from "../core/i18n.js";
-import { cx } from "@/ui/cx";
-import { Menu } from "@/ui/menu";
-import { useRows } from "@/ui/more";
-import { useColumnMove } from "./column-drag";
-import { ColumnHandle } from "./column-handle";
-import { ColumnSettings, ColumnSettingsButton } from "./column-settings";
-import { Link } from "@/ui/link";
+import { cx } from "../ui/cx.js";
+import { Menu } from "../ui/menu.js";
+import { useRows } from "../ui/more.js";
+import { useColumnMove } from "./column-drag.js";
+import { ColumnHandle } from "./column-handle.js";
+import { ColumnSettings, ColumnSettingsButton } from "./column-settings.js";
+import { Link } from "../ui/provider.js";
 
 function Header<T>({ column, tall }: { column: Column<T>; tall?: boolean }) {
   const { sort } = column;
@@ -81,15 +82,13 @@ export function RecordTable<T>(props: TableProps<T>) {
  */
 const givesWay = <T,>(column: Column<T>) => (column.largeOnly ? 3 : column.wideOnly ? 2 : column.desktopOnly ? 1 : 0);
 
-/** The columns that number the rows. */
-const NUMBER = ["id", "no", "code", "case", "rule"];
-
 function Table<T>(props: TableProps<T>) {
   const { name, label, rowKey, href, onOpen, columns: given, actions, selection, tall, top, plain } = props;
+  const numbers = useKit().frame.identifierKeys;
   // by default the number of a row stands first in every list, then what it is called, then the rest
-  const rank = (column: Column<T>) => (NUMBER.includes(column.key) ? 0 : column.main ? 1 : 2);
+  const rank = (column: Column<T>) => (numbers.includes(column.key) ? 0 : column.main ? 1 : 2);
   const usual = given.toSorted((a, b) => rank(a) - rank(b));
-  const chosen = useColumns(name, usual.map((column) => column.key));
+  const chosen = consoleStores().columns.useColumns(name, usual.map((column) => column.key));
   const box = useRef<HTMLDivElement>(null);
   const { shown: rows, more } = useRows(props, box);
   const useful = chosen.order.map((key) => usual.find((column) => column.key === key)!).filter((column) => column.main || !column.hidden);
@@ -188,7 +187,7 @@ function Table<T>(props: TableProps<T>) {
     const candidates = columns.filter(
       (column) =>
         !column.main &&
-        !NUMBER.includes(column.key) &&
+        !numbers.includes(column.key) &&
         !column.sort?.ariaSort &&
         !chosen.kept.includes(column.key) &&
         !(chosenWidths && widths[column.key] !== undefined),

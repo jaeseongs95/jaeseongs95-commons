@@ -4,10 +4,10 @@
 import { Info } from "lucide-react";
 import { useState } from "react";
 import { t } from "../core/i18n.js";
-import { Button } from "@/ui/button";
-import { Dialog } from "@/ui/dialog";
-import { PART_ROWS, PageRows } from "@/ui/more";
-import type { DetailProps, Panel } from "./kit";
+import { Button } from "../ui/button.js";
+import { Dialog } from "../ui/dialog.js";
+import { PART_ROWS, PageRows } from "../ui/more.js";
+import type { DetailProps, Panel } from "./kit.js";
 
 export function Detail({ aside, panels: given = [], children }: DetailProps) {
   const panels: Panel[] = [...given.filter((panel) => !!panel), { key: "details", title: t("item.metadata"), icon: <Info />, content: aside }];

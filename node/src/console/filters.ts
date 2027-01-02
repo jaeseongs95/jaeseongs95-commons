@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright (C) 2027 Jaeseong Song
 import { router, usePage } from "@inertiajs/react";
-import type { Filter, FiltersProps } from "@/devices/kit";
-import { asAsked, askedFor, useAsked } from "@/lib/asked";
+import type { Filter, FiltersProps } from "./kit.js";
+import { asAsked, askedFor, useAsked } from "../inertia/asked.js";
 import { timeZone } from "../core/format.js";
 import { t } from "../core/i18n.js";
 import { href, type Query } from "../core/links.js";
@@ -15,7 +15,7 @@ export function parametersOf(filter: Filter): Query {
   switch (filter.type) {
     case "dates":
       return filter.from || filter.to
-        ? { dateField: filter.single ? null : (filter.field ?? "created"), dateFrom: filter.from, dateTo: filter.to, dateZone: timeZone() }
+        ? { dateField: filter.single ? null : (filter.field ?? filter.fields[0]?.value), dateFrom: filter.from, dateTo: filter.to, dateZone: timeZone() }
         : {};
     case "check":
       return { [filter.name]: filter.value ? "true" : null };

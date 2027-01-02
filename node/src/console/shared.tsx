@@ -1,61 +1,16 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright (C) 2027 Jaeseong Song
-// What the shells of all devices need: the menu, the account, the project and the messages after a saved form.
-// the icon of the console: the server serves the same file as the icon of its pages
-import mark from "../../../src/main/resources/static/favicon.svg";
-import { router, usePage } from "@inertiajs/react";
+// What the frames of all devices need: the settings of the person, the mark of the product and the messages after a saved form.
+import { usePage } from "@inertiajs/react";
 import { CircleCheck, Monitor, Moon, Smartphone, Sun, SunMoon, Tablet, TriangleAlert, X } from "lucide-react";
-import { useEffect, useState } from "react";
-import { useProps } from "@/lib/app";
-import { locale, t } from "../core/i18n.js";
-import { href } from "../core/links.js";
-import { postOnce } from "@/lib/requests";
-import { type Theme, setTheme, useTheme } from "../core/theme.js";
+import { type ReactNode, useEffect, useState } from "react";
+import { t } from "../core/i18n.js";
+import type { Theme } from "../core/theme.js";
 import type { Device, Flash as FlashProps } from "../core/types.js";
-import { Button } from "@/ui/button";
-import { cx } from "@/ui/cx";
-import type { Action } from "@/ui/menu";
-import { currentItem, navGroups, type PageProjects, projectOf, rememberedProject } from "./nav";
-
-export function useNav() {
-  const props = useProps() as PageProjects;
-  const { app } = props;
-  const { url } = usePage();
-  const groups = navGroups(app);
-  return { app, groups, current: currentItem(groups, url), project: rememberedProject(projectOf(props)) };
-}
-
-/** The project that the page shows, and the others it can show; a page of one record has a name and no choices. */
-export function useProjectSwitch(): { name: string; choices: Action[] } | null {
-  const props = useProps() as PageProjects & { project?: { id: string }; projectId?: string };
-  const { app, choice, overview, filter, allProjectsToken = "" } = props;
-  const { url } = usePage();
-  const { current } = useNav();
-  if (!current) return null;
-  const nameOf = (id: string) => app.projects[id] ?? id;
-  if (!current.project) {
-    // the pages of one project below the list of projects, such as its rules and its CI, name it where the switch stands
-    const one = current.key === "projects" ? (props.project?.id ?? props.projectId) : undefined;
-    return one ? { name: nameOf(one), choices: [] } : null;
-  }
-  const list = url.split(/[?#]/, 1)[0] === current.path;
-  const selected = list && current.anyProject && !overview ? (filter?.project ?? null) : projectOf(props);
-  if (!list) return selected ? { name: nameOf(selected), choices: [] } : null;
-  const projects = (overview ?? choice)?.projects.filter((one) => one.active || one.id === selected) ?? [];
-  const choices = projects.map((one) => ({
-    label: one.active ? one.displayName : `${one.displayName} (${t("projects.inactive")})`,
-    checked: one.id === selected,
-    onSelect: () => openProject(url, one.id),
-  }));
-  if (current.anyProject) choices.unshift({ label: t("common.allProjects"), checked: !selected, onSelect: () => openProject(url, allProjectsToken) });
-  if (projects.length === 0) return null;
-  return { name: choices.find((one) => one.checked)?.label ?? (selected ? nameOf(selected) : t("common.allProjects")), choices };
-}
-
-/** Opens the present list for another project; its filters are of the old project, so they go. */
-export function openProject(url: string, project: string): void {
-  router.get(href(url.split(/[?#]/, 1)[0] ?? "/", { project }));
-}
+import { consoleStores } from "../inertia/running.js";
+import { Button } from "../ui/button.js";
+import { cx } from "../ui/cx.js";
+import type { Action } from "../ui/menu.js";
 
 const THEMES: { theme: Theme; icon: typeof Sun }[] = [
   { theme: "system", icon: SunMoon },
@@ -68,26 +23,27 @@ const DEVICES: { device: Device; icon: typeof Sun }[] = [
   { device: "desktop", icon: Monitor },
 ];
 
-/** The settings of the person at the browser: the theme and the kind of device the pages are made for. */
-export function useSettings(): { themes: Action[]; devices: Action[]; /** The user guide of this version. */ help: string; signOut: () => void } {
-  const theme = useTheme();
-  const { app } = useProps();
-  const { url } = usePage();
-  const setDevice = (mode: Device | "auto") => postOnce("/ui/view-mode", { mode, returnTo: url }, { onSuccess: () => location.reload() });
-  return {
-    themes: THEMES.map((one) => ({ label: t(`theme.${one.theme}`), icon: <one.icon />, checked: theme === one.theme, onSelect: () => setTheme(one.theme) })),
-    devices: [
-      { label: t("viewMode.auto"), checked: !app.deviceChosen, onSelect: () => setDevice("auto") },
-      ...DEVICES.map((one) => ({
-        label: t(`viewMode.${one.device}`),
-        icon: <one.icon />,
-        checked: app.deviceChosen && app.device === one.device,
-        onSelect: () => setDevice(one.device),
-      })),
-    ],
-    help: `https://github.com/jaeseongs95/veridger/blob/v${app.version}/docs/user-guide${locale() === "ko" ? ".ko" : ""}.md`,
-    signOut: () => postOnce("/logout"),
-  };
+/** The choices of the theme, of the running console; a hook, for the `themes` of `Frame.useAccount`. */
+export function useThemeActions(): Action[] {
+  const { theme: store } = consoleStores();
+  const theme = store.useTheme();
+  return THEMES.map((one) => ({ label: t(`theme.${one.theme}`), icon: <one.icon />, checked: theme === one.theme, onSelect: () => store.setTheme(one.theme) }));
+}
+
+/**
+ * The choices of the kind of device that the pages are made for, for the `devices` of `Frame.useAccount`. `chosen` is what the
+ * person chose, null for the one that the browser tells; `choose` tells the server.
+ */
+export function deviceActions(chosen: Device | null, choose: (device: Device | "auto") => void): Action[] {
+  return [
+    { label: t("viewMode.auto"), checked: chosen === null, onSelect: () => choose("auto") },
+    ...DEVICES.map((one) => ({
+      label: t(`viewMode.${one.device}`),
+      icon: <one.icon />,
+      checked: chosen === one.device,
+      onSelect: () => choose(one.device),
+    })),
+  ];
 }
 
 /** What a saved form says on the next page. It goes by itself; a warning stays until it is closed. */
@@ -99,6 +55,7 @@ export function Flash({ className }: { className: string }) {
   const key = warning ?? props.flashKey;
   useEffect(() => {
     if (!key || warning) return undefined;
+    // How long a notice stays before it closes by itself.
     const timer = setTimeout(() => setClosed(page), 6000);
     return () => clearTimeout(timer);
   }, [key, warning, page]);
@@ -133,5 +90,9 @@ export const SkipLink = () => (
   </a>
 );
 
-/** The mark of the product. */
-export const Logo = ({ className }: { className?: string }) => <img src={mark} alt="" className={className} />;
+/** The mark of the product in a square of the size that the place gives; the name stands beside it. */
+export const Mark = ({ logo, className }: { logo: ReactNode; className: string }) => (
+  <span aria-hidden="true" className={cx("grid shrink-0 *:size-full", className)}>
+    {logo}
+  </span>
+);

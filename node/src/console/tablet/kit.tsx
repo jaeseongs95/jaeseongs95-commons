@@ -4,29 +4,29 @@ import { usePage } from "@inertiajs/react";
 import { ChevronsUpDown, Menu as MenuIcon, Settings } from "lucide-react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { t } from "../../core/i18n.js";
-import { Pager } from "@/records/pager";
-import { RecordTable } from "@/records/table";
-import { Button } from "@/ui/button";
-import { Choices } from "@/ui/choices";
-import { Menu } from "@/ui/menu";
-import { PageRefusal } from "@/ui/refusal";
-import { BarFilters } from "../bar-filters";
-import { PageHead } from "../head";
-import { Detail } from "../detail";
-import { Finder } from "../finder";
-import type { Kit, PageProps, RecordsProps } from "../kit";
-import { NavPanel } from "../nav-panel";
-import { groupLabel, navHref, navLabel } from "../nav";
-import { Flash, Logo, MAIN_ID, SkipLink, useNav, useProjectSwitch, useSettings } from "../shared";
-import { Link } from "@/ui/link";
+import { Pager } from "../pager.js";
+import { RecordTable } from "../table.js";
+import { Button } from "../../ui/button.js";
+import { Choices } from "../../ui/choices.js";
+import { Menu } from "../../ui/menu.js";
+import { PageRefusal } from "../../inertia/refusal.js";
+import { BarFilters } from "../bar-filters.js";
+import { PageHead } from "../head.js";
+import { Detail } from "../detail.js";
+import { FinderSlot } from "../finder.js";
+import { type Frame, type Kit, type PageProps, type RecordsProps, useKit } from "../kit.js";
+import { NavPanel } from "../nav-panel.js";
+import { Flash, MAIN_ID, Mark, SkipLink } from "../shared.js";
+import { Link } from "../../ui/provider.js";
 
 /** The places of the daily work as icons with their names; the rest opens from the button above them. */
 function Rail({ openMenu }: { openMenu: () => void }) {
-  const { groups, current, project } = useNav();
-  const daily = groups.slice(0, 2);
+  const { useMenu, daily } = useKit().frame;
+  const { groups, current, hrefOf } = useMenu();
+  const first = groups.slice(0, daily);
   // a page of the other places stands at the end, under the name of its own group, so the rail always says where the reader is
-  const elsewhere = current && groups.slice(2).find((group) => group.items.includes(current));
-  const shown = elsewhere ? [...daily, { ...elsewhere, items: [current] }] : daily;
+  const elsewhere = current && groups.slice(daily).find((group) => group.items.includes(current));
+  const shown = elsewhere ? [...first, { ...elsewhere, items: [current] }] : first;
   const rail = useRef<HTMLElement>(null);
   // the item of the page is in sight in a short window too, as in the menu of a desktop
   useEffect(() => {
@@ -42,17 +42,17 @@ function Rail({ openMenu }: { openMenu: () => void }) {
       />
       <nav aria-label={t("nav.bottom.label")} className="contents">
         {shown.map((group) => (
-          <ul key={group.key} aria-label={groupLabel(group)} className="flex w-full flex-col items-center gap-1 border-t pt-2 first:border-t-0">
+          <ul key={group.key} aria-label={group.label} className="flex w-full flex-col items-center gap-1 border-t pt-2 first:border-t-0">
             {group.items.map((item) => (
               <li key={item.key}>
                 <Link
-                  href={navHref(item, project)}
+                  href={hrefOf(item)}
                   aria-current={item === current ? "page" : undefined}
                   className="grid min-h-14 w-19 place-content-center justify-items-center gap-1 rounded-md text-center text-xs text-muted aria-[current]:bg-surface aria-[current]:font-medium aria-[current]:text-ink aria-[current]:shadow-[0_0_0_1px_var(--line)]"
                 >
                   <item.icon aria-hidden="true" className="size-5" />
                   {/* a long name takes a second line instead of losing its end */}
-                  <span className="line-clamp-2 max-w-19 break-words">{navLabel(item)}</span>
+                  <span className="line-clamp-2 max-w-19 break-words">{item.label}</span>
                 </Link>
               </li>
             ))}
@@ -64,15 +64,16 @@ function Rail({ openMenu }: { openMenu: () => void }) {
 }
 
 function TopBar() {
-  const { app } = useNav();
-  const shown = useProjectSwitch();
-  const { themes, devices, help, signOut } = useSettings();
+  const { brand, useSwitch, useAccount, useAbout } = useKit().frame;
+  const shown = useSwitch();
+  const { themes, devices, links, signOut } = useAccount();
+  const { sourceUrl } = useAbout();
   return (
     // a text twice as large still fits: the name of the product keeps its room, the project gives way, and the bar may grow
     <div className="sticky top-0 z-20 flex min-h-14 flex-wrap items-center gap-x-3 border-b bg-canvas/95 px-6 backdrop-blur-sm">
-      <Link href="/" className="flex min-h-11 shrink-0 items-center gap-2.5 font-semibold whitespace-nowrap">
-        <Logo className="size-6" />
-        Veridger
+      <Link href={brand.homeHref} className="flex min-h-11 shrink-0 items-center gap-2.5 font-semibold whitespace-nowrap">
+        <Mark logo={brand.logo} className="size-6" />
+        {brand.name}
       </Link>
       <div className="flex min-w-12 flex-1">
         {shown && shown.choices.length < 2 && (
@@ -82,7 +83,7 @@ function TopBar() {
         )}
         {shown && shown.choices.length > 1 && (
           <Choices
-            label={t("ui.switchProject")}
+            label={shown.label}
             trigger={
               <button type="button" title={shown.name} className="flex h-11 min-w-0 items-center gap-2 rounded-md px-3 font-medium hover:bg-hover">
                 <span className="truncate">{shown.name}</span>
@@ -93,11 +94,11 @@ function TopBar() {
           />
         )}
       </div>
-      <Finder />
+      <FinderSlot />
       <Menu
         label={t("ui.account")}
         trigger={<Button look="ghost" label={t("ui.account")} icon={<Settings />} />}
-        actions={[...themes, ...devices, { label: t("ui.help"), href: help, plain: true }, { label: t("ui.source"), href: app.sourceUrl, plain: true }, app.signedIn && { label: t("nav.logout"), onSelect: signOut }]}
+        actions={[...themes, ...devices, ...links, { label: t("ui.source"), href: sourceUrl, plain: true }, signOut && { label: t("nav.logout"), onSelect: signOut }]}
       />
     </div>
   );
@@ -134,7 +135,9 @@ function Page({ tabs, children, ...head }: PageProps) {
   );
 }
 
-export const kit: Kit = {
+/** The parts of the console on a tablet. */
+export const createKit = (frame: Frame): Kit => ({
+  frame,
   device: "tablet",
   touch: true,
   sheet: false,
@@ -144,4 +147,4 @@ export const kit: Kit = {
   Records: <T,>(props: RecordsProps<T>) => <RecordTable {...props} tall top="top-14" />,
   Pager,
   Detail,
-};
+});

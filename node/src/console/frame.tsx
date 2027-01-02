@@ -2,13 +2,20 @@
 // Copyright (C) 2027 Jaeseong Song
 import { usePage } from "@inertiajs/react";
 import { Fragment, type ReactNode, useLayoutEffect } from "react";
-import { useKit } from "@/devices/kit";
 import { takeFocusBack, usePageState } from "../core/page-state.js";
-import { NotChecked, SessionExpired } from "@/ui/standing";
-import { Entry } from "./entry";
+import type { Page } from "../inertia/page-code.js";
+import { NotChecked, SessionExpired } from "../inertia/standing.js";
+import { Entry } from "./entry.js";
+import { useKit } from "./kit.js";
 
-/** When a page of the console is shown without the menu, by the name of the page; `resolvePage` fills it. */
-export const WITHOUT_MENU = new Map<string, (props: Record<string, unknown>) => boolean>();
+/** When a page of the console is shown without the menu, by the name of the page. */
+const WITHOUT_MENU = new Map<string, NonNullable<Page["withoutMenu"]>>();
+
+/** The `onLoad` of `pageCode`, beside `layout: Console`: notes the pages that some of their properties show without the menu. */
+export function noteWithoutMenu(name: string, page: Page): void {
+  if (page.withoutMenu) WITHOUT_MENU.set(name, page.withoutMenu);
+  else WITHOUT_MENU.delete(name);
+}
 
 /**
  * The menu around a page of the console. Every page of the console has this one frame, so React keeps the menu, and the

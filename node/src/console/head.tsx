@@ -4,12 +4,12 @@
 import { Head } from "@inertiajs/react";
 import { ChevronRight } from "lucide-react";
 import { t } from "../core/i18n.js";
-import { Button, ButtonLink, type Look } from "@/ui/button";
-import { cx } from "@/ui/cx";
-import { type Action, Menu } from "@/ui/menu";
-import { Title } from "@/ui/more";
-import { type PageProps, useKit } from "./kit";
-import { Link } from "@/ui/link";
+import { Button, ButtonLink, type Look } from "../ui/button.js";
+import { cx } from "../ui/cx.js";
+import { type Action, Menu } from "../ui/menu.js";
+import { Title } from "../ui/more.js";
+import { type PageProps, useKit } from "./kit.js";
+import { Link } from "../ui/provider.js";
 
 export function ActionButton({ action, look }: { action: Action; look?: Look }) {
   const style = look ?? (action.danger ? "danger" : "secondary");
