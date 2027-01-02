@@ -45,6 +45,14 @@
 
 발행본을 쓰려면 프로젝트의 `.npmrc`에 `@jaeseongs95:registry=https://npm.pkg.github.com`을, 사용자 `~/.npmrc`에 `read:packages` 토큰을 두고(GitHub Actions에서는 `GITHUB_TOKEN`), 정확한 판을 고정한다.
 
+## Python 발행
+
+판은 `python/pyproject.toml`의 `version`이다. 가지 절차는 Java와 같고, `main`의 merge 커밋에 태그 `python-v<버전>`을 달아 그 태그로 GitHub Release를 발행한다. prerelease로 표시하지 않는다. 워크플로 `.github/workflows/publish-python.yml`이 태그와 판을 확인하고, `ci-python.yml`로 태그 커밋을 검증하고, `build-then-publish.yml`을 부른다. 읽기 전용 잡이 wheel을 빌드하고, 분리된 잡이 wheel과 `SHA256SUMS`를 릴리스에 올린다. GitHub Packages에는 Python 패키지 레지스트리가 없다.
+
+올리다가 멈추면 30일 안에 **실패한 작업만 다시 실행**한다. 같은 바이트의 asset은 그대로 두고, 바이트가 다르면 멈춘다.
+
+발행본은 wheel의 URL을 해시와 함께 고정해 `--require-hashes`로 설치한다([python/README.ko.md](../python/README.ko.md)). composite action, 재사용 워크플로, `shell/`의 스크립트는 전체 커밋 SHA로 쓴다.
+
 ## 쓰는 쪽에서 받기
 
 GitHub Packages는 공개 패키지에도 로그인을 요구한다. 계정 이름과 `read:packages` 권한 토큰을 쓰고, GitHub Actions에서는 `GITHUB_TOKEN`을 쓴다.

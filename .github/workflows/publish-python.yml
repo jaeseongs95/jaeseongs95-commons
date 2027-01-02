@@ -1,0 +1,108 @@
+name: Publish Python
+
+# Publishes the wheel of python/ and its SHA256SUMS as assets of the GitHub release python-vX.Y.Z when that release is
+# published. GitHub Packages has no registry for Python packages. A prerelease is not published. It takes no secret: the token
+# of the run uploads the assets.
+# The commit of the tag is verified first (ci-python.yml); the wheel is built by a job that can only read and uploaded by a job
+# that runs no code of the repository (build-then-publish.yml). An upload that stopped is continued by re-running the failed
+# jobs.
+
+on:
+  release:
+    types: [published]
+
+permissions: {}
+
+concurrency:
+  group: publish-python-${{ github.event.release.tag_name }}
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  check:
+    name: check the release tag
+    if: >-
+      !github.event.release.prerelease && startsWith(github.event.release.tag_name, 'python-v')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - name: Check the tag name
+        env:
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          set -euo pipefail
+          if [[ ! "$TAG" =~ ^python-v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "The tag must look like python-vX.Y.Z."
+            exit 1
+          fi
+
+      - name: Checkout the tag
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: refs/tags/${{ github.event.release.tag_name }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Check that the tag is a commit of main and names the version of the package
+        env:
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          set -euo pipefail
+          if ! git merge-base --is-ancestor HEAD origin/main; then
+            echo "The tag $TAG does not point at a commit of main."
+            exit 1
+          fi
+          version="$(python3 -c 'import tomllib; print(tomllib.load(open("python/pyproject.toml", "rb"))["project"]["version"])')"
+          if [[ "python-v$version" != "$TAG" ]]; then
+            echo "python/pyproject.toml says $version, the tag says $TAG."
+            exit 1
+          fi
+
+  # In a run of a release the called workflow checks out the commit of the tag, and it is taken from that commit too.
+  test:
+    name: verify the tag commit
+    needs: check
+    uses: ./.github/workflows/ci-python.yml
+    permissions:
+      contents: read
+
+  package:
+    name: build the wheel and upload it
+    needs: [check, test]
+    permissions:
+      contents: write
+      packages: read
+    uses: ./.github/workflows/build-then-publish.yml
+    with:
+      artifact-name: staged-python-package
+      artifact-path: python/dist
+      build-command: |
+        python3 -m venv "$RUNNER_TEMP/build"
+        "$RUNNER_TEMP/build/bin/python" -m pip --disable-pip-version-check install --require-hashes -r python/requirements-build.txt
+        "$RUNNER_TEMP/build/bin/python" -m pip --disable-pip-version-check wheel --no-deps --no-index --no-build-isolation \
+          --wheel-dir python/dist ./python
+      # An asset that is there with these bytes is left as it is; one with other bytes stops the run.
+      publish-command: |
+        wheel="jaeseongs95_commons_repo-${GITHUB_REF_NAME#python-v}-py3-none-any.whl"
+        if [[ "$(ls -A)" != "$wheel" ]]; then
+          echo "The staged files are not $wheel."
+          exit 1
+        fi
+        cp "$SHA256SUMS_FILE" "$RUNNER_TEMP/release-SHA256SUMS"
+        mkdir -p "$RUNNER_TEMP/assets" "$RUNNER_TEMP/published"
+        cp "$wheel" "$RUNNER_TEMP/assets/$wheel"
+        cp "$RUNNER_TEMP/release-SHA256SUMS" "$RUNNER_TEMP/assets/SHA256SUMS"
+        assets="$(gh release view "$GITHUB_REF_NAME" --json assets --jq '.assets[].name')"
+        for name in "$wheel" SHA256SUMS; do
+          if grep -qxF "$name" <<< "$assets"; then
+            gh release download "$GITHUB_REF_NAME" --pattern "$name" --dir "$RUNNER_TEMP/published"
+            cmp "$RUNNER_TEMP/assets/$name" "$RUNNER_TEMP/published/$name"
+          else
+            gh release upload "$GITHUB_REF_NAME" "$RUNNER_TEMP/assets/$name"
+          fi
+        done

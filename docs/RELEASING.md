@@ -45,6 +45,14 @@ To use a release, put `@jaeseongs95:registry=https://npm.pkg.github.com` in the 
 
 To add a release workflow for a new language root, see [ADDING_A_LANGUAGE.md](ADDING_A_LANGUAGE.md).
 
+## Releasing Python
+
+The version is `version` of `python/pyproject.toml`. Take the same branching steps as for Java, then tag the merge commit on `main` `python-v<version>` and publish a GitHub Release from that tag, not marked as a prerelease. The workflow `.github/workflows/publish-python.yml` checks the tag and the version, verifies the tag commit with `ci-python.yml`, and calls `build-then-publish.yml`: a read-only job builds the wheel, and a separate job uploads the wheel and `SHA256SUMS` to the release. GitHub Packages has no registry for Python packages.
+
+If the upload stops, **re-run the failed jobs** within 30 days. An asset that is there with the same bytes is left as it is, and one with other bytes stops the run.
+
+To use a release, pin the URL of the wheel with its hash and install with `--require-hashes` (see [python/README.md](../python/README.md)). The composite actions, the reusable workflow and the scripts of `shell/` are used by the full commit SHA.
+
 ## Consuming a release
 
 GitHub Packages requires authentication even for public packages: use your user name and a token with `read:packages`, or `GITHUB_TOKEN` in GitHub Actions.

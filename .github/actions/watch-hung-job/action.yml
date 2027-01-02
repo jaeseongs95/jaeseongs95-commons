@@ -1,0 +1,25 @@
+# Starts, in the background, a watch that writes the threads of every Java program to a file shortly before the time limit of the
+# job (shell/thread-dumps.sh). Show the file in a later step with `if: failure() || cancelled()`. jcmd of a JDK must be on the
+# path.
+#   uses: jaeseongs95/jaeseongs95-commons/.github/actions/watch-hung-job@<40 hex digits of a commit>
+# It takes no secret.
+name: Watch a job that hangs
+description: Writes Java thread dumps to a file after a number of minutes
+inputs:
+  minutes:
+    description: Minutes until the dumps, a little less than the time limit of the job
+    required: true
+  file:
+    description: File that takes the dumps
+    required: true
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        ACTION_PATH: ${{ github.action_path }}
+        MINUTES: ${{ inputs.minutes }}
+        DUMPS: ${{ inputs.file }}
+      run: |
+        set -euo pipefail
+        nohup bash "$ACTION_PATH/../../../shell/thread-dumps.sh" "$MINUTES" > "$DUMPS" 2>&1 < /dev/null &

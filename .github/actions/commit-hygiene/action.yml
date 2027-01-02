@@ -1,0 +1,45 @@
+# The public commit messages and the branch name of a repository (python/src/commons_repo/commit_hygiene.py).
+# Call it after a checkout that holds the commits of the range (fetch-depth: 0), with Python 3.11 or later on the path:
+#   uses: jaeseongs95/jaeseongs95-commons/.github/actions/commit-hygiene@<40 hex digits of a commit>
+# It takes no secret.
+name: Commit hygiene
+description: Checks commit messages and a branch name for markers, paths of developer machines and the ids that a repository names
+inputs:
+  branch:
+    description: Branch name to check; empty checks none
+    default: ""
+  range:
+    description: Git revision range whose commit messages are checked; empty checks none
+    default: ""
+  exclude-ancestors:
+    description: Commit whose ancestors the range leaves out
+    default: ""
+  arguments-file:
+    description: File of the checkout that holds further arguments of the command, one on a line, the policy of the repository
+    default: ""
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        ACTION_PATH: ${{ github.action_path }}
+        BRANCH: ${{ inputs.branch }}
+        RANGE: ${{ inputs.range }}
+        EXCLUDE_ANCESTORS: ${{ inputs.exclude-ancestors }}
+        ARGUMENTS_FILE: ${{ inputs.arguments-file }}
+      run: |
+        set -euo pipefail
+        if [[ -z "$BRANCH" && -z "$RANGE" ]]; then
+          echo "::error::Give a branch name, a revision range or both."
+          exit 1
+        fi
+        policy=()
+        if [[ -n "$ARGUMENTS_FILE" ]]; then policy+=("@$ARGUMENTS_FILE"); fi
+        # a value is joined to its option: on its own, one that starts with @ would be read as a file of arguments
+        if [[ -n "$BRANCH" ]]; then
+          bash "$ACTION_PATH/../../../python/run.sh" commit_hygiene "--branch=$BRANCH" ${policy[@]+"${policy[@]}"}
+        fi
+        if [[ -n "$RANGE" ]]; then
+          if [[ -n "$EXCLUDE_ANCESTORS" ]]; then policy+=("--exclude-ancestors=$EXCLUDE_ANCESTORS"); fi
+          bash "$ACTION_PATH/../../../python/run.sh" commit_hygiene "--range=$RANGE" ${policy[@]+"${policy[@]}"}
+        fi

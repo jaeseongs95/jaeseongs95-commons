@@ -1,0 +1,17 @@
+# Hides every part of the address of a server in the log of the job (shell/hide-address.sh).
+#   uses: jaeseongs95/jaeseongs95-commons/.github/actions/hide-address@<40 hex digits of a commit>
+# The caller gives address from its secrets.
+name: Hide a server address
+description: Masks an address, its host and the numbers of the host
+inputs:
+  address:
+    description: Address to hide; an empty one hides nothing
+    required: true
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        ACTION_PATH: ${{ github.action_path }}
+        HIDE_ADDRESS: ${{ inputs.address }}
+      run: sh "$ACTION_PATH/../../../shell/hide-address.sh"
