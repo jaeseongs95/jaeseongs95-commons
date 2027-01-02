@@ -20,6 +20,7 @@ import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 
+import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.veridger.adapter.junit5.VeridgerCase;
@@ -55,15 +56,18 @@ class StubHttpServerTest {
 
     @Test
     @VeridgerCase("CF-TC-UNIT-0261")
-    void aFailingHandlerFailsTheTestOnClose() throws Exception {
-        StubHttpServer server = StubHttpServer.start(_ -> {
-            throw new IllegalStateException("unexpected");
+    void aFailingHandlerFailsTheTestOnClose() {
+        AtomicInteger status = new AtomicInteger();
+
+        assertThrows(AssertionError.class, () -> {
+            try (StubHttpServer server = StubHttpServer.start(_ -> {
+                throw new IllegalStateException("unexpected");
+            }); TestHttp http = new TestHttp(LONG)) {
+                status.set(http.send(TestHttp.Request.of("GET", URI.create(server.url()))).status());
+            }
         });
-        try (TestHttp http = new TestHttp(LONG)) {
-            assertEquals(500, http.send(TestHttp.Request.of("GET", URI.create(server.url()))).status());
-        } finally {
-            assertThrows(AssertionError.class, server::close);
-        }
+
+        assertEquals(500, status.get());
     }
 
     @Test
@@ -74,14 +78,12 @@ class StubHttpServerTest {
                 TestHttp http = new TestHttp(LONG)) {
             assertThrows(IOException.class, () -> http.send(TestHttp.Request.of("GET", URI.create(server.url()))));
         }
-        StubHttpServer stalled = StubHttpServer.start(_ -> StubHttpServer.Reply.stalled(sent));
-        try (TestHttp http = new TestHttp(LONG); TestHttp.Stream stream = http.open(TestHttp.Request.of("GET", URI.create(stalled.url())))) {
+        try (StubHttpServer stalled = StubHttpServer.start(_ -> StubHttpServer.Reply.stalled(sent));
+                TestHttp http = new TestHttp(LONG); TestHttp.Stream stream = http.open(TestHttp.Request.of("GET", URI.create(stalled.url())))) {
             InputStream body = stream.body();
             assertArrayEquals(sent, body.readNBytes(sent.length));
             stalled.close();
             assertThrows(IOException.class, body::readAllBytes);
-        } finally {
-            stalled.close();
         }
     }
 

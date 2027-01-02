@@ -199,13 +199,14 @@ class LinkFixturesTest {
         // Loops inside the shell itself, so that ending the shell ends everything.
         String shell = shell("looping", "for /l %%i in (1,0,2) do @rem", "while :; do :; done").toString();
 
+        boolean interruptKept;
         Thread.currentThread().interrupt();
         try {
             assertThrows(InterruptedIOException.class, () -> LinkFixtures.directoryLink(shell, noLinks.wrap(work.resolve("link")), target, true));
-            assertTrue(Thread.currentThread().isInterrupted(), "the interrupt is kept");
         } finally {
-            Thread.interrupted();
+            interruptKept = Thread.interrupted();
         }
+        assertTrue(interruptKept, "the interrupt is kept");
     }
 
     /** A script that stands for cmd.exe, in the language of the shell this host has. */

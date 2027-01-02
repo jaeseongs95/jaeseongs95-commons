@@ -66,10 +66,8 @@ class RawHttpExchangeTest {
 
         assertEquals("value", TestHttp.headerOf(request, "x-test").orElseThrow());
         HttpClient client = HttpClient.newHttpClient();
-        try {
+        try (client) {
             assertFalse(TestHttp.ended(client, Duration.ofMillis(10)), "a client that was not shut down has not ended");
-        } finally {
-            client.close();
         }
         assertTrue(TestHttp.ended(client, Duration.ofSeconds(30)));
     }
