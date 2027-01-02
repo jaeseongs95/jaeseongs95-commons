@@ -163,9 +163,9 @@ public final class HistoryMigrator {
         SqlTarget dialect = dialect();
         boolean stepwise = dialect.ddl().ddlCommitsImmediately();
         prepare(target, dialect);
-        @Nullable Connection pinned = stepwise ? pin() : null;
+        Connection pinned = stepwise ? pin() : null;
         try {
-            @Nullable RunLock lock = stepwise ? RunLock.take(dataSource, target) : null;
+            RunLock lock = stepwise ? RunLock.take(dataSource, target) : null;
             try {
                 return new Run(target, List.copyOf(scripts), body, dialect, stepwise).apply();
             } finally {

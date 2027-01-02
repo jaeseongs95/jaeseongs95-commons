@@ -29,6 +29,7 @@ import java.time.LocalDateTime;
 import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -39,6 +40,7 @@ import javax.sql.DataSource;
 import org.h2.api.ErrorCode;
 import org.checkerframework.checker.tainting.qual.Untainted;
 import org.h2.jdbcx.JdbcDataSource;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -121,7 +123,7 @@ class HistoryMigratorTest {
     }
 
     private List<String> texts(String query) {
-        return onOther.sql(query).query(String.class).list();
+        return onOther.sql(query).query((row, _) -> Objects.requireNonNull(row.getString(1))).list();
     }
 
     private List<String> attempts() {
@@ -139,10 +141,7 @@ class HistoryMigratorTest {
         AtomicBoolean made = new AtomicBoolean();
         int applied = run(List.of(SCRIPT), sql -> {
             if (sql.startsWith(statement) && made.compareAndSet(false, true)) {
-                Migrators.elsewhere(() -> {
-                    Migrators.on(other).prepare(TARGET);
-                    return true;
-                });
+                Migrators.elsewhere(() -> Migrators.on(other).prepare(TARGET));
             }
         });
         assertTrue(made.get(), "the other runner came between");
@@ -223,7 +222,7 @@ class HistoryMigratorTest {
         }
     }
 
-    private static Object invoke(Object target, Method method, Object[] args) throws Throwable {
+    private static Object invoke(Object target, Method method, Object @Nullable [] args) throws Throwable {
         try {
             return method.invoke(target, args);
         } catch (InvocationTargetException failure) {
@@ -655,9 +654,8 @@ class HistoryMigratorTest {
         assertEquals(List.of(), madeTables());
     }
 
-    @Test
-    void customSqlTargetAndOverridesPropagateToTranslatorAndAlterMetadata() throws SQLException {
-        // Custom 8th SqlTarget bypasses DatabaseProduct.ofProductName entirely and applies shared overrides.
+    // Custom 8th SqlTarget bypasses DatabaseProduct.ofProductName entirely and applies shared overrides.
+    private static SqlTarget customTarget() {
         DdlSyntax recordingDdl = new DdlSyntax() {
             @Override
             public boolean ddlCommitsImmediately() {
@@ -691,7 +689,7 @@ class HistoryMigratorTest {
                 return DatabaseProduct.H2.ddl().addColumns(table, columns);
             }
         };
-        SqlTarget customTarget = new SqlTarget() {
+        return new SqlTarget() {
             @Override
             public SqlDialect dialect() {
                 return DatabaseProduct.H2.dialect();
@@ -707,6 +705,11 @@ class HistoryMigratorTest {
                 return recordingDdl;
             }
         };
+    }
+
+    @Test
+    void customSqlTargetAndOverridesPropagateToTranslatorAndAlterMetadata() throws SQLException {
+        SqlTarget customTarget = customTarget();
         ColumnTypeOverrides overrides = new ColumnTypeOverrides(Map.of("varchar", "CHARACTER VARYING(64)"), Map.of());
         MigrationScript customScript = MigrationScript.of(1, "V1__custom.sql",
                 "CREATE TABLE app.custom_override (id ${bigint} PRIMARY KEY, note ${varchar(12)});\n"

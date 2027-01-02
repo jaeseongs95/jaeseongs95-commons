@@ -5,6 +5,7 @@ package io.github.jaeseongs95.commons.migration;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -12,6 +13,7 @@ import java.time.Instant;
 import java.util.List;
 import java.util.stream.Stream;
 
+import org.checkerframework.checker.tainting.qual.Untainted;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
@@ -26,7 +28,7 @@ class MigrationHistoryTest {
     private static final MigrationScript TWO = script(2, "two");
     private static final MigrationScript EDITED_TWO = script(2, "two -- edited");
 
-    private static MigrationScript script(long version, String text) {
+    private static MigrationScript script(long version, @Untainted String text) {
         return MigrationScript.of(version, "V" + version + "__x.sql", "SELECT 1; -- " + text);
     }
 
@@ -198,7 +200,7 @@ class MigrationHistoryTest {
     @VeridgerCase("CF-TC-MIG-0026")
     void thePaddingOfADigestIsNotPartOfIt() {
         HistoryRow padded = new HistoryRow(1, 1, ONE.file(), ONE.digest() + "  ", T0, Outcome.SUCCEEDED);
-        assertTrue(history(padded).verdictOf(ONE, List.of()) == MigrationHistory.Verdict.INTACT);
+        assertSame(MigrationHistory.Verdict.INTACT, history(padded).verdictOf(ONE, List.of()));
         assertFalse(padded.digest().endsWith(" "));
     }
 }

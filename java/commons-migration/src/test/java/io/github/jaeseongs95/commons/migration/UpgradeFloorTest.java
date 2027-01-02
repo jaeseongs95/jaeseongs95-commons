@@ -15,6 +15,7 @@ import java.util.List;
 import java.util.function.BooleanSupplier;
 import java.util.stream.LongStream;
 
+import org.checkerframework.checker.tainting.qual.Untainted;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
@@ -24,7 +25,7 @@ import org.veridger.adapter.junit5.VeridgerKind;
 class UpgradeFloorTest {
     private static final Instant AT = Instant.parse("2026-06-01T10:00:00Z");
     private static final List<MigrationScript> SCRIPTS = LongStream.rangeClosed(1, 36)
-            .mapToObj(version -> MigrationScript.of(version, "V" + version + "__change.sql", "SELECT " + version)).toList();
+            .mapToObj((@Untainted long version) -> MigrationScript.of(version, "V" + version + "__change.sql", "SELECT " + version)).toList();
     private static final List<MigrationScript> TO_35 = SCRIPTS.subList(0, 35);
     private static final String MARK = "release-line:14.2.2";
 

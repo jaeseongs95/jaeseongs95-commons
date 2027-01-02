@@ -46,6 +46,9 @@ import org.veridger.adapter.junit5.VeridgerKind;
 /** What a driver's metadata says about the schema of the scripts, on H2: it stores an unquoted name in upper case. */
 @VeridgerKind("MIG")
 class SchemaMetadataTest {
+    /** Digits that a reader takes for ASCII digits, so they are given by their code points. */
+    private static final String ARABIC_INDIC_DIGITS = Character.toString(0x0660) + Character.toString(0x0661);
+    private static final String FULLWIDTH_DIGITS = Character.toString(0xFF10) + Character.toString(0xFF11);
     private EmbeddedDatabase database;
     private Connection connection;
 
@@ -1097,8 +1100,8 @@ class SchemaMetadataTest {
     void rejectsEmptyBitLiteralAndNonAsciiHexLiteralInColumnDefaults() {
         assertThrows(IllegalArgumentException.class, () -> TableRebuild.normalizeSafeDefaultExpression("B''", false));
         assertThrows(IllegalArgumentException.class, () -> TableRebuild.normalizeSafeDefaultExpression("b''", false));
-        assertThrows(IllegalArgumentException.class, () -> TableRebuild.normalizeSafeDefaultExpression("X'\u0660\u0661'", false));
-        assertThrows(IllegalArgumentException.class, () -> TableRebuild.normalizeSafeDefaultExpression("x'\uFF10\uFF11'", false));
+        assertThrows(IllegalArgumentException.class, () -> TableRebuild.normalizeSafeDefaultExpression("X'" + ARABIC_INDIC_DIGITS + "'", false));
+        assertThrows(IllegalArgumentException.class, () -> TableRebuild.normalizeSafeDefaultExpression("x'" + FULLWIDTH_DIGITS + "'", false));
         assertEquals("X'0A1F'", TableRebuild.normalizeSafeDefaultExpression("X'0A1F'", false));
         assertEquals("B'01'", TableRebuild.normalizeSafeDefaultExpression("B'01'", false));
     }

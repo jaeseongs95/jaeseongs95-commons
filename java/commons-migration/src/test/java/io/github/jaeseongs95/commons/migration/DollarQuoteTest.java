@@ -15,6 +15,7 @@ import java.util.List;
 import java.util.UUID;
 
 import org.h2.jdbcx.JdbcDataSource;
+import org.checkerframework.checker.tainting.qual.Untainted;
 import org.junit.jupiter.api.Test;
 import org.veridger.adapter.junit5.VeridgerKind;
 
@@ -23,10 +24,13 @@ import io.github.jaeseongs95.commons.database.DatabaseProduct;
 /** Dollar quoted strings in a script: one statement, whatever stands in them. */
 @VeridgerKind("MIG")
 class DollarQuoteTest {
-    private static final String FUNCTION = "CREATE FUNCTION f() RETURNS text LANGUAGE plpgsql AS $body$\n"
-            + "BEGIN RETURN 'a;b'; -- it's ${varchar(3)} NOT NULL DEFAULT 1\nEND;\n$body$";
+    private static final String FUNCTION = """
+            CREATE FUNCTION f() RETURNS text LANGUAGE plpgsql AS $body$
+            BEGIN RETURN 'a;b'; -- it's ${varchar(3)} NOT NULL DEFAULT 1
+            END;
+            $body$""";
 
-    private static List<String> split(String script, boolean dollarQuotes) {
+    private static List<String> split(@Untainted String script, boolean dollarQuotes) {
         return ScriptTranslator.sentences(script, dollarQuotes).stream().map(ScriptTranslator.Sentence::code).toList();
     }
 

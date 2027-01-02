@@ -17,7 +17,6 @@ import java.util.Optional;
 import java.util.stream.Stream;
 
 import org.checkerframework.checker.tainting.qual.Untainted;
-import org.jspecify.annotations.Nullable;
 import org.springframework.core.io.ByteArrayResource;
 import org.springframework.core.io.support.EncodedResource;
 import org.springframework.dao.DataAccessResourceFailureException;
@@ -125,14 +124,14 @@ final class TableChanges {
             case ScriptTranslator.ColumnDrop drop -> {
                 List<@Untainted String> columns = new ArrayList<>();
                 for (@Untainted String column : drop.columns()) {
-                    columns.add(table.stored(column));
+                    columns.add(table.storedUntainted(column));
                 }
                 List<@Untainted String> indexes = rebuilds ? TableRebuild.indexStatements(table, name, schema, ddl, columns) : List.of();
                 yield ddl.dropColumns(drop.table(), columns, current, indexes);
             }
             case ScriptTranslator.NotNull required -> {
                 List<@Untainted String> indexes = rebuilds && !alreadyNotNull ? TableRebuild.indexStatements(table, name, schema, ddl, List.of()) : List.of();
-                yield ddl.setNotNull(required.table(), table.stored(required.column()), current, indexes);
+                yield ddl.setNotNull(required.table(), table.storedUntainted(required.column()), current, indexes);
             }
         };
         statements.forEach(statement -> jdbc.sql(statement).update());
@@ -141,10 +140,10 @@ final class TableChanges {
     /** What the catalog says of each column, where the product restates a column with its statement that changes it: what the restated definition leaves out is lost. */
     private static Map<String, TableRebuild.CatalogColumn> catalogColumns(JdbcClient jdbc, DdlSyntax ddl, String schema, String table) {
         Map<String, TableRebuild.CatalogColumn> columns = new HashMap<>();
-        ddl.columnRestatementQuery().ifPresent(query -> jdbc.sql(query).params(schema, table).query((RowCallbackHandler) row -> {
+        ddl.columnRestatementQuery().ifPresent(query -> jdbc.sql(query).params(schema, table).query(row -> {
             String name = row.getString(1);
             long spatialReference = row.getLong(8);
-            @Nullable Long reference = row.wasNull() ? null : spatialReference;
+            Long reference = row.wasNull() ? null : spatialReference;
             columns.put(name, new TableRebuild.CatalogColumn(row.getString(2), row.getString(3), row.getString(4), Objects.requireNonNullElse(row.getString(5), ""),
                     row.getString(6), row.getString(7), reference));
         }));

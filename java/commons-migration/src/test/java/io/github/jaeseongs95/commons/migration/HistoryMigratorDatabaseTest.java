@@ -15,6 +15,7 @@ import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Locale;
+import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
@@ -337,9 +338,9 @@ class HistoryMigratorDatabaseTest {
     }
 
     /** The name, type, size and digits of each column, as the catalog has them. */
-    private List<String> columnTypes(String table) throws SQLException {
+    private List<String> columnTypes() throws SQLException {
         var metadata = connection.getMetaData();
-        String name = new SchemaMetadata(connection, SCHEMA).stored(table);
+        String name = new SchemaMetadata(connection, SCHEMA).stored("mig_times");
         String schema = new SchemaMetadata(connection, SCHEMA).stored(SCHEMA);
         boolean schemas = metadata.supportsSchemasInTableDefinitions();
         List<String> columns = new java.util.ArrayList<>();
@@ -375,10 +376,10 @@ class HistoryMigratorDatabaseTest {
         List<MigrationScript> scripts = List.of(script(1, "CREATE TABLE commons_test.mig_times (" + definitions + ");"), script(2, changes.toString()));
 
         assertEquals(1, run(target, List.of(scripts.getFirst())));
-        List<String> before = columnTypes("mig_times");
+        List<String> before = columnTypes();
         assertEquals(1, run(target, scripts));
 
-        assertEquals(before, columnTypes("mig_times"));
+        assertEquals(before, columnTypes());
         if (lease.product() == DatabaseProduct.MYSQL || lease.product() == DatabaseProduct.MARIADB) {
             assertEquals(1, jdbc.sql("SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = 'commons_test' AND TABLE_NAME = 'mig_times' "
                     + "AND COLUMN_NAME = 'c' AND LOWER(EXTRA) LIKE '%on update %'").query(Integer.class).single(), "the column is still set at a change of its row");
@@ -386,16 +387,17 @@ class HistoryMigratorDatabaseTest {
     }
 
     /** What the catalog says of each column, but for whether it takes null. */
-    private List<String> definitions(String table) {
+    private List<String> definitions() {
         return jdbc.sql("SELECT CONCAT_WS('|', COLUMN_NAME, COLUMN_TYPE, CHARACTER_SET_NAME, COLLATION_NAME, COLUMN_DEFAULT, EXTRA, COLUMN_COMMENT) "
-                + "FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = 'commons_test' AND TABLE_NAME = ? ORDER BY ORDINAL_POSITION").param(table).query(String.class).list();
+                + "FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = 'commons_test' AND TABLE_NAME = ? ORDER BY ORDINAL_POSITION").params("mig_kept")
+                .query((row, _) -> Objects.requireNonNull(row.getString(1))).list();
     }
 
     // TODO-CASE setting NOT NULL on MariaDB and MySQL keeps the type, character set, collation, default, comment and other clauses of the column
     @ParameterizedTest
     @ValueSource(booleans = {false, true})
     @EnabledOnDatabase(value = {DatabaseProduct.MARIADB, DatabaseProduct.MYSQL}, reason = "only MariaDB and MySQL restate a column to change it")
-    void setNotNullKeepsWhatTheColumnWasDefinedWith(boolean backslashIsALetter) throws SQLException {
+    void setNotNullKeepsWhatTheColumnWasDefinedWith(boolean backslashIsALetter) {
         String originalMode = jdbc.sql("SELECT @@SESSION.sql_mode").query(String.class).single();
         jdbc.sql("CREATE TABLE commons_test.mig_kept ("
                 + "name VARCHAR(20) CHARACTER SET latin1 COLLATE latin1_general_cs DEFAULT 'x' COMMENT 'it''s NOT NULL \\ here', "
@@ -405,7 +407,7 @@ class HistoryMigratorDatabaseTest {
             jdbc.sql("SET SESSION sql_mode = CONCAT(@@SESSION.sql_mode, ',NO_BACKSLASH_ESCAPES')").update();
         }
         try {
-            List<String> before = definitions("mig_kept");
+            List<String> before = definitions();
             List<String> columns = new java.util.ArrayList<>(List.of("name", "kind", "body", "amount", "hidden"));
             if (lease.product() == DatabaseProduct.MARIADB) {
                 columns.add("positive");
@@ -416,7 +418,7 @@ class HistoryMigratorDatabaseTest {
             assertEquals(1, Migrators.over(Migrators.sharing(connection, lease.owner()), Migrators.OPTIONS)
                     .migrate(target("mig_kept_history"), List.of(script(1, changes.toString()))).size());
 
-            assertEquals(before, definitions("mig_kept"));
+            assertEquals(before, definitions());
             assertEquals(0, jdbc.sql("SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = 'commons_test' AND TABLE_NAME = 'mig_kept' "
                     + "AND IS_NULLABLE = 'YES'").query(Integer.class).single());
             if (lease.product() == DatabaseProduct.MARIADB) {
@@ -442,7 +444,7 @@ class HistoryMigratorDatabaseTest {
 
     @Test
     @EnabledOnDatabase(value = {DatabaseProduct.MARIADB, DatabaseProduct.MYSQL}, reason = "NO_BACKSLASH_ESCAPES is a mode of MariaDB and MySQL")
-    void mysqlNoBackslashEscapesPreservesLiteralBackslashDefaultDuringSetNotNull() throws SQLException {
+    void mysqlNoBackslashEscapesPreservesLiteralBackslashDefaultDuringSetNotNull() {
         MigrationTarget target = target("mig_nbe_history");
         String originalMode = jdbc.sql("SELECT @@SESSION.sql_mode").query(String.class).single();
         jdbc.sql("SET SESSION sql_mode = CONCAT(@@SESSION.sql_mode, ',NO_BACKSLASH_ESCAPES')").update();

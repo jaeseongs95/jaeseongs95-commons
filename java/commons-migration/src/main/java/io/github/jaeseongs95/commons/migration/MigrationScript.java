@@ -165,9 +165,12 @@ public record MigrationScript(long version, String file, byte @Untainted [] byte
      *     has no script ({@link MigrationCode#FAILED})
      * @throws UncheckedIOException if reading classpath resources fails
      */
-    public static List<MigrationScript> load(ResourcePatternResolver resolver, String folder) {
+    public static List<MigrationScript> load(ResourcePatternResolver resolver, @Nullable String folder) {
         Objects.requireNonNull(resolver, "resolver");
-        requireExactClasspathPath(folder != null && folder.startsWith(ALL_ROOTS) ? folder.substring(ALL_ROOTS.length()) : folder, "folder");
+        if (folder == null) {
+            throw new IllegalArgumentException("folder must not be null or blank.");
+        }
+        requireExactClasspathPath(folder.startsWith(ALL_ROOTS) ? folder.substring(ALL_ROOTS.length()) : folder, "folder");
         String directory = folder.endsWith("/") ? folder : folder + "/";
         String location = directory.indexOf(':') >= 0 ? directory : ALL_ROOTS + directory;
         List<MigrationScript> scripts = new ArrayList<>();

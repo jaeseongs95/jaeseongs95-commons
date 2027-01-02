@@ -14,7 +14,7 @@ import java.util.stream.Collectors;
  * What a history table says, as a value: the rows of every attempt, and the one judgment of the scripts against them. A run and a check ({@link HistoryMigrator#verify}) both ask
  * this value, so they judge one script the same way.
  *
- * @param location which history this is ({@link MigrationTarget#location}), named in every refusal
+ * @param location which history this is ({@link MigrationTarget#location()}), named in every refusal
  * @param rows every attempt
  */
 public record MigrationHistory(String location, List<HistoryRow> rows) {

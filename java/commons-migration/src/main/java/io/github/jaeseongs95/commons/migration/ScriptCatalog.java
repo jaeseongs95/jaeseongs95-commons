@@ -14,7 +14,6 @@ import java.util.regex.Matcher;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
 
-import org.jspecify.annotations.Nullable;
 
 import io.github.jaeseongs95.commons.base.TextDigests;
 
@@ -49,7 +48,7 @@ public final class ScriptCatalog {
         }
         String prefix = folder.endsWith("/") ? folder : folder + "/";
         Map<Long, MigrationScript> scripts = new TreeMap<>();
-        for (@Nullable ZipEntry entry = jar.getNextEntry(); entry != null; entry = jar.getNextEntry()) {
+        for (ZipEntry entry = jar.getNextEntry(); entry != null; entry = jar.getNextEntry()) {
             String path = entry.getName();
             if (entry.isDirectory() || !path.startsWith(prefix)) {
                 continue;
@@ -68,7 +67,7 @@ public final class ScriptCatalog {
             if (bytes.length > maxBytes) {
                 throw MigrationException.of(MigrationCode.FAILED, "The script " + file + " under " + folder + " is larger than " + maxBytes + " bytes.", version, file);
             }
-            @Nullable MigrationScript first = scripts.putIfAbsent(version, new MigrationScript(version, file, bytes, TextDigests.sha256Hex(bytes), path));
+            MigrationScript first = scripts.putIfAbsent(version, new MigrationScript(version, file, bytes, TextDigests.sha256Hex(bytes), path));
             if (first != null) {
                 throw MigrationException.of(MigrationCode.DUPLICATE_VERSION, "Two migration scripts have the number " + version + " under " + folder + ": " + first.file()
                         + " and " + file + ".", version, file);

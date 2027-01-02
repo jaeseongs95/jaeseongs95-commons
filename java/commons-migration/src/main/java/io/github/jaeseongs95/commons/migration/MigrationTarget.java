@@ -37,7 +37,7 @@ public final class MigrationTarget {
      * @throws IllegalArgumentException if {@code schema} or {@code table} is {@code null} or does not match {@code [A-Za-z_][A-Za-z0-9_]*}, if {@code table} is longer than
      *     51 characters, or if {@code location} is {@code null} or blank
      */
-    public MigrationTarget(@Untainted String schema, @Untainted String table, String location) {
+    public MigrationTarget(@Untainted String schema, @Untainted String table, @Nullable String location) {
         this.schema = requireIdentifier(schema, "schema");
         this.table = requireIdentifier(table, "table");
         if (this.table.length() > MAX_TABLE_LENGTH) {

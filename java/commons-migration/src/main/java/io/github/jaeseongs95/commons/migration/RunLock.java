@@ -12,7 +12,6 @@ import java.sql.Statement;
 import javax.sql.DataSource;
 
 import lombok.extern.slf4j.Slf4j;
-import org.jspecify.annotations.Nullable;
 import org.springframework.jdbc.datasource.ConnectionHolder;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
@@ -49,7 +48,7 @@ final class RunLock {
             // Not closed: it is the connection of the run.
             throw new IllegalStateException("A database whose DDL commits at once needs a data source that gives a second connection for the run lock.");
         }
-        @Nullable RunLock lock = null;
+        RunLock lock = null;
         try {
             lock = new RunLock(connection, target, connection.getAutoCommit());
             lock.lock();
