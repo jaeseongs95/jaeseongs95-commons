@@ -13,8 +13,11 @@ import org.jspecify.annotations.Nullable;
 import org.springframework.jdbc.datasource.DataSourceUtils;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
-/** What the statements built here ({@link SqlMerge}, {@link TableLocks}, the clauses and probes) ask of their names and of their caller. */
-final class Statements {
+/**
+ * What a statement built as text asks of its names and of its caller. A name cannot be a bound parameter, so a class that takes table or column names from its caller checks
+ * them here before it puts them in a statement.
+ */
+public final class Statements {
     private static final String NAME = "[A-Za-z_][A-Za-z0-9_]*";
     private static final Pattern COLUMN = Pattern.compile(NAME);
     private static final Pattern TABLE = Pattern.compile("(?:" + NAME + "\\.)?" + NAME);
@@ -22,7 +25,14 @@ final class Statements {
     private Statements() {
     }
 
-    static @Untainted String requireColumn(@Nullable @Untainted String column) {
+    /**
+     * A plain column name: letters, digits and underscores, not starting with a digit.
+     *
+     * @param column the name
+     * @return the name
+     * @throws IllegalArgumentException if it is no column name
+     */
+    public static @Untainted String requireColumn(@Nullable @Untainted String column) {
         if (column == null || !COLUMN.matcher(column).matches()) {
             throw new IllegalArgumentException("Not a column name: " + column);
         }
@@ -37,7 +47,14 @@ final class Statements {
         return column;
     }
 
-    static @Untainted String requireTable(@Nullable @Untainted String table) {
+    /**
+     * A plain table name, alone or after its schema.
+     *
+     * @param table the name
+     * @return the name
+     * @throws IllegalArgumentException if it is no table name
+     */
+    public static @Untainted String requireTable(@Nullable @Untainted String table) {
         if (table == null || !TABLE.matcher(table).matches()) {
             throw new IllegalArgumentException("Not a table name, with or without its schema: " + table);
         }
