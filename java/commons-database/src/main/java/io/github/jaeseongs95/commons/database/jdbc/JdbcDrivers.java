@@ -3,7 +3,6 @@
 
 package io.github.jaeseongs95.commons.database.jdbc;
 
-import java.io.Closeable;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
@@ -144,7 +143,7 @@ public final class JdbcDrivers implements AutoCloseable {
     synchronized Driver find(Path location, String url) {
         requireOpen();
         List<PinnedJar> pinned = jarsAt(location).stream().map(jar -> new PinnedJar(jar, digestOf(jar, jar, DriverFailure.CANNOT_READ))).toList();
-        return load(new DriverRequest(pinned, null, url)).driver();
+        return hold(new DriverRequest(pinned, null, url)).driver();
     }
 
     /**
@@ -183,6 +182,12 @@ public final class JdbcDrivers implements AutoCloseable {
      * @throws IllegalStateException after {@link #close}
      */
     public synchronized LoadedJdbcDriver load(DriverRequest request) {
+        Hold hold = hold(request);
+        return new LoadedJdbcDriver(hold.driver(), () -> release(hold.key(), hold.held()));
+    }
+
+    /** Loads the driver of a request, or takes the one already loaded, and counts one more hold on it: it stays until that hold is released or {@link #close}. */
+    private synchronized Hold hold(DriverRequest request) {
         requireOpen();
         Key key = new Key(request.jars(), request.driverClassName());
         Loaded known = loaded.get(key);
@@ -202,7 +207,7 @@ public final class JdbcDrivers implements AutoCloseable {
             throw refused;
         }
         held.holds++;
-        return new LoadedJdbcDriver(driver, () -> release(key, held));
+        return new Hold(key, held, driver);
     }
 
     private void requireOpen() {
@@ -301,39 +306,35 @@ public final class JdbcDrivers implements AutoCloseable {
                 throw refused(DriverFailure.CHANGED_WHILE_READ, "The JDBC driver jar " + jar + " changed while it was read.", Map.of("jar", jar), null);
             }
         } catch (IOException unreadable) {
-            throw refused(DriverFailure.CANNOT_READ, "The JDBC driver jar " + jar + " cannot be read.", Map.of("jar", jar), unreadable);
+            throw cannotRead(jar, unreadable);
         }
     }
 
-    /** A failure of the read is an {@link IOException}; one of the copy is refused here, so the two are never taken for each other. */
-    private static long transfer(InputStream in, Path jar, Path copy) throws IOException {
-        OutputStream out;
-        try {
-            out = Files.newOutputStream(copy);
-        } catch (IOException failure) {
-            throw notWritten(jar, failure);
-        }
-        try (Closeable _ = () -> closeCopy(out, jar)) {
+    /** A failure of the read and one of the copy are refused apart, so the two are never taken for each other. */
+    private static long transfer(InputStream in, Path jar, Path copy) {
+        try (OutputStream out = Files.newOutputStream(copy)) {
             byte[] piece = new byte[8192];
             long length = 0;
-            for (int read = in.read(piece); read >= 0; read = in.read(piece)) {
-                try {
-                    out.write(piece, 0, read);
-                } catch (IOException failure) {
-                    throw notWritten(jar, failure);
-                }
+            for (int read = readPiece(in, jar, piece); read >= 0; read = readPiece(in, jar, piece)) {
+                out.write(piece, 0, read);
                 length += read;
             }
             return length;
-        }
-    }
-
-    private static void closeCopy(OutputStream out, Path jar) {
-        try {
-            out.close();
         } catch (IOException failure) {
             throw notWritten(jar, failure);
         }
+    }
+
+    private static int readPiece(InputStream in, Path jar, byte[] piece) {
+        try {
+            return in.read(piece);
+        } catch (IOException unreadable) {
+            throw cannotRead(jar, unreadable);
+        }
+    }
+
+    private static DatabaseException cannotRead(Path jar, IOException cause) {
+        return refused(DriverFailure.CANNOT_READ, "The JDBC driver jar " + jar + " cannot be read.", Map.of("jar", jar), cause);
     }
 
     private static DatabaseException notWritten(Path jar, IOException cause) {
@@ -458,6 +459,9 @@ public final class JdbcDrivers implements AutoCloseable {
         return new DatabaseException(reason.failure(), null, DatabaseException.Effect.NONE, message, cause, all);
     }
 
+    private record Hold(Key key, Loaded held, Driver driver) {
+    }
+
     private synchronized void release(Key key, Loaded held) {
         held.holds--;
         if (held.holds == 0 && loaded.remove(key, held)) {
@@ -484,7 +488,7 @@ public final class JdbcDrivers implements AutoCloseable {
                     loader.deregisterDrivers();
                 }
             } catch (IOException | ReflectiveOperationException | LinkageError | RuntimeException failure) {
-                failed = with(failed, notClosed("The JDBC drivers could not be taken off the DriverManager.", failure));
+                failed = notClosed("The JDBC drivers could not be taken off the DriverManager.", failure);
             }
             try {
                 loader.close();

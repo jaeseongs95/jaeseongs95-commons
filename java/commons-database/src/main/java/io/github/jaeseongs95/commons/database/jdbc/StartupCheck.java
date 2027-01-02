@@ -3,7 +3,7 @@
 
 package io.github.jaeseongs95.commons.database.jdbc;
 
-/** What is asked of the database before a new pool is handed out ({@link DataSourceFactory.PoolOptions#checks}). */
+/** What is asked of the database before a new pool is handed out ({@link DataSourceFactory.PoolOptions#checks()}). */
 public enum StartupCheck {
     /** The server is the product the URL names and not older than this library or the application takes ({@link DataSourceFactory#requireProduct}). */
     PRODUCT,

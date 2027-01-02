@@ -40,11 +40,10 @@ public final class Statements {
     }
 
     /** A column, alone or after its table or alias. */
-    static @Untainted String requireQualifiedColumn(@Nullable @Untainted String column) {
+    static void requireQualifiedColumn(@Nullable @Untainted String column) {
         if (column == null || !TABLE.matcher(column).matches()) {
             throw new IllegalArgumentException("Not a column name, with or without its table: " + column);
         }
-        return column;
     }
 
     /**
