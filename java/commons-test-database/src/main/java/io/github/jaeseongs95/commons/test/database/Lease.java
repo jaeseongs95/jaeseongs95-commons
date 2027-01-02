@@ -68,13 +68,34 @@ final class Lease implements DatabaseLease {
 
     /** A copy of this database. The lease opens and closes nothing while the server copies it. */
     synchronized Lease copiedBy(PostgresClones copies) throws SQLException {
+        return copies.copyOf(unconnected());
+    }
+
+    /** A copy of this database under a name of the caller, which nothing drops. */
+    synchronized void keptBy(PostgresClones copies, String as) throws SQLException {
+        copies.keepCopy(unconnected(), as);
+    }
+
+    /** The name of this copy, which the server can copy only while nothing is connected to it. */
+    private String unconnected() {
         requireOpen();
         String name = copy;
         if (name == null || lockWaits != null || opened.stream().anyMatch(resource -> resource instanceof HikariDataSource pool && !pool.isClosed())) {
-            throw new IllegalStateException("the source of a copy has an open pool or observing connection: fill it through newPool or a connection of its own and close that, "
-                    + "and use owner(), application() and lockWaits() on the copies only");
+            throw new IllegalStateException("the source of a copy has an open pool or observing connection: call its closePools() first");
         }
-        return copies.copyOf(name);
+        return name;
+    }
+
+    /** Under the lock of the lease, so that a close or a copy meanwhile finds every connection closed. */
+    @Override
+    public synchronized void closePools() {
+        requireOpen();
+        List<AutoCloseable> steps = new ArrayList<>(opened.reversed());
+        opened.clear();
+        owner = null;
+        application = null;
+        lockWaits = null;
+        Closing.runAll(steps);
     }
 
     @Override

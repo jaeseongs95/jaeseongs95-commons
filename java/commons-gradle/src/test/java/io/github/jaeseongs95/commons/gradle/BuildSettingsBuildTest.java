@@ -10,6 +10,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
 
 import org.gradle.testkit.runner.BuildResult;
 import org.gradle.testkit.runner.TaskOutcome;
@@ -88,6 +90,27 @@ class BuildSettingsBuildTest {
         String output = build.fails("help", "-Pcommons." + name + "=512mb").getOutput();
 
         assertTrue(output.contains("commons." + name + " must be a size such as 512m or 1g, not '512mb'"), output);
+    }
+
+    // TODO-CASE a number of the build that is no number is refused by the name of its property and keeps the parse failure as its cause
+    @ParameterizedTest
+    @ValueSource(strings = {"test.forks", "test.cpus", "heap.childrenFloorMiB", "build.heapLimitMiB", "heap.maxWaitMinutes"})
+    void aNumberThatIsNoNumberIsRefusedAndKeepsTheCause(String name) throws IOException {
+        conventions("");
+        // The two numbers of the heap ledger are read only with the ledger on; the limit is then to be stated.
+        List<String> arguments = new ArrayList<>(List.of("test", "--stacktrace", "-Pcommons." + name + "=two"));
+        if (name.equals("build.heapLimitMiB") || name.equals("heap.maxWaitMinutes")) {
+            arguments.add("-Pcommons.heap.ledger=true");
+        }
+        if (name.equals("heap.maxWaitMinutes")) {
+            arguments.add("-Pcommons.build.heapLimitMiB=4096");
+        }
+
+        String output = build.fails(arguments.toArray(String[]::new)).getOutput();
+
+        assertTrue(output.contains("commons." + name + " must be a "), output);
+        assertTrue(output.contains("not 'two'"), output);
+        assertTrue(output.contains("java.lang.NumberFormatException"), output);
     }
 
     // TODO-CASE a run time class path check with no rule fails and names the properties that state one

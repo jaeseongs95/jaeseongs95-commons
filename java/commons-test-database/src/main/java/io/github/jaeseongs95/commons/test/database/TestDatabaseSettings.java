@@ -15,6 +15,9 @@ import java.util.regex.Pattern;
 
 import org.jspecify.annotations.Nullable;
 
+import io.github.jaeseongs95.commons.database.DatabaseException;
+import io.github.jaeseongs95.commons.database.DatabaseProduct;
+
 /**
  * The database the person running the tests names. There is no default: the JDBC URL, the account, the file whose first line is its password and the JDBC driver (a jar or a folder
  * of jars) are given. A second, less privileged account is optional.
@@ -60,7 +63,7 @@ public record TestDatabaseSettings(String url, String user, @Nullable Path passw
      *
      * @param profile the profile that names the properties and variables
      * @return the settings
-     * @throws IllegalStateException if a setting is missing, or a password file is not a file, cannot be read or has no password on its first line
+     * @throws IllegalStateException if a setting is missing, the URL is not one of a supported database, or a password file is not a file, cannot be read or has no password on its first line
      */
     public static TestDatabaseSettings from(TestDatabaseProfile profile) {
         return from(profile.propertyPrefix(), profile.environmentPrefix(), System::getProperty, System::getenv);
@@ -68,6 +71,7 @@ public record TestDatabaseSettings(String url, String user, @Nullable Path passw
 
     static TestDatabaseSettings from(String properties, String variables, Function<String, @Nullable String> property, Function<String, @Nullable String> environment) {
         String url = setting(properties + ".url", variables + "_URL", property, environment);
+        requireSupported(url, properties + ".url", variables + "_URL");
         String user = setting(properties + ".user", variables + "_USER", property, environment);
         String passwordProperty = properties + ".passwordFile";
         String passwordVariable = variables + "_PASSWORD_FILE";
@@ -83,6 +87,19 @@ public record TestDatabaseSettings(String url, String user, @Nullable Path passw
         Optional<Path> applicationPasswordFile = optional(applicationProperty, variables + "_APPLICATION_PASSWORD_FILE", property, environment)
                 .map(file -> passwordFile(applicationProperty, file));
         return new TestDatabaseSettings(url, user, passwordFile, driverPath, applicationUser, applicationPasswordFile);
+    }
+
+    /** A URL of no supported product is named at once. Neither it nor a failure that may quote it is in the message: a URL may carry a secret. */
+    private static void requireSupported(String url, String property, String variable) {
+        if (url.startsWith("jdbc:")) {
+            try {
+                DatabaseProduct.ofJdbcUrl(url);
+                return;
+            } catch (DatabaseException _) {
+                // The same refusal as for a text that is no JDBC URL.
+            }
+        }
+        throw new IllegalStateException("The setting " + property + " (or " + variable + ") is not the JDBC URL of a supported database.");
     }
 
     /** Whether the URL names an H2 database inside this JVM. */

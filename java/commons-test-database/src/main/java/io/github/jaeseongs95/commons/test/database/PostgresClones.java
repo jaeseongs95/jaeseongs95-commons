@@ -38,6 +38,11 @@ final class PostgresClones implements AutoCloseable {
     private static final int INSTANCE_BYTES = 6;
     /** PostgreSQL cuts a longer identifier short without a word. */
     private static final int MAX_IDENTIFIER = 63;
+    /** What follows the base name in a database that a sweep may drop. */
+    private static final String SWEPT = "_(c[0-9a-f]{16}|tp[lb]_[0-9a-f]{12}|tp[vw]\\d{1,4}_[0-9a-f]{12}|tp[rq]_[0-9a-f]{12}(v\\d{1,4})?)";
+    /** Such a name beside any base: a suite with another base sweeps its own. */
+    private static final Pattern SWEPT_NAME = Pattern.compile(".*" + SWEPT);
+    private static final Pattern KEPT_NAME = Pattern.compile("[A-Za-z0-9_]{1,63}");
 
     private final TestDatabases databases;
     private final String base;
@@ -84,6 +89,28 @@ final class PostgresClones implements AutoCloseable {
     /** A lease on a copy of the database {@code source}, which its own lease holds and nothing is connected to. */
     Lease copyOf(String source) throws SQLException {
         return leased((connection, name) -> copyFiles(connection, name, source));
+    }
+
+    /** A copy of {@code source} that stays: its name is none that a sweep takes. The server refuses a name it has, and that database is not touched. */
+    void keepCopy(String source, String name) throws SQLException {
+        if (!KEPT_NAME.matcher(name).matches() || SWEPT_NAME.matcher(name).matches()) {
+            throw new IllegalArgumentException("the name of a kept database has letters, digits and underscores, at most " + MAX_IDENTIFIER
+                    + ", and is not one the sweep of the test databases drops, not: " + name);
+        }
+        try (Connection connection = named()) {
+            copyFiles(connection, name, source);
+            try {
+                restrictConnect(connection, name);
+            } catch (SQLException | RuntimeException failure) {
+                // Made just now: it is not left open to every account.
+                try {
+                    drop(connection, name);
+                } catch (SQLException | RuntimeException cleanup) {
+                    failure.addSuppressed(cleanup);
+                }
+                throw failure;
+            }
+        }
     }
 
     private interface Making {
@@ -252,7 +279,7 @@ final class PostgresClones implements AutoCloseable {
      * one is copying (a worktree that still wants one builds it again). A database that cannot be dropped is logged and stays; it does not keep the others or a lease back.
      */
     List<String> sweep() throws SQLException {
-        Pattern owned = Pattern.compile(Pattern.quote(base) + "_(c[0-9a-f]{16}|tp[lb]_[0-9a-f]{12}|tp[vw]\\d{1,4}_[0-9a-f]{12}|tp[rq]_[0-9a-f]{12}(v\\d{1,4})?)");
+        Pattern owned = Pattern.compile(Pattern.quote(base) + SWEPT);
         List<String> current = new ArrayList<>();
         current.add(templateName(OptionalInt.empty()));
         List<String> dropped = new ArrayList<>();

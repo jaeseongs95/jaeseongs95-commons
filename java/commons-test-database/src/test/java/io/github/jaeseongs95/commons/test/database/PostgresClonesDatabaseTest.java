@@ -215,6 +215,66 @@ class PostgresClonesDatabaseTest {
         }
     }
 
+    // TODO-CASE keepCopy의 사본은 원본의 행을 가지며 닫기와 청소 뒤에도 남고 접속 권한은 다른 사본과 같음
+    @Test
+    @EnabledOnDatabase(value = DatabaseProduct.POSTGRESQL, reason = "only PostgreSQL copies databases")
+    void aKeptCopyHoldsTheRowsAndNothingDropsIt(DatabaseLease probe) throws SQLException {
+        try (Base base = new Base(probe); TestDatabases other = base.databases()) {
+            String kept = base.name + "_kept";
+            try (TestDatabases databases = base.databases(); DatabaseLease source = databases.newDatabase()) {
+                TestSql.client(source.owner()).sql("INSERT INTO " + LeaseTestProfile.SCHEMA + "." + LeaseTestProfile.FIRST_TABLE + " (id, amount) VALUES (1, 0)").update();
+                assertTrue(assertThrows(IllegalStateException.class, () -> databases.keepCopy(source, kept)).getMessage().contains("open pool"));
+                source.closePools();
+
+                databases.keepCopy(source, kept);
+            }
+
+            assertFalse(other.sweep().contains(kept));
+            assertEquals(List.of(kept), base.query("SELECT datname FROM pg_database WHERE datname = '" + Base.plain(kept) + "'"));
+            assertEquals(List.of("0"), base.query("SELECT COUNT(*) FROM pg_database d, aclexplode(COALESCE(d.datacl, acldefault('d', d.datdba))) a WHERE d.datname = '"
+                    + Base.plain(kept) + "' AND a.grantee = 0 AND a.privilege_type = 'CONNECT'"));
+            TestDatabaseSettings named = base.settings;
+            TestDatabaseSettings ofTheCopy = new TestDatabaseSettings(named.urlOf(kept), named.user(), named.passwordFile(), named.driverPath(), named.applicationUser(),
+                    named.applicationPasswordFile());
+            try (TestDatabases reading = new TestDatabases(new LeaseTestProfile(), ofTheCopy);
+                    Connection connection = reading.factory().direct(reading.config(ofTheCopy.url(), 1)).getConnection();
+                    Statement statement = connection.createStatement();
+                    ResultSet rows = statement.executeQuery("SELECT COUNT(*) FROM " + LeaseTestProfile.SCHEMA + "." + LeaseTestProfile.FIRST_TABLE)) {
+                assertTrue(rows.next());
+                assertEquals(1, rows.getInt(1));
+            }
+        }
+    }
+
+    // TODO-CASE keepCopy는 있는 DB 이름이면 실패하고 그 DB를 건드리지 않음
+    @Test
+    @EnabledOnDatabase(value = DatabaseProduct.POSTGRESQL, reason = "only PostgreSQL copies databases")
+    void aNameTheServerHasIsNotTaken(DatabaseLease probe) throws SQLException {
+        try (Base base = new Base(probe); TestDatabases databases = base.databases(); DatabaseLease source = databases.newDatabase()) {
+            String existing = base.name + "_kept";
+            base.execute("CREATE DATABASE " + Base.plain(existing));
+            String query = "SELECT oid || ' ' || COALESCE(datacl::text, '') FROM pg_database WHERE datname = '" + Base.plain(existing) + "'";
+            List<String> before = base.query(query);
+
+            assertThrows(IllegalStateException.class, () -> databases.keepCopy(source, existing));
+
+            assertEquals(before, base.query(query));
+        }
+    }
+
+    // TODO-CASE keepCopy는 청소가 지우는 모양의 이름과 식별자가 아닌 이름을 거절함
+    @Test
+    @EnabledOnDatabase(value = DatabaseProduct.POSTGRESQL, reason = "only PostgreSQL copies databases")
+    void aNameThatASweepWouldTakeIsRefused(DatabaseLease probe) throws SQLException {
+        try (Base base = new Base(probe); TestDatabases databases = base.databases(); DatabaseLease source = databases.newDatabase()) {
+            for (String refused : List.of(base.name + "_c0000000000000001", "another_tpl_000000000000", "another_tpv2_000000000000", "another_tpr_000000000000v1",
+                    "with-a-dash", "quo\"ted", "", "n".repeat(64))) {
+                assertThrows(IllegalArgumentException.class, () -> databases.keepCopy(source, refused), refused);
+            }
+            assertEquals(List.of(), base.query("SELECT datname FROM pg_database WHERE datname IN ('another_tpl_000000000000', 'with-a-dash')"));
+        }
+    }
+
     // TODO-CASE 빈 DB의 인코딩과 로케일은 기본 DB와 같음
     @Test
     @EnabledOnDatabase(value = DatabaseProduct.POSTGRESQL, reason = "only PostgreSQL copies databases")

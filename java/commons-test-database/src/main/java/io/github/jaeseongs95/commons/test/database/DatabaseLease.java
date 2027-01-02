@@ -99,6 +99,15 @@ public interface DatabaseLease extends AutoCloseable {
      */
     ScarcePool leaving(int free) throws SQLException;
 
+    /**
+     * Closes every pool of this lease, those of {@link #newPool} included, and the observing connection of {@link #lockWaits()}, and keeps the database: nothing of this lease
+     * is connected to it afterwards, which a database that is copied needs ({@link TestDatabases#copyOf}). A later {@link #owner()}, {@link #application()} or
+     * {@link #lockWaits()} opens anew.
+     *
+     * @throws IllegalStateException if the lease is closed
+     */
+    void closePools();
+
     /** Closes the pools and gives the database back (a copy is dropped). Closing twice does nothing. */
     @Override
     void close();

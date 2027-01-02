@@ -3,14 +3,18 @@
 
 package io.github.jaeseongs95.commons.test.database;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.sql.Connection;
 import java.sql.SQLException;
 import java.time.Duration;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
@@ -50,6 +54,36 @@ class MemoryLeaseTest {
             assertTrue(assertThrows(IllegalStateException.class, first::application).getMessage().contains("application account"));
             assertThrows(IllegalStateException.class, () -> databases.copyOf(first).close());
         }
+    }
+
+    // TODO-CASE JVM 끝의 닫기는 한 임대의 닫기가 실패해도 남은 임대를 모두 돌려주고 첫 실패에 뒤의 것을 붙임
+    @Test
+    void closingTheDatabasesGivesEveryLeaseBackAlthoughOneFails() {
+        List<String> ran = new ArrayList<>();
+        IllegalStateException first = new IllegalStateException("first lease");
+        IllegalStateException second = new IllegalStateException("second lease");
+        TestDatabases databases = databases();
+        Lease one = (Lease) databases.newDatabase();
+        Lease other = (Lease) databases.newDatabase();
+        HikariDataSource pool = other.newPool(1, List.of());
+        one.closedAtTheEnd(() -> ran.add("first"));
+        one.closedAtTheEnd(() -> {
+            throw first;
+        });
+        other.closedAtTheEnd(() -> ran.add("second"));
+        other.closedAtTheEnd(() -> {
+            throw second;
+        });
+
+        IllegalStateException thrown = assertThrows(IllegalStateException.class, databases::close);
+
+        assertSame(first, thrown);
+        assertArrayEquals(new Throwable[] {second}, thrown.getSuppressed());
+        assertEquals(List.of("first", "second"), ran);
+        assertTrue(pool.isClosed());
+        assertThrows(IllegalStateException.class, one::owner);
+        assertThrows(IllegalStateException.class, other::owner);
+        databases.close();
     }
 
     // TODO-CASE 닫은 H2 임대의 DB는 없어짐

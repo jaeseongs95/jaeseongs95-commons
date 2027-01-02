@@ -5,6 +5,7 @@ package io.github.jaeseongs95.commons.test.database;
 
 import java.sql.SQLException;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.OptionalInt;
 
@@ -109,6 +110,16 @@ public interface TestDatabaseProfile {
      */
     default void migrate(ConfiguredDataSources dataSources, DatabaseConnectionConfig config, int upToVersion) throws SQLException {
         throw new UnsupportedOperationException("the profile cannot migrate up to a version");
+    }
+
+    /**
+     * Further properties of the JDBC driver for every connection of these databases: the pools of the leases and the connections that make, migrate and drop databases. A product
+     * bounds one attempt to connect this way where its driver waits longer by default than a borrower of the pool does. The properties the library sets itself win over them.
+     *
+     * @return the driver's own names and values
+     */
+    default Map<String, String> driverProperties() {
+        return Map.of();
     }
 
     /**

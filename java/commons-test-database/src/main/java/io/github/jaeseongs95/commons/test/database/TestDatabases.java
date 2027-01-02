@@ -94,7 +94,7 @@ public final class TestDatabases implements AutoCloseable {
 
     /** The profile's data sources with the transactions at {@code isolation}. */
     ConfiguredDataSources factory(Isolation isolation) {
-        return new ConfiguredDataSources(drivers, new TestPrivateStorage(), profile.dataSources(isolation));
+        return new ConfiguredDataSources(drivers, new TestPrivateStorage(), profile.dataSources(isolation), profile.driverProperties());
     }
 
     private static @Untainted String requireName(String name) {
@@ -164,7 +164,7 @@ public final class TestDatabases implements AutoCloseable {
 
     /**
      * A copy of the database of {@code source} as it is now, rows included: for tests that fill a database once and then each write into a copy of their own. The server copies
-     * only a database that nothing is connected to, so fill the source through a {@linkplain DatabaseLease#newPool pool of its own} or a connection, and close that first.
+     * only a database that nothing is connected to, so call {@link DatabaseLease#closePools()} on the source, and close a connection of your own to it, after filling it.
      *
      * @param source an open lease of these databases whose pools are all closed
      * @return the lease of the copy
@@ -172,17 +172,52 @@ public final class TestDatabases implements AutoCloseable {
      * @throws IllegalArgumentException if the source is not a lease of these databases
      */
     public DatabaseLease copyOf(DatabaseLease source) {
+        Lease origin = ownLease(source);
+        return lease(copies -> {
+            PostgresClones copying = copying(copies);
+            return reserved(() -> origin.copiedBy(copying));
+        });
+    }
+
+    /**
+     * A copy of the database of {@code source} as it is now under a name of the caller, which is not a database of the tests: nothing drops it, neither the end of the JVM
+     * nor a sweep. For a person who wants the rows of a filled database in a database to work with. The accounts that may connect are those of any copy. As for
+     * {@link #copyOf}, nothing may be connected to the source.
+     *
+     * @param source an open lease of these databases whose pools are all closed
+     * @param name the name of the new database: letters, digits and underscores, at most 63, and not one of the shapes a sweep drops
+     * @throws IllegalStateException if the leases are not copies, the source is closed or has a pool or connection open, or the server refuses the database (one of that name
+     *     exists: it is left as it is)
+     * @throws IllegalArgumentException if the source is not a lease of these databases, or the name is refused
+     */
+    public void keepCopy(DatabaseLease source, String name) {
+        Lease origin = ownLease(source);
+        Objects.requireNonNull(name, "name");
+        begin();
+        try {
+            // The connection that makes the copy is one the source's reservation holds: its pools are closed.
+            origin.keptBy(copying(prepare()), name);
+        } catch (SQLException | DatabaseException failure) {
+            throw new IllegalStateException("the copy " + name + " could not be kept: " + target(settings.url(), false) + ": " + failure.getMessage(), failure);
+        } finally {
+            end();
+        }
+    }
+
+    private Lease ownLease(DatabaseLease source) {
         Objects.requireNonNull(source, "source");
         if (!(source instanceof Lease origin) || !origin.isOf(this)) {
             throw new IllegalArgumentException("only a lease of these test databases can be copied");
         }
-        return lease(copies -> {
-            if (copies == null) {
-                throw new IllegalStateException("a database can be copied only where the server copies one: PostgreSQL, for an account that may make databases ("
-                        + target(settings.url(), false) + ")");
-            }
-            return reserved(() -> origin.copiedBy(copies));
-        });
+        return origin;
+    }
+
+    private PostgresClones copying(@Nullable PostgresClones copies) {
+        if (copies == null) {
+            throw new IllegalStateException("a database can be copied only where the server copies one: PostgreSQL, for an account that may make databases ("
+                    + target(settings.url(), false) + ")");
+        }
+        return copies;
     }
 
     /** How a lease is made, with the copies of the server or, where there are none, exclusively. */
