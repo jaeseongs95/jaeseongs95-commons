@@ -151,6 +151,64 @@ class BodyGuardFilterFormTest {
         assertThat(passedRequest().getParameterValues("q")).containsExactly("1", "2");
     }
 
+    // TODO-CASE A chunked form with escapes is still read as the bytes that were sent after its parameters were decoded.
+    @Test
+    void decodingAFormLeavesTheBodyAsItWasSent() throws Exception {
+        byte[] body = ascii("a=hello+world&b%3D=%EA%B0%80%26&c=%2F");
+
+        filter(256).doFilter(unknownLength(FORM, body.clone()), new MockHttpServletResponse(), chain);
+
+        assertThat(passedRequest().getParameter("b=")).isEqualTo("가&");
+        assertThat(passedRequest().getInputStream().readAllBytes()).isEqualTo(body);
+    }
+
+    /** The filter before authentication, with the limit of a signed-in caller. */
+    private static final class Outer extends BodyGuardFilter {
+        Outer(Refusals refusals) {
+            super(any(64), refusals);
+        }
+    }
+
+    /** The filter behind authentication: the limit of an anonymous caller, raised for a signed-in one. */
+    private static final class Inner extends BodyGuardFilter {
+        Inner(Refusals refusals) {
+            super(any(8), refusals);
+        }
+
+        @Override
+        protected long limit(HttpServletRequest request) {
+            return request.getUserPrincipal() == null ? maxBytes() : 64;
+        }
+    }
+
+    // TODO-CASE Two chained filters give an anonymous caller a smaller body limit than a signed-in one, with and without a declared length.
+    @Test
+    void twoFiltersBoundTheBodyByWhetherTheCallerIsSignedIn() throws Exception {
+        BodyGuardFilter outer = new Outer(refusals);
+        BodyGuardFilter inner = new Inner(refusals);
+        FilterChain both = (request, response) -> inner.doFilter(request, response, chain);
+        for (boolean declared : new boolean[] {true, false}) {
+            for (boolean signedIn : new boolean[] {true, false}) {
+                for (int size : new int[] {8, 9, 64, 65}) {
+                    MockHttpServletRequest request = declared ? new MockHttpServletRequest("POST", "/endpoint") : unknownLength(null, new byte[0]);
+                    request.setContent(new byte[size]);
+                    if (signedIn) {
+                        request.setUserPrincipal(() -> "owner");
+                    }
+                    passed.set(null);
+                    refused.set(null);
+
+                    outer.doFilter(request, new MockHttpServletResponse(), both);
+
+                    String given = "declared " + declared + ", signed in " + signedIn + ", " + size + " bytes";
+                    boolean fits = size <= (signedIn ? 64 : 8);
+                    assertThat(passed.get() != null).as(given).isEqualTo(fits);
+                    assertThat(refused.get()).as(given).isEqualTo(fits ? null : BodyGuardFilter.Reason.BODY_TOO_LARGE);
+                }
+            }
+        }
+    }
+
     @Test
     @VeridgerCase("CF-TC-UNIT-0108")
     void aChunkedJsonBodyIsHandedOn() throws Exception {

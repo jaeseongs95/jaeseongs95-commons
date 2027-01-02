@@ -39,7 +39,15 @@ import jakarta.servlet.http.HttpServletResponse;
  *
  * <p>A refusal sets the status, closes the connection (a refused request's body is not read to its end) and is answered by the {@link Refusals} given.
  *
- * <p>A server that allows more for some requests subclasses this filter and overrides {@link #limit}.
+ * <p>A server that allows more for some requests subclasses this filter and overrides {@link #limit}. Where one limit holds for a request before the application knows the caller and a
+ * smaller one for an anonymous caller after it, two filters are chained: the outer one with the larger limit, the inner one behind authentication with the smaller limit, which its
+ * {@link #limit} raises for a signed-in caller. The two need a class of their own each (or a filter name of their own), since {@link OncePerRequestFilter} runs only once per name.
+ *
+ * <p>This filter exists because the standard parts do not bound every body before the handler: Tomcat's {@code maxPostSize} bounds only what the container parses itself, and neither Tomcat
+ * nor Spring has a filter that refuses a larger body.
+ *
+ * <p>The form of a {@code POST} of undeclared length is decoded by Tomcat's classes: an application whose clients send one needs {@code org.apache.tomcat.embed:tomcat-embed-core}, which
+ * this module does not bring.
  *
  * @see <a href="https://jakarta.ee/specifications/servlet/6.1/jakarta-servlet-spec-6.1">Jakarta Servlet 6.1</a>
  */
