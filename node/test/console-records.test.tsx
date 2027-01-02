@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright (C) 2027 Jaeseong Song
 // Linked records and forms in the frames of the console.
-import { screen, waitFor, within } from "@testing-library/react";
+import { router } from "@inertiajs/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import { veridgerKind } from "@jaeseongs95/veridger-test-adapter/veridger-sdk.js";
 import { useState } from "react";
 import { afterEach, describe, expect, test } from "vitest";
@@ -11,6 +12,7 @@ import { RecordLinks } from "../src/console/record-links.js";
 import { t } from "../src/core/i18n.js";
 import type { Device } from "../src/core/types.js";
 import { Form, LeaveButton, usePageForm } from "../src/inertia/form.js";
+import { useProps } from "../src/inertia/props.js";
 import { Dialog } from "../src/ui/dialog.js";
 import { Choice, Field, Input } from "../src/ui/field.js";
 import { closePage, dialog } from "./console-app.js";
@@ -135,4 +137,48 @@ describe.each<Device>(["desktop", "tablet", "phone"])("on a %s", (device) => {
     await waitFor(() => expect(screen.queryByRole("dialog", { name: "Preset" })).toBeNull());
     expect(await dialog("Grant")).toBeTruthy();
   });
+});
+
+function Change({ onClose }: { onClose: () => void }) {
+  const form = usePageForm("/items/status", { note: "" });
+  return (
+    <Dialog open onClose={onClose} title="Change">
+      {form.refusal && <p>{form.refusal}</p>}
+      <Form form={form} save="Send">
+        <Field label="Note">{(control) => <Input {...control} {...form.bind("note")} />}</Field>
+      </Form>
+    </Dialog>
+  );
+}
+
+function Item() {
+  const { Page } = useKit();
+  const { name = "First record" } = useProps<{ name?: string }>();
+  const [open, setOpen] = useState(false);
+  return (
+    <Page title={name}>
+      <button type="button" onClick={() => setOpen(true)}>
+        Change it
+      </button>
+      {open && <Change onClose={() => setOpen(false)} />}
+    </Page>
+  );
+}
+
+// TODO-CASE the page of another record starts anew, while a refused write on the same record keeps its dialog
+test("the page of another record starts anew, while a refused write on the same record keeps its dialog", async () => {
+  const { user, answer } = await openScreen("desktop", Item);
+  answer(() => ({ status: 400, page: { component: "screen", url: "/items", props: { formErrorDetail: "Refused." } } }));
+  await user.click(screen.getByRole("button", { name: "Change it" }));
+  const change = within(await dialog("Change"));
+  await user.type(change.getByRole("textbox", { name: "Note" }), "why");
+  await user.click(change.getByRole("button", { name: "Send" }));
+  await change.findAllByText("Refused.");
+  expect(change.getByRole<HTMLInputElement>("textbox", { name: "Note" }).value).toBe("why");
+
+  answer(() => ({ page: { component: "screen", url: "/items/2", props: { name: "Another record" } } }));
+  act(() => router.visit("/items/2"));
+
+  await screen.findByRole("heading", { name: "Another record" });
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
 });
