@@ -8,8 +8,10 @@
 
 ```text
 .github/workflows/
-  ci.yml                      # PR 검증(Ubuntu·Windows 빌드와 시험, 6종 DB 시험). 발행도 부른다
+  ci.yml                      # Java PR 검증(Ubuntu·Windows 빌드와 시험, 6종 DB 시험). 발행도 부른다
+  ci-node.yml                 # node/ PR 검증(Ubuntu·Windows lint·타입 검사·시험·소비자 시험). 발행도 부른다
   publish-java.yml            # Java 발행 워크플로(태그 vX.Y.Z)
+  publish-node.yml            # Node 발행 워크플로(태그 node-vX.Y.Z)
 dev/test-db/                  # 모든 언어가 공유하는 6종 시험 DB Docker Compose
 docs/                         # 공통 가이드·시험·발행·새 언어 추가 절차(영·한)
 java/                         # Java 공통 프레임워크 독립 루트
@@ -23,12 +25,18 @@ java/                         # Java 공통 프레임워크 독립 루트
   commons-<영역>/             # 공통 모듈 하나(예: commons-database)
   commons-e2e/                # 발행하지 않는 E2E 시험: 발행 산출물만 받아 쓰는 빌드
   README.md / README.ko.md    # Java 루트 빠른 시작 안내
+node/                         # npm 독립 루트: 패키지 @jaeseongs95/commons-web
+  package.json                # 판(SemVer), 하위 경로(exports), 의존성
+  src/                        # core(진입점 ".") <- ui <- inertia <- console, vite, testing
+  styles/, messages/, assets/ # 색 토큰·규칙, 부품 문구, 첫 그리기 스크립트
+  test/                       # Vitest 시험
+  e2e/                        # pack한 압축본만 받아 쓰는 소비자 시험
 ```
 
 - Java Maven 좌표: `io.github.jaeseongs95.commons:commons-<영역>:<버전>` (`java/`로 옮긴 뒤에도 좌표·패키지 이름 불변)
 - Java 패키지: `io.github.jaeseongs95.commons.<영역>[.<하위>]`
 - 모든 Java 모듈은 `java/build-logic`의 `io.github.jaeseongs95.commons.library` 플러그인 하나만 적용하고, 자기 의존성만 적는다. 컴파일 규칙·발행 설정을 모듈 스크립트에 따로 쓰지 않는다.
-- 앞으로 `node/`(TypeScript), `python/` 등 다른 언어를 더할 때는 `docs/ADDING_A_LANGUAGE.ko.md`를 따른다.
+- `python/` 등 다른 언어를 더할 때는 `docs/ADDING_A_LANGUAGE.ko.md`를 따른다.
 
 ## 무엇을 넣는가 (편입 기준)
 
@@ -69,9 +77,17 @@ java/                         # Java 공통 프레임워크 독립 루트
   - `DdlSyntax`의 교차 DBMS 인덱스 DDL(`IndexDefinition`, `IndexColumn`, `SortDirection`, `IndexRef`, `createIndex`, `dropIndex(IndexRef)`)에서 `UNIQUE` 인덱스는 `NOT NULL` 열에만 약속한다.
   - 문자 단위 계약: `OCTET_LENGTH`는 비-LOB 문자 식(`CLOB`/`clobType` 제외 — `Utf8Size` 사용)에서 7개 엔진 모두 동일한 UTF-8 바이트 길이를 보장한다(SQL Server 비-UTF-8 콜레이션 포함). `SUBSTRING`/`POSITION`은 BMP 문자에서 7개 엔진 모두, 보충 문자(supplementary character)에서 서버 엔진 6종이 모두(`varcharType`, `nvarcharType`, 리터럴, `:named` 파라미터) 유니코드 코드 포인트 단위로 일치한다(H2만 UTF-16 `char` 단위이므로 H2도 대상으로 하는 보충 문자 자르기·위치 탐색은 Java에서 처리한다).
 
+## 코드 규칙(`node/`)
+
+- Node.js 24 이상, React 19, Inertia 3. ESM과 `.d.ts`로 컴파일해 낸다. 상대 import는 `.js` 확장자로 쓴다.
+- 쓰는 라이브러리는 peerDependencies다. 개발 의존성은 정확한 판으로 고정한다.
+- 층은 `.` <- `ui` <- `inertia` <- `console` 한 방향이다. `node/.oxlintrc.json`이 거꾸로 가는 import와 빌드 목표 브라우저에 없는 API를 거절한다.
+- 쓰는 쪽의 값(저장 키, 머리말, 경로, 상한)은 필수 인자다. 머리말 두 줄과 공개 API 설명(TSDoc)은 Java와 같다.
+- 확인은 `node/`에서 `npm run lint`, `npm run typecheck`, `npm test`, `npm run e2e`다(`docs/TESTING.ko.md`).
+
 ## API 호환과 버전(SemVer)
 
-- 버전은 [SemVer(Semantic Versioning 2.0.0)](https://semver.org/)를 따르며 **각 언어 루트가 자기 버전 하나**를 쓴다(Java는 `java/gradle.properties`; 모듈마다 따로 매기지 않는다).
+- 버전은 [SemVer(Semantic Versioning 2.0.0)](https://semver.org/)를 따르며 **각 언어 루트가 자기 버전 하나**를 쓴다(Java는 `java/gradle.properties`, Node는 `node/package.json`; 모듈마다 따로 매기지 않는다).
 - 1.0.0 전(0.y.z)에도 공개 API를 깨는 변경은 y를 올리고, 변경 기록에 옮기는 방법을 적는다.
 - 공개 API는 이 저장소를 쓰는 모든 프로젝트가 같은 것을 쓴다. 특정 프로젝트를 위한 갈래 API, 프로젝트 이름이 붙은 분기나 설정을 만들지 않는다.
 - 공개 API를 바꾸거나 지우기 전에 주인이 아는 사용처(주인의 프로젝트들)를 확인하고, 변경 설명(PR 본문)과 `CHANGELOG.md`에 깨지는 점과 옮기는 방법을 적는다. 모르는 사용자는 버전 숫자만 보고 올릴지 판단하므로, 깨지는 변경에는 반드시 MAJOR(0.y.z 동안은 y)를 올린다.
@@ -84,7 +100,7 @@ java/                         # Java 공통 프레임워크 독립 루트
 1. 변경할 일을 이슈로 연다(무엇을, 왜, 공개 API 영향).
 2. 아래 GitFlow대로 가지를 따서 고친다. 커밋 메시지는 Conventional Commits 1.0.0(`feat(database): …`)을 따른다. 한 커밋에는 한 가지 변경만 담고, 커밋은 서명한다(저장소 규칙이 서명 없는 커밋을 거부한다).
 3. 시험을 함께 쓴다. 고친 동작을 실패로 보여 주는 시험을 먼저 쓰고 고친다. 기대값은 요구에서 정하며, 통과시키려고 기대값을 바꾸지 않는다. 시험을 빼거나 줄이거나 skip하지 않는다. 시험은 무작위 차례로 돌며, 출력된 씨앗을 `-Pcommons.test.seed=N`으로 주면 같은 차례를 다시 돌린다. DB 시험은 시험마다 `DatabaseLease` 하나를 받는다.
-4. `java/` 안에서 `./gradlew build`가 통과해야 한다. 시험 실행 시 시험 전용 `org.veridger:ledger-test-adapter` 의존성을 해석하므로 GitHub Packages `read:packages` 자격증명(`githubUser`/`githubToken` 또는 `GitHubPackagesUsername`/`GitHubPackagesPassword`, 혹은 `GITHUB_ACTOR`/`GITHUB_TOKEN`), `-PveridgerLocalRepository=<dir>`, 또는 `--init-script`가 필요하다(`docs/TESTING.ko.md`). DB에 닿는 시험은 각 DBMS의 시험 DB에서 돌린다(`cd java && ./gradlew databaseTest`, 띄우는 방법과 DBMS별 명령은 `docs/TESTING.ko.md`).
+4. `java/` 안에서 `./gradlew build`가 통과해야 한다. 시험 실행 시 시험 전용 `org.veridger:ledger-test-adapter` 의존성을 해석하므로 GitHub Packages `read:packages` 자격증명(`githubUser`/`githubToken` 또는 `GitHubPackagesUsername`/`GitHubPackagesPassword`, 혹은 `GITHUB_ACTOR`/`GITHUB_TOKEN`), `-PveridgerLocalRepository=<dir>`, 또는 `--init-script`가 필요하다(`docs/TESTING.ko.md`). DB에 닿는 시험은 각 DBMS의 시험 DB에서 돌린다(`cd java && ./gradlew databaseTest`, 띄우는 방법과 DBMS별 명령은 `docs/TESTING.ko.md`). `node/`를 고치면 `node/`에서 `npm run lint`, `npm run typecheck`, `npm test`, `npm run e2e`가 통과해야 한다.
 5. PR 본문에 Why / What / Trade-offs / Verification과 공개 API 영향을 적고, 주인이 검토한 뒤 merge 커밋으로 합친다.
 
 ## 가지 전략: GitFlow
@@ -102,7 +118,7 @@ java/                         # Java 공통 프레임워크 독립 루트
 
 - 이 이름 밖의 가지는 만들 수 없다. `main`·`develop`는 지울 수 없고 강제 푸시할 수 없다.
 - `main`에는 `release/*`·`hotfix/*`의 PR만 합친다. `feature/*`·`fix/*`를 `main`에 바로 합치지 않는다.
-- 발행: `release/X.Y.Z`에서 `java/gradle.properties`의 `version`을 `X.Y.Z`로, `CHANGELOG.md`와 `CHANGELOG.ko.md`의 `Unreleased`를 그 버전으로 바꾼다 → `main`에 PR로 합친다 → `main`의 merge 커밋에 태그 `vX.Y.Z`를 달고 GitHub Release를 발행한다(워크플로가 GitHub Packages에 올린다) → 같은 가지를 `develop`에 합치고 `develop`의 `java/gradle.properties` `version`을 다음 `-SNAPSHOT`으로 올린다. 향후 추가되는 언어는 `<lang>-vX.Y.Z` 태그와 `.github/workflows/publish-<lang>.yml`을 사용한다.
+- 발행: `release/X.Y.Z`에서 `java/gradle.properties`의 `version`을 `X.Y.Z`로, `CHANGELOG.md`와 `CHANGELOG.ko.md`의 `Unreleased`를 그 버전으로 바꾼다 → `main`에 PR로 합친다 → `main`의 merge 커밋에 태그 `vX.Y.Z`를 달고 GitHub Release를 발행한다(워크플로가 GitHub Packages에 올린다) → 같은 가지를 `develop`에 합치고 `develop`의 `java/gradle.properties` `version`을 다음 `-SNAPSHOT`으로 올린다. Node는 `node/package.json`의 `version`과 태그 `node-vX.Y.Z`를, 그 밖의 언어는 `<lang>-vX.Y.Z` 태그와 `.github/workflows/publish-<lang>.yml`을 사용한다.
 - hotfix도 같은 방식으로 PATCH 버전을 올려 낸다.
 
 ## 의존성과 보안
@@ -125,6 +141,7 @@ java/                         # Java 공통 프레임워크 독립 루트
 
 - Java 발행은 GitHub Release(`vX.Y.Z`)를 발행하면 워크플로 `.github/workflows/publish-java.yml`이 네 잡으로 나누어 처리한다: `check` 잡(`contents: read`)에서 태그 `vX.Y.Z` 형식, 태그가 `main`의 커밋인지, `java/gradle.properties`의 `version`과 태그가 같은지 확인 → `test` 잡이 `ci.yml`을 불러 태그 커밋을 검증 → `stage` 잡(`contents: read`, `packages: read`)에서 산출물과 SHA-256 매니페스트만 만들어 업로드 → `publish` 잡(`packages: write`)에서 체크섬과 허용 좌표를 검증한 뒤 올린다. prerelease는 발행하지 않는다. 자격은 `publish` 잡의 `GITHUB_TOKEN`(`packages: write`)이다.
 - 올리다가 멈추면 실패한 작업만 다시 실행한다(30일 안). 같은 내용으로 이미 올라간 파일은 건너뛰고, 내용이 다르면 멈춘다. POM·module은 마지막에 올린다.
+- Node 발행은 GitHub Release(`node-vX.Y.Z`)를 발행하면 워크플로 `.github/workflows/publish-node.yml`이 처리한다: 태그 형식·`main`의 커밋·`node/package.json`의 판 확인 → `ci-node.yml`로 검증 → 압축본과 SHA-256을 만드는 잡(`contents: read`, `packages: read`) → 확인한 압축본만 올리는 잡(`packages: write`). 멈추면 실패한 작업만 다시 실행한다.
 - 손으로 발행하지 않는다. 꼭 필요하면 `write:packages` 토큰을 자기 컴퓨터의 Gradle 사용자 홈 `gradle.properties`에 `GitHubPackagesUsername`·`GitHubPackagesPassword`로 두고 `java/`에서 `./gradlew publish`한다. 토큰은 저장소에 넣지 않는다.
 - 한 번 올린 버전은 다시 올리지 않는다(GitHub Packages는 같은 버전을 덮어쓰지 않는다. 끊긴 발행을 이어 올리는 것은 빠진 파일만이다). 고칠 것이 있으면 다음 버전을 낸다.
 - 쓰는 쪽은 공개 패키지라도 로그인이 필요하다(GitHub Packages의 제약). `read:packages` 권한 토큰을 쓰고, GitHub Actions에서는 `GITHUB_TOKEN`을 쓴다. 받는 설정은 README에 있다.

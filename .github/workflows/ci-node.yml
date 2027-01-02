@@ -1,0 +1,68 @@
+name: CI Node
+
+# Verifies the npm root node/ for pull requests, on request, and for the commit a release is published from (publish-node.yml calls this workflow).
+# It is apart from ci.yml, so a release of one language neither runs nor waits for the build of another.
+# https://docs.github.com/en/actions/how-tos/reuse-automations/reuse-workflows
+
+on:
+  pull_request:
+    branches: [develop, main]
+  workflow_dispatch:
+  workflow_call:
+
+permissions: {}
+
+# In a called workflow the github context is the caller's, so the group of a release names the caller and its tag. A later run of a ref cancels the earlier one; what a
+# release called is never cancelled.
+concurrency:
+  group: ci-node-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name != 'release' }}
+
+defaults:
+  run:
+    shell: bash
+    working-directory: node
+
+jobs:
+  build:
+    name: build and test node (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+          registry-url: https://npm.pkg.github.com
+          scope: "@jaeseongs95"
+          package-manager-cache: false
+
+      # No install script of a dependency runs, and only this step gets the token.
+      - name: Install
+        env:
+          NODE_AUTH_TOKEN: ${{ github.token }}
+        run: npm ci --ignore-scripts
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Type check
+        run: npm run typecheck
+
+      - name: Test
+        run: npm test
+
+      - name: Build, pack and test as an application gets it
+        run: npm run e2e

@@ -103,6 +103,22 @@ docker compose -f dev/test-db/compose.yaml --profile dbms down -v
 
 이 Compose 프로젝트의 컨테이너, 네트워크, 익명 볼륨을 지우며, 시험 데이터도 모두 사라진다.
 
+## TypeScript 패키지 (`node/`)
+
+Node.js 24 이상과, 사용자 `~/.npmrc`의 `read:packages` 토큰(`//npm.pkg.github.com/:_authToken=<token>`)이 필요하다. `node/` 안에서 실행한다.
+
+```sh
+npm ci
+npm run lint
+npm run typecheck
+npm test
+npm run e2e
+```
+
+`npm test`는 파일과 시험을 무작위 차례로 돌리는 Vitest다. 씨앗을 출력하며 `COMMONS_TEST_SEED=<씨앗>`이면 같은 차례를 다시 돈다. `npm run e2e`는 패키지를 빌드하고 pack해 `node/e2e/consumer`의 애플리케이션에 압축본을 설치한 뒤 그 애플리케이션을 빌드한다. 다른 라이브러리는 공개 npm 레지스트리에서 설치한다.
+
 ## 풀 리퀘스트 검증
 
 워크플로 `.github/workflows/ci.yml`은 `develop`과 `main`으로 가는 풀 리퀘스트와 수동 요청에서 돈다. Ubuntu와 Windows에서 브라우저 시험까지 빌드·시험하고, 여섯 데이터베이스 제품마다 `databaseTest`를 돌린다. 시험 보고서는 artifact로 남긴다.
+
+워크플로 `.github/workflows/ci-node.yml`도 같은 때에 돈다. Ubuntu와 Windows에서 `node/`를 lint·타입 검사·시험하고 `npm run e2e`를 돌린다.

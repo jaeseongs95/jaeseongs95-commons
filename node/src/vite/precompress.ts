@@ -5,10 +5,12 @@ import { join } from "node:path";
 import { brotliCompressSync, constants, gzipSync } from "node:zlib";
 import type { Plugin } from "vite";
 
-/** The files of text that the build names after their content; the fonts are compressed already. */
-const TEXT = /^assets\/.+\.(?:js|css|svg)$/;
-/** A smaller file goes as it is, as the server compresses no smaller answer either. */
-const SMALLEST = 1024;
+export interface PrecompressOptions {
+  /** The files of the build that are compressed, by their names in it; what is compressed already, as fonts are, is left out. */
+  files: RegExp;
+  /** A smaller file goes as it is: the size under which the server compresses no answer either. */
+  smallestBytes: number;
+}
 
 /** The compressed forms of a file, by the extension that the server looks for; the same bytes give the same forms. */
 export function compressed(bytes: Uint8Array): Record<".br" | ".gz", Buffer> {
@@ -26,19 +28,20 @@ export function compressed(bytes: Uint8Array): Record<".br" | ".gz", Buffer> {
 }
 
 /**
- * Writes beside each script, style sheet and picture of the build its compressed forms, which the server sends as they are; a
- * form that is not smaller than the file is not written.
+ * Writes beside each chosen file of the build its compressed forms, which the server sends as they are; a form that is not
+ * smaller than the file is not written.
  */
-export function precompress(): Plugin {
+export function precompress({ files, smallestBytes }: PrecompressOptions): Plugin {
   return {
-    name: "veridger-precompress",
+    name: "commons-web-precompress",
     apply: "build",
     // after the files are on the disk, and not as assets of the bundle, so the manifest does not name them
     writeBundle(options, bundle) {
-      for (const name of Object.keys(bundle).filter((file) => TEXT.test(file))) {
+      // search ignores what a global expression remembers of the name before
+      for (const name of Object.keys(bundle).filter((file) => file.search(files) >= 0)) {
         const path = join(options.dir!, name);
         const bytes = readFileSync(path);
-        if (bytes.length < SMALLEST) continue;
+        if (bytes.length < smallestBytes) continue;
         for (const [extension, content] of Object.entries(compressed(bytes))) {
           if (content.length < bytes.length) writeFileSync(path + extension, content);
         }

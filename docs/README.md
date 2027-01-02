@@ -7,12 +7,13 @@ Guides and references for working with `jaeseongs95-commons`:
 ## Language roots
 
 - [Java (`java/`)](../java/README.md) — Java 25 / Spring Boot 4.1 modules, quick start, and local build commands.
+- [TypeScript (`node/`)](../node/README.md) — The npm package `@jaeseongs95/commons-web`: screen parts for React and Inertia, its entries and local commands.
 
 ## How-to guides
 
 - [Testing](TESTING.md) — Running unit tests and database tests across all six supported DBMS servers.
 - [Releasing](RELEASING.md) — Versioning rules, per-language release workflows, and consuming published artifacts from GitHub Packages.
-- [Adding a Language](ADDING_A_LANGUAGE.md) — Adding an independent language root (such as `node/` or `python/`) alongside `java/`.
+- [Adding a Language](ADDING_A_LANGUAGE.md) — Adding an independent language root (such as `python/`) alongside the existing ones.
 
 ## Reference & policy
 

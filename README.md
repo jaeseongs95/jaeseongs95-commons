@@ -9,7 +9,7 @@ General-purpose framework modules organized as independent language roots. Every
 | Directory | Ecosystem | Status | Guide |
 |---|---|---|---|
 | [`java/`](java/) | Java 25 / Spring Boot 4.1 (Gradle 9.9.4) | Active | [java/README.md](java/README.md) |
-| `node/` | TypeScript / Node.js | Planned | [docs/ADDING_A_LANGUAGE.md](docs/ADDING_A_LANGUAGE.md) |
+| [`node/`](node/) | TypeScript (React 19, Inertia 3), npm package `@jaeseongs95/commons-web` | Active | [node/README.md](node/README.md) |
 | `python/` | Python | Planned | [docs/ADDING_A_LANGUAGE.md](docs/ADDING_A_LANGUAGE.md) |
 
 Each language root owns its build, test, and publish configuration. The repository root holds shared rules, license, documentation, and the shared test database setup ([`dev/test-db/`](dev/test-db/)).
@@ -75,6 +75,10 @@ cd java
 
 Running tests resolves the test-only `org.veridger:ledger-test-adapter` dependency from GitHub Packages, so configure a `read:packages` token (`githubUser`/`githubToken` or `GitHubPackagesUsername`/`GitHubPackagesPassword` in your user `gradle.properties`, or `GITHUB_ACTOR`/`GITHUB_TOKEN` environment variables), pass `-PveridgerLocalRepository=<dir>`, or provide a custom repository via `--init-script`; see [docs/TESTING.md](docs/TESTING.md).
 
+## TypeScript package (`node/`)
+
+`@jaeseongs95/commons-web` holds screen parts for React and Inertia applications. It is published to GitHub Packages, which asks for a login even for public packages (a token with `read:packages` in your user `~/.npmrc`). Put `@jaeseongs95:registry=https://npm.pkg.github.com` in the `.npmrc` of the project, then `npm install --save-exact @jaeseongs95/commons-web`. See [node/README.md](node/README.md) for the entries and the build and test commands.
+
 ## Supported databases
 
 | DBMS | Minimum Supported Version | Test Server (`dev/test-db/compose.yaml`) |
@@ -135,7 +139,7 @@ Templates are validated fail-fast against a strict SQL type grammar allowlist (`
 
 ## Documentation
 
-See [docs/README.md](docs/README.md) for the Java guide ([java/README.md](java/README.md)), testing ([docs/TESTING.md](docs/TESTING.md)), release procedures ([docs/RELEASING.md](docs/RELEASING.md)), and adding a new language ([docs/ADDING_A_LANGUAGE.md](docs/ADDING_A_LANGUAGE.md)).
+See [docs/README.md](docs/README.md) for the Java guide ([java/README.md](java/README.md)), the TypeScript package ([node/README.md](node/README.md)), testing ([docs/TESTING.md](docs/TESTING.md)), release procedures ([docs/RELEASING.md](docs/RELEASING.md)), and adding a new language ([docs/ADDING_A_LANGUAGE.md](docs/ADDING_A_LANGUAGE.md)).
 
 ## Versioning
 
