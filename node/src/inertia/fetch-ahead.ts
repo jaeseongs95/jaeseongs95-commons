@@ -1,31 +1,28 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright (C) 2027 Jaeseong Song
-// Fetches pages before they are asked for: a link under the pointer or the finger, and on a desktop the pages of the menu.
+// Fetches pages before they are asked for: a link under the pointer or the finger (`link.tsx`), and on a desktop the pages of
+// the menu.
 import { router } from "@inertiajs/react";
-import { navGroups, navHref, type PageProjects, projectOf, rememberedProject } from "@/devices/nav";
-import { pageNames, resolvePage } from "@/pages/resolve";
 import { mayFetchAhead, onNetworkChange } from "../core/connection.js";
-import { isAhead } from "./page-visits";
-import type { BaseProps, Device } from "../core/types.js";
+import type { Device } from "../core/types.js";
+import { isAhead } from "./page-visits.js";
+import { current } from "./running.js";
 
 /** The pause between two fetches ahead: short enough to have the menu within a few seconds, long enough to leave the server idle. */
 export const AHEAD_GAP_MS = 300;
 
 /**
- * An address that starts something or costs something outside the ledger when it is asked for: a sign-in, a download, the end of
- * the session, the completion of a consent, or the updates, whose page asks the release server.
+ * After the first page, whose properties are `first`: the code of the other pages one after the other, then the pages of the
+ * menu one after the other. What the person asks for goes first, and after a write nothing is fetched again. Only on a desktop,
+ * and never where the network is paid for. `menu` gives the addresses of the menu, and is read once the code is here. What it
+ * returns ends it.
  */
-export const startsSomething = (address: string): boolean => /^\/(reauth|api|logout|updates|oauth2?\/(authoriz|complete))/.test(address) || address.includes("/download");
-
-/**
- * After the first page: the code of the other pages one after the other, then the pages of the menu one after the other. What the
- * person asks for goes first, and after a write nothing is fetched again. What it returns ends it.
- */
-export function fetchAhead(first: BaseProps, device: Device, names: string[] = pageNames(device)): () => void {
-  const { app } = first;
-  if (device !== "desktop" || !app.console || !app.signedIn) return () => {};
-  const code = [...names];
-  let menu: string[] | null = null;
+export function fetchAhead(first: object, device: Device, menu: () => readonly string[], names: readonly string[] = current().options.code.names(device)): () => void {
+  const { shell, code, startsSomething } = current().options;
+  const told = shell(first);
+  if (device !== "desktop" || !told.console || !told.signedIn) return () => {};
+  const toLoad = [...names];
+  let addresses: string[] | null = null;
   let last = "";
   /** The navigation or write of the person that is on its way. */
   let busy = "";
@@ -41,18 +38,16 @@ export function fetchAhead(first: BaseProps, device: Device, names: string[] = p
     // asked at every step, so that another network counts from the next one
     waits = !mayFetchAhead();
     if (waits) return;
-    const name = code.shift();
+    const name = toLoad.shift();
     if (name !== undefined) {
-      void resolvePage(name, device)
+      void code
+        .load(name, device)
         .catch((failure) => console.error("the code of a page could not be fetched ahead", failure))
         .finally(later);
       return;
     }
-    menu ??= navGroups(app)
-      .flatMap((group) => group.items)
-      .map((item) => navHref(item, rememberedProject(projectOf(first as PageProjects))))
-      .filter((address) => !startsSomething(address));
-    const next = menu.shift();
+    addresses ??= menu().filter((address) => !startsSomething(address));
+    const next = addresses.shift();
     if (next === undefined) return;
     last = next;
     router.prefetch(next);

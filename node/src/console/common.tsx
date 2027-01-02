@@ -10,10 +10,7 @@ import { t } from "../core/i18n.js";
 import type { Paging } from "../core/types.js";
 import { ButtonLink } from "@/ui/button";
 import { Dialog } from "@/ui/dialog";
-import { Field, Input } from "@/ui/field";
-import { Form, usePageForm } from "@/ui/form";
 import { Facts } from "@/ui/layout";
-import { Code } from "@/ui/text";
 
 /** A list whose cursor ran past its last row still needs the way back. */
 export function ListPager({ paging, total, shown, sizes }: { paging: Paging; total?: number; shown: number; sizes: number[] }) {
@@ -41,46 +38,4 @@ export function useDetails<T>(title: (row: T) => string, facts: (row: T) => ([st
       </Dialog>
     ),
   };
-}
-
-/** A removal that asks for the exact name first. */
-export function TypedConfirm({
-  action,
-  hidden,
-  field,
-  label,
-  expected,
-  save,
-  onClose,
-}: {
-  action: string;
-  hidden: Record<string, string>;
-  field: string;
-  label: string;
-  expected: string;
-  save: string;
-  onClose: () => void;
-}) {
-  const form = usePageForm(action, { [field]: "" }, { hidden, onSaved: onClose });
-  const typed = String(form.data[field] ?? "").trim();
-  return (
-    <Form
-      form={{ ...form, refusal: form.error(field) ?? form.refusal }}
-      save={save}
-      look="danger"
-      blocked={typed === "" || typed !== expected.trim()}
-    >
-      <Field
-        label={label}
-        error={form.error(field)}
-        hint={
-          <>
-            {t("grants.confirm.typeNameHint")} <Code>{expected}</Code>
-          </>
-        }
-      >
-        {(control) => <Input {...control} {...form.bind(field)} required />}
-      </Field>
-    </Form>
-  );
 }

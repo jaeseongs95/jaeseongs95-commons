@@ -4,58 +4,35 @@
 // navigation make the page current.
 import { type ActiveVisit, http, type HttpResponse, type PendingVisit } from "@inertiajs/core";
 import { router } from "@inertiajs/react";
-import { resolvePage, forgetLoaded, isLoaded } from "@/pages/resolve";
-import { forgetFound } from "./found";
-import { addressOf, askedNow, dropPage, forgetPages, keepPage, keptPage, openPages, type ShownPage, type Ticket } from "./page-cache";
+import type { PageDisk } from "../core/page-disk.js";
 import { drawAnew, isOld, resetPageState, setStanding, standing, tellSignedIn, wrote } from "../core/page-state.js";
-import type { AppInfo, BaseProps, Device } from "../core/types.js";
+import type { Device, Refusal } from "../core/types.js";
+import { addressOf, askedNow, dropPage, forgetPages, keepPage, keptPage, openPages, type ShownPage, type Ticket } from "./page-cache.js";
+import { current, type FirstPage } from "./running.js";
 
 type Props = Record<string, unknown>;
 
 /** How long an old page waits for its answer, and a fetch ahead for its own, before it is given up. */
 export const CHECK_LIMIT_MS = 15_000;
 
-/** Marks the request that asks for the page on the screen itself. */
-const CHECK = "X-Veridger-Check";
-/** Marks a request that is not to be sent; it never reaches the server. */
-export const UNSENT = "X-Veridger-Unsent";
-
-/** What the server makes anew for every answer; a difference in these alone is no difference of the page. */
-const NEW_EVERY_ANSWER = new Set([
-  "app",
-  // the time of the answer, and the start of the last days that a list of verifications is narrowed to
-  "now",
-  "since",
-  // the keys that tell one sending of a form from another
-  "operationKey",
-  "statusOperationKey",
-  "withdrawOperationKey",
-  "moveOperationKey",
-  "retractOperationKey",
-  "renameOperationKey",
-  "stateOperationKey",
-  "specLinkOperationKey",
-  "specUnlinkOperationKeys",
-  "milestoneLinkOperationKey",
-  "milestoneUnlinkOperationKeys",
-  "linkCasesKey",
-  "carryOverKey",
-  "unlinkCaseKey",
-  "linkSetKey",
-  "addDraftKey",
-  "changeDraftKeys",
-  "retireDraftKeys",
-  "editDraftKeys",
-]);
+/** The header that marks the request that asks for the page on the screen itself. */
+const checkHeader = () => current().options.headers.check;
+/** The header that marks a request that is not to be sent; it never reaches the server. */
+const unsentHeader = () => current().options.headers.unsent;
 
 /** The properties of an object in one order, as the server may write those of a map in any. */
 const inOrder = (value: unknown): unknown =>
   value && typeof value === "object" && !Array.isArray(value) ? Object.fromEntries(Object.entries(value).toSorted(([one], [other]) => one.localeCompare(other))) : value;
 
-const said = (props: object) => JSON.stringify(props, (name, value: unknown) => (NEW_EVERY_ANSWER.has(name) ? undefined : inOrder(value)));
-
-/** Whether two answers for a page say the same. */
-export const saysTheSame = (one: object, other: object): boolean => said(one) === said(other);
+/**
+ * Whether two answers for a page say the same. What the server makes anew for every answer (`volatileProps` of the console) is
+ * left out, at every depth.
+ */
+export function saysTheSame(one: object, other: object): boolean {
+  const { volatileProps } = current().options;
+  const said = (props: object) => JSON.stringify(props, (name, value: unknown) => (volatileProps.has(name) ? undefined : inOrder(value)));
+  return said(one) === said(other);
+}
 
 /** A fetch ahead of a page, which is no navigation and tells nothing. */
 export const isAhead = (visit: { headers: Record<string, unknown> }): boolean => visit.headers["Purpose"] === "prefetch";
@@ -115,7 +92,7 @@ export function check(): void {
     preserveState: true,
     preserveScroll: true,
     // a fetch ahead of the same address was asked for before the page was shown, so it must not answer this
-    headers: { [CHECK]: "1" },
+    headers: { [checkHeader()]: "1" },
   });
 }
 
@@ -127,7 +104,7 @@ export function retry(): void {
 /** A page said that nobody is signed in: nothing kept stays, and an old page leaves the screen. */
 export function sessionEnded(): void {
   forgetPages();
-  forgetFound();
+  current().options.onSessionEnd();
   tellSignedIn(false);
   if (!isOld()) return;
   replaceLatest("signed out");
@@ -145,6 +122,9 @@ interface Asked {
   prefetch?: boolean;
 }
 
+/** The device that the pages are drawn for, which the application sets on the document. */
+const shownDevice = () => document.documentElement.dataset.device as Device;
+
 /**
  * Lets Inertia show the kept page of an address at once (an instant visit) while it asks the server for it. Only when the code of
  * that page is here: while it loads, Inertia would drop the page but still send its request later. A visit that keeps the state of
@@ -156,16 +136,16 @@ export function keptVisit(href: string, options: Asked): { component?: string; p
   if (data && Object.keys(data).length > 0) return {};
   const kept = keptPage(href);
   // what was fetched ahead and is here is newer than what was kept
-  if (!kept || !isLoaded(kept.component, document.documentElement.dataset.device as Device) || router.getCached(href)) return {};
+  if (!kept || !current().options.code.isLoaded(kept.component, shownDevice()) || router.getCached(href)) return {};
   return {
     component: kept.component,
-    pageProps: (current) => {
+    pageProps: (present) => {
       // one that is still on its way may never come, and Inertia would apply it over a later page
       if (router.getPrefetching(href)) {
         router.flushAll();
         waiting = null;
       }
-      const props = { ...kept.props, app: { ...(current.app as AppInfo), sessions: kept.sessions } };
+      const props = { ...kept.props, app: { ...(present.app as object), ...kept.keptAlong } };
       checking({ component: kept.component, url: kept.url, props });
       return props;
     },
@@ -215,17 +195,18 @@ function fetched(response: HttpResponse, visit: PendingVisit): void {
     return dropFetches(visit.url);
   }
   const page = JSON.parse(response.data) as ShownPage;
-  const { app } = page.props as unknown as BaseProps;
-  if (!app.console || !app.signedIn || page.component === "login") return sessionEnded();
-  if (!app.owner) return forgetPages();
+  const { shell, pageNames, code } = current().options;
+  const told = shell(page.props);
+  if (!told.console || !told.signedIn || page.component === pageNames.signIn) return sessionEnded();
+  if (!told.owner) return forgetPages();
   if (ticket) keepPage(page, ticket);
-  if (page.component === "error") return;
+  if (page.component === pageNames.error) return;
   // without its code the page would not be shown at once; it is loaded again when it is opened
-  void resolvePage(page.component, document.documentElement.dataset.device as Device).catch((failure) => console.error("the code of a page could not be fetched ahead", failure));
+  void code.load(page.component, shownDevice()).catch((failure) => console.error("the code of a page could not be fetched ahead", failure));
 }
 
-/** Starts for the document that `first` opened; what it returns ends that. */
-export function watchPages(first: ShownPage & { version?: string | null; props: BaseProps }): () => void {
+/** Starts for the document that `first` opened, whose pages stay in `disk`; what it returns ends that. */
+export function watchPages(first: FirstPage, disk: PageDisk): () => void {
   shown = first;
   base = null;
   latest = null;
@@ -234,9 +215,10 @@ export function watchPages(first: ShownPage & { version?: string | null; props: 
   replaced.clear();
   asked.clear();
   writing.clear();
-  forgetLoaded();
-  resetPageState(first.props.app.signedIn);
-  const closePages = openPages(first);
+  const { code, shell } = current().options;
+  code.forget();
+  resetPageState(shell(first.props).signedIn);
+  const closePages = openPages(first, disk);
   const popped = (event: PopStateEvent) => {
     // a part of the same page (`#`) has no state, and Inertia asks nothing for it
     if (event.state === null) return;
@@ -256,7 +238,7 @@ export function watchPages(first: ShownPage & { version?: string | null; props: 
   window.addEventListener("pageshow", restored);
   window.addEventListener("online", online);
   const stops = [
-    http.onRequest((request) => (request.headers?.[UNSENT] ? { ...request, signal: AbortSignal.abort() } : request)),
+    http.onRequest((request) => (request.headers?.[unsentHeader()] ? { ...request, signal: AbortSignal.abort() } : request)),
     router.on("before", (event) => {
       const { visit } = event.detail;
       // refused by an earlier listener, such as while a form is being sent
@@ -266,7 +248,7 @@ export function watchPages(first: ShownPage & { version?: string | null; props: 
       replaceLatest(visit.id);
       unsent.add(visit.id);
       latestAddress = visit.url.href;
-      latestStays = visit.preserveState === true && !visit.headers[CHECK];
+      latestStays = visit.preserveState === true && !visit.headers[checkHeader()];
       if (visit.method !== "get") return unarm();
       asked.set(visit.id, askedNow());
       waiting = router.getPrefetching(visit.url.href) ? visit : null;
@@ -298,7 +280,7 @@ export function watchPages(first: ShownPage & { version?: string | null; props: 
       if (replaced.delete(visit.id)) {
         // Inertia throws the answer away, and the request handler below keeps the request from being sent
         visit.cancelled = true;
-        visit.headers = { ...visit.headers, [UNSENT]: "1" };
+        visit.headers = { ...visit.headers, [unsentHeader()]: "1" };
         // no finish is told for it
         return void asked.delete(visit.id);
       }
@@ -315,11 +297,12 @@ export function watchPages(first: ShownPage & { version?: string | null; props: 
         unsent.delete(visitId);
       }
       shown = page as unknown as ShownPage;
-      const { app, formErrorDetail } = page.props as unknown as BaseProps & { formErrorDetail?: string | null };
+      const told = current().options.shell(page.props);
+      const { formErrorDetail } = page.props as unknown as Refusal;
       // the forms may now be filled from what the write left; a refused one changed nothing
       if (visitId !== undefined && writing.has(visitId) && !formErrorDetail) wrote();
-      tellSignedIn(app.signedIn);
-      if (!app.console || !app.signedIn || !app.owner) forgetPages();
+      tellSignedIn(told.signedIn);
+      if (!told.console || !told.signedIn || !told.owner) forgetPages();
       else if (ticket) keepPage(shown, ticket);
       if (visitId === latest) answered(shown);
     }),

@@ -3,16 +3,16 @@
 import { AlertDialog } from "@base-ui/react/alert-dialog";
 import { router } from "@inertiajs/react";
 import { type ReactNode, useState } from "react";
-import { useProps } from "@/lib/app";
 import { t } from "../core/i18n.js";
 import { useTrouble } from "../core/trouble.js";
 import type { Refusal } from "../core/types.js";
-import { StepUp, type StepUpState } from "@/records/reauth";
-import { Button } from "./button";
-import { DialogForms, keepFocus } from "./dialog-state";
-import { useLeaveGuard } from "./leave-guard";
-import { Lock } from "./lock";
-import { claimRefusal, RefusalNotice } from "./refusal";
+import { Button } from "../ui/button.js";
+import { DialogForms, keepFocus } from "../ui/dialog-state.js";
+import { useLeaveGuard } from "../ui/leave-guard.js";
+import { Lock } from "../ui/lock.js";
+import { useProps } from "./props.js";
+import { type ReauthPaths, StepUp, type StepUpState } from "./reauth.js";
+import { claimRefusal, RefusalNotice } from "./refusal.js";
 
 export interface Question {
   title: string;
@@ -24,8 +24,8 @@ export interface Question {
   fields?: Record<string, string | string[]>;
   /** The action can be taken back, so its button does not warn. */
   harmless?: boolean;
-  /** The person confirms the sign-in once more before it. */
-  sensitive?: boolean;
+  /** The person confirms the sign-in once more before it, by these paths. */
+  sensitive?: ReauthPaths;
   onDone?: () => void;
 }
 
@@ -40,7 +40,8 @@ export function useConfirm(): { ask: Ask; dialog: ReactNode } {
   const { formErrorDetail, stepUpVerified } = useProps<Refusal & StepUpState>();
   const trouble = useTrouble();
   const refusal = trouble?.write ? t(trouble.key) : formErrorDetail;
-  const locked = question?.sensitive === true && !stepUpVerified;
+  const reauth = question?.sensitive;
+  const locked = reauth !== undefined && !stepUpVerified;
   // the confirmation of the sign-in is a form inside the question, so the question guards what is typed there as every dialog does
   const { guard, question: leaving } = useLeaveGuard(() => setOpen(false));
   const send = () => {
@@ -79,7 +80,7 @@ export function useConfirm(): { ask: Ask; dialog: ReactNode } {
             <AlertDialog.Description render={<div />} className="text-muted">
               {question?.body}
             </AlertDialog.Description>
-            <DialogForms value={guard}>{locked && <StepUp asked />}</DialogForms>
+            <DialogForms value={guard}>{locked && <StepUp paths={reauth} asked />}</DialogForms>
             {sent && refusal && <RefusalNotice detail={refusal} />}
             <div className="flex flex-wrap justify-end gap-2 pt-2">
               <AlertDialog.Close disabled={busy} render={<Button>{t("common.cancel")}</Button>} />

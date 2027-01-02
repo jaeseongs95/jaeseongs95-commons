@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright (C) 2027 Jaeseong Song
 // The pages that were shown before, so that one of them is on the screen at once when it is opened again. What is kept is always
-// taken as old. Others change the ledger too, so nothing that is known here could tell that a kept page is still right.
+// taken as old. Others change the records too, so nothing that is known here could tell that a kept page is still right.
 import { router } from "@inertiajs/react";
-import { clearDisk, closeDisk, generation, KEPT_PAGES, MAX_AGE_MS, readDisk, removeFromDisk, writeDisk } from "../core/page-disk.js";
-import type { AppInfo, BaseProps } from "../core/types.js";
+import type { PageDisk } from "../core/page-disk.js";
+import { current, type FirstPage } from "./running.js";
 
 type Props = Record<string, unknown>;
 
@@ -15,8 +15,8 @@ export interface ShownPage {
 }
 
 export interface Kept extends ShownPage {
-  /** The names of the sessions that stand in this page; the rest of `app` is that of the page on the screen. */
-  sessions: AppInfo["sessions"];
+  /** What of the properties that every answer makes anew stays with this page; the rest is that of the page on the screen. */
+  keptAlong: object;
   at: number;
 }
 
@@ -25,8 +25,6 @@ export interface Ticket {
   epoch: number;
   generation: Promise<number | null>;
 }
-
-export { KEPT_PAGES, MAX_AGE_MS };
 
 type Stored = Kept & { buster: string };
 
@@ -37,6 +35,7 @@ let dropped: Set<string> | null = null;
 /** The build, the language and the device that the kept pages were made for: another one discards them. */
 let buster = "";
 let others: BroadcastChannel | null = null;
+let disk: PageDisk | null = null;
 let epoch = 0;
 
 /** The address without its origin and its part (`#`), as the server names a page. */
@@ -45,7 +44,7 @@ export function addressOf(url: string): string {
   return pathname + search;
 }
 
-const fresh = (kept: Kept) => Date.now() - kept.at < MAX_AGE_MS;
+const fresh = (kept: Kept) => Date.now() - kept.at < current().options.pages.maxAgeMs;
 
 export function keptPage(url: string): Kept | undefined {
   const address = addressOf(url);
@@ -62,35 +61,37 @@ function prune(): void {
   // the disk takes its old ones out with the next write
   for (const [url, kept] of pages) if (!fresh(kept)) pages.delete(url);
   for (const url of pages.keys()) {
-    if (pages.size <= KEPT_PAGES) break;
+    if (pages.size <= current().options.pages.kept) break;
     pages.delete(url);
-    void removeFromDisk(url);
+    void disk?.removeFromDisk(url);
   }
 }
 
-export const askedNow = (): Ticket => ({ epoch, generation: generation() });
+export const askedNow = (): Ticket => ({ epoch, generation: disk?.generation() ?? Promise.resolve(null) });
 
 export function dropPage(url: string): void {
   const address = addressOf(url);
   pages.delete(address);
   dropped?.add(address);
-  void removeFromDisk(address);
+  void disk?.removeFromDisk(address);
 }
 
 /** Keeps the answer for a page that was asked for, without what is made anew for every answer (`app`, and with it the token). */
 export function keepPage(page: ShownPage, ticket: Ticket): void {
   if (ticket.epoch !== epoch) return;
-  const { app, ...props } = page.props as unknown as BaseProps & Props;
+  const { shell, pageNames } = current().options;
+  const told = shell(page.props);
+  const { app: _, ...props } = page.props;
   // an error takes the page of its address away, and so does an answer that the server does not want kept
   // what is said once after a write is not said again with a kept page
-  if (page.component === "error" || page.component === "login" || app.keep !== true || props.flashKey || props.flashWarningKey) return dropPage(page.url);
+  if (page.component === pageNames.error || page.component === pageNames.signIn || told.keep !== true || props.flashKey || props.flashWarningKey) return dropPage(page.url);
   const url = addressOf(page.url);
-  const kept: Kept = { component: page.component, url, props, sessions: app.sessions, at: Date.now() };
+  const kept: Kept = { component: page.component, url, props, keptAlong: told.keptAlong, at: Date.now() };
   pages.delete(url);
   pages.set(url, kept);
   prune();
   dropped?.delete(url);
-  void writeDisk(url, { ...kept, buster }, ticket.generation);
+  void disk?.writeDisk(url, { ...kept, buster }, ticket.generation);
 }
 
 function forgetHere(): void {
@@ -103,14 +104,14 @@ function forgetHere(): void {
 export function forgetPages(): void {
   forgetHere();
   others?.postMessage("forget");
-  void clearDisk();
+  void disk?.clearDisk();
 }
 
 async function restore(): Promise<void> {
   const started = epoch;
   const meanwhile = new Set<string>();
   dropped = meanwhile;
-  const found = await readDisk<Stored>((one) => one.buster === buster && fresh(one));
+  const found = (await disk?.readDisk<Stored>((one) => one.buster === buster && fresh(one))) ?? [];
   if (dropped === meanwhile) dropped = null;
   if (epoch !== started) return;
   // what was kept meanwhile was used after all that was read
@@ -125,22 +126,28 @@ async function restore(): Promise<void> {
 }
 
 /** Starts to keep pages for the document that shows `first`; what it returns ends that. */
-export function openPages(first: { version?: string | null; props: BaseProps }): () => void {
-  const { app } = first.props;
-  buster = [first.version, app.locale, app.device].join(" ");
+export function openPages(first: Pick<FirstPage, "version" | "props">, kept: PageDisk): () => void {
+  const { shell, pages: options } = current().options;
+  const told = shell(first.props);
+  disk = kept;
+  buster = [first.version, told.locale, told.device].join(" ");
   pages.clear();
   dropped = null;
   epoch += 1;
   // a new document has fetched nothing yet
   router.flushAll();
-  others = typeof BroadcastChannel === "undefined" ? null : new BroadcastChannel("veridger-pages");
+  others = typeof BroadcastChannel === "undefined" ? null : new BroadcastChannel(options.database);
   others?.addEventListener("message", forgetHere);
   // what was kept is the owner's alone
-  if (app.console && app.signedIn && app.owner) void restore();
+  if (told.console && told.signedIn && told.owner) void restore();
   else forgetPages();
   return () => {
     others?.close();
     others = null;
-    closeDisk();
+    disk?.closeDisk();
+    disk = null;
+    // a reading that is still under way brings nothing back
+    epoch += 1;
+    pages.clear();
   };
 }
