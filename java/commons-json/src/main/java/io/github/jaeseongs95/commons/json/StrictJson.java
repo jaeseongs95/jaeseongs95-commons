@@ -89,6 +89,8 @@ public final class StrictJson {
 
     /** Puts every deserializer of a date or time behind {@link TextOnly}. */
     private static final class TextOnlyTimes extends ValueDeserializerModifier {
+        private static final long serialVersionUID = 1L;
+
         @Override
         public ValueDeserializer<?> modifyDeserializer(DeserializationConfig config, BeanDescription.Supplier bean, ValueDeserializer<?> deserializer) {
             return guard(bean.getBeanClass(), deserializer);

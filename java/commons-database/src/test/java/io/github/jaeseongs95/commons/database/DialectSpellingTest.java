@@ -198,6 +198,14 @@ class DialectSpellingTest {
         for (String parameter : new String[] {"?", ":limit", ":pageSize_2", "10", "999999999"}) {
             assertEquals("SELECT a FROM t ORDER BY a " + product.dialect().rowLimit(parameter), product.dialect().applyLimit("SELECT a FROM t ORDER BY a", parameter));
         }
+        for (String parameter : new String[] {"0", "-1", "1000000000", "1; DROP TABLE t", ":", "??", "a"}) {
+            assertThrows(IllegalArgumentException.class, () -> product.dialect().applyLimit("SELECT a FROM t ORDER BY a", parameter), parameter);
+        }
+        for (String query : new String[] {"SELECT a FROM t", "SELECT a FROM (SELECT a FROM t ORDER BY a) s", "SELECT 'ORDER BY' FROM t", "SELECT a FROM t -- ORDER BY a",
+                "SELECT a FROM t /* ORDER BY a */"}) {
+            assertThrows(IllegalArgumentException.class, () -> product.dialect().applyLimit(query, "1"), query);
+        }
+    }
 
     // TODO-CASE a limit of any rows adds an ORDER BY only for the product whose limit needs one, and only where the query has none
     @ParameterizedTest
@@ -227,14 +235,6 @@ class DialectSpellingTest {
     void theStatisticsStatementIsPostgresOnly(DatabaseProduct product) {
         Optional<String> expected = product == DatabaseProduct.POSTGRESQL ? Optional.of("ANALYZE app.item") : Optional.empty();
         assertEquals(expected, product.dialect().statisticsRefresh("app.item"));
-    }
-        for (String parameter : new String[] {"0", "-1", "1000000000", "1; DROP TABLE t", ":", "??", "a"}) {
-            assertThrows(IllegalArgumentException.class, () -> product.dialect().applyLimit("SELECT a FROM t ORDER BY a", parameter), parameter);
-        }
-        for (String query : new String[] {"SELECT a FROM t", "SELECT a FROM (SELECT a FROM t ORDER BY a) s", "SELECT 'ORDER BY' FROM t", "SELECT a FROM t -- ORDER BY a",
-                "SELECT a FROM t /* ORDER BY a */"}) {
-            assertThrows(IllegalArgumentException.class, () -> product.dialect().applyLimit(query, "1"), query);
-        }
     }
 
     @ParameterizedTest

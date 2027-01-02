@@ -381,6 +381,7 @@ class PinnedJdbcDriverTest {
         try (JdbcDrivers drivers = new JdbcDrivers("pinned", copier);
                 LoadedJdbcDriver loaded = drivers.load(new DriverRequest(List.of(new PinnedJar(main, digest(main)), new PinnedJar(helper, digest(helper))),
                         FakeJdbcDriver.class.getName(), URL))) {
+            assertEquals(FakeJdbcDriver.class.getName(), loaded.driver().getClass().getName());
             assertEquals(1, copier.folders.size());
             assertEquals(List.of("main.jar", "helper.jar"), copier.copies.stream().map(copy -> String.valueOf(copy.getFileName())).toList());
             assertTrue(copier.copies.stream().allMatch(copy -> copier.folders.getFirst().equals(copy.getParent())));

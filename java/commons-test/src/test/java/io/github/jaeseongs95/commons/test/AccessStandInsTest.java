@@ -106,7 +106,7 @@ class AccessStandInsTest {
     @Test
     void aLinkIsAnsweredForItselfAndNotForWhatItLeadsTo() throws IOException {
         Path target = work.resolve("private-folder");
-        new LocalPrivateStorage(new OwnerOnly(AccessPolicy.ownedBy(OwnerOnly.ownerOfNewFiles(target, ".probe-"))), LocalPrivateStorage.ReadCheck.NONE, 1024).createFolder(target);
+        new LocalPrivateStorage(new OwnerOnly(AccessPolicy.ownedBy(OwnerOnly.ownerOfNewFiles(target, ".probe-"), AccessPolicy.OwnerCheck.ONE_OF_OWNERS), OwnerOnly.AdministratorEntries.KEEP_EXISTING), LocalPrivateStorage.ReadCheck.NONE, 1024).createFolder(target);
         assertTrue(ForeignAccess.isOwnerOnly(target), "control: the target is private");
         Path open = Files.createDirectory(work.resolve("open"));
         // What is made in it afterwards, the link, gets the access of everyone where the store keeps access lists; permission bits of a link are open by themselves.
@@ -141,7 +141,7 @@ class AccessStandInsTest {
 
     private Path privateFile(String name) throws IOException {
         Path file = work.resolve(name);
-        new LocalPrivateStorage(new OwnerOnly(AccessPolicy.ownedBy(OwnerOnly.ownerOfNewFiles(file, ".probe-"))), LocalPrivateStorage.ReadCheck.NONE, 1024).createFile(file);
+        new LocalPrivateStorage(new OwnerOnly(AccessPolicy.ownedBy(OwnerOnly.ownerOfNewFiles(file, ".probe-"), AccessPolicy.OwnerCheck.ONE_OF_OWNERS), OwnerOnly.AdministratorEntries.KEEP_EXISTING), LocalPrivateStorage.ReadCheck.NONE, 1024).createFile(file);
         return file;
     }
 
