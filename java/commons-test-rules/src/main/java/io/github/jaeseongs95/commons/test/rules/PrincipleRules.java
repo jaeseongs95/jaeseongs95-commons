@@ -33,7 +33,6 @@ import java.util.regex.Pattern;
 import java.util.stream.Stream;
 import lombok.AccessLevel;
 import lombok.NoArgsConstructor;
-import org.jspecify.annotations.Nullable;
 
 /**
  * Rules of the way production code is written: what is done with an {@code Optional}, a transaction, a comparison and a wait.
@@ -113,9 +112,9 @@ public final class PrincipleRules {
     public static List<Finding> handMadeWaits(Path... roots) {
         List<Finding> found = new ArrayList<>();
         List<Path> files = SourceFiles.requiredJavaUnder(roots);
-        Path base = commonFolder(roots);
+        Path base = SourceFiles.commonFolder(roots);
         for (JavaTrees.Source source : JavaTrees.parse(files)) {
-            new Waiting(source, fileKey(base, source.file()), found).check();
+            new Waiting(source, SourceFiles.key(base, source.file()), found).check();
         }
         return found;
     }
@@ -339,7 +338,7 @@ public final class PrincipleRules {
     public static List<Finding> variableEquals(Path... roots) {
         Map<Path, Finding> found = new LinkedHashMap<>();
         List<Path> files = SourceFiles.requiredJavaUnder(roots);
-        Path base = commonFolder(roots);
+        Path base = SourceFiles.commonFolder(roots);
         for (Path file : files) {
             String text = CodingScan.blank(SourceFiles.read(file), true);
             Matcher matcher = EQUALS_CALL.matcher(text);
@@ -347,36 +346,13 @@ public final class PrincipleRules {
                 String receiver = receiverBefore(text, matcher.start());
                 String argument = argumentAfter(text, matcher.end());
                 if (variable(receiver) && variable(argument)) {
-                    found.putIfAbsent(file, new Finding(fileKey(base, file),
+                    found.putIfAbsent(file, new Finding(SourceFiles.key(base, file),
                             file + ":" + SourceFiles.lineOf(text, matcher.start()) + ": " + receiver + ".equals(" + argument
                                     + "): Objects.equals for two variables, == for an enum, a literal or a constant first"));
                 }
             }
         }
         return List.copyOf(found.values());
-    }
-
-    /** The deepest folder that holds every root (the folder of a root that is a file), or {@code null} when there is none. */
-    private static @Nullable Path commonFolder(Path[] roots) {
-        @Nullable Path common = null;
-        for (int i = 0; i < roots.length; i++) {
-            Path root = roots[i].toAbsolutePath().normalize();
-            Path folder = Files.isDirectory(root) ? root : Objects.requireNonNull(root.getParent(), "the folder of a file");
-            if (i == 0) {
-                common = folder;
-            }
-            while (common != null && !folder.startsWith(common)) {
-                common = common.getParent();
-            }
-        }
-        return common;
-    }
-
-    /** The path of the file below {@code base}, with {@code /} on every system; the whole path without a base. */
-    private static String fileKey(@Nullable Path base, Path file) {
-        Path absolute = file.toAbsolutePath().normalize();
-        Path below = base == null ? absolute : base.relativize(absolute);
-        return below.toString().replace(below.getFileSystem().getSeparator(), "/");
     }
 
     /** Whether {@code expression} is not a literal, null, a number, a constant, a class literal or a type name. */

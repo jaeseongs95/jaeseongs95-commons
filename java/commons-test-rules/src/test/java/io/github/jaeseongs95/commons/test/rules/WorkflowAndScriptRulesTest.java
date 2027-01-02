@@ -45,6 +45,68 @@ class WorkflowAndScriptRulesTest {
         assertThatThrownBy(() -> WorkflowRules.unpinnedActions(List.of())).isInstanceOf(IllegalArgumentException.class);
     }
 
+    // TODO-CASE a tag, a branch, a short or upper case commit, a missing or incomplete version and a docker image are named
+    @Test
+    void theUnpinnedActionsAreNamed(@TempDir Path dir) throws IOException {
+        String jobs = """
+                jobs:
+                  a:
+                    steps:
+                      - uses: actions/checkout@v5
+                      - name: branch
+                        uses: actions/setup-java@main
+                      - name: short
+                        uses: actions/setup-python@ece7cb0 # v6.3.0
+                      - name: upper
+                        uses: actions/upload-artifact@EA165F8D65B6E75B540449E92B4886F43607FA02 # v4.6.2
+                      - name: no comment
+                        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+                      - name: no version
+                        uses: gradle/actions/setup-gradle@0723195856401067f7a2779048b490ace7a47d7c # latest
+                      - name: major only
+                        uses: gradle/actions/wrapper-validation@0723195856401067f7a2779048b490ace7a47d7c # v5
+                      - name: image
+                        uses: docker://alpine:3
+                      - name: pinned
+                        uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+                      - name: pinned with path
+                        uses: gradle/actions/setup-gradle@0723195856401067f7a2779048b490ace7a47d7c # v5.0.2
+                  b:
+                    uses: ./.github/workflows/repository-checks.yml
+                """;
+
+        assertThat(unpinned(dir, jobs)).containsExactly("actions/checkout@v5", "actions/setup-java@main",
+                "actions/setup-python@ece7cb0 # v6.3.0",
+                "actions/upload-artifact@EA165F8D65B6E75B540449E92B4886F43607FA02 # v4.6.2",
+                "actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093",
+                "gradle/actions/setup-gradle@0723195856401067f7a2779048b490ace7a47d7c # latest",
+                "gradle/actions/wrapper-validation@0723195856401067f7a2779048b490ace7a47d7c # v5", "docker://alpine:3");
+        assertThat(unpinned(dir, "jobs: {}\n")).isEmpty();
+
+        // the blanks around a value: those inside stay, those at the ends go, a value of blanks only is empty and so unpinned;
+        // a comment, a longer key and a dash without a blank are no uses line
+        String blanks = """
+                steps:
+                  - uses:\t actions/checkout@v5 \t\s
+                    uses:   a  b\r
+                  - uses:  \s
+                  - uses:
+                    # uses: actions/setup-java@v5
+                    xuses: a
+                    -uses: a
+                """;
+        assertThat(unpinned(dir, blanks)).containsExactly("actions/checkout@v5", "a  b", "", "");
+        assertThat(unpinned(dir, "uses: x@y")).containsExactly("x@y");
+        assertThat(unpinned(dir, "uses:")).containsExactly("");
+    }
+
+    /** The values that the rule names in a workflow of this text. */
+    private static List<String> unpinned(Path dir, String text) throws IOException {
+        Path file = Files.writeString(Files.createTempFile(dir, "workflow", ".yml"), text);
+        return WorkflowRules.unpinnedActions(List.of(file)).stream()
+                .map(problem -> problem.substring(problem.indexOf(": ", file.toString().length()) + 2)).toList();
+    }
+
     // TODO-CASE a checkout that keeps its credentials is found
     @Test
     void checkoutsKeepNoCredentials(@TempDir Path dir) throws IOException {
@@ -174,6 +236,22 @@ class WorkflowAndScriptRulesTest {
     void commentsOfScriptsAreDropped() {
         assertThat(ScriptRules.withoutComments("# a\n:: b\nREM c\n@rem d\n  rem\necho remark\n:label"))
                 .isEqualTo("echo remark\n:label");
+    }
+
+    // TODO-CASE a comment is no command line, however a batch file or a shell script writes it
+    @Test
+    void everyFormOfACommentIsDropped() {
+        assertThat(ScriptRules.withoutComments("""
+                rem a
+                  rem b
+                REM c
+                @rem d
+                :: e
+                  # f
+                rem
+                echo remark
+                :label
+                """)).isEqualTo("echo remark\n:label");
     }
 
     // TODO-CASE a function that differs between scripts, or is missing in one, is found

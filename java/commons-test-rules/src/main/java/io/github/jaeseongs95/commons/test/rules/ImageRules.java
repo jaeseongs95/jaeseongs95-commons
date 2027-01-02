@@ -30,6 +30,9 @@ public final class ImageRules {
     private static final Pattern STAGE = Pattern.compile("(?mi)^FROM .+ AS (\\S+)$");
     private static final Pattern YAML_IMAGE = Pattern.compile("(?m)(?:^[ \\t]*(?:-[ \\t]+)?|[{,][ \\t]*)[\"']?image[\"']?"
             + "[ \\t]*:[ \\t]+(?<image>\"[^\"\\n]*\"|'[^'\\n]*'|\\$\\{[^}\\n]*}[^\\s,}#]*|[^\\s,}#][^\\s,}]*)");
+    /** An {@code image} key with nothing but a comment behind it: its value, if it has one, is on a later line. */
+    private static final Pattern IMAGE_WITHOUT_VALUE = Pattern.compile(
+            "(?m)(?:^[ \\t]*(?:-[ \\t]+)?|[{,][ \\t]*)[\"']?(?<key>image)[\"']?[ \\t]*:[ \\t]*(?:#.*)?$");
     private static final Pattern COMMENT_LINE = Pattern.compile("(?m)^[ \\t]*#.*$");
     /** A variable of a Compose file that has a default, or that must be set. */
     private static final Pattern VARIABLE_WITH_DEFAULT = Pattern.compile("\\$\\{\\w+:-(?<image>[^}]+)}");
@@ -37,7 +40,8 @@ public final class ImageRules {
 
     /**
      * The images that are not fixed by a digest. In a Dockerfile, a stage of its own, {@code scratch} and an image argument are
-     * no image name. In a YAML file, a variable that must be set is fixed, and one with a default is when its default is.
+     * no image name. In a YAML file, a variable that must be set is fixed, and one with a default is when its default is; a key
+     * {@code image} whose value is not on its line is reported, because what it names is not read.
      *
      * @param files Dockerfiles ({@code Dockerfile*}, {@code Containerfile*}, {@code *.dockerfile}) and YAML files
      *              ({@code *.yml}, {@code *.yaml}), at least one
@@ -85,6 +89,8 @@ public final class ImageRules {
                 problems.add(file + ":" + SourceFiles.lineOf(text, named.start("image")) + ": " + image);
             }
         }
+        IMAGE_WITHOUT_VALUE.matcher(text).results().forEach(key -> problems
+                .add(file + ":" + SourceFiles.lineOf(text, key.start("key")) + ": image: has no value on its line"));
     }
 
     private static String read(Path file) {

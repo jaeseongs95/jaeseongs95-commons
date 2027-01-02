@@ -13,10 +13,12 @@ import java.nio.file.attribute.BasicFileAttributes;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Objects;
 import java.util.Set;
 import java.util.stream.Stream;
 import lombok.AccessLevel;
 import lombok.NoArgsConstructor;
+import org.jspecify.annotations.Nullable;
 
 /** The files that the source rules read. */
 @NoArgsConstructor(access = AccessLevel.PRIVATE)
@@ -75,6 +77,29 @@ public final class SourceFiles {
     /** The Java files that {@link #under(List, String...)} finds, for a rule, which needs at least one file. */
     static List<Path> requiredJavaUnder(Path[] roots) {
         return required(under(List.of(roots), ".java"), Arrays.toString(roots));
+    }
+
+    /** The deepest folder that holds every root (the folder of a root that is a file), or {@code null} when there is none. */
+    static @Nullable Path commonFolder(Path[] roots) {
+        @Nullable Path common = null;
+        for (int i = 0; i < roots.length; i++) {
+            Path root = roots[i].toAbsolutePath().normalize();
+            Path folder = Files.isDirectory(root) ? root : Objects.requireNonNull(root.getParent(), "the folder of a file");
+            if (i == 0) {
+                common = folder;
+            }
+            while (common != null && !folder.startsWith(common)) {
+                common = common.getParent();
+            }
+        }
+        return common;
+    }
+
+    /** The path of the file below {@code base}, with {@code /} on every system; the whole path without a base. */
+    static String key(@Nullable Path base, Path file) {
+        Path absolute = file.toAbsolutePath().normalize();
+        Path below = base == null ? absolute : base.relativize(absolute);
+        return below.toString().replace(below.getFileSystem().getSeparator(), "/");
     }
 
     static String read(Path file) {

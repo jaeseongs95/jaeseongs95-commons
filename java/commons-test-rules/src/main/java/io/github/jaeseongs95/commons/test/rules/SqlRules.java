@@ -9,14 +9,13 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
-import java.util.function.Predicate;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
-import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import lombok.AccessLevel;
 import lombok.NoArgsConstructor;
@@ -43,73 +42,109 @@ public final class SqlRules {
         }
     }
 
-    private static final String NAME = "(?:[a-z_]\\w*+\\s*+\\.\\s*+)?+\"?+([a-z_]\\w*+)\"?+";
     /**
-     * A write: the verb and what it names. The words of a row lock, of a conflict clause and of a foreign key are no verb; a lower
-     * case {@code update} needs its {@code SET}, because it is also a word of messages.
-     */
-    private static final Pattern WRITE = Pattern.compile("(?i)(?<!\\bFOR )(?<!\\bON )(?<!\\bDO )(?<!\\bKEY )\\b"
-            + "(INSERT INTO|DELETE FROM|MERGE INTO|TRUNCATE(?: TABLE)?|(?-i:UPDATE)|update(?=[^;]*\\bset\\b))"
-            + "(?![\\w.])\\s*+(?:ONLY\\b\\s*+)?+(?:\\(\\s*+)?+(?:" + NAME + "(?![%{$\\w])|(?=[\\w.]*+(?:$|%)))");
-    private static final Pattern NEXT_TABLE = Pattern.compile("(?i)\\G\\s*+\\*?+\\s*+\\)?+\\s*+,\\s*+(?:ONLY\\b\\s*+)?+(?:\\(\\s*+)?+" + NAME);
-    private static final Pattern CONFLICT_UPDATE = Pattern.compile("(?is)\\bON\\s+CONFLICT\\b.*?\\bDO\\s+UPDATE\\b");
-    private static final Pattern LITERAL_OR_COMMENT = Pattern.compile("(?:'[^']*+')++|--[^\\n]*|/\\*(?s:.*?)\\*/");
-
-    /**
-     * The statements that write one of the tables: an {@code INSERT}, {@code UPDATE}, {@code DELETE}, {@code MERGE} or
-     * {@code TRUNCATE}. A write whose table is not in the text, because it is joined or formatted in at run time, is one of them:
-     * nothing shows that its table may be written. Table names are compared without case, and a name that only begins like one of
-     * the tables is another table. A {@code SELECT} writes nothing.
+     * One write of a table.
      *
-     * @param statements the statements
-     * @param tables     the table names without schema
-     * @return the statements that write one of them
+     * @param verb  {@code INSERT}, {@code UPDATE}, {@code DELETE}, {@code MERGE}, {@code TRUNCATE}, or {@code UPSERT} for a
+     *              statement that inserts a row or changes the one that is there
+     * @param table the name of the table in lower case and without schema; where the name cannot be read, what stands in its place
      */
-    public static List<SqlStatement> writesTo(List<SqlStatement> statements, Set<String> tables) {
-        return matching(statements, tables, _ -> true);
+    public record Write(String verb, String table) {
     }
 
     /**
-     * As {@link #writesTo}, but only the statements that change a row that exists: {@code UPDATE}, {@code DELETE},
-     * {@code MERGE}, {@code TRUNCATE}, and an {@code INSERT} that updates on a conflict. This is what a table that is only
-     * appended to may not have.
+     * The writes of one of the tables in a Java source, or in a piece of it (bare SQL is read too; a double-quoted name only
+     * inside a Java string). The statements are read however they are written: joined strings and text blocks, string constants of
+     * the source, comments and any white space between the words, a list of tables of a {@code DELETE} or {@code TRUNCATE}, a
+     * conflict clause that a later statement of the code appends, an upsert that {@code SqlMerge} makes and one that a method of
+     * {@code upsertCalls} makes. A write whose table the scan cannot read, because it is joined or formatted in at run time, is one
+     * of them: nothing shows that its table may be written. Table names are compared without case. A {@code SELECT}, a row lock
+     * and the words inside a quoted value write nothing.
      *
-     * @param statements the statements
-     * @param tables     the table names without schema
-     * @return the statements that change a row of one of them
+     * @param source      the source
+     * @param tables      the table names without schema
+     * @param upsertCalls the names of methods that make an upsert of the table that their first argument names
+     * @return the writes, each verb and table once
      */
-    public static List<SqlStatement> changesTo(List<SqlStatement> statements, Set<String> tables) {
-        return matching(statements, tables, verb -> !"INSERT".equals(verb));
+    public static List<Write> writesTo(String source, Set<String> tables, String... upsertCalls) {
+        return List.copyOf(new TableWrites(tables, upsertCalls).ofJava(source));
     }
 
-    private static List<SqlStatement> matching(List<SqlStatement> statements, Set<String> tables, Predicate<String> verbs) {
-        Set<String> wanted = tables.stream().map(table -> table.toLowerCase(Locale.ROOT)).collect(Collectors.toSet());
-        return statements.stream().filter(statement -> writes(statement.text(), wanted, verbs)).toList();
+    /**
+     * As {@link #writesTo(String, Set, String...)}, but only the writes that change a row that exists: every verb but
+     * {@code INSERT}. This is what a table that is only appended to may not have.
+     *
+     * @param source      the source
+     * @param tables      the table names without schema
+     * @param upsertCalls the names of methods that make an upsert of the table that their first argument names
+     * @return the changes, each verb and table once
+     */
+    public static List<Write> changesTo(String source, Set<String> tables, String... upsertCalls) {
+        return changes(writesTo(source, tables, upsertCalls));
     }
 
-    private static boolean writes(String statement, Set<String> tables, Predicate<String> verbs) {
-        String text = LITERAL_OR_COMMENT.matcher(statement)
-                .replaceAll(found -> found.group().startsWith("'") ? "''" : " ").replaceAll("\\s+", " ");
-        Matcher write = WRITE.matcher(text);
-        while (write.find()) {
-            String verb = write.group(1).split(" ")[0].toUpperCase(Locale.ROOT);
-            if ("INSERT".equals(verb) && CONFLICT_UPDATE.matcher(text).find()) {
-                verb = "UPSERT";
+    /**
+     * The writes of one of the tables in the Java and SQL files under the roots, see {@link #writesTo(String, Set, String...)}. A
+     * SQL file is read statement by statement.
+     *
+     * @param roots       folders or single files
+     * @param tables      the table names without schema
+     * @param upsertCalls the names of methods that make an upsert of the table that their first argument names
+     * @return the writes of each file that has some
+     * @throws IllegalArgumentException when the roots hold no Java or SQL file
+     * @throws UncheckedIOException     when a file cannot be read
+     */
+    public static Map<Path, List<Write>> writesTo(List<Path> roots, Set<String> tables, String... upsertCalls) {
+        TableWrites scan = new TableWrites(tables, upsertCalls);
+        Map<Path, List<Write>> writes = new LinkedHashMap<>();
+        for (Path file : SourceFiles.required(SourceFiles.under(roots, ".java", ".sql"), roots)) {
+            Set<Write> found = new LinkedHashSet<>();
+            if (file.toString().endsWith(".sql")) {
+                SqlText.statements(List.of(file)).forEach(statement -> found.addAll(scan.ofStatement(statement.text())));
+            } else {
+                found.addAll(scan.ofJava(SourceFiles.read(file)));
             }
-            String table = write.group(2);
-            if (verbs.test(verb) && (table == null || tables.contains(table.toLowerCase(Locale.ROOT)))) {
-                return true;
-            }
-            if ("TRUNCATE".equals(verb) && table != null) {
-                Matcher next = NEXT_TABLE.matcher(text).region(write.end(), text.length());
-                while (next.find()) {
-                    if (verbs.test(verb) && tables.contains(next.group(1).toLowerCase(Locale.ROOT))) {
-                        return true;
-                    }
-                }
+            if (!found.isEmpty()) {
+                writes.put(file, List.copyOf(found));
             }
         }
-        return false;
+        return writes;
+    }
+
+    /**
+     * As {@link #writesTo(List, Set, String...)}, but only the writes that change a row that exists.
+     *
+     * @param roots       folders or single files
+     * @param tables      the table names without schema
+     * @param upsertCalls the names of methods that make an upsert of the table that their first argument names
+     * @return the changes of each file that has some
+     * @throws IllegalArgumentException when the roots hold no Java or SQL file
+     * @throws UncheckedIOException     when a file cannot be read
+     */
+    public static Map<Path, List<Write>> changesTo(List<Path> roots, Set<String> tables, String... upsertCalls) {
+        Map<Path, List<Write>> changed = new LinkedHashMap<>();
+        writesTo(roots, tables, upsertCalls).forEach((file, writes) -> {
+            List<Write> found = changes(writes);
+            if (!found.isEmpty()) {
+                changed.put(file, found);
+            }
+        });
+        return changed;
+    }
+
+    private static List<Write> changes(List<Write> writes) {
+        return writes.stream().filter(write -> !"INSERT".equals(write.verb())).toList();
+    }
+
+    /**
+     * The tables that a file of grants gives without {@code UPDATE} and {@code DELETE}, all grants of a table taken together: the
+     * tables that may only be appended to.
+     *
+     * @param grantsSql the SQL of the grants
+     * @return the names of the tables in lower case and without schema
+     */
+    public static Set<String> appendOnlyTables(String grantsSql) {
+        return TableWrites.appendOnlyTables(grantsSql);
     }
 
     private static final Pattern IDENTIFIER = Pattern.compile("[a-z][a-z0-9_]*");
