@@ -25,8 +25,9 @@ import org.springframework.jdbc.core.SqlParameterValue;
 import org.springframework.jdbc.core.simple.JdbcClient;
 
 import io.github.jaeseongs95.commons.database.syntax.ColumnTypes;
+import io.github.jaeseongs95.commons.test.database.DatabaseLease;
+import io.github.jaeseongs95.commons.test.database.TestSql;
 import io.github.jaeseongs95.commons.test.database.DatabaseTest;
-import io.github.jaeseongs95.commons.test.database.TestDatabase;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 
@@ -47,11 +48,14 @@ class ColumnTypesDatabaseTest {
 
     private Connection connection;
     private JdbcClient jdbc;
-    private final ColumnTypes types = TestDatabase.product().columnTypes();
+    private DatabaseLease lease;
+    private ColumnTypes types;
 
     @BeforeEach
-    void makeTable() throws SQLException {
-        connection = TestDatabase.connect();
+    void makeTable(DatabaseLease database) throws SQLException {
+        lease = database;
+        types = database.product().columnTypes();
+        connection = TestSql.connect(database.owner());
         TestTables.ensureSchema(connection);
         TestTables.drop(connection, TABLE);
         jdbc = TestTables.jdbc(connection);
@@ -108,7 +112,7 @@ class ColumnTypesDatabaseTest {
 
         // On Oracle, EmptyTextAsNullDataSource(longTextAsClob=true) intercepts CLOB/Reader/CharSequence bindings and materializes
         // temporary Clobs safely across 8K buffer boundaries (MariaDB Connector/J 4.0.0 ReaderCodec splits UTF-16 surrogates at 4096 chars).
-        if (TestDatabase.product() == DatabaseProduct.ORACLE) {
+        if (lease.product() == DatabaseProduct.ORACLE) {
             jdbc.sql("INSERT INTO " + QUALIFIED + " (id, body) VALUES (?, ?)")
                     .params(12L, new SqlParameterValue(Types.CLOB, longWithBoundaryEmoji)).update();
             try (PreparedStatement ps = connection.prepareStatement("INSERT INTO " + QUALIFIED + " (id, body) VALUES (?, ?)")) {
@@ -154,7 +158,7 @@ class ColumnTypesDatabaseTest {
         jdbc.sql("CREATE TABLE " + QUALIFIED + " (id " + types.bigintType() + " " + types.identityClause() + " NOT NULL PRIMARY KEY, code " + types.varcharType(LENGTH) + ")").update();
         jdbc.sql("INSERT INTO " + QUALIFIED + " (code) VALUES ('a')").update();
         jdbc.sql("INSERT INTO " + QUALIFIED + " (code) VALUES ('b')").update();
-        ConnectedDialect database = new ConnectedDialect(TestDatabase.pool());
+        ConnectedDialect database = new ConnectedDialect(lease.owner());
         try {
             // A session setting, run as a plain statement (DdlSyntax.identityInsert).
             for (String sql : database.identityInsert(QUALIFIED, true).stream().toList()) {

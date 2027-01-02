@@ -20,12 +20,13 @@ import org.springframework.transaction.annotation.Isolation;
 
 import com.zaxxer.hikari.HikariDataSource;
 
+import io.github.jaeseongs95.commons.test.database.DatabaseLease;
+import io.github.jaeseongs95.commons.test.database.Pools;
 import io.github.jaeseongs95.commons.test.database.DatabaseTest;
 import io.github.jaeseongs95.commons.database.DatabaseProduct;
-import io.github.jaeseongs95.commons.test.database.TestDatabase;
 
 /**
- * The fixture that drops the schemas replaces the pool's connections ({@link TestDatabase#renewConnections}), and the next test's first borrow must not wait for a
+ * A test that drops the schemas under a pool replaces the pool's connections ({@link Pools#renewConnections}), and the next test's first borrow must not wait for a
  * connection to be opened: a borrower waits one second ({@code connectionTimeout}), which is for a connection another call gives back. A test whose own body never used the
  * database was followed by a borrow that found the pool empty and timed out while the new connections were still being opened.
  *
@@ -38,9 +39,9 @@ class SchemaDropRefillsThePoolTest {
     /** Longer than a borrower's wait of 1 s ({@code connectionTimeout}). */
     private static final Duration OPENING = Duration.ofMillis(1_200);
 
-    /** Connections of the test JVM's one pool, each handed out {@link #OPENING} after it was asked for, counted in {@code opened}. */
-    private static DataSource slowToOpen(AtomicInteger opened) {
-        return new DelegatingDataSource(TestDatabase.pool()) {
+    /** Connections of the lease's pool, each handed out {@link #OPENING} after it was asked for, counted in {@code opened}. */
+    private static DataSource slowToOpen(DataSource owner, AtomicInteger opened) {
+        return new DelegatingDataSource(owner) {
             @Override
             @NullMarked
             public Connection getConnection() throws SQLException {
@@ -57,10 +58,10 @@ class SchemaDropRefillsThePoolTest {
     }
 
     @Test
-    void theFirstBorrowAfterTheConnectionsAreReplacedIsLentAtOnce() throws Exception {
+    void theFirstBorrowAfterTheConnectionsAreReplacedIsLentAtOnce(DatabaseLease lease) throws Exception {
         AtomicInteger opened = new AtomicInteger();
-        try (HikariDataSource pool = DataSourceFactory.pool("renewed", slowToOpen(opened), 1, Isolation.READ_COMMITTED, BORROW_WAIT, FIRST_CONNECTION.toMillis(), TestDatabase.product() == DatabaseProduct.ORACLE)) {
-            TestDatabase.renewConnections(pool);
+        try (HikariDataSource pool = DataSourceFactory.pool("renewed", slowToOpen(lease.owner(), opened), 1, Isolation.READ_COMMITTED, BORROW_WAIT, FIRST_CONNECTION.toMillis(), lease.product() == DatabaseProduct.ORACLE)) {
+            Pools.renewConnections(pool);
             try (Connection first = pool.getConnection()) {
                 assertTrue(first.isValid(5));
             }

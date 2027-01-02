@@ -42,8 +42,9 @@ import io.github.jaeseongs95.commons.database.transaction.SqlErrors;
 import io.github.jaeseongs95.commons.migration.SchemaMetadata;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
+import io.github.jaeseongs95.commons.test.database.DatabaseLease;
+import io.github.jaeseongs95.commons.test.database.TestSql;
 import io.github.jaeseongs95.commons.test.database.DatabaseTest;
-import io.github.jaeseongs95.commons.test.database.TestDatabase;
 
 /** Executes {@link CommonSql}-compiled statements via JDBC {@link PreparedStatement} on the active test database. */
 @VeridgerKind("INT")
@@ -56,13 +57,15 @@ class CommonSqlDatabaseTest {
     private static final String UNIQUE_INDEX = "common_sql_uq";
     private static final String UTF8_SAMPLE = "한글😀";
 
-    private final DatabaseProduct product = TestDatabase.product();
-    private final ColumnTypes types = product.columnTypes();
+    private DatabaseProduct product;
+    private ColumnTypes types;
     private Connection connection;
 
     @BeforeEach
-    void createTable() throws SQLException {
-        connection = TestDatabase.connect();
+    void createTable(DatabaseLease lease) throws SQLException {
+        product = lease.product();
+        types = product.columnTypes();
+        connection = TestSql.connect(lease.owner());
         ensureSchema(connection);
         drop(connection);
         JdbcClient jdbc = jdbc(connection);
@@ -459,13 +462,14 @@ class CommonSqlDatabaseTest {
     }
 
     private static JdbcClient jdbc(Connection connection) {
-        JdbcTemplate template = new JdbcTemplate(new SingleConnectionDataSource(connection, true));
-        template.setExceptionTranslator(SqlErrors.translator(TestDatabase.pool()));
+        SingleConnectionDataSource single = new SingleConnectionDataSource(connection, true);
+        JdbcTemplate template = new JdbcTemplate(single);
+        template.setExceptionTranslator(SqlErrors.translator(single));
         return JdbcClient.create(template);
     }
 
-    private static void ensureSchema(Connection connection) throws SQLException {
-        DdlSyntax ddl = TestDatabase.product().ddl();
+    private void ensureSchema(Connection connection) throws SQLException {
+        DdlSyntax ddl = product.ddl();
         Optional<String> create = ddl.createSchema(SCHEMA);
         if (create.isEmpty()) {
             return;
@@ -481,12 +485,12 @@ class CommonSqlDatabaseTest {
         }
     }
 
-    private static void drop(Connection connection) throws SQLException {
+    private void drop(Connection connection) throws SQLException {
         if (!new SchemaMetadata(connection, SCHEMA).hasTable(TABLE)) {
             return;
         }
         try (Statement statement = connection.createStatement()) {
-            statement.execute("DROP TABLE " + SCHEMA + "." + TABLE + (TestDatabase.product() == DatabaseProduct.ORACLE ? " PURGE" : ""));
+            statement.execute("DROP TABLE " + SCHEMA + "." + TABLE + (product == DatabaseProduct.ORACLE ? " PURGE" : ""));
         }
     }
 

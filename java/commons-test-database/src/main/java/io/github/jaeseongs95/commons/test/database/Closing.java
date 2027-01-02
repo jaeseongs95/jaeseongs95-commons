@@ -1,0 +1,44 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright (C) 2027 Jaeseong Song
+
+package io.github.jaeseongs95.commons.test.database;
+
+import java.util.List;
+
+/** The end of what holds several resources. */
+final class Closing {
+    private Closing() {
+    }
+
+    /** Runs every step in order, also after one that failed; the first failure is thrown with the later ones suppressed in it. */
+    static void runAll(List<AutoCloseable> steps) {
+        Throwable first = null;
+        for (AutoCloseable step : steps) {
+            try {
+                step.close();
+            } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+                first = joined(first, interrupted);
+            } catch (Exception | Error failure) {
+                first = joined(first, failure);
+            }
+        }
+        switch (first) {
+            case null -> {
+            }
+            case RuntimeException failure -> throw failure;
+            case Error failure -> throw failure;
+            default -> throw new IllegalStateException("closing a test database failed: " + first.getMessage(), first);
+        }
+    }
+
+    private static Throwable joined(@org.jspecify.annotations.Nullable Throwable first, Throwable next) {
+        if (first == null) {
+            return next;
+        }
+        if (first != next) {
+            first.addSuppressed(next);
+        }
+        return first;
+    }
+}

@@ -24,8 +24,9 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 
 import io.github.jaeseongs95.commons.database.syntax.ColumnTypes;
 import io.github.jaeseongs95.commons.database.syntax.DdlSyntax;
+import io.github.jaeseongs95.commons.test.database.DatabaseLease;
+import io.github.jaeseongs95.commons.test.database.TestSql;
 import io.github.jaeseongs95.commons.test.database.DatabaseTest;
-import io.github.jaeseongs95.commons.test.database.TestDatabase;
 
 /** The statements of {@link DdlSyntax} run on the database of the run, and what the table is afterwards as the driver tells it. */
 @DatabaseTest
@@ -34,14 +35,16 @@ class DdlDatabaseTest {
     private static final String QUALIFIED = TestTables.SCHEMA + "." + TABLE;
     private static final String INDEX = "ddl_change_ix";
 
-    private final ColumnTypes types = TestDatabase.product().columnTypes();
-    private final DdlSyntax ddl = TestDatabase.product().ddl();
+    private ColumnTypes types;
+    private DdlSyntax ddl;
     private Connection connection;
     private JdbcClient jdbc;
 
     @BeforeEach
-    void connect() throws SQLException {
-        connection = TestDatabase.connect();
+    void connect(DatabaseLease database) throws SQLException {
+        types = database.product().columnTypes();
+        ddl = database.product().ddl();
+        connection = TestSql.connect(database.owner());
         TestTables.ensureSchema(connection);
         TestTables.drop(connection, TABLE);
         jdbc = TestTables.jdbc(connection);

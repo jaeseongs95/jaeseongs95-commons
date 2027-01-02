@@ -4,7 +4,6 @@
 package io.github.jaeseongs95.commons.database;
 
 import java.time.Duration;
-import java.util.Set;
 
 import org.jspecify.annotations.NullMarked;
 import org.springframework.transaction.annotation.Isolation;
@@ -42,11 +41,6 @@ public final class CommonsTestDatabaseProfile implements TestDatabaseProfile {
     }
 
     @Override
-    public Set<String> keptTables() {
-        return Set.of();
-    }
-
-    @Override
     public JdbcDrivers newDrivers() {
         return new JdbcDrivers("test-jdbc-driver", JarCopier.temporaryFiles());
     }
@@ -54,6 +48,18 @@ public final class CommonsTestDatabaseProfile implements TestDatabaseProfile {
     @Override
     public DataSourceFactory dataSources(JdbcDrivers drivers, Isolation isolation, PrivateStorage storage) {
         return new DataSourceFactory(drivers, isolation, storage, new DataSourceFactory.PoolSettings("commons-test", BORROW_WAIT, FIRST_CONNECTION_WAIT));
+    }
+
+    /** An empty text is NULL on every product of a run: the dialects' tests of it read the pool. */
+    @Override
+    public DataSourceFactory.PoolOptions poolOptions() {
+        return DataSourceFactory.PoolOptions.defaults().withEmptyTextAsNull(true);
+    }
+
+    /** The tests that hold a connection of the pool while they run two calls on it need more than the default. */
+    @Override
+    public int poolSize() {
+        return 6;
     }
 
     @Override

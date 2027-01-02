@@ -15,9 +15,9 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.lang.reflect.Proxy;
 import java.nio.charset.StandardCharsets;
 import java.sql.Connection;
-import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -92,7 +92,9 @@ class DatabaseSupportUnitTest {
     @Test
     void scarcePoolRejectsNegativeFreeAndSuppressesCleanupFailures() throws Exception {
         assertThrows(IllegalArgumentException.class, () -> {
-            try (ScarcePool _ = ScarcePool.leaving(-1)) {
+            try (ScarcePool _ = ScarcePool.leaving(fakeDataSource(() -> {
+                throw new AssertionError("no connection is borrowed");
+            }), 3, -1)) {
                 org.junit.jupiter.api.Assertions.fail("expected IllegalArgumentException");
             }
         });
@@ -172,7 +174,7 @@ class DatabaseSupportUnitTest {
         try {
             IllegalStateException thrown = assertThrows(IllegalStateException.class, () -> Overlap.runFirst(() -> {
                 throw new InterruptedException("interrupted first");
-            }, holds, firstEnded, mayCommit));
+            }, holds, firstEnded, mayCommit, Duration.ofSeconds(60)));
             assertTrue(Thread.interrupted(), "interrupt flag must be restored when InterruptedException is caught");
             assertInstanceOf(InterruptedException.class, thrown.getCause());
             assertFalse(holds.get());
@@ -231,7 +233,7 @@ class DatabaseSupportUnitTest {
                 // nothing to close in the fake subclass
             }
         }) {
-            RuntimeException thrown = assertThrows(RuntimeException.class, () -> TestDatabase.renewConnections(pool));
+            RuntimeException thrown = assertThrows(RuntimeException.class, () -> Pools.renewConnections(pool));
             assertSame(borrowBoom, thrown);
             assertTrue(closed.get(), "opened connection must be closed in finally");
             assertEquals(1, thrown.getSuppressed().length);
@@ -240,7 +242,7 @@ class DatabaseSupportUnitTest {
     }
 
     @Test
-    void collectQualifiedTablesValidatesPostgresIdentifiersViaPlain() throws Exception {
+    void qualifiedTableNamesValidateSchemaAndIdentifiers() throws Exception {
         Statement statement = (Statement) Proxy.newProxyInstance(Statement.class.getClassLoader(), new Class<?>[] {Statement.class}, (_, method, args) -> {
             if ("isSimpleIdentifier".equals(method.getName())) {
                 String id = (String) args[0];
@@ -249,15 +251,11 @@ class DatabaseSupportUnitTest {
             throw new UnsupportedOperationException(method.getName());
         });
 
-        List<String> valid = new ArrayList<>();
-        TestDatabase.collectQualifiedTables(statement, fakeRows(List.<String[]>of(new String[] {"app", "notes"})), valid, schema -> !schema.equals("app"));
-        assertEquals(List.of("app.notes"), valid);
+        assertEquals("app.notes", SchemaTables.qualified(statement, "app", "notes", schema -> !schema.equals("app")));
 
-        assertThrows(IllegalStateException.class, () -> TestDatabase.collectQualifiedTables(
-                statement, fakeRows(List.<String[]>of(new String[] {"app", "notes; DROP TABLE x"})), new ArrayList<>(), schema -> !schema.equals("app")));
+        assertThrows(IllegalStateException.class, () -> SchemaTables.qualified(statement, "app", "notes; DROP TABLE x", schema -> !schema.equals("app")));
 
-        assertThrows(IllegalStateException.class, () -> TestDatabase.collectQualifiedTables(
-                statement, fakeRows(List.<String[]>of(new String[] {"public", "notes"})), new ArrayList<>(), schema -> !schema.equals("app")));
+        assertThrows(IllegalStateException.class, () -> SchemaTables.qualified(statement, "public", "notes", schema -> !schema.equals("app")));
     }
 
     @FunctionalInterface
@@ -299,16 +297,6 @@ class DatabaseSupportUnitTest {
                 return supplier.get();
             }
             throw new UnsupportedOperationException(method.getName());
-        });
-    }
-
-    private static ResultSet fakeRows(List<String[]> data) {
-        AtomicInteger index = new AtomicInteger(-1);
-        return (ResultSet) Proxy.newProxyInstance(ResultSet.class.getClassLoader(), new Class<?>[] {ResultSet.class}, (_, method, args) -> switch (method.getName()) {
-            case "next" -> index.incrementAndGet() < data.size();
-            case "getString" -> data.get(index.get())[((Integer) args[0]) - 1];
-            case "close" -> null;
-            default -> throw new UnsupportedOperationException(method.getName());
         });
     }
 }

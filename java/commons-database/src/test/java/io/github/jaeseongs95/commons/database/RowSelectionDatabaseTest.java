@@ -19,8 +19,9 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import io.github.jaeseongs95.commons.database.syntax.ColumnTypes;
 import io.github.jaeseongs95.commons.database.syntax.DdlSyntax;
 import io.github.jaeseongs95.commons.database.syntax.SqlDialect;
+import io.github.jaeseongs95.commons.test.database.DatabaseLease;
+import io.github.jaeseongs95.commons.test.database.TestSql;
 import io.github.jaeseongs95.commons.test.database.DatabaseTest;
-import io.github.jaeseongs95.commons.test.database.TestDatabase;
 
 /** The row limits, offsets, parts of a time and text functions the dialect spells, answered by the database of the run. */
 @DatabaseTest
@@ -28,14 +29,17 @@ class RowSelectionDatabaseTest {
     private static final String TABLE = "row_selection";
     private static final String QUALIFIED = TestTables.SCHEMA + "." + TABLE;
 
-    private final ColumnTypes types = TestDatabase.product().columnTypes();
-    private final ConnectedDialect database = new ConnectedDialect(TestDatabase.pool());
+    private DatabaseProduct product;
+    private ConnectedDialect database;
     private Connection connection;
     private JdbcClient jdbc;
 
     @BeforeEach
-    void fiveRows() throws SQLException {
-        connection = TestDatabase.connect();
+    void fiveRows(DatabaseLease lease) throws SQLException {
+        product = lease.product();
+        ColumnTypes types = product.columnTypes();
+        database = new ConnectedDialect(lease.owner());
+        connection = TestSql.connect(lease.owner());
         TestTables.ensureSchema(connection);
         TestTables.drop(connection, TABLE);
         jdbc = TestTables.jdbc(connection);
@@ -94,7 +98,7 @@ class RowSelectionDatabaseTest {
 
     @Test
     void theTextFunctionsOfOldScriptsCountAsTheAnsiOnesDo() {
-        DdlSyntax ddl = TestDatabase.product().ddl();
+        DdlSyntax ddl = product.ddl();
         String from = " FROM " + QUALIFIED + " WHERE id = 1";
         assertEquals("bcd", jdbc.sql("SELECT " + ddl.substring("word", "2", "3") + from).query(String.class).single());
         assertEquals(3, jdbc.sql("SELECT " + ddl.position("'cd'", "word") + from).query(Integer.class).single());

@@ -24,9 +24,11 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 import io.github.jaeseongs95.commons.database.transaction.DatabaseTransactionManager;
 import io.github.jaeseongs95.commons.database.transaction.SqlErrors;
+import io.github.jaeseongs95.commons.test.database.DatabaseLease;
+import io.github.jaeseongs95.commons.test.database.TestSql;
+import java.time.Duration;
 import io.github.jaeseongs95.commons.test.database.DatabaseTest;
 import io.github.jaeseongs95.commons.test.database.Overlap;
-import io.github.jaeseongs95.commons.test.database.TestDatabase;
 
 /** Two {@link SqlMerge} upserts of one new key at once: the database keeps one row, and the second call either updates it or is told the key is taken. */
 @DatabaseTest
@@ -34,39 +36,45 @@ class ConcurrentUpsertDatabaseTest {
     private static final String TABLE = "concurrent_upsert";
     private static final String QUALIFIED = TestTables.SCHEMA + "." + TABLE;
 
+    /** Only a failure reaches it. */
+    private static final Duration LIMIT = Duration.ofSeconds(120);
+
+    private DatabaseLease lease;
+
     @BeforeEach
-    void makeTable() throws SQLException {
-        try (Connection connection = TestDatabase.connect()) {
+    void makeTable(DatabaseLease database) throws SQLException {
+        lease = database;
+        try (Connection connection = TestSql.connect(database.owner())) {
             TestTables.ensureSchema(connection);
             TestTables.drop(connection, TABLE);
-            String text = TestDatabase.product().columnTypes().varcharType(32);
+            String text = database.product().columnTypes().varcharType(32);
             TestTables.execute(connection, "CREATE TABLE " + QUALIFIED + " (name " + text + " NOT NULL PRIMARY KEY, content " + text + " NOT NULL)");
         }
     }
 
     @AfterEach
     void dropTable() throws SQLException {
-        try (Connection connection = TestDatabase.connect()) {
+        try (Connection connection = TestSql.connect(lease.owner())) {
             TestTables.drop(connection, TABLE);
         }
     }
 
-    private static SqlMerge merge(String name, String content) {
-        return SqlMerge.into(TestDatabase.product(), QUALIFIED).key("name", name).set("content", content);
+    private SqlMerge merge(String name, String content) {
+        return SqlMerge.into(lease.product(), QUALIFIED).key("name", name).set("content", content);
     }
 
-    private static int upsert(String content) {
-        return merge("same", content).upsert(TestDatabase.pool(), UnaryOperator.identity());
+    private int upsert(String content) {
+        return merge("same", content).upsert(lease.owner(), UnaryOperator.identity());
     }
 
     @Test
     void twoFirstWritesOfOneKeyLeaveOneRow() throws Exception {
-        DatabaseTransactionManager manager = new DatabaseTransactionManager(TestDatabase.pool());
-        JdbcTemplate template = new JdbcTemplate(TestDatabase.pool());
-        template.setExceptionTranslator(SqlErrors.translator(TestDatabase.pool()));
+        DatabaseTransactionManager manager = new DatabaseTransactionManager(lease.owner());
+        JdbcTemplate template = TestSql.template(lease.owner());
+        template.setExceptionTranslator(SqlErrors.translator(lease.owner()));
         JdbcClient jdbc = JdbcClient.create(template);
 
-        Overlap<Integer, Integer> outcome = Overlap.of(manager, TestDatabase.pool(), () -> upsert("first"),
+        Overlap<Integer, Integer> outcome = Overlap.of(lease.lockWaits(), manager, lease.owner(), LIMIT, () -> upsert("first"),
                 () -> new TransactionTemplate(manager).execute(_ -> upsert("second")));
 
         assertEquals(1, outcome.first());
@@ -78,13 +86,13 @@ class ConcurrentUpsertDatabaseTest {
         assertEquals(List.of(kept), jdbc.sql("SELECT content FROM " + QUALIFIED).query(String.class).list());
     }
 
-    private static JdbcClient client() {
-        return JdbcClient.create(new JdbcTemplate(TestDatabase.pool()));
+    private JdbcClient client() {
+        return TestSql.client(lease.owner());
     }
 
-    private static <T> Overlap<T, T> overlap(Callable<T> first, Callable<T> second) throws Exception {
-        DatabaseTransactionManager manager = new DatabaseTransactionManager(TestDatabase.pool());
-        return Overlap.of(manager, TestDatabase.pool(), first, () -> new TransactionTemplate(manager).execute(_ -> {
+    private <T> Overlap<T, T> overlap(Callable<T> first, Callable<T> second) throws Exception {
+        DatabaseTransactionManager manager = new DatabaseTransactionManager(lease.owner());
+        return Overlap.of(lease.lockWaits(), manager, lease.owner(), LIMIT, first, () -> new TransactionTemplate(manager).execute(_ -> {
             try {
                 return second.call();
             } catch (DatabaseException refused) {
@@ -109,8 +117,8 @@ class ConcurrentUpsertDatabaseTest {
     // TODO-CASE two inserts-if-absent of one key at once: the first writes, the second is told the row is there
     @Test
     void theSecondOfTwoInsertsIfAbsentLeavesTheRowOfTheFirst() throws Exception {
-        Overlap<Boolean, Boolean> outcome = overlap(() -> merge("same", "first").insertIfAbsent(TestDatabase.pool(), UnaryOperator.identity()),
-                () -> merge("same", "second").insertIfAbsent(TestDatabase.pool(), UnaryOperator.identity()));
+        Overlap<Boolean, Boolean> outcome = overlap(() -> merge("same", "first").insertIfAbsent(lease.owner(), UnaryOperator.identity()),
+                () -> merge("same", "second").insertIfAbsent(lease.owner(), UnaryOperator.identity()));
 
         assertNull(outcome.failure());
         assertTrue(outcome.first());
@@ -121,18 +129,18 @@ class ConcurrentUpsertDatabaseTest {
     // TODO-CASE a conflict on a unique key other than the one named is thrown as it is
     @Test
     void aConflictOnAnotherUniqueKeyIsThrownAsItIs() throws SQLException {
-        try (Connection connection = TestDatabase.connect()) {
+        try (Connection connection = TestSql.connect(lease.owner())) {
             TestTables.execute(connection, "CREATE UNIQUE INDEX " + TABLE + "_content ON " + QUALIFIED + " (content)");
         }
-        TransactionTemplate transaction = new TransactionTemplate(new DatabaseTransactionManager(TestDatabase.pool()));
-        transaction.executeWithoutResult(_ -> merge("a", "taken").upsert(TestDatabase.pool(), UnaryOperator.identity()));
+        TransactionTemplate transaction = new TransactionTemplate(new DatabaseTransactionManager(lease.owner()));
+        transaction.executeWithoutResult(_ -> merge("a", "taken").upsert(lease.owner(), UnaryOperator.identity()));
 
         for (boolean upsert : new boolean[] {true, false}) {
             DatabaseException refused = assertThrows(DatabaseException.class, () -> transaction.executeWithoutResult(_ -> {
                 if (upsert) {
-                    merge("b", "taken").upsert(TestDatabase.pool(), UnaryOperator.identity());
+                    merge("b", "taken").upsert(lease.owner(), UnaryOperator.identity());
                 } else {
-                    merge("b", "taken").insertIfAbsent(TestDatabase.pool(), UnaryOperator.identity());
+                    merge("b", "taken").insertIfAbsent(lease.owner(), UnaryOperator.identity());
                 }
             }));
             assertEquals(DatabaseFailure.STORE_UNIQUE_VIOLATION, refused.code());

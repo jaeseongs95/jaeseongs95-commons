@@ -30,8 +30,9 @@ import io.github.jaeseongs95.commons.database.content.StoredValues;
 import io.github.jaeseongs95.commons.database.syntax.ColumnTypes;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
+import io.github.jaeseongs95.commons.test.database.DatabaseLease;
+import io.github.jaeseongs95.commons.test.database.TestSql;
 import io.github.jaeseongs95.commons.test.database.DatabaseTest;
-import io.github.jaeseongs95.commons.test.database.TestDatabase;
 
 /** The statements that stand for {@code ON CONFLICT} and {@code MERGE}, on a table with a key of three columns, made for each test on the database of the run and dropped after it. */
 @DatabaseTest
@@ -46,6 +47,7 @@ class SqlMergeTest {
     }
 
     private Connection connection;
+    private DatabaseProduct product;
     private JdbcClient jdbc;
     private DataSource dataSource;
     private TransactionTemplate transaction;
@@ -59,12 +61,13 @@ class SqlMergeTest {
     }
 
     @BeforeEach
-    void anotherRowOfTheSameToolAndScope() throws SQLException {
-        connection = TestDatabase.connect();
+    void anotherRowOfTheSameToolAndScope(DatabaseLease database) throws SQLException {
+        product = database.product();
+        connection = TestSql.connect(database.owner());
         TestTables.ensureSchema(connection);
         TestTables.drop(connection, TABLE);
         jdbc = JdbcClient.create(new SingleConnectionDataSource(connection, true));
-        ColumnTypes types = TestDatabase.product().columnTypes();
+        ColumnTypes types = product.columnTypes();
         jdbc.sql("CREATE TABLE " + QUALIFIED + " (tool " + types.varcharType(64) + " NOT NULL, scope " + types.varcharType(128) + " NOT NULL, operation_key " + types.varcharType(128)
                 + " NOT NULL, request_digest " + types.varcharType(64) + " NOT NULL, response " + types.clobType() + ", created_at " + types.timestampType()
                 + " NOT NULL, PRIMARY KEY (tool, scope, operation_key))").update();
@@ -88,11 +91,11 @@ class SqlMergeTest {
         }
     }
 
-    private static SqlMerge key(String key) {
-        return SqlMerge.into(TestDatabase.product(), QUALIFIED).key("tool", "t").key("scope", "s").key("operation_key", key);
+    private SqlMerge key(String key) {
+        return SqlMerge.into(product, QUALIFIED).key("tool", "t").key("scope", "s").key("operation_key", key);
     }
 
-    private static SqlMerge merge(Row row) {
+    private SqlMerge merge(Row row) {
         return key(row.operationKey()).set("request_digest", row.requestDigest()).set("response", row.response()).insertOnly("created_at", row.createdAt());
     }
 
@@ -149,10 +152,10 @@ class SqlMergeTest {
     void anIncrementColumnCountsTheWritesOfTheRow() throws SQLException {
         String counted = TestTables.SCHEMA + ".sql_merge_counted";
         TestTables.drop(connection, "sql_merge_counted");
-        String text = TestDatabase.product().columnTypes().varcharType(32);
+        String text = product.columnTypes().varcharType(32);
         jdbc.sql("CREATE TABLE " + counted + " (name " + text + " NOT NULL PRIMARY KEY, writes INTEGER NOT NULL)").update();
         try {
-            SqlMerge merge = SqlMerge.into(TestDatabase.product(), counted).key("name", "n").increment("writes", 5);
+            SqlMerge merge = SqlMerge.into(product, counted).key("name", "n").increment("writes", 5);
             for (int expected = 5; expected <= 7; expected++) {
                 assertEquals(1, upsert(merge, UnaryOperator.identity()));
                 assertEquals(expected, jdbc.sql("SELECT writes FROM " + counted).query(Integer.class).single());
