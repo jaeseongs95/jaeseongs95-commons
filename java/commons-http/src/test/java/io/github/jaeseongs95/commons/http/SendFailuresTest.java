@@ -30,8 +30,9 @@ class SendFailuresTest {
     void anyOtherFailureMayHaveBeenSent() {
         assertThat(SendFailures.notSent(new EOFException())).isFalse();
         assertThat(SendFailures.notSent(null)).isFalse();
-        IOException first = new IOException("first");
-        first.initCause(new IOException("second", first));
+        IOException second = new IOException("second");
+        IOException first = new IOException("first", second);
+        second.initCause(first);
         assertThat(SendFailures.notSent(first)).isFalse();
     }
 }

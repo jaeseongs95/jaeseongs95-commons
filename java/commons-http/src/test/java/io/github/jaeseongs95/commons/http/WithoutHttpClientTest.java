@@ -46,7 +46,7 @@ class WithoutHttpClientTest {
         private Probe() {
         }
 
-        public static void main(String[] args) throws Exception {
+        static void main() throws Exception {
             try {
                 Class.forName("org.apache.hc.client5.http.DnsResolver");
                 throw new AssertionError("Apache HttpClient is on the class path");

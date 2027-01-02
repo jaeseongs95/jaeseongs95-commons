@@ -5,10 +5,10 @@ package io.github.jaeseongs95.commons.http;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.fail;
 
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
@@ -21,6 +21,7 @@ import java.net.SocketTimeoutException;
 import java.net.http.HttpTimeoutException;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ForkJoinPool;
@@ -43,8 +44,10 @@ import org.veridger.adapter.junit5.VeridgerKind;
 // one test takes the whole common pool, which every test of the JVM shares
 @Isolated
 class DeadlineTest {
-    private static <T> T nullValue() {
-        return new AtomicReference<T>().get();
+    /** A null where the signature forbids it: the one slot of a copy that is longer than its empty source. */
+    @SafeVarargs
+    private static <T> T nullValue(T... none) {
+        return Arrays.copyOf(none, 1)[0];
     }
 
     private static Deadline over() {
@@ -160,7 +163,11 @@ class DeadlineTest {
         assertThrows(IllegalArgumentException.class, () -> Deadline.after(Duration.ZERO));
         assertThrows(IllegalArgumentException.class, () -> Deadline.after(Duration.ofMillis(-1)));
         assertThrows(NullPointerException.class, () -> Deadline.after(Duration.ofSeconds(1)).guard(nullValue()));
-        assertThrows(NullPointerException.class, () -> Deadline.after(Duration.ofSeconds(1)).onExpiry(nullValue()));
+        assertThrows(NullPointerException.class, () -> {
+            try (Deadline.Watch watch = Deadline.after(Duration.ofSeconds(1)).onExpiry(nullValue())) {
+                fail("expected NullPointerException, got " + watch);
+            }
+        });
         assertTrue(Deadline.after(Duration.ofDays(200_000)).remaining().compareTo(Duration.ofDays(364)) > 0);
         assertThrows(HttpTimeoutException.class, () -> over().remaining());
     }
@@ -322,16 +329,15 @@ class DeadlineTest {
                 closed.set(true);
             }
         };
-        InputStream body = Deadline.none().guard(stopped, Duration.ofSeconds(5));
-        Thread.currentThread().interrupt();
-        try {
-            assertThrows(InterruptedIOException.class, () -> body.read(new byte[4]));
-            assertTrue(closed.get());
-            assertTrue(Thread.currentThread().isInterrupted());
-        } finally {
-            // the flag is of this test only
-            Thread.interrupted();
-            body.close();
+        try (InputStream body = Deadline.none().guard(stopped, Duration.ofSeconds(5))) {
+            Thread.currentThread().interrupt();
+            try {
+                assertThrows(InterruptedIOException.class, () -> body.read(new byte[4]));
+                assertTrue(closed.get());
+            } finally {
+                // the read left the flag set, and it is of this test only
+                assertTrue(Thread.interrupted());
+            }
         }
     }
 
