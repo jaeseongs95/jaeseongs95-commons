@@ -62,6 +62,7 @@ java {
 // The shared modules use the plugins that commons-gradle publishes, compiled here from the same sources: a build cannot apply a plugin of one of its own modules. Mutation testing, which needs
 // the PIT plugin, is left out. Of the files and base modules, which commons-gradle depends on, only the sources those plugins use are taken.
 val sharedSources = tasks.register<Sync>("sharedSources") {
+    description = "Copies the sources of the files and base modules that the shared plugins use."
     from("../commons-files/src/main/java") {
         include("**/files/FileNames.java", "**/files/PathText.java")
     }
