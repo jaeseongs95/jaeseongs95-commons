@@ -32,7 +32,6 @@ import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
 
-import io.github.jaeseongs95.commons.base.Digests;
 import io.github.jaeseongs95.commons.test.browser.DevToolsBrowser;
 import org.jspecify.annotations.Nullable;
 import tools.jackson.databind.JsonNode;
@@ -159,12 +158,12 @@ public final class PageWalk {
     private record Opener(String key, String name, boolean declares, boolean off) {
     }
 
-    /** What can be opened in a state, the mark of the state and what it looks like. */
+    /** What can be opened in a state, and the digests of its mark and of what it looks like. */
     private record State(List<Opener> openers, String mark, String looks) {
     }
 
-    /** A state that was looked at, as the digest of its looks, which may be a long page. */
-    private record Looked(Window window, String digest) {
+    /** What a state that was looked at looks like. */
+    private record Looked(Window window, String looks) {
     }
 
     /** What a press led to, and the state the page is in after it. */
@@ -368,9 +367,9 @@ public final class PageWalk {
                 return seen.contains(key) || elsewhere.contains(key);
             }
 
-            /** Whether no walk of this window has looked at the state: what is the same to the last letter needs one look. */
+            /** Whether no walk of this window has looked at a state that is the same to the last letter. */
             private boolean isNew(State state) {
-                return looked.add(new Looked(window, Digests.sha256Hex(state.looks())));
+                return looked.add(new Looked(window, state.looks()));
             }
 
             private void look(List<String> trail) {
@@ -531,22 +530,29 @@ public final class PageWalk {
 
             /**
              * Brings the page to the state after the presses of {@code keys}; {@code marks} tells the state after each number of
-             * them. It goes on from the deepest of these states that the page is in now, and reaches the screen anew only when it
-             * is in none, so that nothing of what was open before is left.
+             * them. It goes on from the deepest of these states that the page is in now or comes to when its popups are closed or
+             * when it goes back, and reaches the screen anew when it is in none, or when a press leads to another state than
+             * before, so that nothing of what was open before is left.
              */
             private boolean returnTo(List<String> keys, List<String> marks) {
                 restore();
                 // the page may be another one still, whose controls are none of this screen
                 int at = marks.lastIndexOf(mark());
+                for (int open = popups(); at < 0 && open > 0; open--) {
+                    long requests = browser.scriptRequests();
+                    browser.press(DevToolsBrowser.Key.ESCAPE);
+                    drawnAgain(requests);
+                    at = marks.lastIndexOf(mark());
+                }
                 if (at < 0 && wentBack()) {
                     at = marks.lastIndexOf(mark());
                 }
-                if (at < 0) {
-                    load();
-                    at = 0;
-                    marks.set(0, state().mark());
+                if (at >= 0 && pressedAgain(keys, marks, at)) {
+                    return true;
                 }
-                for (int i = at; i < keys.size(); i++) {
+                load();
+                marks.set(0, state().mark());
+                for (int i = 0; i < keys.size(); i++) {
                     Pressed press = press(keys.subList(0, i + 1), marks.get(i));
                     if (press == null) {
                         return false;
@@ -554,6 +560,21 @@ public final class PageWalk {
                     marks.set(i + 1, press.state().mark());
                 }
                 return true;
+            }
+
+            /** Presses what is left of {@code keys}; false when that leads to another state than the one of {@code marks}. */
+            private boolean pressedAgain(List<String> keys, List<String> marks, int from) {
+                for (int i = from; i < keys.size(); i++) {
+                    Pressed press = press(keys.subList(0, i + 1), marks.get(i));
+                    if (press == null || !press.state().mark().equals(marks.get(i + 1))) {
+                        return false;
+                    }
+                }
+                return true;
+            }
+
+            private int popups() {
+                return script("openers", "popups").asInt();
             }
 
             /** What the browser itself reported about the page, without what the screen makes on purpose. */

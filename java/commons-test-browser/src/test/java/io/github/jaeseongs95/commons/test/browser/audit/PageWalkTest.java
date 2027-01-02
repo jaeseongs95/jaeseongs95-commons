@@ -230,9 +230,11 @@ class PageWalkTest {
     void aScreenIsReachedAgainOnlyWhenSomethingWasLeft() throws Exception {
         String dialogs = SCRIPT + "<main><button aria-haspopup=\"dialog\" onclick=\"popup('dialog', 'x')\">One</button>"
                 + "<button aria-haspopup=\"dialog\" onclick=\"popup('dialog', 'y')\">Two</button></main>";
+        String ticks = SCRIPT + "<main><button aria-haspopup=\"dialog\" onclick=\"popup('dialog', '<label><input type=checkbox>A</label>"
+                + "<label><input type=checkbox>B</label>')\">Choose</button></main>";
         String keeping = "<main><button onclick=\"localStorage.setItem('left', 'behind')\">Keep</button><button>Other</button></main>";
-        try (Site site = new Site().page("/dialogs", dialogs).page("/keeping", keeping)) {
-            for (Map.Entry<String, Integer> expected : Map.of("/dialogs", 1, "/keeping", 2).entrySet()) {
+        try (Site site = new Site().page("/dialogs", dialogs).page("/ticks", ticks).page("/keeping", keeping)) {
+            for (Map.Entry<String, Integer> expected : Map.of("/dialogs", 1, "/ticks", 1, "/keeping", 2).entrySet()) {
                 AtomicInteger reached = new AtomicInteger();
                 Screen screen = new Screen("page", SIGN_IN, browser -> {
                     reached.incrementAndGet();
@@ -272,10 +274,12 @@ class PageWalkTest {
         }
     }
 
-    // TODO-CASE A state that two screens of a window lead to is looked at once, and in another window again.
+    // TODO-CASE A state that two screens of a window lead to is looked at once, whatever the query of its address is and the
+    // browser keeps, and in another window again.
     @Test
     void aStateThatTwoScreensLeadToIsLookedAtOnce() throws Exception {
-        String list = SCRIPT + "<main><p>%s</p><button onclick=\"history.pushState({}, '', '/list'); "
+        String list = SCRIPT + "<main><p>%s</p><button onclick=\"history.pushState({}, '', location.search + '&open'); "
+                + "sessionStorage.setItem('key', crypto.randomUUID()); "
                 + "document.querySelector('p').textContent = 'open ones'; defect('filtered')\">Open ones</button></main>";
         try (Site site = new Site().page("/list", list.formatted("first page")).page("/list-2", list.formatted("second page"))) {
             WalkReport report = new PageWalk(Site.rules(Map.of("/list", true, "/list-2", true), null)).walkEveryWindow(
