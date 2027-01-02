@@ -8,6 +8,7 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.security.DigestInputStream;
+import java.security.DigestOutputStream;
 import java.security.GeneralSecurityException;
 import java.security.MessageDigest;
 import java.util.HexFormat;
@@ -26,6 +27,38 @@ public final class Digests {
     private static final String HMAC_SHA_256 = "HmacSHA256";
 
     private Digests() {
+    }
+
+    /**
+     * What writes the bytes of {@link #stream}.
+     *
+     * @param <E> what the writing throws
+     */
+    @FunctionalInterface
+    public interface StreamSource<E extends Exception> {
+        /**
+         * Writes the bytes to digest, in any number of pieces.
+         *
+         * @param out takes the bytes into the digest; it keeps nothing of them
+         * @throws E when producing the bytes fails
+         */
+        void writeTo(OutputStream out) throws E;
+    }
+
+    /**
+     * Computes the SHA-256 digest of what {@code source} writes, in lower-case hex, without holding the bytes in memory.
+     *
+     * @param <E> what the source throws, which reaches the caller unchanged
+     * @param source writes the bytes
+     * @return the lower-case hexadecimal SHA-256 digest
+     * @throws NullPointerException when {@code source} is {@code null}
+     * @throws E when the source fails
+     */
+    public static <E extends Exception> String stream(StreamSource<E> source) throws E {
+        Objects.requireNonNull(source, "source");
+        MessageDigest digest = newSha256();
+        source.writeTo(new DigestOutputStream(OutputStream.nullOutputStream(), digest));
+        return HexFormat.of().formatHex(digest.digest());
     }
 
     /**

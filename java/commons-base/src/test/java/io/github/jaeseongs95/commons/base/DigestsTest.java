@@ -5,6 +5,8 @@ package io.github.jaeseongs95.commons.base;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
@@ -46,6 +48,23 @@ class DigestsTest {
         Arrays.fill(million, (byte) 'a');
         assertEquals("cdc76e5c9914fb9281a1c7e284d73e67f1809a48a497200e046d39ccc7112cd0", HexFormat.of().formatHex(Digests.sha256(new ByteArrayInputStream(million))));
         assertEquals("e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855", HexFormat.of().formatHex(Digests.sha256(InputStream.nullInputStream())));
+    }
+
+    // TODO-CASE A digest fed in pieces is the digest of the whole bytes, and a failure of what writes them reaches the caller unchanged.
+    @Test
+    void theStreamedDigestIsTheDigestOfTheWholeBytes() throws IOException {
+        byte[] full = "streamed-digest-check".getBytes(StandardCharsets.UTF_8);
+        IllegalStateException failure = new IllegalStateException("boom");
+
+        assertEquals(Digests.sha256Hex(full), Digests.stream(out -> {
+            out.write(full, 0, 8);
+            out.write(full, 8, full.length - 8);
+        }));
+        assertEquals(Digests.sha256Hex(new byte[0]), Digests.stream(_ -> {
+        }));
+        assertSame(failure, assertThrows(IllegalStateException.class, () -> Digests.stream(_ -> {
+            throw failure;
+        })));
     }
 
     @Test
