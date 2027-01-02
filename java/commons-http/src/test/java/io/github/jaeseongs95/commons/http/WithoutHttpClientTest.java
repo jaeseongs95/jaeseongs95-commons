@@ -59,7 +59,10 @@ class WithoutHttpClientTest {
             }
             HttpClient client = HttpClient.newBuilder().followRedirects(HttpClient.Redirect.NEVER).build();
             new HeaderTimeoutHttpClient(client, Duration.ofSeconds(1)).followRedirects();
-            try (BoundedDownloader downloader = new BoundedDownloader(client, new BoundedDownloader.Policy(Set.of("a.invalid"), true, 0, Duration.ofSeconds(1), Map.of()))) {
+            CallerNetwork.of(Map.of(), Path.of("."), Duration.ofSeconds(1)).during(() -> CallerNetwork.client(client));
+            BoundedDownloader downloader = new BoundedDownloader(client, new BoundedDownloader.Policy(BoundedDownloader.UriRule.https(Set.of("a.invalid")), 0,
+                    Duration.ofSeconds(1), null, Map.of()));
+            try {
                 downloader.bytes(URI.create("https://b.invalid/"), 1);
                 throw new AssertionError("a host that is not allowed");
             } catch (DownloadException refused) {

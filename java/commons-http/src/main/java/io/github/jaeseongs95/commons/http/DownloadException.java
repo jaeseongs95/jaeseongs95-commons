@@ -41,7 +41,7 @@ public final class DownloadException extends IOException {
         INVALID_CONTENT_LENGTH,
         /** The body is larger than the limit. */
         SIZE_LIMIT_EXCEEDED,
-        /** The download did not end in time. */
+        /** The download did not end in its total time, or nothing arrived for its idle time. */
         TIMEOUT,
         /** The exchange failed. */
         NETWORK_ERROR,
@@ -77,7 +77,7 @@ public final class DownloadException extends IOException {
     }
 
     /**
-     * The HTTP status of a {@link Reason#HTTP_STATUS} failure.
+     * The HTTP status of a {@link Reason#HTTP_STATUS} or {@link Reason#TOO_MANY_REDIRECTS} failure.
      *
      * @return the status, or -1
      */
