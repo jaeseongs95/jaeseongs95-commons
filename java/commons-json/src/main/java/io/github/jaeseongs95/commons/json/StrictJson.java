@@ -36,13 +36,15 @@ public final class StrictJson {
      *
      * @param refuseUnknownProperties refuses a member that the bound type has no property for, and one that the type ignores
      * @param refuseDuplicateKeys refuses an object that has one name twice
-     * @param refuseCoercion refuses a value of another JSON type than the member's, where Jackson's defaults turn a number into a text, a text into a number or a boolean,
-     *     a fraction into an integer, a number into an enum constant and a blank text into no value; a {@code java.time} value, a {@link Date} and a {@link Calendar}
-     *     are read from a JSON text alone, as Jackson takes a number for a timestamp whatever its coercion settings say
+     * @param refuseScalarConversion refuses what Jackson counts as the coercion of a scalar: a text where a number or a boolean is expected, and a fraction where an
+     *     integer is expected
+     * @param refuseOtherTypes refuses the other values of another JSON type than the member's, which Jackson's defaults take: a number or a boolean into a text, a number
+     *     into an enum constant and a blank text into no value; a {@code java.time} value, a {@link Date} and a {@link Calendar} are read from a JSON text alone, as
+     *     Jackson takes a number for a timestamp whatever its coercion settings say
      */
-    public record Strictness(boolean refuseUnknownProperties, boolean refuseDuplicateKeys, boolean refuseCoercion) {
-        /** All three refusals: for a document whose record is what states its members and their types. */
-        public static final Strictness ALL = new Strictness(true, true, true);
+    public record Strictness(boolean refuseUnknownProperties, boolean refuseDuplicateKeys, boolean refuseScalarConversion, boolean refuseOtherTypes) {
+        /** All four refusals: for a document whose record is what states its members and their types. */
+        public static final Strictness ALL = new Strictness(true, true, true, true);
     }
 
     /**
@@ -64,16 +66,17 @@ public final class StrictJson {
         if (strictness.refuseDuplicateKeys()) {
             builder.enable(StreamReadFeature.STRICT_DUPLICATE_DETECTION);
         }
-        if (strictness.refuseCoercion()) {
-            refuseCoercion(builder);
+        if (strictness.refuseScalarConversion()) {
+            builder.disable(DeserializationFeature.ACCEPT_FLOAT_AS_INT).disable(MapperFeature.ALLOW_COERCION_OF_SCALARS);
+        }
+        if (strictness.refuseOtherTypes()) {
+            refuseOtherTypes(builder);
         }
         return builder.build();
     }
 
-    private static void refuseCoercion(JsonMapper.Builder builder) {
-        builder.disable(DeserializationFeature.ACCEPT_FLOAT_AS_INT)
-                .disable(MapperFeature.ALLOW_COERCION_OF_SCALARS)
-                .withCoercionConfig(LogicalType.Textual, text -> text.setCoercion(CoercionInputShape.Integer, CoercionAction.Fail).setCoercion(CoercionInputShape.Float, CoercionAction.Fail)
+    private static void refuseOtherTypes(JsonMapper.Builder builder) {
+        builder.withCoercionConfig(LogicalType.Textual, text -> text.setCoercion(CoercionInputShape.Integer, CoercionAction.Fail).setCoercion(CoercionInputShape.Float, CoercionAction.Fail)
                         .setCoercion(CoercionInputShape.Boolean, CoercionAction.Fail))
                 .withCoercionConfig(LogicalType.Enum, name -> name.setCoercion(CoercionInputShape.Integer, CoercionAction.Fail))
                 // A text of white space alone would still read as a value that is not there.

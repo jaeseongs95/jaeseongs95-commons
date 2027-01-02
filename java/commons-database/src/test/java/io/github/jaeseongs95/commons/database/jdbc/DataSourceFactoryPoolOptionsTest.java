@@ -169,6 +169,17 @@ class DataSourceFactoryPoolOptionsTest {
         assertFalse(custom.checks().contains(StartupCheck.ENCODING));
     }
 
+    // TODO-CASE a keepalive interval is off or at least 30 seconds, so that the pool never silently turns it off
+    @Test
+    void aKeepaliveShorterThanThePoolTakesIsRefused() {
+        DataSourceFactory.PoolOptions defaults = DataSourceFactory.PoolOptions.defaults();
+
+        assertThrows(IllegalArgumentException.class, () -> defaults.withKeepaliveTimeMillis(1L));
+        assertThrows(IllegalArgumentException.class, () -> defaults.withKeepaliveTimeMillis(29_999L));
+        assertEquals(30_000L, defaults.withKeepaliveTimeMillis(30_000L).keepaliveTimeMillis());
+        assertEquals(0L, defaults.withKeepaliveTimeMillis(0L).keepaliveTimeMillis());
+    }
+
     @Test
     @VeridgerCase("CF-TC-UNIT-0824")
     void createAppliesCustomPoolOptionsIncludingMinimumIdleClampingAndWrapperToggle() throws Exception {
