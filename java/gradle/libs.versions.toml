@@ -28,10 +28,14 @@ mssqlJdbc = "13.6.3.jre11"
 mariadbJdbc = "4.0.0"
 # Veridger JUnit 5 test adapter (test-only, never published); provides @VeridgerCase/@VeridgerKind and manifest v3 listener.
 veridgerTestAdapter = "18.3.0"
+# The MCP Java SDK, which the Spring Boot BOM does not manage.
+mcpSdk = "2.1.1"
 
 [libraries]
 spring-boot-bom = { module = "org.springframework.boot:spring-boot-dependencies", version.ref = "springBoot" }
 jackson-bom = { module = "tools.jackson:jackson-bom", version.ref = "jackson" }
+mcp-core = { module = "io.modelcontextprotocol.sdk:mcp-core", version.ref = "mcpSdk" }
+mcp-json-jackson3 = { module = "io.modelcontextprotocol.sdk:mcp-json-jackson3", version.ref = "mcpSdk" }
 checker-qual = { module = "org.checkerframework:checker-qual", version.ref = "checkerQual" }
 jimfs = { module = "com.google.jimfs:jimfs", version.ref = "jimfs" }
 jna = { module = "net.java.dev.jna:jna", version.ref = "jna" }
