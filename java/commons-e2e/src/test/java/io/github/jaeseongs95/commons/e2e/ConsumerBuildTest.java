@@ -252,6 +252,9 @@ class ConsumerBuildTest {
 
         assertThat(project.resolve("test-database/build/test-results/test/TEST-e2e.LeaseTest.xml")).content()
                 .contains("tests=\"1\" skipped=\"0\" failures=\"1\" errors=\"0\"", "The test database is not configured: e2e.nodatabase.url");
+        // The same published module leases a database that needs no server.
+        assertThat(project.resolve("test-database/build/test-results/test/TEST-e2e.MemoryTest.xml")).content()
+                .contains("tests=\"1\" skipped=\"0\" failures=\"0\" errors=\"0\"");
     }
 
     @Test

@@ -26,6 +26,11 @@ public final class PostgresDdl implements DdlSyntax {
     }
 
     @Override
+    public boolean dollarQuotes() {
+        return true;
+    }
+
+    @Override
     public @Untainted String createIndex(IndexDefinition index) {
         return DdlSyntax.formatCreateIndex(index, false);
     }

@@ -27,6 +27,11 @@ public final class H2Ddl implements DdlSyntax {
     }
 
     @Override
+    public boolean dollarQuotes() {
+        return true;
+    }
+
+    @Override
     public List<@Untainted String> addColumns(@Untainted String table, List<Column> columns) {
         if (columns.size() == 1) {
             return DdlSyntax.super.addColumns(table, columns);
