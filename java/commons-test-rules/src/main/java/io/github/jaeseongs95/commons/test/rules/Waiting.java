@@ -40,6 +40,9 @@ final class Waiting extends TreeScanner<@Nullable Void, @Nullable Void> {
     /** The names under which this file imports a constant of {@code TimeUnit} statically. */
     private final Set<String> timeUnits = new HashSet<>();
 
+    /** Whether this file declares a method named sleep: a sleep without a receiver is then that method. */
+    private boolean declaresSleep;
+
     private int loops;
     private int lambdas;
     private String method = "";
@@ -59,6 +62,13 @@ final class Waiting extends TreeScanner<@Nullable Void, @Nullable Void> {
                 .map(name -> name.substring(TIME_UNIT.length()))
                 .forEach(name -> Arrays.stream(TimeUnit.values()).map(TimeUnit::name)
                         .filter(unit -> "*".equals(name) || java.util.Objects.equals(unit, name)).forEach(timeUnits::add));
+        new TreeScanner<@Nullable Void, @Nullable Void>() {
+            @Override
+            public @Nullable Void visitMethod(MethodTree node, @Nullable Void unused) {
+                declaresSleep |= "sleep".equals(node.getName().toString());
+                return super.visitMethod(node, unused);
+            }
+        }.scan(source.tree(), null);
         scan(source.tree(), null);
         single.stream().filter(sleep -> calledInALoop.contains(sleep.method()))
                 .forEach(sleep -> report(sleep.at(), "a sleep in a method that a loop calls"));
@@ -157,7 +167,7 @@ final class Waiting extends TreeScanner<@Nullable Void, @Nullable Void> {
         if (select instanceof MemberSelectTree member) {
             return "sleep".equals(member.getIdentifier().toString()) && isThreadOrTimeUnit(member.getExpression());
         }
-        return select instanceof IdentifierTree name && "sleep".equals(name.getName().toString());
+        return !declaresSleep && select instanceof IdentifierTree name && "sleep".equals(name.getName().toString());
     }
 
     private boolean isThreadOrTimeUnit(ExpressionTree qualifier) {

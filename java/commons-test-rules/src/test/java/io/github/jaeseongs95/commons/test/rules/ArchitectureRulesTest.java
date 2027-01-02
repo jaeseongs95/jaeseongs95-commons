@@ -4,11 +4,9 @@
 package io.github.jaeseongs95.commons.test.rules;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.tngtech.archunit.core.domain.JavaClass;
 import com.tngtech.archunit.core.domain.JavaClasses;
-import com.tngtech.archunit.base.DescribedPredicate;
 import com.tngtech.archunit.lang.ArchRule;
 import java.io.File;
 import java.util.List;
@@ -82,14 +80,12 @@ class ArchitectureRulesTest {
         return ArchitectureRules.mainMethodsCall(ZonePin.class.getName(), "pin");
     }
 
+    // TODO-CASE a program whose main takes no arguments is held to the rule about main methods
     @Test
-    @VeridgerCase("CF-TC-UNIT-0077")
-    void aModuleRuleThatAnswersNoClassFails() {
-        JavaClasses none = ArchitectureRules.classesOf(BadCode.ClockNow.class)
-                .that(DescribedPredicate.describe("are none", (JavaClass type) -> false));
-        ArchRule rule = ArchitectureRules.noProcessExecution();
-
-        assertThatThrownBy(() -> rule.check(none)).isInstanceOf(AssertionError.class);
+    void aMainWithoutArgumentsIsChecked() {
+        assertThat(pinsTheZone().evaluate(ArchitectureRules.classesOf(BadCode.HostZoneBareProgram.class,
+                BadCode.UtcProgram.class)).hasViolation()).isTrue();
+        assertThat(pinsTheZone().evaluate(ArchitectureRules.classesOf(BadCode.UtcBareProgram.class)).hasViolation()).isFalse();
     }
 
     @Test

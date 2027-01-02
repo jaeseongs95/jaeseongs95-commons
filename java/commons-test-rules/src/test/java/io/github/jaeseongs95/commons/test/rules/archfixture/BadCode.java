@@ -214,6 +214,20 @@ public final class BadCode {
         }
     }
 
+    /** A program that starts in the zone of the host and takes no arguments. */
+    public static final class HostZoneBareProgram {
+        void main() {
+            throw new UnsupportedOperationException();
+        }
+    }
+
+    /** A program without arguments that pins its zone first. */
+    public static final class UtcBareProgram {
+        void main() {
+            ZonePin.pin();
+        }
+    }
+
     /** A program that pins its zone first. */
     @NoArgsConstructor(access = AccessLevel.PRIVATE)
     public static final class UtcProgram {

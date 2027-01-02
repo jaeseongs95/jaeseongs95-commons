@@ -11,6 +11,11 @@ import com.tngtech.archunit.core.domain.JavaCodeUnit;
 import com.tngtech.archunit.core.domain.JavaEnumConstant;
 import com.tngtech.archunit.core.domain.JavaMethod;
 import com.tngtech.archunit.core.domain.JavaModifier;
+import java.io.File;
+import java.io.PrintStream;
+import java.io.PrintWriter;
+import java.nio.channels.AsynchronousFileChannel;
+import java.nio.channels.FileChannel;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -48,8 +53,9 @@ public final class PrincipleRules {
     private static final Set<String> FILE_WRITES = Set.of("write", "writeString", "newOutputStream", "newBufferedWriter",
             "copy", "move", "delete", "deleteIfExists", "createFile", "createDirectory", "createDirectories",
             "createTempFile", "createTempDirectory", "createLink", "createSymbolicLink", "setAttribute",
-            "setPosixFilePermissions", "setLastModifiedTime", "setOwner");
-    private static final Set<String> FILE_WRITING_CONSTRUCTORS = Set.of("java.io.FileOutputStream", "java.io.FileWriter");
+            "setPosixFilePermissions", "setLastModifiedTime", "setOwner", "newByteChannel");
+    private static final Set<String> FILE_WRITING_CONSTRUCTORS = Set.of("java.io.FileOutputStream", "java.io.FileWriter",
+            "java.io.RandomAccessFile");
     /** {@code equals} only: {@code equalsIgnoreCase} has no null-safe static form, so two variables are compared with it. */
     private static final Pattern EQUALS_CALL = Pattern.compile("\\.\\s*equals\\s*\\(");
     private static final Pattern CONSTANT_NAME = Pattern.compile("[A-Z][A-Z0-9_]*");
@@ -181,24 +187,22 @@ public final class PrincipleRules {
     }
 
     /**
-     * A write call of {@code java.nio.file.Files} (or a file stream constructor) that a {@code @Transactional} method reaches
-     * through calls of the own classes: the file stays changed when the commit fails.
+     * A write of a file that a {@code @Transactional} method reaches through calls of the own classes: the file stays changed
+     * when the commit fails. Taken as a write are the writing calls of {@code java.nio.file.Files}, the stream and writer
+     * constructors that open a file, and what may open one to write although the class file cannot tell:
+     * {@code Files.newByteChannel}, {@code FileChannel.open}, {@code AsynchronousFileChannel.open} and
+     * {@code new RandomAccessFile}. A use of one of these that only reads is named in the allow list.
      *
-     * @param classes     the production classes, at least one
-     * @param ownPackages the packages (with those below) of the own classes, whose calls are followed, at least one
+     * @param code the production classes, and the packages of the own classes, whose calls are followed
      * @return the findings, keyed by the transactional method
      */
-    public static List<Finding> fileWritesInTransactions(JavaClasses classes, String... ownPackages) {
-        if (ownPackages.length == 0) {
-            throw new IllegalArgumentException("no package of the own classes");
-        }
-        List<String> prefixes = Stream.of(ownPackages).map(name -> name + ".").toList();
+    public static List<Finding> fileWritesInTransactions(OwnCode code) {
         List<Finding> found = new ArrayList<>();
-        for (JavaClass type : required(classes)) {
+        for (JavaClass type : code.classes()) {
             for (JavaMethod method : type.getMethods()) {
                 if (isTransactional(method)) {
                     Set<JavaCodeUnit> visited = new HashSet<>();
-                    firstFileWrite(method, prefixes, visited).ifPresent(write -> found.add(new Finding(key(method),
+                    firstFileWrite(method, code, visited).ifPresent(write -> found.add(new Finding(key(method),
                             "a transaction that writes a file (" + write + "): the file stays changed when the commit fails")));
                 }
             }
@@ -219,26 +223,37 @@ public final class PrincipleRules {
     }
 
     /** The first write of a file that the code unit makes or reaches through calls of the own classes. */
-    private static Optional<String> firstFileWrite(JavaCodeUnit unit, List<String> own, Set<JavaCodeUnit> visited) {
+    private static Optional<String> firstFileWrite(JavaCodeUnit unit, OwnCode code, Set<JavaCodeUnit> visited) {
         if (!visited.add(unit)) {
             return Optional.empty();
         }
         for (JavaCall<?> call : unit.getCallsFromSelf()) {
             JavaClass owner = call.getTargetOwner();
-            if (owner.isEquivalentTo(Files.class) && FILE_WRITES.contains(call.getTarget().getName())) {
-                return Optional.of("Files." + call.getTarget().getName() + " at " + call.getSourceCodeLocation());
+            String name = call.getTarget().getName();
+            if (owner.isEquivalentTo(Files.class) && FILE_WRITES.contains(name)
+                    || (owner.isEquivalentTo(FileChannel.class) || owner.isEquivalentTo(AsynchronousFileChannel.class))
+                            && "open".equals(name)) {
+                return Optional.of(owner.getSimpleName() + "." + name + " at " + call.getSourceCodeLocation());
             }
-            if (FILE_WRITING_CONSTRUCTORS.contains(owner.getName()) && "<init>".equals(call.getTarget().getName())) {
+            if ("<init>".equals(name) && (FILE_WRITING_CONSTRUCTORS.contains(owner.getName())
+                    || printsIntoTheNamedFile(owner, call.getTarget().getRawParameterTypes()))) {
                 return Optional.of("new " + owner.getSimpleName() + " at " + call.getSourceCodeLocation());
             }
-            if (own.stream().anyMatch(owner.getName()::startsWith)) {
-                Optional<String> inner = call.getTarget().resolveMember().flatMap(target -> firstFileWrite(target, own, visited));
+            if (code.owns(owner.getName())) {
+                Optional<String> inner = call.getTarget().resolveMember()
+                        .flatMap(target -> firstFileWrite(target, code, visited));
                 if (inner.isPresent()) {
                     return inner;
                 }
             }
         }
         return Optional.empty();
+    }
+
+    /** Whether the constructor opens a file that it is given by name: the other ones write into a stream or writer. */
+    private static boolean printsIntoTheNamedFile(JavaClass owner, List<JavaClass> parameters) {
+        return (owner.isEquivalentTo(PrintWriter.class) || owner.isEquivalentTo(PrintStream.class)) && !parameters.isEmpty()
+                && (parameters.getFirst().isEquivalentTo(String.class) || parameters.getFirst().isEquivalentTo(File.class));
     }
 
     /**

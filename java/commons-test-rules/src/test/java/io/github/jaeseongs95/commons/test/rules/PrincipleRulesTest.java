@@ -27,6 +27,7 @@ import io.github.jaeseongs95.commons.test.rules.principlefixture.Clean;
 import io.github.jaeseongs95.commons.test.rules.principlefixture.CleanSpring;
 import io.github.jaeseongs95.commons.test.rules.principlefixture.Planted;
 import io.github.jaeseongs95.commons.test.rules.principlefixture.PlantedSpring;
+import io.github.jaeseongs95.commons.test.rules.writefixture.Writes;
 import io.github.jaeseongs95.commons.test.rules.PrincipleRules.Finding;
 
 /**
@@ -87,11 +88,46 @@ class PrincipleRulesTest {
     @VeridgerCase("CF-TC-UNIT-0104")
     @DisplayName("a transaction that writes a file, itself, through a method of ours or in a lambda it holds, is found, and so is one that a TransactionTemplate runs; one that only reads is not")
     void fileWriteInTransaction() {
-        assertFindsOnly(classes -> PrincipleRules.fileWritesInTransactions(classes, OWN), Map.of(
+        assertFindsOnly(classes -> PrincipleRules.fileWritesInTransactions(OwnCode.of(classes, OWN)), Map.of(
                 Planted.DirectWrite.class, "Planted$DirectWrite.accept",
                 Planted.IndirectWrite.class, "Planted$IndirectWrite.accept",
                 Planted.WriteInALambda.class, "Planted$WriteInALambda.apply",
                 Planted.WriteInATemplate.class, "Planted$WriteInATemplate.accept"));
+    }
+
+    // TODO-CASE a transaction that opens a file to write through a channel, random access or a printing constructor is found
+    @Test
+    void fileOpenedToWriteInTransaction() {
+        String writes = "Writes$";
+        for (Class<?> sample : List.of(Writes.ByByteChannel.class, Writes.ByFileChannel.class,
+                Writes.ByAsynchronousChannel.class, Writes.ByRandomAccess.class, Writes.ByPrintWriter.class,
+                Writes.ByPrintStream.class)) {
+            assertThat(keys(PrincipleRules.fileWritesInTransactions(OwnCode.of(ArchitectureRules.classesOf(sample), OWN))))
+                    .as(sample.getSimpleName()).containsOnly(writes + sample.getSimpleName() + ".accept");
+        }
+        assertThat(PrincipleRules.fileWritesInTransactions(OwnCode.of(
+                ArchitectureRules.classesOf(Writes.IntoMemory.class), OWN))).isEmpty();
+    }
+
+    // TODO-CASE a bare main of a program, static or not, may put objects together before there is a container
+    @Test
+    void aMainWithoutParametersIsAnEntryPoint() {
+        JavaClasses programs = ArchitectureRules.classesOf(CleanSpring.BareProgram.class,
+                CleanSpring.BareStaticProgram.class, CleanSpring.SampleBean.class);
+
+        assertThat(ArchitectureRules.beansAreMadeByTheContainerOnly(OwnCode.of(programs, OWN)).evaluate(programs)
+                .getFailureReport().getDetails()).isEmpty();
+    }
+
+    // TODO-CASE a sleep of the own file is no Thread.sleep, and one that sleeps in it is still found when a loop calls it
+    @Test
+    void aSleepMethodOfTheFileIsNotTheThreads() throws IOException {
+        source("OwnSleep.java", "class OwnSleep { void a() { while (true) { sleep(1); } } void sleep(int n) { } }");
+        source("SleepsInItsOwn.java", """
+                class SleepsInItsOwn { void a() throws Exception { while (true) { sleep(); } }
+                  void sleep() throws Exception { Thread.sleep(1); } }""");
+
+        assertThat(keys(PrincipleRules.handMadeWaits(sources))).containsExactly("SleepsInItsOwn.java");
     }
 
     @Test
@@ -161,7 +197,7 @@ class PrincipleRulesTest {
     @VeridgerCase("CF-TC-UNIT-0177")
     @DisplayName("a bean made by hand is found, also in a static method; a configuration, a condition, a main class and a factory method of the bean may make one")
     void beansAreMadeByTheContainer() {
-        assertRefuses(classes -> ArchitectureRules.beansAreMadeByTheContainerOnly(classes, OWN), PlantedSpring.MakesABean.class,
+        assertRefuses(classes -> ArchitectureRules.beansAreMadeByTheContainerOnly(OwnCode.of(classes, OWN)), PlantedSpring.MakesABean.class,
                 PlantedSpring.StaticAssembly.class);
     }
 
@@ -172,20 +208,20 @@ class PrincipleRulesTest {
         JavaClasses planted = ArchitectureRules.classesOf(PlantedSpring.AssemblesBeans.class, PlantedSpring.Whole.class,
                 PlantedSpring.SampleBean.class);
 
-        assertThat(ArchitectureRules.testsAssembleNoBeans(planted, OWN).evaluate(planted).getFailureReport().getDetails())
+        assertThat(ArchitectureRules.testsAssembleNoBeans(OwnCode.of(planted, OWN)).evaluate(planted).getFailureReport().getDetails())
                 .hasSize(1).allMatch(violation -> violation.contains("a part of Whole"));
         for (Class<?> fetching : List.of(PlantedSpring.AssemblesFetchedParts.class, PlantedSpring.AssemblesHelpedParts.class)) {
             JavaClasses fetched = ArchitectureRules.classesOf(fetching, PlantedSpring.PartsHelper.class,
                     PlantedSpring.Whole.class, PlantedSpring.SampleBean.class);
-            assertThat(ArchitectureRules.testsAssembleNoBeans(fetched, OWN).evaluate(fetched).getFailureReport().getDetails())
+            assertThat(ArchitectureRules.testsAssembleNoBeans(OwnCode.of(fetched, OWN)).evaluate(fetched).getFailureReport().getDetails())
                     .hasSize(1).allMatch(violation -> violation.contains("fetched from a container"));
         }
         JavaClasses asked = ArchitectureRules.classesOf(PlantedSpring.AssemblesAskedForParts.class,
                 PlantedSpring.PartsScene.class, PlantedSpring.PartsContainer.class, PlantedSpring.Whole.class,
                 PlantedSpring.SampleBean.class);
-        assertThat(ArchitectureRules.testsAssembleNoBeans(asked, OWN).evaluate(asked).getFailureReport().getDetails())
+        assertThat(ArchitectureRules.testsAssembleNoBeans(OwnCode.of(asked, OWN)).evaluate(asked).getFailureReport().getDetails())
                 .hasSize(1).allMatch(violation -> violation.contains("fetched from a container"));
-        assertThat(ArchitectureRules.testsAssembleNoBeans(CLEAN_TESTS, OWN).evaluate(CLEAN_TESTS).hasViolation()).isFalse();
+        assertThat(ArchitectureRules.testsAssembleNoBeans(OwnCode.of(CLEAN_TESTS, OWN)).evaluate(CLEAN_TESTS).hasViolation()).isFalse();
     }
 
     @Test
@@ -211,8 +247,8 @@ class PrincipleRulesTest {
         JavaClasses planted = ArchitectureRules.classesOf(PlantedSpring.MakesACollaborator.class,
                 PlantedSpring.Collaborator.class, PlantedSpring.SampleBean.class);
 
-        assertThat(ArchitectureRules.beansDoNotMakeTheirCollaborators(planted, OWN).evaluate(planted).hasViolation()).isTrue();
-        assertThat(ArchitectureRules.beansDoNotMakeTheirCollaborators(CLEAN_SPRING, OWN).evaluate(CLEAN_SPRING).hasViolation())
+        assertThat(ArchitectureRules.beansDoNotMakeTheirCollaborators(OwnCode.of(planted, OWN)).evaluate(planted).hasViolation()).isTrue();
+        assertThat(ArchitectureRules.beansDoNotMakeTheirCollaborators(OwnCode.of(CLEAN_SPRING, OWN)).evaluate(CLEAN_SPRING).hasViolation())
                 .isFalse();
     }
 
@@ -317,7 +353,8 @@ class PrincipleRulesTest {
 
         assertThatThrownBy(() -> PrincipleRules.optionalStoredOrPassed(none)).isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(() -> PrincipleRules.optionalGet(none)).isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> PrincipleRules.fileWritesInTransactions(none, OWN)).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> PrincipleRules.fileWritesInTransactions(OwnCode.of(none, OWN)))
+                .isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(() -> PrincipleRules.refusedPropagations(none, Set.of("NESTED")))
                 .isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(() -> PrincipleRules.variableEquals(sources)).isInstanceOf(IllegalArgumentException.class);
