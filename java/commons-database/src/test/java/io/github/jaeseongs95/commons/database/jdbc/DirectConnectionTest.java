@@ -27,6 +27,8 @@ import io.github.jaeseongs95.commons.crypto.LocalPrivateStorage;
 import io.github.jaeseongs95.commons.database.DatabaseException;
 import io.github.jaeseongs95.commons.database.DatabaseFailure;
 import io.github.jaeseongs95.commons.database.DatabaseProduct;
+import io.github.jaeseongs95.commons.files.AccessPolicy;
+import io.github.jaeseongs95.commons.files.OwnerOnly;
 
 /** Connections from settings of the caller's own: the URL check the caller names and the schema of every connection, on H2 in memory. */
 class DirectConnectionTest {
@@ -40,7 +42,7 @@ class DirectConnectionTest {
     }
 
     private static DataSourceFactory factory(JdbcDrivers drivers) {
-        return new DataSourceFactory(drivers, Isolation.DEFAULT, new LocalPrivateStorage(".probe-"),
+        return new DataSourceFactory(drivers, Isolation.DEFAULT, new LocalPrivateStorage(new OwnerOnly(AccessPolicy.ownedBy(() -> "nobody")), LocalPrivateStorage.ReadCheck.NONE, 1024),
                 new DataSourceFactory.PoolSettings("direct-pool", Duration.ofSeconds(2), Duration.ofSeconds(10)));
     }
 
