@@ -27,9 +27,9 @@ import org.gradle.api.tasks.OutputDirectory;
 import org.gradle.api.tasks.PathSensitive;
 import org.gradle.api.tasks.PathSensitivity;
 import org.gradle.api.tasks.TaskAction;
+import org.gradle.api.tasks.UntrackedTask;
 import org.gradle.process.ExecOperations;
 import org.gradle.process.ExecSpec;
-import org.gradle.work.DisableCachingByDefault;
 
 /**
  * Signs a jar with the JDK's {@code jarsigner} (<a href="https://docs.oracle.com/en/java/javase/25/docs/specs/man/jarsigner.html">jarsigner reference</a>) into the output folder, under the same file name, with its sha256
@@ -41,7 +41,7 @@ import org.gradle.work.DisableCachingByDefault;
  * {@code .keypass}, {@code .storetype} and {@code .tsa}, or the variables {@code <PREFIX>_SIGN_KEYSTORE}, {@code _ALIAS}, {@code _STOREPASS}, {@code _KEYPASS}, {@code _STORETYPE}
  * and {@code _TSA}.
  */
-@DisableCachingByDefault(because = "The signature depends on a key and a timestamp authority that are not inputs, being secrets read only when the task runs")
+@UntrackedTask(because = "The signature depends on a key and a timestamp authority that are not inputs, being secrets read only when the task runs: a run signs again")
 public abstract class SignJarTask extends DefaultTask {
     /** Creates the task; instantiated by Gradle. */
     public SignJarTask() {

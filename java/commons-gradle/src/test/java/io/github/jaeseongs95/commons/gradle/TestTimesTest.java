@@ -51,19 +51,19 @@ class TestTimesTest {
     @VeridgerCase("CF-TC-UNIT-0475")
     @DisplayName("the result files of every module and suite are read: name, tests, failures and errors together, skipped, start and time")
     void readsTheResultFiles(@TempDir Path repository) throws IOException {
-        result(repository, "ledger-b", "test", "org.B", 3, 1, 1, 1, "2026-12-18T04:00:00.500Z", "2.25");
-        result(repository, "ledger-a", "integrationTest", "org.A", 7, 0, 0, 0, "2026-12-18T04:00:01Z", "10.0");
-        Files.createDirectories(repository.resolve("ledger-c/build"));
-        Files.writeString(Files.createDirectories(repository.resolve("ledger-a/build/test-results/integrationTest/binary"))
+        result(repository, "module-b", "test", "org.B", 3, 1, 1, 1, "2026-12-18T04:00:00.500Z", "2.25");
+        result(repository, "module-a", "integrationTest", "org.A", 7, 0, 0, 0, "2026-12-18T04:00:01Z", "10.0");
+        Files.createDirectories(repository.resolve("module-c/build"));
+        Files.writeString(Files.createDirectories(repository.resolve("module-a/build/test-results/integrationTest/binary"))
                 .resolve("results.bin"), "x");
-        Files.writeString(repository.resolve("ledger-a/build/test-results/integrationTest/output.txt"), "x");
+        Files.writeString(repository.resolve("module-a/build/test-results/integrationTest/output.txt"), "x");
 
         List<TestTimes.ClassRun> runs = TestTimes.read(modules(repository));
 
         assertThat(runs).containsExactly(
-                new TestTimes.ClassRun("ledger-a", "integrationTest", "org.A", 7, 0, 0, Instant.parse("2026-12-18T04:00:01Z"),
+                new TestTimes.ClassRun("module-a", "integrationTest", "org.A", 7, 0, 0, Instant.parse("2026-12-18T04:00:01Z"),
                         Duration.ofSeconds(10)),
-                new TestTimes.ClassRun("ledger-b", "test", "org.B", 3, 2, 1, Instant.parse("2026-12-18T04:00:00.500Z"),
+                new TestTimes.ClassRun("module-b", "test", "org.B", 3, 2, 1, Instant.parse("2026-12-18T04:00:00.500Z"),
                         Duration.ofMillis(2250)));
     }
 
@@ -90,18 +90,18 @@ class TestTimesTest {
     void theSummaryNamesTheSlowestClasses() {
         Instant start = Instant.parse("2026-12-18T04:00:00Z");
         String text = TestTimes.render(List.of(
-                new TestTimes.ClassRun("ledger-cli", "test", "org.Fast", 2, 0, 0, start, Duration.ofMillis(1200)),
-                new TestTimes.ClassRun("ledger-cli", "processTest", "org.Slow", 3, 1, 0, start, Duration.ofMillis(42_500)),
-                new TestTimes.ClassRun("ledger-cli", "processTest", "org.Middle", 1, 0, 0, start.plusSeconds(1), Duration.ofSeconds(5))), 2);
+                new TestTimes.ClassRun("module-cli", "test", "org.Fast", 2, 0, 0, start, Duration.ofMillis(1200)),
+                new TestTimes.ClassRun("module-cli", "processTest", "org.Slow", 3, 1, 0, start, Duration.ofMillis(42_500)),
+                new TestTimes.ClassRun("module-cli", "processTest", "org.Middle", 1, 0, 0, start.plusSeconds(1), Duration.ofSeconds(5))), 2);
 
         assertThat(text.lines().toList()).containsSubsequence(
                 "module                 suite                classes   tests  failed class time s     wall s",
-                "ledger-cli             test                       1       2       0          1.2        1.2",
-                "ledger-cli             processTest                2       4       1         47.5       42.5",
+                "module-cli             test                       1       2       0          1.2        1.2",
+                "module-cli             processTest                2       4       1         47.5       42.5",
                 "total                                             3       6       1         48.7           ",
                 "The 2 slowest classes:",
-                "      42.5  ledger-cli:processTest org.Slow",
-                "       5.0  ledger-cli:processTest org.Middle");
+                "      42.5  module-cli:processTest org.Slow",
+                "       5.0  module-cli:processTest org.Middle");
         assertThat(text).doesNotContain("org.Fast\n");
     }
 
@@ -111,7 +111,7 @@ class TestTimesTest {
     void noResultsAndBrokenFiles(@TempDir Path repository) throws IOException {
         assertThat(TestTimes.render(TestTimes.read(modules(repository)), 5)).startsWith("No test results");
 
-        Path broken = Files.createDirectories(repository.resolve("ledger-x/build/test-results/test")).resolve("TEST-x.xml");
+        Path broken = Files.createDirectories(repository.resolve("module-x/build/test-results/test")).resolve("TEST-x.xml");
         Files.writeString(broken, "<other/>");
         assertThatThrownBy(() -> TestTimes.read(modules(repository))).hasMessageContaining("TEST-x.xml");
         Files.writeString(broken, "<testsuite name=\"x\"/>");
@@ -138,7 +138,7 @@ class TestTimesTest {
     @DisplayName("the document type that a result file names is never loaded: an attribute that only it would give is missing")
     void noOutsideDocumentType(@TempDir Path repository) throws IOException {
         Path outside = Files.writeString(repository.resolve("outside.dtd"), "<!ATTLIST testsuite tests CDATA \"12\">");
-        Path file = Files.createDirectories(repository.resolve("ledger-x/build/test-results/test")).resolve("TEST-x.xml");
+        Path file = Files.createDirectories(repository.resolve("module-x/build/test-results/test")).resolve("TEST-x.xml");
         Files.writeString(file, "<?xml version=\"1.0\"?>\n<!DOCTYPE testsuite SYSTEM \"" + outside.toUri() + "\">\n"
                 + "<testsuite name=\"x\" skipped=\"0\" failures=\"0\" errors=\"0\" "
                 + "timestamp=\"2026-12-18T04:00:00Z\" time=\"1\"/>");

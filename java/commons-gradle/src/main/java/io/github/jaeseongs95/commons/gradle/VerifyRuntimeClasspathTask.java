@@ -7,9 +7,11 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 import java.util.regex.Pattern;
+import javax.inject.Inject;
 import org.gradle.api.DefaultTask;
 import org.gradle.api.GradleException;
 import org.gradle.api.provider.Property;
+import org.gradle.api.provider.ProviderFactory;
 import org.gradle.api.provider.SetProperty;
 import org.gradle.api.tasks.Input;
 import org.gradle.api.tasks.TaskAction;
@@ -17,7 +19,7 @@ import org.gradle.api.tasks.TaskAction;
 /**
  * Fails when a forbidden artifact or project is on the runtime class path of the module. A rule is a group, or one module as {@code group:module}. A forbidden group covers its subgroups
  * ({@code org.a} forbids {@code org.a.b}); an allowed group covers itself only. An allowed module wins over every forbidden rule, and an allowed group over a forbidden group, but not over a
- * forbidden module.
+ * forbidden module. A task with neither a forbidden rule nor a forbidden project checks nothing and fails.
  */
 public abstract class VerifyRuntimeClasspathTask extends DefaultTask {
     private static final Pattern RULE = Pattern.compile("[A-Za-z0-9_.-]+(:[A-Za-z0-9_.-]+)?");
@@ -74,11 +76,24 @@ public abstract class VerifyRuntimeClasspathTask extends DefaultTask {
     @Input
     public abstract SetProperty<String> getForbiddenProjects();
 
+    /**
+     * Gradle provider factory, which gives the names of the properties that state the rules.
+     *
+     * @return injected Gradle provider factory
+     */
+    @Inject
+    protected abstract ProviderFactory getProviders();
+
     @TaskAction
     void verify() {
         Set<String> forbidden = rules(getForbidden().get());
         Set<String> allowed = rules(getAllowed().get());
         String module = getModuleName().get();
+        if (forbidden.isEmpty() && getForbiddenProjects().get().isEmpty()) {
+            ConsumerSettings settings = new ConsumerSettings(getProviders());
+            throw new GradleException(module + " has no rule of the run time class path, so nothing would be refused: state " + settings.name("runtimeClasspath.forbidden") + " or "
+                    + settings.name("runtimeClasspath.forbiddenProjects"));
+        }
         List<String> problems = new ArrayList<>(getRuntimeArtifacts().get().stream().sorted()
                 .filter(coordinates -> isForbidden(coordinates, forbidden, allowed))
                 .map(coordinates -> module + ": " + coordinates)

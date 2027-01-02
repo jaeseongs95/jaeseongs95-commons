@@ -47,7 +47,8 @@ import org.jspecify.annotations.Nullable;
  * <p>{@code -P<prefix>.test.database.connections=<number>} limits the connections that the leased databases of one test JVM hold together; it reaches every database task as the system
  * property of that name, and names no database.
  *
- * <p>A run that names a database passes {@code .applicationUser} and {@code .applicationPasswordFile} only when it names them too. A relative password file is read from the root folder of the build.
+ * <p>A run that names a database passes {@code .applicationUser} and {@code .applicationPasswordFile} only when it names them too. A relative password file or driver path is read from the root folder of
+ * the build.
  *
  * <p>Unless the build says otherwise, the database is one resource whose schemas the test classes drop and migrate anew, so the work that uses it is one at a time: a build service allows one
  * user, and a task holds it for its whole run, in one JVM, one test class after the other ({@link #getMaxParallelForks()}). The database tasks of a build run at the same time on several databases, the lanes. Lane 1 is the database of
@@ -135,13 +136,13 @@ public abstract class DatabaseTestsExtension {
         for (String setting : APPLICATION_SETTINGS) {
             String value = providers.gradleProperty(dbmsProperty + ".product." + name + "." + setting).getOrNull();
             if (value != null) {
-                server.put(setting, setting.endsWith("File") ? inRoot(value) : value);
+                server.put(setting, fromRoot(setting, value));
             }
         }
         for (String setting : Stream.concat(Stream.of("url", "user", "passwordFile", "driverPath"), APPLICATION_SETTINGS.stream()).toList()) {
             String value = providers.gradleProperty(dbmsProperty + "." + setting).getOrNull();
             if (value != null) {
-                server.put(setting, setting.endsWith("File") ? inRoot(value) : value);
+                server.put(setting, fromRoot(setting, value));
             }
         }
         return new OtherProduct(name, server, otherDrivers(product));
@@ -158,6 +159,17 @@ public abstract class DatabaseTestsExtension {
 
     private String inRoot(String path) {
         return project.getRootDir().toPath().resolve(path).normalize().toFile().getAbsolutePath();
+    }
+
+    /** The value of a setting; one that names a file or a folder ({@code passwordFile}, {@code driverPath}) is read from the root folder of the build. */
+    private String fromRoot(String setting, String value) {
+        return setting.endsWith("File") || setting.endsWith("Path") ? inRoot(value) : value;
+    }
+
+    /** The driver path of the default database: the one the run names, else the folder of the drivers this build copies. */
+    private String defaultDriverPath() {
+        return project.getProviders().gradleProperty(property + "driverPath").map(this::inRoot)
+                .getOrElse(driverFolder(project).get().getAsFile().getAbsolutePath());
     }
 
     /** The folder the drivers are copied into, the driver path of the tests. */
@@ -189,8 +201,7 @@ public abstract class DatabaseTestsExtension {
         Lane lane = laneOf(test.getName());
         hold(test, lane);
         if (other == null) {
-            test.systemProperty(property + "driverPath", project.getProviders().gradleProperty(property + "driverPath")
-                    .getOrElse(driverFolder(project).get().getAsFile().getAbsolutePath()));
+            test.systemProperty(property + "driverPath", defaultDriverPath());
         } else {
             // The lane's connection below is the other product's; this is its driver.
             test.systemProperty(property + "driverPath", other.settings().get("driverPath"));
@@ -227,7 +238,6 @@ public abstract class DatabaseTestsExtension {
         if (other == null) {
             return;
         }
-        ProviderFactory providers = project.getProviders();
         String name = other.name();
         project.getExtensions().getByType(TestSuites.class).register(DBMS_TASK, test -> {
             test.setDescription("Runs the migrations on the test server of " + name + " and compares the schema with that of the database of databaseTest.");
@@ -237,8 +247,7 @@ public abstract class DatabaseTestsExtension {
             Lane lane = lane(1);
             hold(test, lane);
             lane.connection().forEach((setting, value) -> test.systemProperty(property + setting, value));
-            test.systemProperty(property + "driverPath", providers.gradleProperty(property + "driverPath")
-                    .getOrElse(driverFolder(project).get().getAsFile().getAbsolutePath()));
+            test.systemProperty(property + "driverPath", defaultDriverPath());
             limitConnections(test);
             test.systemProperty(dbmsProperty, name);
             other.settings().forEach((setting, value) -> test.systemProperty(dbmsProperty + "." + setting, value));
@@ -359,7 +368,7 @@ public abstract class DatabaseTestsExtension {
         for (String setting : Stream.concat(SETTINGS.stream(), APPLICATION_SETTINGS.stream()).toList()) {
             String value = property(number, setting).getOrElse("");
             if (!value.isBlank()) {
-                connection.put(setting, setting.endsWith("File") ? inRoot(value) : value);
+                connection.put(setting, fromRoot(setting, value));
             }
         }
         return new Lane(number, connection, property);

@@ -3,6 +3,7 @@
 
 package io.github.jaeseongs95.commons.gradle;
 
+import java.io.File;
 import java.util.List;
 import java.util.concurrent.Callable;
 import org.gradle.api.GradleException;
@@ -16,6 +17,7 @@ import org.gradle.api.plugins.JavaPlugin;
 import org.gradle.api.plugins.JavaPluginExtension;
 import org.gradle.api.provider.Provider;
 import org.gradle.api.provider.ProviderFactory;
+import org.gradle.api.tasks.PathSensitivity;
 import org.gradle.api.tasks.compile.JavaCompile;
 import org.gradle.api.tasks.testing.Test;
 import org.gradle.api.tasks.testing.logging.TestExceptionFormat;
@@ -176,8 +178,11 @@ public abstract class JavaConventionsPlugin implements Plugin<Project> {
         ConsumerSettings settings = new ConsumerSettings(project.getProviders());
         Integer release = settings.property("java.release").isPresent() ? settings.positiveInt("java.release", 25) : null;
         List<String> added = settings.words("java.compilerArgs");
+        File lombokConfig = new File(project.getRootDir(), "lombok.config");
         project.getTasks().withType(JavaCompile.class).configureEach(compile -> {
             compile.getOptions().setEncoding("UTF-8");
+            // Lombok reads this file by itself, so Gradle is told that the classes depend on it. A build without the file has no input here, and one that adds or removes it compiles again.
+            compile.getInputs().files(lombokConfig).withPropertyName("lombokConfig").withPathSensitivity(PathSensitivity.NONE);
             if (release != null) {
                 compile.getOptions().getRelease().set(release);
             }
@@ -196,7 +201,7 @@ public abstract class JavaConventionsPlugin implements Plugin<Project> {
         Provider<TestSummaryService> summary = project.getGradle().getSharedServices().registerIfAbsent("testSummaryService", TestSummaryService.class, _ -> { });
         ConsumerSettings settings = new ConsumerSettings(providers);
         List<String> measurementTasks = settings.list("test.measurementTasks", List.of());
-        boolean failFast = settings.property("test.failFast").map(Boolean::parseBoolean).getOrElse(false);
+        boolean failFast = settings.flag("test.failFast", false);
         String timeZone = settings.property("test.timeZone").getOrElse("UTC");
         String concurrent = settings.property("test.concurrentClasses").getOrNull();
         Integer threads = concurrent == null || "processors".equals(concurrent) ? null : settings.positiveInt("test.concurrentClasses", 1);

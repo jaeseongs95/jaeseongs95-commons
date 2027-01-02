@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
+import java.nio.file.Files;
 import java.nio.file.Path;
 
 import org.gradle.testkit.runner.BuildResult;
@@ -151,6 +152,28 @@ class DatabaseTestsSettingsBuildTest {
         BuildResult result = build.fails(":store:show", "-Pproduct.test.dbms=" + product);
 
         assertTrue(result.getOutput().contains(message), result.getOutput());
+    }
+
+    // TODO-CASE a relative driver path of a run is read from the root folder of the build, not from the folder of the module
+    @Test
+    void aRelativeDriverPathIsReadFromTheRootOfTheBuild() throws IOException {
+        build.write("drivers/x.jar", "not read");
+
+        String output = shown(":store:show", "-Pproduct.test.database.driverPath=drivers/x.jar");
+        assertDriver(output, "databaseTest product.test.database.driverPath=");
+        assertDriver(output, "exampleTest product.test.database.driverPath=");
+
+        String other = shown(":store:show", "-Pproduct.test.dbms=mariadb", "-Pproduct.test.dbms.driverPath=drivers/x.jar");
+        assertDriver(other, "databaseTest product.test.database.driverPath=");
+        assertDriver(other, "dbmsMigrationTest product.test.dbms.driverPath=");
+        assertDriver(shown(":store:show", "-Pproduct.test.dbms=mariadb", "-Pproduct.test.database.driverPath=drivers/x.jar"), "dbmsMigrationTest product.test.database.driverPath=");
+    }
+
+    private void assertDriver(String output, String start) throws IOException {
+        String line = output.lines().filter(text -> text.startsWith(start)).findFirst().orElseThrow(() -> new AssertionError(start + " is not shown: " + output));
+        Path driver = Path.of(line.substring(start.length(), line.lastIndexOf(';')));
+        assertTrue(driver.isAbsolute(), line);
+        assertTrue(Files.isSameFile(project.resolve("drivers/x.jar"), driver), line);
     }
 
     @Test

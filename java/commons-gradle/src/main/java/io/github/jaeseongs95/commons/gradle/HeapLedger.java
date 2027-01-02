@@ -422,9 +422,9 @@ public final class HeapLedger {
      */
     private static Held create(Path data, String content) throws IOException {
         Path lockFile = data.resolveSibling(data.getFileName() + LOCK_SUFFIX);
-        Files.writeString(data, content, StandardCharsets.UTF_8, StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE);
         FileChannel channel = null;
         try {
+            Files.writeString(data, content, StandardCharsets.UTF_8, StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE);
             channel = FileChannel.open(lockFile, StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE);
             FileLock lock = channel.tryLock();
             if (lock == null) {
