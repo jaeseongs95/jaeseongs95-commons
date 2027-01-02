@@ -32,7 +32,7 @@ public final class LinkAddress {
      * @return {@code true} for a usable address
      */
     public static boolean isUsable(@Nullable String address) {
-        if (address == null || !StringUtils.hasText(address)) {
+        if (!StringUtils.hasText(address)) {
             return false;
         }
         String text = address.strip();
@@ -56,9 +56,10 @@ public final class LinkAddress {
      * @return the target, or empty when no request can go there
      */
     public static Optional<URI> requestTarget(@Nullable String address) {
-        if (address == null || !isUsable(address)) {
-            return Optional.empty();
-        }
+        return Optional.ofNullable(address).filter(LinkAddress::isUsable).flatMap(LinkAddress::uri);
+    }
+
+    private static Optional<URI> uri(String address) {
         try {
             URI target = new URI(address);
             return target.getHost() == null ? Optional.empty() : Optional.of(target);
