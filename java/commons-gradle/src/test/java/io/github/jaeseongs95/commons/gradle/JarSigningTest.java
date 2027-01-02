@@ -192,6 +192,22 @@ class JarSigningTest {
         assertDoesNotThrow(task::verify);
     }
 
+    // TODO-CASE A signed jar from which an entry was taken out is refused.
+    @Test
+    void anEntryRemovedAfterSigningIsRefused() throws IOException {
+        try (FileSystem zip = FileSystems.newFileSystem(unsigned)) {
+            Files.writeString(zip.getPath("kept.txt"), "stays in the jar");
+        }
+        sign();
+        try (FileSystem zip = FileSystems.newFileSystem(signed)) {
+            Files.delete(zip.getPath("a", "Main.class"));
+        }
+
+        GradleException refused = assertThrows(GradleException.class, () -> SignedJars.signature(signed));
+
+        assertTrue(refused.getMessage().contains("lacks the signed entry a/Main.class"), refused.getMessage());
+    }
+
     @Test
     void anEntryChangedAfterSigningDoesNotMatchTheSignature() throws IOException {
         sign();
