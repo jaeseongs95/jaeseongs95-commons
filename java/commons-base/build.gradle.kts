@@ -5,7 +5,7 @@ plugins {
     id("io.github.jaeseongs95.commons.library")
 }
 
-description = "JDK-only types every module shares: secrets, digests, random and canonical JSON text, time and versions, frozen values and patches, text and line rules, closed sets, cursors and pages, addresses, deprecations and safe failure summaries."
+description = "JDK-only types every module shares: secrets, digests, random and canonical JSON text, time and versions, frozen values and patches, text and line rules, closed sets, cursors and pages, framed lists and fingerprints, reordering, batches and calendar ranges, addresses, deprecations and safe failure summaries."
 
 dependencies {
     // The annotations on SecretValue are read only by an application that has Jackson, which brings them at run time.

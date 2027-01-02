@@ -5,10 +5,11 @@ plugins {
     id("io.github.jaeseongs95.commons.library")
 }
 
-description = "Spring support: catalog message sources, settings file loaders, an Accept-Encoding resolver, the locale of a request, the source of randomness and validation constraints."
+description = "Spring support: catalog message sources and nested message arguments, settings file loaders, warnings about deprecated settings, an Accept-Encoding resolver, the locale of a request, the source of randomness and validation constraints."
 
 dependencies {
-    implementation(project(":commons-base"))
+    // The types of commons-base are in the signatures of the deprecation warnings and of the nested arguments.
+    api(project(":commons-base"))
     api("org.springframework:spring-context")
     api("org.springframework.boot:spring-boot")
     api("jakarta.validation:jakarta.validation-api")
@@ -24,6 +25,6 @@ dependencies {
     testImplementation("org.springframework:spring-webmvc")
     testImplementation("jakarta.servlet:jakarta.servlet-api")
     testImplementation("org.yaml:snakeyaml")
-    // The reporter of an unreadable settings file configures the logging of the application.
-    testRuntimeOnly("ch.qos.logback:logback-classic")
+    // The reporter of an unreadable settings file configures the logging of the application, and a test captures the log.
+    testImplementation("ch.qos.logback:logback-classic")
 }
