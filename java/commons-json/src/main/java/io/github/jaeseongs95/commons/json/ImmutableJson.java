@@ -3,6 +3,8 @@
 
 package io.github.jaeseongs95.commons.json;
 
+import java.util.ArrayDeque;
+import java.util.Deque;
 import java.util.Map;
 
 import io.github.jaeseongs95.commons.base.FrozenValues;
@@ -59,6 +61,30 @@ public final class ImmutableJson {
         if (!(value instanceof JsonNode node)) {
             return value;
         }
-        return node.isMissingNode() ? null : PLAIN_VALUES.treeToValue(node, Object.class);
+        if (node.isMissingNode()) {
+            return null;
+        }
+        requireShallow(node);
+        return PLAIN_VALUES.treeToValue(node, Object.class);
+    }
+
+    /**
+     * Refuses a tree nested deeper than {@link FrozenValues} takes, before Jackson walks it by recursion: a tree that code built has no such limit and would end the call with a
+     * {@link StackOverflowError}. This walk keeps its own stack.
+     */
+    private static void requireShallow(JsonNode tree) {
+        record Level(JsonNode node, int depth) {
+        }
+        Deque<Level> open = new ArrayDeque<>();
+        open.push(new Level(tree, 0));
+        while (!open.isEmpty()) {
+            Level level = open.pop();
+            if (level.depth() > FrozenValues.DEFAULT_MAX_DEPTH) {
+                throw new IllegalArgumentException("A value nested deeper than " + FrozenValues.DEFAULT_MAX_DEPTH + " cannot be frozen");
+            }
+            for (JsonNode child : level.node()) {
+                open.push(new Level(child, level.depth() + 1));
+            }
+        }
     }
 }

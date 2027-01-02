@@ -344,4 +344,22 @@ class CanonicalTextTest {
         names.add("b");
         assertEquals("{\"b\":2}", CanonicalText.of(object("a", 1, "b", 2), options));
     }
+
+    // TODO-CASE a view is applied once to each value that is read and never to an excluded member
+    @Test
+    void aViewIsAppliedOnceToEachValueAndNeverToAnExcludedMember() {
+        List<@Nullable Object> seen = new ArrayList<>();
+        Map<String, @Nullable Object> value = object("a", 1, "b", null, "signature", "excluded", "c", List.of(2));
+
+        assertEquals("{\"a\":1,\"c\":[2]}", CanonicalText.of(value, SIGNED, item -> {
+            seen.add(item);
+            return item;
+        }));
+        assertEquals(Arrays.asList(value, 1, null, List.of(2), 2), seen);
+
+        // a view that answers differently on every call is still written as it answered when the member was judged
+        AtomicLong calls = new AtomicLong();
+        assertEquals("{\"a\":1}", CanonicalText.of(object("a", "x"), SIGNED, item -> item instanceof Map<?, ?> ? item : calls.incrementAndGet()));
+        assertEquals(1, calls.get());
+    }
 }

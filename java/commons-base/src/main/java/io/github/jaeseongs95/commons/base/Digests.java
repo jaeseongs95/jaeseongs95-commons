@@ -3,6 +3,7 @@
 
 package io.github.jaeseongs95.commons.base;
 
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
@@ -62,15 +63,41 @@ public final class Digests {
     }
 
     /**
-     * Computes the SHA-256 digest of the text's UTF-8 bytes in lower-case hex.
+     * The bytes that a digest of a text is taken over: UTF-8, where half of a surrogate pair that stands alone, which has no UTF-8 form and would be replaced by {@code ?}
+     * in every such case, takes the three bytes of its code point ({@code ED A0 80} for U+D800). Two different texts so never give the same bytes; a well-formed text gives its
+     * UTF-8.
+     *
+     * @param text the text
+     * @return a new array of its bytes
+     * @throws NullPointerException when {@code text} is {@code null}
+     */
+    public static byte[] textBytes(String text) {
+        Objects.requireNonNull(text, "text");
+        if (StandardCharsets.UTF_8.newEncoder().canEncode(text)) {
+            return text.getBytes(StandardCharsets.UTF_8);
+        }
+        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+        text.codePoints().forEach(cp -> {
+            if (cp >= Character.MIN_SURROGATE && cp <= Character.MAX_SURROGATE) {
+                bytes.write(0xE0 | cp >> 12);
+                bytes.write(0x80 | cp >> 6 & 0x3F);
+                bytes.write(0x80 | cp & 0x3F);
+            } else {
+                bytes.writeBytes(Character.toString(cp).getBytes(StandardCharsets.UTF_8));
+            }
+        });
+        return bytes.toByteArray();
+    }
+
+    /**
+     * Computes the SHA-256 digest of the text's bytes ({@link #textBytes}) in lower-case hex.
      *
      * @param text the text to digest
      * @return the lower-case hexadecimal SHA-256 digest
      * @throws NullPointerException when {@code text} is {@code null}
      */
     public static String sha256Hex(String text) {
-        Objects.requireNonNull(text, "text");
-        return HexFormat.of().formatHex(sha256(text.getBytes(StandardCharsets.UTF_8)));
+        return HexFormat.of().formatHex(sha256(textBytes(text)));
     }
 
     /**
@@ -177,7 +204,7 @@ public final class Digests {
     }
 
     /**
-     * Computes the HMAC-SHA256 of the text's UTF-8 bytes under a secret key, in lower-case hex.
+     * Computes the HMAC-SHA256 of the text's bytes ({@link #textBytes}) under a secret key, in lower-case hex.
      *
      * @param key the secret key
      * @param text the text to authenticate
@@ -189,6 +216,6 @@ public final class Digests {
     public static String hmacSha256Hex(SecretValue key, String text) {
         Objects.requireNonNull(key, "key");
         Objects.requireNonNull(text, "text");
-        return HexFormat.of().formatHex(hmacSha256(key, text.getBytes(StandardCharsets.UTF_8)));
+        return HexFormat.of().formatHex(hmacSha256(key, textBytes(text)));
     }
 }

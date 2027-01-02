@@ -7,6 +7,7 @@ import java.math.BigDecimal;
 import java.math.BigInteger;
 import java.math.MathContext;
 import java.math.RoundingMode;
+import java.util.AbstractMap;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -104,7 +105,8 @@ public final class CanonicalText {
      *
      * @param value the value
      * @param options how it is written
-     * @param view applied once to the value and to everything it holds before it is read; it gives the Java model of one level, whose members and elements are given to it in turn
+     * @param view applied once to the value and to everything it holds that is written or left out as {@code null}, never to an excluded member; it gives the Java model of one level,
+     *     whose members and elements are given to it in turn
      * @return the canonical JSON text
      * @throws NullPointerException when {@code options} or {@code view} is {@code null}
      * @throws IllegalArgumentException when what {@code view} gives is not JSON as the class comment says
@@ -135,27 +137,30 @@ public final class CanonicalText {
         }
 
         private void object(Map<?, ?> map, int depth) {
-            List<String> names = new ArrayList<>(map.size());
+            // Each member is judged in one order (name, exclusion, view, null), and what the view gave is what is written.
+            List<Map.Entry<String, @Nullable Object>> members = new ArrayList<>(map.size());
             for (Map.Entry<?, ?> entry : map.entrySet()) {
-                if (options.omitNullMembers() && view.apply(entry.getValue()) == null) {
-                    continue;
-                }
                 if (!(entry.getKey() instanceof String name)) {
                     throw new IllegalArgumentException("a JSON object member name must be a String");
                 }
-                if (depth > 0 || !options.excludedTopLevel().contains(name)) {
-                    names.add(name);
+                if (depth == 0 && options.excludedTopLevel().contains(name)) {
+                    continue;
                 }
+                @Nullable Object value = view.apply(entry.getValue());
+                if (options.omitNullMembers() && value == null) {
+                    continue;
+                }
+                members.add(new AbstractMap.SimpleImmutableEntry<>(name, value));
             }
             // String.compareTo orders by UTF-16 code units, which is the order RFC 8785 section 3.2.3 asks for.
-            names.sort(null);
+            members.sort(Map.Entry.comparingByKey());
             out.append('{');
             String separator = "";
-            for (String name : names) {
+            for (Map.Entry<String, @Nullable Object> member : members) {
                 out.append(separator);
-                string(out, name);
+                string(out, member.getKey());
                 out.append(':');
-                value(view.apply(map.get(name)), depth + 1);
+                value(member.getValue(), depth + 1);
                 separator = ",";
             }
             out.append('}');
