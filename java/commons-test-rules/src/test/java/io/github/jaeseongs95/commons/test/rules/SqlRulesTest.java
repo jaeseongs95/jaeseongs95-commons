@@ -223,6 +223,15 @@ class SqlRulesTest {
                 .containsExactly(new Write("INSERT", "history"));
     }
 
+    // TODO-CASE an insert that SqlMerge makes is a write and no change
+    @Test
+    void anInsertOfSqlMergeIsAWrite() {
+        String source = "SqlMerge.into(dialect, \"history\").key(\"id\", id).insertIfAbsent(template, bind);";
+
+        assertThat(SqlRules.writesTo(source, Set.of("history"))).containsExactly(new Write("INSERT", "history"));
+        assertThat(SqlRules.changesTo(source, Set.of("history"))).isEmpty();
+    }
+
     // TODO-CASE every written form of a change of an append-only table is found, whatever stands between its words
     @Test
     void everyFormOfAChangeIsFound() {

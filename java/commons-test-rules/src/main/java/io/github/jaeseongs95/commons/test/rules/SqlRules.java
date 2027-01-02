@@ -56,8 +56,8 @@ public final class SqlRules {
      * The writes of one of the tables in a Java source, or in a piece of it (bare SQL is read too; a double-quoted name only
      * inside a Java string). The statements are read however they are written: joined strings and text blocks, string constants of
      * the source, comments and any white space between the words, a list of tables of a {@code DELETE} or {@code TRUNCATE}, a
-     * conflict clause that a later statement of the code appends, an upsert that {@code SqlMerge} makes and one that a method of
-     * {@code upsertCalls} makes. A write whose table the scan cannot read, because it is joined or formatted in at run time, is one
+     * conflict clause that a later statement of the code appends, an upsert or insert that {@code SqlMerge} makes and an upsert that
+     * a method of {@code upsertCalls} makes. A write whose table the scan cannot read, because it is joined or formatted in at run time, is one
      * of them: nothing shows that its table may be written. Table names are compared without case. A {@code SELECT}, a row lock
      * and the words inside a quoted value write nothing.
      *

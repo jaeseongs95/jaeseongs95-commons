@@ -48,9 +48,9 @@ final class TableWrites {
     private static final Pattern BEFORE_INSERT = Pattern.compile("(?i)(?=\\binsert into )");
     private static final Pattern CONFLICT_UPDATE =
             Pattern.compile("(?i)\\bon conflict\\b.*?\\bdo update\\b|\\bon duplicate key update\\b");
-    /** An upsert of {@code SqlMerge}: {@code into} the table, with {@code upsert} at the end of the same statement. */
-    private static final Pattern MERGE_UPSERT_CALL = Pattern.compile(
-            "\\bSqlMerge\\.into ?\\( ?[^,;]+?, ?(?:\"" + TABLE + "\"|([^,()]+))\\)[^;]*?\\. ?upsert ?\\(");
+    /** A write of {@code SqlMerge}: {@code into} the table, with the call that runs it at the end of the same statement. */
+    private static final Pattern MERGE_CALL = Pattern.compile(
+            "\\bSqlMerge\\.into ?\\( ?[^,;]+?, ?(?:\"" + TABLE + "\"|([^,()]+))\\)[^;]*?\\. ?(upsert|insertIfAbsent) ?\\(");
     private static final Pattern STRING_CONSTANT =
             Pattern.compile("\\b(?:static\\s+final|final\\s+static)\\s+String\\s+(\\w+)\\s*=\\s*\"([^\"]*)\"\\s*;");
     /** What follows a name that is given a value: an assignment or an append, up to the semicolon outside the literals. */
@@ -119,17 +119,17 @@ final class TableWrites {
                 add(writes, updates ? "UPSERT" : "INSERT", into.group(1), into.group(2));
             }
         }
-        for (Pattern call : upsertCalls) {
-            addCalls(writes, call.matcher(text));
+        for (Pattern pattern : upsertCalls) {
+            Matcher call = pattern.matcher(text);
+            while (call.find()) {
+                add(writes, "UPSERT", call.group(1), call.group(2));
+            }
         }
-        addCalls(writes, MERGE_UPSERT_CALL.matcher(text));
+        Matcher merge = MERGE_CALL.matcher(text);
+        while (merge.find()) {
+            add(writes, "upsert".equals(merge.group(3)) ? "UPSERT" : "INSERT", merge.group(1), merge.group(2));
+        }
         return writes;
-    }
-
-    private void addCalls(Set<SqlRules.Write> writes, Matcher call) {
-        while (call.find()) {
-            add(writes, "UPSERT", call.group(1), call.group(2));
-        }
     }
 
     /** A table that cannot be read is always one of them: nothing shows that it may be written. */
