@@ -55,7 +55,8 @@ test.each([
   const { sent } = await openPage("tasks");
 
   fireEvent.touchStart(menuLink("Files"));
-  await act(async () => {});
+  // a whole turn of the event loop, so that a request that should not be there has had the time to leave
+  await act(() => new Promise<void>((done) => setImmediate(done)));
 
   await waitFor(() => expect(sent).toHaveLength(requests));
 });
@@ -64,12 +65,13 @@ test.each([
 test("an address that starts something is fetched ahead neither by its link nor with the menu", async () => {
   withPointer();
   onNetwork({ type: "wifi" });
-  const { user, sent, answer } = await openPage("tasks");
+  const { sent, answer } = await openPage("tasks");
   answer(() => ({ page: sample("files") }));
-
-  await user.hover(menuLink("Confirm"));
-  fireEvent.touchStart(menuLink("Confirm"));
+  // before the pointer: what a hover would start after its delay is then run by the advance below
   vi.useFakeTimers();
+
+  fireEvent.mouseEnter(menuLink("Confirm"));
+  fireEvent.touchStart(menuLink("Confirm"));
   startAhead(["/logout", "/reauth", "/files"]);
   await act(() => vi.advanceTimersByTimeAsync(AHEAD_GAP_MS * 5));
 
@@ -89,7 +91,7 @@ test("on a desktop the pages of the menu are fetched one after the other", async
 
   first.release({ page: sample("files") });
   await act(() => vi.advanceTimersByTimeAsync(AHEAD_GAP_MS * 2));
-  expect(sent.length).toBeGreaterThan(1);
+  expect(sent.map((one) => one.url)).toEqual(["/files", "/notes"]);
 });
 
 // TODO-CASE on a cellular network nothing is fetched ahead: not the menu, not under a pointer, not at a touch
@@ -121,7 +123,7 @@ test("a desktop that does not say which network it is on fetches the menu and wh
   startAhead(["/notes"]);
   await act(() => vi.advanceTimersByTimeAsync(AHEAD_GAP_MS * 2));
 
-  expect(sent.length).toBeGreaterThan(1);
+  expect(sent.map((one) => one.url)).toEqual(["/files", "/notes"]);
 });
 
 // TODO-CASE a network that changes counts from the next fetch
@@ -138,5 +140,5 @@ test("a network that changes counts from the next fetch", async () => {
   network.dispatchEvent(new Event("change"));
   await act(() => vi.advanceTimersByTimeAsync(AHEAD_GAP_MS * 2));
 
-  expect(sent.length).toBeGreaterThan(0);
+  expect(sent[0]?.url).toBe("/files");
 });

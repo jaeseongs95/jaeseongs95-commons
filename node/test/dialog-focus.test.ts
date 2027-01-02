@@ -3,11 +3,13 @@
 // What a dialog does while it closes and after it.
 import { screen, waitFor, within } from "@testing-library/react";
 import { veridgerKind } from "@jaeseongs95/veridger-test-adapter/veridger-sdk.js";
-import { expect, test, vi } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 import { keepFocus } from "../src/ui/dialog-state.js";
-import { dialog, openPage } from "./console-app.js";
+import { closePage, dialog, openPage } from "./console-app.js";
 
 veridgerKind("UNIT");
+
+afterEach(closePage);
 
 const frame = () => new Promise((done) => requestAnimationFrame(done));
 

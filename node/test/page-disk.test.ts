@@ -89,7 +89,11 @@ test("the disk holds no more than the number that is kept, and lets the oldest g
 
 // TODO-CASE a write takes out what is older than a sign-in session can live
 test("a write takes out what is older than a sign-in session can live", async () => {
-  await writeDisk("/old", { at: Date.now() - MAX_AGE }, generation());
+  vi.useFakeTimers({ toFake: ["Date"] });
+  await writeDisk("/old", { at: Date.now() }, generation());
+  expect([...disk.stores.pages.keys()], "kept while it is young").toEqual(["/old"]);
+
+  vi.setSystemTime(Date.now() + MAX_AGE);
   await writeDisk("/new", { at: Date.now() }, generation());
 
   expect([...disk.stores.pages.keys()]).toEqual(["/new"]);
