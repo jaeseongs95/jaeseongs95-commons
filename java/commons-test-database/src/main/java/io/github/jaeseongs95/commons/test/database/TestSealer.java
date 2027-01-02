@@ -8,11 +8,14 @@ import java.security.GeneralSecurityException;
 import java.security.SecureRandom;
 import java.util.Base64;
 import java.util.Map;
+import java.util.Objects;
 import java.util.TreeMap;
 
 import javax.crypto.Cipher;
 import javax.crypto.spec.GCMParameterSpec;
 import javax.crypto.spec.SecretKeySpec;
+
+import org.jspecify.annotations.Nullable;
 
 import io.github.jaeseongs95.commons.crypto.SealedValue;
 import io.github.jaeseongs95.commons.crypto.SecretName;
@@ -39,9 +42,7 @@ public final class TestSealer implements SecretSealer {
 
     @Override
     public SealedValue seal(SecretName name, byte[] plaintext, Map<String, String> aad) {
-        if (name == null || plaintext == null || aad == null) {
-            throw new IllegalArgumentException("name, plaintext, and aad must not be null");
-        }
+        Objects.requireNonNull(plaintext, "plaintext");
         byte[] additional = additionalData(name, aad);
         try {
             byte[] iv = new byte[IV_BYTES];
@@ -58,9 +59,7 @@ public final class TestSealer implements SecretSealer {
 
     @Override
     public byte[] open(SealedValue sealed, SecretName name, Map<String, String> aad) {
-        if (sealed == null || name == null || aad == null) {
-            throw new IllegalArgumentException("sealed, name, and aad must not be null");
-        }
+        Objects.requireNonNull(sealed, "sealed");
         byte[] additional = additionalData(name, aad);
         try {
             String[] parts = sealed.text().split("\\.", -1);
@@ -82,19 +81,24 @@ public final class TestSealer implements SecretSealer {
     }
 
     private static byte[] additionalData(SecretName name, Map<String, String> aad) {
+        Objects.requireNonNull(name, "name");
+        Objects.requireNonNull(aad, "aad");
         TreeMap<String, String> sorted = new TreeMap<>();
         for (Map.Entry<String, String> entry : aad.entrySet()) {
-            String entryKey = entry.getKey();
-            String entryValue = entry.getValue();
-            if (entryKey == null || entryValue == null || entryKey.indexOf('\u0000') >= 0 || entryValue.indexOf('\u0000') >= 0) {
-                throw new IllegalArgumentException("AAD keys and values must be non-null and contain no NUL character");
-            }
-            sorted.put(entryKey, entryValue);
+            sorted.put(requireAadText(entry.getKey()), requireAadText(entry.getValue()));
         }
         StringBuilder text = new StringBuilder(name.value());
         for (Map.Entry<String, String> entry : sorted.entrySet()) {
             text.append('\u0000').append(entry.getKey()).append('\u0000').append(entry.getValue());
         }
         return text.toString().getBytes(StandardCharsets.UTF_8);
+    }
+
+    /** A map can hand out {@code null} whatever its declared type says; that and a NUL, which separates the fields, are refused. */
+    private static String requireAadText(@Nullable String text) {
+        if (text == null || text.indexOf('\u0000') >= 0) {
+            throw new IllegalArgumentException("AAD keys and values must be non-null and contain no NUL character");
+        }
+        return text;
     }
 }
