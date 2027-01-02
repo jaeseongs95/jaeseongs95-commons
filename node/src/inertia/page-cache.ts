@@ -3,8 +3,8 @@
 // The pages that were shown before, so that one of them is on the screen at once when it is opened again. What is kept is always
 // taken as old. Others change the ledger too, so nothing that is known here could tell that a kept page is still right.
 import { router } from "@inertiajs/react";
-import { clearDisk, closeDisk, generation, KEPT_PAGES, MAX_AGE_MS, readDisk, removeFromDisk, writeDisk } from "./page-disk";
-import type { AppInfo, BaseProps } from "./types";
+import { clearDisk, closeDisk, generation, KEPT_PAGES, MAX_AGE_MS, readDisk, removeFromDisk, writeDisk } from "../core/page-disk.js";
+import type { AppInfo, BaseProps } from "../core/types.js";
 
 type Props = Record<string, unknown>;
 

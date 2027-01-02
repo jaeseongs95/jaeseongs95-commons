@@ -2,7 +2,7 @@
 // Copyright (C) 2027 Jaeseong Song
 import { Info } from "lucide-react";
 import { type ReactNode, useState } from "react";
-import { t } from "@/lib/i18n";
+import { t } from "../core/i18n.js";
 import { Button } from "@/ui/button";
 import { Dialog } from "@/ui/dialog";
 

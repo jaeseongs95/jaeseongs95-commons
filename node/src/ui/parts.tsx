@@ -5,7 +5,7 @@ import { Tabs } from "@base-ui/react/tabs";
 import { router } from "@inertiajs/react";
 import { type ReactNode, useEffect, useState } from "react";
 import { flushSync } from "react-dom";
-import { t } from "@/lib/i18n";
+import { t } from "../core/i18n.js";
 import { cx } from "./cx";
 
 export interface Part {

@@ -4,9 +4,9 @@ import {
   BookOpenText, ChartNoAxesColumn, CircleDot, CircleUser, ClipboardCheck, Database, Eye, FileText, Flag, FlaskConical, FolderKanban, History, KeyRound, LayoutDashboard, Link2,
   ListChecks, type LucideIcon, Package, Paperclip, RefreshCw, ScrollText, ShieldCheck, SquareCheckBig,
 } from "lucide-react";
-import type { AppInfo, BaseProps, ProjectChoice, ProjectView } from "@/lib/types";
-import { t } from "@/lib/i18n";
-import { href } from "@/lib/links";
+import type { AppInfo, BaseProps, ProjectChoice, ProjectView } from "../core/types.js";
+import { t } from "../core/i18n.js";
+import { href } from "../core/links.js";
 
 export interface NavItem {
   key: string;

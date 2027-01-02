@@ -3,9 +3,9 @@
 import { router } from "@inertiajs/react";
 import { type ReactNode, useState } from "react";
 import { useApp, useProps } from "@/lib/app";
-import { t } from "@/lib/i18n";
-import { href } from "@/lib/links";
-import { confirmWithPasskey } from "@/lib/passkey";
+import { t } from "../core/i18n.js";
+import { href } from "../core/links.js";
+import { confirmWithPasskey } from "../core/passkey.js";
 import { ButtonLink } from "@/ui/button";
 import { FooterPlace } from "@/ui/dialog-footer";
 import { Field, Input } from "@/ui/field";

@@ -4,9 +4,9 @@
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { type ComponentProps, createContext, type ReactNode, type RefObject, useContext, useLayoutEffect, useRef, useState } from "react";
 import type { RecordsProps } from "@/devices/kit";
-import { count } from "@/lib/format";
-import { t } from "@/lib/i18n";
-import { chosenRows, fittingRows, ROW_SIZES } from "@/lib/rows";
+import { count } from "../core/format.js";
+import { t } from "../core/i18n.js";
+import { chosenRows, fittingRows, ROW_SIZES } from "../core/rows.js";
 import { Button } from "./button";
 import { cx } from "./cx";
 import { useEdges } from "./edges";

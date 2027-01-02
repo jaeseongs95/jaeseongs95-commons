@@ -2,8 +2,8 @@
 // Copyright (C) 2027 Jaeseong Song
 // What is said about a page that is not current: that its check takes long, that it could not be checked, or that the session has
 // ended.
-import { t } from "@/lib/i18n";
-import { usePageState } from "@/lib/page-state";
+import { t } from "../core/i18n.js";
+import { usePageState } from "../core/page-state.js";
 import { retry } from "@/lib/page-visits";
 import { postOnce } from "@/lib/requests";
 import { Button } from "./button";

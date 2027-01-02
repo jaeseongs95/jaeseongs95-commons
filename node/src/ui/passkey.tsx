@@ -2,8 +2,8 @@
 // Copyright (C) 2027 Jaeseong Song
 import { KeyRound } from "lucide-react";
 import { useState } from "react";
-import { t } from "@/lib/i18n";
-import { passkeyErrorKey, passkeysSupported } from "@/lib/passkey";
+import { t } from "../core/i18n.js";
+import { passkeyErrorKey, passkeysSupported } from "../core/passkey.js";
 import { Button, type Look } from "./button";
 import { Lock } from "./lock";
 import { Notice } from "./status";

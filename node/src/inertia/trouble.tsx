@@ -4,10 +4,10 @@
 import { router } from "@inertiajs/react";
 import { useEffect, useState } from "react";
 import { X } from "lucide-react";
-import { t } from "@/lib/i18n";
-import { usePageState } from "@/lib/page-state";
+import { t } from "../core/i18n.js";
+import { usePageState } from "../core/page-state.js";
 import { isAhead, retry } from "@/lib/page-visits";
-import { tellTrouble, useTrouble } from "@/lib/trouble";
+import { tellTrouble, useTrouble } from "../core/trouble.js";
 import { Button } from "./button";
 import { refusalClaimed } from "./refusal";
 import { Notice } from "./status";

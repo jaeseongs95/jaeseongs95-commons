@@ -6,8 +6,8 @@ import { http, router } from "@inertiajs/react";
 import { act, createEvent, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { vi } from "vitest";
-import { t } from "@/lib/i18n";
-import type { AppInfo, Device } from "@/lib/types";
+import { t } from "../core/i18n.js";
+import type { AppInfo, Device } from "../core/types.js";
 import { start } from "@/start";
 import app from "./app.json";
 

@@ -3,7 +3,7 @@
 // The search and the one choice that narrow a list of rules, sets, proposals or records; the lists are whole in the browser.
 import { useState } from "react";
 import { SelectPill } from "@/devices/bar-filters";
-import { t } from "@/lib/i18n";
+import { t } from "../core/i18n.js";
 import { SearchBox } from "@/records/controls";
 import { chosenOf } from "@/records/filters";
 import { NoMatch } from "@/records/list";

@@ -2,7 +2,7 @@
 // Copyright (C) 2027 Jaeseong Song
 // Dragging the heads of a table: a head to another place, and the edge of a head to another width.
 import { type DragEvent, type MouseEvent, type PointerEvent, useEffect, useRef, useState } from "react";
-import { clampWidth } from "@/lib/columns";
+import { clampWidth } from "../core/columns.js";
 
 /** How far a pointer goes before a press on a head is a move. */
 const SLACK = 6;

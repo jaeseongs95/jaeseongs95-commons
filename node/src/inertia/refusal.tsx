@@ -2,8 +2,8 @@
 // Copyright (C) 2027 Jaeseong Song
 import { router } from "@inertiajs/react";
 import { useApp, useProps } from "@/lib/app";
-import { t } from "@/lib/i18n";
-import type { Refusal } from "@/lib/types";
+import { t } from "../core/i18n.js";
+import type { Refusal } from "../core/types.js";
 import { Button } from "./button";
 import { Notice } from "./status";
 import { TextLink } from "./text";

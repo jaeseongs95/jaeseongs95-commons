@@ -3,9 +3,9 @@
 import { router, usePage } from "@inertiajs/react";
 import type { Filter, FiltersProps } from "@/devices/kit";
 import { asAsked, askedFor, useAsked } from "@/lib/asked";
-import { timeZone } from "@/lib/format";
-import { t } from "@/lib/i18n";
-import { href, type Query } from "@/lib/links";
+import { timeZone } from "../core/format.js";
+import { t } from "../core/i18n.js";
+import { href, type Query } from "../core/links.js";
 
 /** The chosen values of a filter. A page gives a list, or one text; an empty text is no value. */
 export const chosenOf = (value: string | string[] | null | undefined): string[] => [value ?? []].flat().filter(Boolean);

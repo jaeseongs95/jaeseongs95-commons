@@ -1,21 +1,32 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright (C) 2027 Jaeseong Song
-// The texts of the pages: the message bundles of the server and the texts that only the pages use (src/messages), bundled by vite-messages.ts.
-import { numberFormat } from "./intl";
+// The texts of the pages. The bundles are the ones of the application: its own texts with those of this package (messages/*.json).
+import { numberFormat } from "./intl.js";
+
+/** What loads the texts of each language, by the name of the language. */
+export type Bundles = Record<string, () => Promise<Record<string, string>>>;
 
 let bundle: Record<string, string> = {};
 let language = "en";
 
-/** Loads the texts of a language; the page starts after it. */
-export async function loadMessages(locale: string): Promise<void> {
-  language = locale === "ko" ? "ko" : "en";
-  bundle = (language === "ko" ? await import("virtual:messages/ko") : await import("virtual:messages/en")).default;
+/**
+ * Loads the texts of a language; the page starts after it. A locale without a bundle takes the one of `fallback`, and a
+ * `fallback` without a bundle is refused. The texts and the language change together, once they are loaded.
+ */
+export async function loadTexts(locale: string, bundles: Bundles, fallback: string): Promise<void> {
+  const chosen = Object.hasOwn(bundles, locale) ? locale : fallback;
+  const load = Object.hasOwn(bundles, chosen) ? bundles[chosen] : undefined;
+  if (!load) throw new Error(`there is no bundle of texts for the language "${chosen}"`);
+  const texts = await load();
+  language = chosen;
+  bundle = texts;
 }
 
-export const locale = () => language;
+/** The language of the loaded texts. */
+export const locale = (): string => language;
 
 /** True when there is a text for the key. */
-export const hasText = (key: string) => key in bundle;
+export const hasText = (key: string): boolean => Object.hasOwn(bundle, key);
 
 /** The text of a choice: `limit#text` from the limit on, `limit<text` above it; below the first limit the first text. */
 function chosen(value: number, choices: string): string {
@@ -34,7 +45,7 @@ function chosen(value: number, choices: string): string {
  * stands, as the server does.
  */
 export function t(key: string, ...args: unknown[]): string {
-  const text = bundle[key] ?? key;
+  const text = hasText(key) ? bundle[key]! : key;
   if (args.length === 0) return text;
   return text
     .replace(/''/g, "\u0000")

@@ -3,9 +3,9 @@
 import { Check, Copy } from "lucide-react";
 import { Fragment, type ReactNode, useEffect, useRef, useState } from "react";
 import { useKit } from "@/devices/kit";
-import { fullTime, shortTime } from "@/lib/format";
-import { t } from "@/lib/i18n";
-import { isHttp } from "@/lib/links";
+import { fullTime, shortTime } from "../core/format.js";
+import { t } from "../core/i18n.js";
+import { isHttp } from "../core/links.js";
 import { Button } from "./button";
 import { cx } from "./cx";
 import { Link } from "@/ui/link";

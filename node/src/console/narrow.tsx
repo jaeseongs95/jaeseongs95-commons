@@ -3,7 +3,7 @@
 // Search and one choice for a list that the server sends whole.
 import { type ReactNode, type RefObject, useContext, useState } from "react";
 import { SelectPill } from "@/devices/bar-filters";
-import { t } from "@/lib/i18n";
+import { t } from "../core/i18n.js";
 import { SearchBox } from "@/records/controls";
 import { anyOption, chosenOf } from "@/records/filters";
 import { NoMatch } from "@/records/list";

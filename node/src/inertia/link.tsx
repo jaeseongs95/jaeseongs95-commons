@@ -3,7 +3,7 @@
 // The link of the pages: Inertia's, which also fetches the page ahead of the click.
 import { Link as InertiaLink, router } from "@inertiajs/react";
 import type { ComponentProps, TouchEvent } from "react";
-import { mayFetchAhead } from "@/lib/connection";
+import { mayFetchAhead } from "../core/connection.js";
 import { startsSomething } from "@/lib/fetch-ahead";
 
 type Props = Omit<ComponentProps<typeof InertiaLink>, "href"> & { href: string };

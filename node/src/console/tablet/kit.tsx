@@ -3,7 +3,7 @@
 import { usePage } from "@inertiajs/react";
 import { ChevronsUpDown, Menu as MenuIcon, Settings } from "lucide-react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
-import { t } from "@/lib/i18n";
+import { t } from "../../core/i18n.js";
 import { Pager } from "@/records/pager";
 import { RecordTable } from "@/records/table";
 import { Button } from "@/ui/button";

@@ -6,8 +6,8 @@ import { memo, type ReactNode } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkBreaks from "remark-breaks";
 import remarkGfm from "remark-gfm";
-import { t } from "@/lib/i18n";
-import { isHttp } from "@/lib/links";
+import { t } from "../core/i18n.js";
+import { isHttp } from "../core/links.js";
 import { cx } from "./cx";
 import { useScrollStop } from "./scrolls";
 

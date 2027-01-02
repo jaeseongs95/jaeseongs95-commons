@@ -1,23 +1,13 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright (C) 2027 Jaeseong Song
 import { http, HttpResponseError, type HttpResponse, type RequestPayload, router, type VisitOptions } from "@inertiajs/core";
-import { mayFetchAhead } from "./connection";
+import { mayFetchAhead } from "../core/connection.js";
+import { formEncoded } from "../core/forms.js";
 import { forgetFound } from "./found";
-import { isOld, standing } from "./page-state";
+import { isOld, standing } from "../core/page-state.js";
 import { isAhead, sessionEnded, UNSENT } from "./page-visits";
-import { tellTrouble } from "./trouble";
-import type { BaseProps } from "./types";
-
-/** The fields of a form as the server reads them: form encoded, a list as repeated fields, nothing as an empty text. */
-export function formEncoded(data: Record<string, unknown>): string {
-  const fields = new URLSearchParams();
-  for (const [name, value] of Object.entries(data)) {
-    for (const one of Array.isArray(value) ? value : [value]) {
-      fields.append(name, one === null || one === undefined ? "" : String(one));
-    }
-  }
-  return fields.toString();
-}
+import { tellTrouble } from "../core/trouble.js";
+import type { BaseProps } from "../core/types.js";
 
 /** An answer that must not take the place of the page, because what was typed there would be lost. */
 class KeepsPage extends Error {
