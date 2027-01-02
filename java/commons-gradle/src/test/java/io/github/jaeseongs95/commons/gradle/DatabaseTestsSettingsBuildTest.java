@@ -164,4 +164,25 @@ class DatabaseTestsSettingsBuildTest {
 
         assertTrue(result.getOutput().contains("missing -Pproduct.test.database.lane2.user, -Pproduct.test.database.lane2.passwordFile"), result.getOutput());
     }
+
+    // TODO-CASE The parallelism of the database tasks is a positive number from properties, one fork unless stated.
+    @Test
+    void theForksAndTasksOfADatabaseAreStatedByPropertiesAndDefaultToOne() throws IOException {
+        build.write("store/build.gradle.kts", """
+                plugins {
+                    java
+                    id("io.github.jaeseongs95.commons.database-tests")
+                }
+                val forks = tasks.named<Test>("databaseTest").get().maxParallelForks
+                tasks.register("forks") {
+                    val line = "forks $forks"
+                    doLast { println(line) }
+                }
+                """);
+
+        assertTrue(shown(":store:forks").contains("forks 1"));
+        assertTrue(shown(":store:forks", "-Pproduct.test.database.maxParallelForks=3").contains("forks 3"));
+        assertTrue(build.fails(":store:forks", "-Pproduct.test.database.maxParallelTasks=0").getOutput()
+                .contains("product.test.database.maxParallelTasks must be a positive whole number, not '0'"));
+    }
 }

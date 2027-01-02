@@ -327,7 +327,7 @@ class JarSigningTest {
 
         GradleException refusedSig = assertThrows(GradleException.class, () -> SignedJars.signature(badDir));
         assertTrue(refusedSig.getMessage().contains("non-empty directory"), refusedSig.getMessage());
-        GradleException refusedSame = assertThrows(GradleException.class, () -> SignedJars.requireSameContent(unsigned, badDir));
+        GradleException refusedSame = assertThrows(GradleException.class, () -> SignedJars.verifySameContent(unsigned, badDir));
         assertTrue(refusedSame.getMessage().contains("non-empty directory"), refusedSame.getMessage());
     }
 

@@ -98,7 +98,7 @@ public final class SignedJars {
         Set<Signature> signers = new LinkedHashSet<>();
         MetadataCounts metadata = new MetadataCounts();
         try (JarFile before = new JarFile(unsigned.toFile(), false); JarFile after = new JarFile(signed.toFile(), true)) {
-            Map<String, JarEntry> expected = contentEntries(before, unsigned, false);
+            Map<String, JarEntry> expected = contentEntries(before, unsigned);
             Set<String> actual = new LinkedHashSet<>();
             String firstDiff = null;
             for (JarEntry entry : uniqueEntries(after, signed)) {
@@ -142,37 +142,6 @@ public final class SignedJars {
         } catch (SecurityException changed) {
             throw new GradleException(signed.getFileName() + " does not match its signature: " + changed.getMessage(), changed);
         } catch (IOException | CertificateEncodingException unreadable) {
-            throw new GradleException("cannot compare " + unsigned + " with " + signed, unreadable);
-        }
-    }
-
-    /**
-     * Fails unless the signed jar holds what the unsigned one does: the same entries with the same bytes and the same main manifest attributes. The signature's own files and the digests
-     * the signature writes into the manifest are what signing adds. The unsigned jar is the reproducible one, so this ties the signed file to what anyone can build from the source.
-     *
-     * @param unsigned path to the unsigned JAR
-     * @param signed path to the signed JAR
-     * @throws GradleException if entries, entry bytes, or main manifest attributes differ, or duplicate/malformed entries exist
-     */
-    public static void requireSameContent(Path unsigned, Path signed) {
-        try (JarFile before = new JarFile(unsigned.toFile(), false); JarFile after = new JarFile(signed.toFile(), true)) {
-            Map<String, JarEntry> expected = contentEntries(before, unsigned, false);
-            Map<String, JarEntry> actual = contentEntries(after, signed, true);
-            if (!expected.keySet().equals(actual.keySet())) {
-                throw new GradleException(signed.getFileName() + " does not hold the entries of the unsigned jar");
-            }
-            for (Map.Entry<String, JarEntry> entry : expected.entrySet()) {
-                String name = entry.getKey();
-                try (InputStream one = before.getInputStream(entry.getValue()); InputStream other = after.getInputStream(actual.get(name))) {
-                    if (bytesDiffer(one, other)) {
-                        throw new GradleException(signed.getFileName() + " differs from the unsigned jar in " + name);
-                    }
-                }
-            }
-            requireSameMainManifest(before, after, signed);
-        } catch (SecurityException changed) {
-            throw new GradleException(signed.getFileName() + " does not match its signature: " + changed.getMessage(), changed);
-        } catch (IOException unreadable) {
             throw new GradleException("cannot compare " + unsigned + " with " + signed, unreadable);
         }
     }
@@ -349,26 +318,15 @@ public final class SignedJars {
         return collected;
     }
 
-    private static Map<String, JarEntry> contentEntries(JarFile jar, Path path, boolean signed) throws IOException {
+    /** The entries of an unsigned jar by name, its manifest left out: signing writes digests into it. */
+    private static Map<String, JarEntry> contentEntries(JarFile jar, Path path) throws IOException {
         Map<String, JarEntry> content = new TreeMap<>();
-        MetadataCounts metadata = new MetadataCounts();
         for (JarEntry entry : uniqueEntries(jar, path)) {
             if (entry.isDirectory()) {
                 requireEmptyDirectory(jar, entry, path);
-                continue;
+            } else if (!JarFile.MANIFEST_NAME.equalsIgnoreCase(entry.getName())) {
+                content.put(entry.getName(), entry);
             }
-            String name = entry.getName();
-            if (signed) {
-                if (metadata.consumeIfSignatureMetadata(name, path)) {
-                    continue;
-                }
-            } else if (JarFile.MANIFEST_NAME.equalsIgnoreCase(name)) {
-                continue;
-            }
-            content.put(name, entry);
-        }
-        if (signed && (!metadata.sfStems.isEmpty() || !metadata.blockStems.isEmpty())) {
-            metadata.requireSingleMatchedPair(path);
         }
         return content;
     }

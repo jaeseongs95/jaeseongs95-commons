@@ -139,6 +139,8 @@ class HeapLedgerBoundaryTest {
                 project.provider(() -> "512m"),
                 384L);
 
+        HeapLedgerPlugin.claim(pitest, PitestWiring.claim(sizes));
+
         // main 512 + 2 * (minion 256 + max(2*128, 384)) = 512 + 2 * (256 + 384) = 1792
         assertEquals(1792L, HeapLedgerPlugin.claimMiB(pitest, sizes));
     }

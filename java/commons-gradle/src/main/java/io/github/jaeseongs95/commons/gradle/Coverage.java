@@ -15,7 +15,7 @@ import org.gradle.testing.jacoco.plugins.JacocoTaskExtension;
  * Gradle property {@code commons.propertyPrefix}). The JaCoCo agent slows every test JVM and every JVM a test starts with it, and a run that does not report coverage has no use for it.
  *
  * <p>No project looks at the tasks of another (<a href="https://docs.gradle.org/current/userguide/isolated_projects.html">isolated projects</a>: the task graph shows a project its own tasks
- * only). Every module has a task {@link #MARKER}, which does nothing and builds the module's coverage data as other projects take it ({@link JavaConventionsPlugin}). Whatever reads coverage
+ * only). Every module has a task {@link #MARKER}, which does nothing and builds the module's coverage data as other projects take it ({@link CoveragePlugin}). Whatever reads coverage
  * takes that data of every module by dependency management and depends on it (the reports of the modules), so Gradle puts the marker of each
  * module into the graph, and the module finds its own there. A reader of coverage that does not depend on the data would leave the agent off: it must take the data the same way.
  */
@@ -28,7 +28,7 @@ public final class Coverage {
 
     /**
      * Runs the action on every Test task of the project that this build runs, when the build measures coverage. That is known when the task graph is; the tasks may still be configured then.
-     * The project is a module that applies {@link JavaConventionsPlugin}.
+     * The project is a module that applies {@link CoveragePlugin}.
      *
      * @param project the Gradle project whose test tasks are configured
      * @param action the action to run on each scheduled test task when coverage is measured
