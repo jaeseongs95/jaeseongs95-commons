@@ -7,9 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import java.security.SecureRandom;
 import java.sql.Types;
 import java.time.Instant;
 import java.time.LocalDateTime;
@@ -63,22 +61,6 @@ class StoredValuesTest {
     void aTextThatIsNoTimeIsRefused() {
         assertThrows(DateTimeParseException.class, () -> StoredValues.parseIso("yesterday"));
         assertThrows(DateTimeParseException.class, () -> StoredValues.ts("2026-03-04 05:06:07"));
-    }
-
-    @Test
-    void randomTextsMatchExpectedCharsetAndRejectInvalidArguments() {
-        SecureRandom random = new SecureRandom();
-        String hex = StoredValues.randomHex(random, 16);
-        String b64 = StoredValues.randomBase64Url(random, 16);
-        assertTrue(hex.matches("^[0-9a-f]{32}$"), hex);
-        assertTrue(b64.matches("^[A-Za-z0-9_-]{22}$"), b64);
-
-        assertThrows(IllegalArgumentException.class, () -> StoredValues.randomHex(random, 0));
-        assertThrows(IllegalArgumentException.class, () -> StoredValues.randomHex(random, -4));
-        assertThrows(IllegalArgumentException.class, () -> StoredValues.randomHex(nullValue(), 16));
-        assertThrows(IllegalArgumentException.class, () -> StoredValues.randomBase64Url(random, 0));
-        assertThrows(IllegalArgumentException.class, () -> StoredValues.randomBase64Url(random, -1));
-        assertThrows(IllegalArgumentException.class, () -> StoredValues.randomBase64Url(nullValue(), 16));
     }
 
     private static <T> T nullValue() {

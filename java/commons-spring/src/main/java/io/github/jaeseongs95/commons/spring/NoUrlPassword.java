@@ -15,7 +15,7 @@ import jakarta.validation.ConstraintValidatorContext;
 import jakarta.validation.Payload;
 import org.jspecify.annotations.Nullable;
 
-import io.github.jaeseongs95.commons.database.JdbcUrlPassword;
+import io.github.jaeseongs95.commons.base.JdbcUrlPassword;
 
 /** A JDBC URL that holds no password: the password stays in the file the link points at ({@link JdbcUrlPassword}). Null is for {@code @NotNull}. */
 @Documented

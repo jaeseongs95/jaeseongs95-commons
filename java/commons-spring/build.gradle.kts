@@ -8,7 +8,6 @@ plugins {
 description = "Spring support: catalog message sources, the locale of a request, the source of randomness and validation constraints."
 
 dependencies {
-    implementation(project(":commons-database"))
     implementation(project(":commons-base"))
     api("org.springframework:spring-context")
     api("jakarta.validation:jakarta.validation-api")

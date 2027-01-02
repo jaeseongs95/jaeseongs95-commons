@@ -3,6 +3,7 @@
 
 package io.github.jaeseongs95.commons.json;
 
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
@@ -11,14 +12,17 @@ import java.util.List;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.json.JsonMapper;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /** A member takes the JSON type its record states and no other. */
+@VeridgerKind("UNIT")
 class StrictJsonTest {
-    private static final JsonMapper STRICT = StrictJson.of(Json.MAPPER);
+    private static final JsonMapper STRICT = StrictJson.of(Json.MAPPER, StrictJson.Strictness.ALL);
 
     private enum Kind {
         FIRST
@@ -52,6 +56,34 @@ class StrictJsonTest {
     @Test
     void theSettingsOfTheGivenMapperAreKept() {
         assertThrows(JacksonException.class, () -> STRICT.readValue("{} {}", Input.class));
-        assertThrows(NullPointerException.class, () -> StrictJson.of(nullValue()));
+        assertThrows(NullPointerException.class, () -> StrictJson.of(nullValue(), StrictJson.Strictness.ALL));
+        assertThrows(NullPointerException.class, () -> StrictJson.of(Json.MAPPER, nullValue()));
+    }
+
+    // TODO-CASE Each refusal is chosen on its own and the others are left as the base mapper has them.
+    @ParameterizedTest
+    @CsvSource({"true, false, false", "false, true, false", "false, false, true", "true, true, true", "false, false, false"})
+    void eachRefusalIsChosenOnItsOwn(boolean unknown, boolean duplicate, boolean coercion) {
+        JsonMapper mapper = StrictJson.of(JsonMapper.builder().build(), new StrictJson.Strictness(unknown, duplicate, coercion));
+
+        assertRefusedOnlyWhen(unknown, mapper, "{\"other\":1}");
+        assertRefusedOnlyWhen(duplicate, mapper, "{\"text\":\"a\",\"text\":\"b\"}");
+        assertRefusedOnlyWhen(coercion, mapper, "{\"text\":5}");
+    }
+
+    // TODO-CASE The shared mapper refuses an object that has one name twice, as a tree and as a record.
+    @Test
+    void theSharedMapperRefusesADuplicateName() {
+        assertThrows(JacksonException.class, () -> Json.MAPPER.readTree("{\"a\":1,\"a\":2}"));
+        assertThrows(JacksonException.class, () -> Json.MAPPER.readTree("[{\"b\":{\"a\":1,\"a\":1}}]"));
+        assertThrows(JacksonException.class, () -> Json.MAPPER.readValue("{\"text\":\"a\",\"text\":\"b\"}", Input.class));
+    }
+
+    private static void assertRefusedOnlyWhen(boolean refused, JsonMapper mapper, String json) {
+        if (refused) {
+            assertThrows(JacksonException.class, () -> mapper.readValue(json, Input.class));
+        } else {
+            assertDoesNotThrow(() -> mapper.readValue(json, Input.class));
+        }
     }
 }

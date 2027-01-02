@@ -5,7 +5,7 @@ plugins {
     id("io.github.jaeseongs95.commons.library")
 }
 
-description = "Secret values, digests, timestamps, frozen values and safe failure summaries shared by every other module."
+description = "JDK-only types every module shares: secrets, digests, canonical JSON text, timestamps, versions, frozen values, text rules, addresses and safe failure summaries."
 
 dependencies {
     // The annotations on SecretValue are read only by an application that has Jackson, which brings them at run time.

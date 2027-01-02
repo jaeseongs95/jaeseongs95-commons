@@ -11,6 +11,7 @@ import java.sql.SQLException;
 import java.sql.Statement;
 import java.time.Clock;
 import java.time.LocalDateTime;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
@@ -75,6 +76,9 @@ import io.github.jaeseongs95.commons.database.syntax.SqlTarget;
  */
 @Slf4j
 public final class HistoryMigrator {
+    /** The precision of {@code applied_at}. */
+    private static final Timestamps MILLIS = new Timestamps(ChronoUnit.MILLIS);
+
     /** What a history row says. The column holds the constant's name; the runner is its only writer. */
     enum Outcome { SUCCEEDED, FAILED }
 
@@ -650,7 +654,7 @@ public final class HistoryMigrator {
             ClaimCheck claimCheck) throws SQLException {
         List<TimestampBinding> bindings = timestampBindings.forScript(script);
         int[] starts = statementStarts(sql, bindings, script, target);
-        LocalDateTime appliedAt = Timestamps.toTimestamp(clock.instant());
+        LocalDateTime appliedAt = MILLIS.toTimestamp(clock.instant());
         try {
             claim(history, target, script, attempt, appliedAt);
         } catch (DuplicateKeyException taken) {
@@ -1030,7 +1034,7 @@ public final class HistoryMigrator {
     private void recordFailure(Connection connection, JdbcClient history, MigrationTarget target, MigrationScript script, int attempt, DataAccessException cause)
             throws SQLException {
         try {
-            claim(history, target, script, attempt, Timestamps.toTimestamp(clock.instant()));
+            claim(history, target, script, attempt, MILLIS.toTimestamp(clock.instant()));
             connection.commit();
         } catch (DuplicateKeyException present) {
             connection.rollback();

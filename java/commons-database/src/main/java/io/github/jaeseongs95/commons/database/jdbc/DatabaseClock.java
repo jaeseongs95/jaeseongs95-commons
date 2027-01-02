@@ -9,6 +9,7 @@ import java.sql.SQLException;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.LocalDateTime;
+import java.time.temporal.ChronoUnit;
 import java.util.Optional;
 
 import org.jspecify.annotations.Nullable;
@@ -28,6 +29,7 @@ import io.github.jaeseongs95.commons.database.transaction.SqlErrors;
 public final class DatabaseClock {
     /** Time zones differ by at least this much; a smaller difference is two clocks that do not agree, not another zone. */
     private static final Duration ZONE_STEP = Duration.ofMinutes(15);
+    private static final Timestamps MILLIS = new Timestamps(ChronoUnit.MILLIS);
 
     private DatabaseClock() {
     }
@@ -69,7 +71,7 @@ public final class DatabaseClock {
         Duration offset = Duration.between(clock.instant(), Timestamps.toInstant(time));
         if (offset.abs().compareTo(ZONE_STEP) >= 0) {
             throw new DatabaseException(DatabaseFailure.DB_TIME_ZONE_NOT_UTC,
-                    "The database's clock is not in UTC: it reads " + time + " at " + Timestamps.format(clock.instant()) + ". Set the database's time zone to UTC.");
+                    "The database's clock is not in UTC: it reads " + time + " at " + MILLIS.format(clock.instant()) + ". Set the database's time zone to UTC.");
         }
     }
 

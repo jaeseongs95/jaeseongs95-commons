@@ -5,6 +5,8 @@ package io.github.jaeseongs95.commons.base;
 
 import java.nio.ByteBuffer;
 import java.nio.CharBuffer;
+import java.nio.charset.CharsetEncoder;
+import java.nio.charset.CoderResult;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.util.Arrays;
@@ -44,18 +46,31 @@ public final class SecretValue implements Destroyable {
      * @param text the secret characters
      * @return a new {@code SecretValue} holding the UTF-8 encoding of {@code text}
      * @throws NullPointerException when {@code text} is {@code null}
-     * @throws IllegalArgumentException when {@code text} is empty
+     * @throws IllegalArgumentException when {@code text} is empty or holds an unpaired surrogate, which has no UTF-8 form
      */
     public static SecretValue of(CharSequence text) {
         Objects.requireNonNull(text, "text");
         if (text.isEmpty()) {
             throw new IllegalArgumentException("A secret is not empty");
         }
-        ByteBuffer encoded = StandardCharsets.UTF_8.encode(CharBuffer.wrap(text));
-        byte[] copy = new byte[encoded.remaining()];
-        encoded.get(copy);
-        Arrays.fill(encoded.array(), (byte) 0);
-        return new SecretValue(copy);
+        CharBuffer characters = CharBuffer.wrap(text);
+        // Three bytes are the most one char takes in UTF-8. The buffer is this method's own, so that it can be cleared whether or not the text encodes.
+        byte[] buffer = new byte[Math.multiplyExact(characters.remaining(), 3)];
+        try {
+            // A new encoder reports what it cannot encode; Charset.encode would put '?' in its place, and two different texts would be one secret.
+            CharsetEncoder encoder = StandardCharsets.UTF_8.newEncoder();
+            ByteBuffer encoded = ByteBuffer.wrap(buffer);
+            CoderResult result = encoder.encode(characters, encoded, true);
+            if (result.isUnderflow()) {
+                result = encoder.flush(encoded);
+            }
+            if (!result.isUnderflow()) {
+                throw new IllegalArgumentException("A secret is well-formed Unicode text");
+            }
+            return new SecretValue(Arrays.copyOf(buffer, encoded.position()));
+        } finally {
+            Arrays.fill(buffer, (byte) 0);
+        }
     }
 
     /**
@@ -83,14 +98,12 @@ public final class SecretValue implements Destroyable {
      * @param text the JSON string value
      * @return a {@code SecretValue} holding the UTF-8 encoding of {@code text}, possibly empty
      * @throws NullPointerException when {@code text} is {@code null}
+     * @throws IllegalArgumentException when {@code text} holds an unpaired surrogate
      */
     @JsonCreator(mode = JsonCreator.Mode.DELEGATING)
     public static SecretValue fromJson(String text) {
         Objects.requireNonNull(text, "text");
-        if (text.isEmpty()) {
-            return new SecretValue(new byte[0]);
-        }
-        return of(text);
+        return text.isEmpty() ? new SecretValue(new byte[0]) : of(text);
     }
 
     /** Overwrites the bytes of this value with zeros; after it {@link #reveal()} and {@link #revealBytes()} fail, and a second call does nothing. The one place that holds the value calls it when it is done with it. */
@@ -138,7 +151,7 @@ public final class SecretValue implements Destroyable {
     }
 
     /**
-     * Returns whether this secret holds no bytes (possible only for a value returned by {@link #fromJson} on an empty string).
+     * Returns whether this secret holds no bytes (possible only for {@link #empty()}).
      *
      * @return {@code true} when {@link #length()} is {@code 0}
      */

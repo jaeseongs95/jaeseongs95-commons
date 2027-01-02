@@ -12,7 +12,6 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.Serial;
 import java.lang.reflect.Proxy;
-import java.math.BigInteger;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.security.SecureRandom;
@@ -27,14 +26,10 @@ import java.util.Base64;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicReference;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 
 import com.nimbusds.jose.jwk.JWKSet;
 import com.nimbusds.jose.jwk.source.ImmutableJWKSet;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.oauth2.jose.jws.SignatureAlgorithm;
 import org.springframework.security.oauth2.jwt.Jwt;
@@ -299,36 +294,6 @@ class EntrancePartsTest {
         assertEquals("Referrer-Policy", SecurityHeaders.REFERRER_POLICY);
         assertEquals("Cross-Origin-Opener-Policy", SecurityHeaders.CROSS_ORIGIN_OPENER_POLICY);
         assertEquals("Cross-Origin-Resource-Policy", SecurityHeaders.CROSS_ORIGIN_RESOURCE_POLICY);
-    }
-
-    @Test
-    void releaseVersionsAreOrderedByTheirNumbers() {
-        assertTrue(StableVersion.parse("1.10.0").compareTo(StableVersion.parse("1.9.9")) > 0);
-        assertTrue(StableVersion.parse("2.0.0").compareTo(StableVersion.parse("1.99.99")) > 0);
-        assertTrue(StableVersion.parse("1.2.3").compareTo(StableVersion.parse("1.2.4")) < 0);
-        assertEquals(0, StableVersion.parse("1.2.3").compareTo(StableVersion.parse("1.2.3")));
-        assertTrue(StableVersion.parse("99999999999999999999.0.0").compareTo(StableVersion.parse("9.0.0")) > 0);
-        assertEquals("99999999999999999999.0.10", StableVersion.parse("99999999999999999999.0.10").toString());
-        Matcher parts = Pattern.compile("v(\\d+)-(\\d+)-(\\d+)").matcher("v3-2-1");
-        assertTrue(parts.matches());
-        assertEquals(StableVersion.parse("3.2.1"), StableVersion.of(parts));
-
-        BigInteger zero = BigInteger.ZERO;
-        BigInteger neg = BigInteger.valueOf(-1);
-        assertThrows(NullPointerException.class, () -> new StableVersion(nullValue(), zero, zero));
-        assertThrows(NullPointerException.class, () -> new StableVersion(zero, nullValue(), zero));
-        assertThrows(NullPointerException.class, () -> new StableVersion(zero, zero, nullValue()));
-        assertThrows(IllegalArgumentException.class, () -> new StableVersion(neg, zero, zero));
-        assertThrows(IllegalArgumentException.class, () -> new StableVersion(zero, neg, zero));
-        assertThrows(IllegalArgumentException.class, () -> new StableVersion(zero, zero, neg));
-    }
-
-    @ParameterizedTest
-    @ValueSource(strings = {"", "1", "1.2", "1.2.3.4", "01.2.3", "1.02.3", "1.2.03", "v1.2.3", "1.2.3-rc.1", "1.2.3+build", " 1.2.3", "1.2.3\n", "-1.2.3"})
-    void anyOtherTextIsNoReleaseVersion(String text) {
-        assertFalse(StableVersion.accepts(text));
-        assertTrue(StableVersion.tryParse(text).isEmpty());
-        assertThrows(IllegalArgumentException.class, () -> StableVersion.parse(text));
     }
 
     @Test

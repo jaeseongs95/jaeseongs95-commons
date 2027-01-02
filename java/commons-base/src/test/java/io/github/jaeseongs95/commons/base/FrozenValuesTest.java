@@ -14,6 +14,7 @@ import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
+import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -164,6 +165,68 @@ class FrozenValuesTest {
         assertNotNull(frozen);
         assertEquals(Map.of("left", Map.of(), "right", Map.of()), frozen.entrySet().stream()
                 .collect(LinkedHashMap::new, (m, e) -> m.put(e.getKey(), ((Map<?, ?>) e.getValue()).get("child") == null ? Map.of() : e.getValue()), Map::putAll));
+    }
+
+    /** A shallow copy is of the one container: its order and null values are kept and it does not change with the original, the elements are the given ones. */
+    @Test
+    void aListAndAMapAreSnapshots() {
+        List<String> list = new ArrayList<>(Arrays.asList("b", null, "a"));
+        Map<String, String> map = new LinkedHashMap<>();
+        map.put("second", null);
+        map.put("first", "value");
+        List<String> keptList = FrozenValues.shallowList(list);
+        Map<String, String> keptMap = FrozenValues.shallowMap(map);
+        list.add("changed");
+        map.put("first", "changed");
+
+        assertEquals(Arrays.asList("b", null, "a"), keptList);
+        assertEquals(List.of("second", "first"), List.copyOf(keptMap.keySet()));
+        assertEquals("value", keptMap.get("first"));
+        assertThrows(UnsupportedOperationException.class, keptList::clear);
+        assertThrows(UnsupportedOperationException.class, keptMap::clear);
+    }
+
+    @Test
+    void noListAndNoMapStayNone() {
+        assertNull(FrozenValues.shallowList(null));
+        assertNull(FrozenValues.shallowMap(null));
+    }
+
+    // TODO-CASE Keys or elements that become equal once frozen are refused instead of merged.
+    @Test
+    void whatWouldBeMergedIsRefused() {
+        Set<Object> arrays = new LinkedHashSet<>(List.of(new int[] {1}, new int[] {1}));
+        assertThrows(IllegalArgumentException.class, () -> FrozenValues.freeze(arrays));
+        Map<Object, Object> byArray = new LinkedHashMap<>();
+        byArray.put(new int[] {1}, "a");
+        byArray.put(new int[] {1}, "b");
+        assertThrows(IllegalArgumentException.class, () -> FrozenValues.freeze(byArray));
+        Map<String, Object> equalNames = new IdentityHashMap<>();
+        equalNames.put(new String("name"), "a");
+        equalNames.put(new String("name"), "b");
+        assertThrows(IllegalArgumentException.class, () -> FrozenValues.freezeMap(equalNames));
+    }
+
+    // TODO-CASE A value nested deeper than the limit is refused with IllegalArgumentException, not with a StackOverflowError.
+    @Test
+    void aValueNestedTooDeepIsRefused() {
+        assertThrows(IllegalArgumentException.class, () -> FrozenValues.freeze(nested(10_000)));
+        assertThrows(IllegalArgumentException.class, () -> FrozenValues.freezeMap(Map.of("deep", nested(10_000))));
+        assertNotNull(FrozenValues.freeze(nested(FrozenValues.DEFAULT_MAX_DEPTH)));
+        assertThrows(IllegalArgumentException.class, () -> FrozenValues.freeze(nested(FrozenValues.DEFAULT_MAX_DEPTH + 1)));
+        assertNotNull(FrozenValues.freeze(nested(2), UnaryOperator.identity(), 2));
+        assertThrows(IllegalArgumentException.class, () -> FrozenValues.freeze(nested(3), UnaryOperator.identity(), 2));
+        assertThrows(IllegalArgumentException.class, () -> FrozenValues.freezeMap(Map.of("deep", nested(2)), UnaryOperator.identity(), 2));
+        assertThrows(IllegalArgumentException.class, () -> FrozenValues.freeze("value", UnaryOperator.identity(), -1));
+    }
+
+    /** A text inside {@code lists} lists. */
+    private static Object nested(int lists) {
+        Object value = "leaf";
+        for (int i = 0; i < lists; i++) {
+            value = List.of(value);
+        }
+        return value;
     }
 
     private static UnaryOperator<Object> nullTransform() {
