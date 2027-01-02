@@ -75,8 +75,8 @@ class CatalogMessageSourceContractTest {
         assertThrows(NoSuchMessageException.class, () -> source.getMessage(new DefaultMessageSourceResolvable(new String[] {"missing"}), Locale.ENGLISH));
     }
 
-    @Test void anArgumentThatIsAMessageIsTranslated() {
     @VeridgerCase("CF-TC-UNIT-0498")
+    @Test void anArgumentThatIsAMessageIsTranslated() {
         var source = source("{\"required\":\"{0} is required\",\"named\":\"{field} is required\",\"field.name\":\"Name\"}",
                 "{\"required\":\"{0} 필요\",\"named\":\"{field} 필요\",\"field.name\":\"이름\"}");
         var field = new DefaultMessageSourceResolvable("field.name");
