@@ -11,7 +11,10 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -65,6 +68,44 @@ class ImmutableJsonTest {
         carried.put("k", "changed");
 
         assertEquals(Map.of("k", "v"), kept);
+    }
+
+    @Test
+    void theDeepFreezeKeepsOrderAndNullsAndDetachesFromMutables() {
+        ObjectNode node = (ObjectNode) Json.MAPPER.readTree("{\"nested\":{\"k\":\"v\"},\"items\":[1,null]}");
+        Object frozenValue = ImmutableJson.freeze(node);
+        ((ObjectNode) node.get("nested")).put("k", "mutated");
+
+        Map<?, ?> frozenRoot = assertInstanceOf(Map.class, frozenValue);
+        Map<?, ?> frozenNested = assertInstanceOf(Map.class, frozenRoot.get("nested"));
+        List<?> frozenItems = assertInstanceOf(List.class, frozenRoot.get("items"));
+        assertEquals("v", frozenNested.get("k"));
+        assertEquals(Arrays.asList(1, null), frozenItems);
+        assertThrows(UnsupportedOperationException.class, frozenRoot::clear);
+        assertThrows(UnsupportedOperationException.class, frozenNested::clear);
+        assertThrows(UnsupportedOperationException.class, frozenItems::clear);
+
+        List<String> inner = new ArrayList<>(Arrays.asList("x", null));
+        Map<String, Object> source = new LinkedHashMap<>();
+        source.put("second", null);
+        source.put("first", inner);
+        Map<String, Object> frozenMap = ImmutableJson.freezeMap(source);
+        source.put("first", "changed");
+        inner.add("y");
+
+        assertNotNull(frozenMap);
+        assertEquals(List.of("second", "first"), List.copyOf(frozenMap.keySet()));
+        assertNull(frozenMap.get("second"));
+        List<?> frozenInner = assertInstanceOf(List.class, frozenMap.get("first"));
+        assertEquals(Arrays.asList("x", null), frozenInner);
+        assertThrows(UnsupportedOperationException.class, frozenMap::clear);
+        assertThrows(UnsupportedOperationException.class, frozenInner::clear);
+    }
+
+    @Test
+    void noValueStaysNoValue() {
+        assertNull(ImmutableJson.freeze(null));
+        assertNull(ImmutableJson.freezeMap(null));
     }
 
     @Test
