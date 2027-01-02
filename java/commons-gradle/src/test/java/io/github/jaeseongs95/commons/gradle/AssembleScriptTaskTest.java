@@ -92,7 +92,7 @@ class AssembleScriptTaskTest {
         Project project = ProjectBuilder.builder().withProjectDir(folder.toFile()).withGradleUserHomeDir(GRADLE_USER_HOME.toFile()).build();
         project.getPluginManager().apply(ScriptAssemblyPlugin.class);
         Files.writeString(folder.resolve("template"), "@echo off\nrem @include plain-path\n");
-        AssembleScriptTask task = project.getTasks().create("assembleInstall", AssembleScriptTask.class);
+        AssembleScriptTask task = project.getTasks().register("assembleInstall", AssembleScriptTask.class).get();
         task.getTemplate().set(folder.resolve("template").toFile());
         task.getFragments().set(List.of("plain-path"));
         task.getValues().set(Map.of("P", "T", "SCRIPT", "install.cmd"));
