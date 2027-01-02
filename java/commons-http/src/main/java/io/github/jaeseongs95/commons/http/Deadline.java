@@ -12,6 +12,7 @@ import java.util.Objects;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.ScheduledThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
+import java.util.function.LongSupplier;
 
 import org.jspecify.annotations.Nullable;
 
@@ -26,10 +27,13 @@ public final class Deadline {
     /** One thread that only hands each expired action to a virtual thread, so that a slow close holds no other deadline back. */
     private static final ScheduledThreadPoolExecutor TIMER = timer();
 
-    private final long startedAt = System.nanoTime();
+    private final LongSupplier nanoTime;
+    private final long startedAt;
     private final long allowedNanos;
 
-    private Deadline(long allowedNanos) {
+    private Deadline(long allowedNanos, LongSupplier nanoTime) {
+        this.nanoTime = nanoTime;
+        this.startedAt = nanoTime.getAsLong();
         this.allowedNanos = allowedNanos;
     }
 
@@ -47,11 +51,16 @@ public final class Deadline {
      * @throws IllegalArgumentException when {@code timeout} is zero or negative
      */
     public static Deadline after(Duration timeout) {
+        return after(timeout, System::nanoTime);
+    }
+
+    /** {@link #after(Duration)} with the time told by {@code nanoTime}, which counts as {@link System#nanoTime()} does. */
+    static Deadline after(Duration timeout, LongSupplier nanoTime) {
         Objects.requireNonNull(timeout, "timeout");
         if (timeout.isNegative() || timeout.isZero()) {
             throw new IllegalArgumentException("timeout must be positive: " + timeout);
         }
-        return new Deadline((timeout.compareTo(LONGEST) > 0 ? LONGEST : timeout).toNanos());
+        return new Deadline((timeout.compareTo(LONGEST) > 0 ? LONGEST : timeout).toNanos(), nanoTime);
     }
 
     /**
@@ -103,7 +112,7 @@ public final class Deadline {
     }
 
     private long remainingNanos() {
-        return allowedNanos - (System.nanoTime() - startedAt);
+        return allowedNanos - (nanoTime.getAsLong() - startedAt);
     }
 
     static HttpTimeoutException timedOut(@Nullable Throwable cause) {

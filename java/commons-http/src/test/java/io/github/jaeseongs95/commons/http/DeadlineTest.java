@@ -25,6 +25,7 @@ import java.util.concurrent.ForkJoinPool;
 import java.util.concurrent.ForkJoinTask;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 
 import org.junit.jupiter.api.Test;
@@ -39,11 +40,9 @@ class DeadlineTest {
     }
 
     private static Deadline over() {
-        Deadline deadline = Deadline.after(Duration.ofNanos(1));
-        long now = System.nanoTime();
-        while (System.nanoTime() == now) {
-            Thread.onSpinWait();
-        }
+        AtomicLong now = new AtomicLong();
+        Deadline deadline = Deadline.after(Duration.ofNanos(1), now::get);
+        now.set(2);
         return deadline;
     }
 
@@ -181,17 +180,18 @@ class DeadlineTest {
                 hogs.add(commonPool.submit(() -> {
                     entered.countDown();
                     try {
-                        assertTrue(release.await(30, TimeUnit.SECONDS));
+                        release.await();
                     } catch (InterruptedException interrupted) {
                         Thread.currentThread().interrupt();
                     }
                 }));
             }
             try {
-                assertTrue(entered.await(10, TimeUnit.SECONDS));
+                // The limits below only end a hung test: the workers stay taken until the action has run.
+                entered.await();
                 CountDownLatch ran = new CountDownLatch(1);
                 try (Deadline.Watch watch = Deadline.after(Duration.ofMillis(50)).onExpiry(ran::countDown)) {
-                    assertTrue(ran.await(5, TimeUnit.SECONDS), "must fire without waiting on ForkJoinPool.commonPool(): " + watch);
+                    assertTrue(ran.await(30, TimeUnit.SECONDS), "must fire without waiting on ForkJoinPool.commonPool(): " + watch);
                 }
             } finally {
                 release.countDown();

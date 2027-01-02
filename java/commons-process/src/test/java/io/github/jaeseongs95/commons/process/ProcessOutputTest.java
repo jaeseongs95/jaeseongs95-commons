@@ -190,6 +190,7 @@ class ProcessOutputTest {
         private final ByteArrayInputStream given;
         private final CountDownLatch never = new CountDownLatch(1);
         private final AtomicInteger parkedReads = new AtomicInteger();
+        private final CountDownLatch taken = new CountDownLatch(1);
         private volatile boolean closed;
 
         SilentPipe() {
@@ -201,7 +202,21 @@ class ProcessOutputTest {
             if (closed) {
                 throw new IOException("Stream closed");
             }
-            return given.available();
+            int left = given.available();
+            if (left == 0) {
+                // the reader asks again once it has kept what it read
+                taken.countDown();
+            }
+            return left;
+        }
+
+        void awaitTaken() {
+            try {
+                taken.await();
+            } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+                throw new IllegalStateException(interrupted);
+            }
         }
 
         @Override
@@ -297,6 +312,8 @@ class ProcessOutputTest {
         SilentPipe silent = new SilentPipe();
         try {
             ProcessOutput output = output(silent, new ByteArrayInputStream(new byte[0]), Duration.ofSeconds(1));
+            // Without this wait the case would ask that the reader's virtual thread had run within the grace of finish(), which nothing orders.
+            silent.awaitTaken();
 
             output.finish(UnaryOperator.identity());
 
@@ -522,13 +539,13 @@ class ProcessOutputTest {
         assertEquals(data.length - 16, zeroHead.stdout().omitted());
 
         ProcessOutput zeroTail = new ProcessOutput(new ByteArrayInputStream(data), new ByteArrayInputStream(new byte[0]),
-                Duration.ofSeconds(1), log(), log(), 16, 0).finish(UnaryOperator.identity());
+                Duration.ofDays(200_000), log(), log(), 16, 0).finish(UnaryOperator.identity());
         assertArrayEquals(Arrays.copyOfRange(data, 0, 16), zeroTail.stdout().head());
         assertEquals(0, zeroTail.stdout().tail().length);
         assertEquals(data.length - 16, zeroTail.stdout().omitted());
 
         ProcessOutput bothZero = new ProcessOutput(new ByteArrayInputStream(data), new ByteArrayInputStream(new byte[0]),
-                Duration.ofSeconds(1), log(), log(), 0, 0).finish(UnaryOperator.identity());
+                Duration.ofDays(200_000), log(), log(), 0, 0).finish(UnaryOperator.identity());
         assertEquals(0, bothZero.stdout().head().length);
         assertEquals(0, bothZero.stdout().tail().length);
         assertEquals(data.length, bothZero.stdout().omitted());
