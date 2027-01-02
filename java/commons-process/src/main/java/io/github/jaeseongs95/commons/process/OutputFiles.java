@@ -34,7 +34,7 @@ final class OutputFiles {
                 AccessPolicy.ownedBy(OwnerOnly.ownerOfNewFiles(file, ".output-"), AccessPolicy.OwnerCheck.ONE_OF_OWNERS),
                 OwnerOnly.AdministratorEntries.KEEP_EXISTING);
         Optional<BasicFileAttributes> entry = PathGuards.attributesIfPresent(file, LinkOption.NOFOLLOW_LINKS);
-        if (entry.filter(BasicFileAttributes::isRegularFile).isPresent() && protection.inspect(file).isEmpty()) {
+        if (entry.filter(BasicFileAttributes::isRegularFile).isPresent() && protection.inspect(file, false).isEmpty()) {
             return;
         }
         // A volume that cannot be protected is refused here, before anything is removed.
