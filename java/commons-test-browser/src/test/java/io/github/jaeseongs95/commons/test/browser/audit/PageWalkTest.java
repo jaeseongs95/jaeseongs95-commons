@@ -288,6 +288,26 @@ class PageWalkTest {
         }
     }
 
+    // TODO-CASE The same popup over two forms of a page is pressed through once; over a page of another address it is again.
+    @Test
+    void aPopupOverTwoFormsOfAPageIsPressedOnce() throws Exception {
+        String list = SCRIPT + "<main><p>%s</p><button aria-haspopup=\"dialog\" onclick=\"popup('dialog', '<button "
+                + "onclick=&quot;defect(\\'inside\\')&quot;>Inside</button>')\">Add</button></main>";
+        try (Site site = new Site().page("/list", list.formatted("first page")).page("/other", list.formatted("first page"))) {
+            List<Screen> screens = List.of(new Screen("list", "list", SIGN_IN, page -> page.open(site.url("/list"))),
+                    new Screen("list-2", "list", SIGN_IN, page -> {
+                        page.open(site.url("/list?page=2"));
+                        page.evaluate("document.querySelector('p').textContent = 'second page'");
+                    }), new Screen("other", SIGN_IN, page -> page.open(site.url("/other"))));
+            WalkReport report = new PageWalk(Site.rules(Map.of("/list", true, "/other", true), null)).walkEveryWindow(List.of(WIDE),
+                    screens, Part.whole(), 1, () -> BROWSER.get().page(1280, 800), DEFECTS);
+
+            assertThat(report.findings().stream().filter(one -> "inside".equals(one.detail())).map(Finding::screen).toList())
+                    .containsExactlyInAnyOrder("list", "other");
+            assertThat(report.opened()).containsEntry("dialog", 3).containsEntry("changed", 2);
+        }
+    }
+
     // TODO-CASE A press that goes to another address of the page is undone by going back, without reaching the screen again.
     @Test
     void anAddressThatWasGoneToIsGoneBackFrom() throws Exception {

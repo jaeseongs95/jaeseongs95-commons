@@ -7,6 +7,14 @@
 // summary that leads to it, or a button beside it copies it.
 function cutText(root, right, hidden) {
   const cut = [];
+  // the link or button may be around the text or be it; the button that copies a text stands beside it, with the word about the
+  // copy after it; the button that shows the whole text stands after it
+  const reached = (el) => {
+    const next = el.nextElementSibling;
+    return el.closest("a[href], button, summary") || el.querySelector(":scope > a[href], :scope > button")
+        || el.parentElement.querySelector(":scope > span > button + output")
+        || next?.matches("button[aria-expanded]") || next?.querySelector(":scope > button[aria-expanded]");
+  };
   const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
   for (let node = walker.nextNode(); node; node = walker.nextNode()) {
     const parent = node.parentElement;
@@ -31,13 +39,7 @@ function cutText(root, right, hidden) {
       const scrolls = [style.overflowX, style.overflowY].some((value) => value === "auto" || value === "scroll");
       const shortened = el !== root && style.display !== "inline"
           && (style.textOverflow === "ellipsis" || style.webkitLineClamp !== "none" || style.maskImage !== "none");
-      // the link or button may be around the text or be it; the button that copies a text stands beside it, with the
-      // word about the copy after it; the button that shows the whole text stands after it
-      const next = el.nextElementSibling;
-      const reached = el.closest("a[href], button, summary") || el.querySelector(":scope > a[href], :scope > button")
-          || el.parentElement.querySelector(":scope > span > button + output")
-          || next?.matches("button[aria-expanded]") || next?.querySelector(":scope > button[aria-expanded]");
-      if (scrolls || shortened && reached) { readable = true; break; }
+      if (scrolls || shortened && reached(el)) { readable = true; break; }
       if (style.display !== "inline" && ["hidden", "clip"].includes(style.overflowX)) {
         over = Math.max(over, end - box.right);
       }

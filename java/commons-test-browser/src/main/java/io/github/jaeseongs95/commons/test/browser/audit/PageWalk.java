@@ -163,7 +163,7 @@ public final class PageWalk {
     private record State(List<Opener> openers, String mark, String looks) {
     }
 
-    /** A state that was looked at, as the digest of its mark and its looks, which may be a long page. */
+    /** A state that was looked at, as the digest of its looks, which may be a long page. */
     private record Looked(Window window, String digest) {
     }
 
@@ -370,7 +370,7 @@ public final class PageWalk {
 
             /** Whether no walk of this window has looked at the state: what is the same to the last letter needs one look. */
             private boolean isNew(State state) {
-                return looked.add(new Looked(window, Digests.sha256Hex(state.mark() + state.looks())));
+                return looked.add(new Looked(window, Digests.sha256Hex(state.looks())));
             }
 
             private void look(List<String> trail) {
