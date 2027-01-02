@@ -3,6 +3,7 @@
 
 package io.github.jaeseongs95.commons.crypto;
 
+import static io.github.jaeseongs95.commons.crypto.Nulls.nullValue;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -19,6 +20,8 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import io.github.jaeseongs95.commons.base.SecretValue;
+import io.github.jaeseongs95.commons.files.AtomicFiles;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 
 /** The refusals of the sealer and the storage that name their reason. */
@@ -35,9 +38,10 @@ class SecretStorageRefusalTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0819")
     void aKeyPathThatIsAFolderIsWrappedAsKeyUnavailableBySealingAndByOpening() throws IOException {
         Path keyFile = Files.createDirectory(work.resolve("data.key"));
-        LocalFileSealer sealer = sealer(keyFile, new LocalPrivateStorage(".probe-"));
+        LocalFileSealer sealer = sealer(keyFile, TestStorages.trusting(work.resolve("probe")));
 
         SecretSealException sealing = assertThrows(SecretSealException.class, () -> sealer.seal(NAME, PLAIN, Map.of()));
         SecretSealException opening = assertThrows(SecretSealException.class, () -> sealer.open(new SealedValue("v1.AAAA.AAAA"), NAME, Map.of()));
@@ -53,24 +57,15 @@ class SecretStorageRefusalTest {
     }
 
     @Test
-    void aStorageRefusalWhileCreatingAKeyFolderIsWrappedAsKeyUnavailable() {
+    @VeridgerCase("CF-TC-UNIT-0820")
+    void aStorageRefusalWhileCreatingAKeyFolderIsWrappedAsKeyUnavailable() throws IOException {
         Path keyFile = work.resolve("sub").resolve("data.key");
-        LocalPrivateStorage real = new LocalPrivateStorage(".probe-");
+        LocalPrivateStorage real = TestStorages.trusting(work.resolve("probe"));
         SecretStorageException refusal = new SecretStorageException(SecretStorageFailure.PRIVATE_STORAGE_UNSUPPORTED, keyFile.getParent());
         PrivateStorage refusingCreate = new PrivateStorage() {
             @Override
             public void createFolder(Path folder) {
                 throw refusal;
-            }
-
-            @Override
-            public void createFile(Path file) throws IOException {
-                real.createFile(file);
-            }
-
-            @Override
-            public Path createDraft(Path target) throws IOException {
-                return real.createDraft(target);
             }
 
             @Override
@@ -82,6 +77,11 @@ class SecretStorageRefusalTest {
             public SecretValue readSecret(Path file) throws IOException {
                 return real.readSecret(file);
             }
+
+            @Override
+            public void writeSecret(Path file, byte[] content, AtomicFiles.Existing existing) throws IOException {
+                real.writeSecret(file, content, existing);
+            }
         };
 
         SecretSealException failure = assertThrows(SecretSealException.class, () -> sealer(keyFile, refusingCreate).seal(NAME, PLAIN, Map.of()));
@@ -91,9 +91,10 @@ class SecretStorageRefusalTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0821")
     void aKeyFolderThatCannotBeMadeIsAKeyUnavailable() throws IOException {
         Path blocker = Files.writeString(work.resolve("blocker"), "a file where the folder should be");
-        LocalFileSealer sealer = sealer(blocker.resolve("data.key"), new LocalPrivateStorage(".probe-"));
+        LocalFileSealer sealer = sealer(blocker.resolve("data.key"), TestStorages.trusting(work.resolve("probe")));
 
         SecretSealException failure = assertThrows(SecretSealException.class, () -> sealer.seal(NAME, PLAIN, Map.of()));
 
@@ -103,10 +104,11 @@ class SecretStorageRefusalTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0822")
     void aKeyFileThatCannotBeReadIsAKeyUnavailableWithItsCause() throws IOException {
         Path keyFile = Files.write(work.resolve("data.key"), new byte[32]);
         IOException unreadable = new IOException("cannot read");
-        LocalPrivateStorage real = new LocalPrivateStorage(".probe-");
+        LocalPrivateStorage real = TestStorages.trusting(work.resolve("probe"));
         PrivateStorage storage = new UnreadableStorage(real, unreadable);
 
         SecretSealException failure = assertThrows(SecretSealException.class, () -> sealer(keyFile, storage).seal(NAME, PLAIN, Map.of()));
@@ -123,16 +125,6 @@ class SecretStorageRefusalTest {
         }
 
         @Override
-        public void createFile(Path file) throws IOException {
-            real.createFile(file);
-        }
-
-        @Override
-        public Path createDraft(Path target) throws IOException {
-            return real.createDraft(target);
-        }
-
-        @Override
         public void requireSafeFolder(Path folder) throws IOException {
             real.requireSafeFolder(folder);
         }
@@ -141,13 +133,15 @@ class SecretStorageRefusalTest {
         public SecretValue readSecret(Path file) throws IOException {
             throw unreadable;
         }
-    }
 
-    private static <T> T nullValue() {
-        return new java.util.concurrent.atomic.AtomicReference<T>().get();
+        @Override
+        public void writeSecret(Path file, byte[] content, AtomicFiles.Existing existing) throws IOException {
+            real.writeSecret(file, content, existing);
+        }
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0823")
     void aSealedValueAndAName() {
         assertThrows(IllegalArgumentException.class, () -> new SealedValue(nullValue()));
         assertThrows(IllegalArgumentException.class, () -> new SealedValue(""));

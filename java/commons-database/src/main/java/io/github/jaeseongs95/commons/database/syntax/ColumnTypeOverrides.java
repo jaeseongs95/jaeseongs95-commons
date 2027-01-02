@@ -37,6 +37,10 @@ public final class ColumnTypeOverrides {
      */
     public ColumnTypeOverrides(Map<String, String> defaults, Map<String, Map<String, String>> products) {
         this.defaults = validateTypeMap(defaults);
+        this.products = validateProducts(products);
+    }
+
+    private static Map<String, Map<String, @Untainted String>> validateProducts(@Nullable Map<String, Map<String, String>> products) {
         if (products == null) {
             throw new IllegalArgumentException("products must not be null.");
         }
@@ -48,7 +52,7 @@ public final class ColumnTypeOverrides {
             }
             validatedProducts.put(productKey, validateTypeMap(entry.getValue()));
         }
-        this.products = Collections.unmodifiableMap(validatedProducts);
+        return Collections.unmodifiableMap(validatedProducts);
     }
 
     /**

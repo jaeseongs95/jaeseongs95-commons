@@ -21,7 +21,7 @@ public enum DatabaseFailure {
     STORE_RESOURCE_EXHAUSTED,
     /** A value or constraint violation prevented the database from storing the input. */
     INVALID_INPUT,
-    /** The connection was lost while committing, leaving the transaction outcome unknown. */
+    /** The commit failed without saying whether it took effect: a lost connection, a time limit or an unclassed failure. */
     STORE_RESULT_UNKNOWN,
     /** The database could not be reached or the connection was lost before commit. */
     STORE_UNREACHABLE,
@@ -57,6 +57,12 @@ public enum DatabaseFailure {
     DB_ENCODING_MISMATCH,
     /** The database page size is smaller than the minimum required by the schema. */
     DB_PAGE_SIZE_TOO_SMALL,
-    /** The database clock is not configured in UTC. */
-    DB_TIME_ZONE_NOT_UTC
+    /** The database clock or the JVM is not in UTC. */
+    DB_TIME_ZONE_NOT_UTC,
+    /** The JDBC driver jar does not have the digest it was registered with. */
+    DB_DRIVER_DIGEST_MISMATCH,
+    /** The database server is older than the oldest version accepted. */
+    DB_VERSION_TOO_OLD,
+    /** The database's collation does not tell identifiers apart by case or accents. */
+    DATABASE_COLLATION_INSENSITIVE
 }

@@ -27,11 +27,18 @@ import org.springframework.security.oauth2.jwt.JwtClaimValidator;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
 import org.springframework.security.oauth2.jwt.JwtIssuerValidator;
 import org.springframework.security.oauth2.jwt.JwtTimestampValidator;
+import org.springframework.security.oauth2.jwt.JwtTypeValidator;
 import org.springframework.security.oauth2.jwt.NimbusJwtDecoder;
 
 /**
- * What a server gives Spring Security's JWT resource server to judge its access tokens: the decoder, which accepts a Bearer JWT signed with the expected
+ * What a server gives Spring Security's JWT resource server to judge its access tokens: the decoder, which accepts a Bearer JWT of the expected type, signed with the expected
  * algorithm and key for the expected issuer and audience and not expired, and the converter, which turns a verified JWT into an authenticated principal.
+ *
+ * <p>The type is an argument of every decoder: without it a JWT signed with the same key for another use (an ID token, for one) would pass as an access token. An access token of
+ * <a href="https://www.rfc-editor.org/rfc/rfc9068#section-2.1">RFC 9068</a> has {@code typ} {@code at+jwt} ({@code new JwtTypeValidator("at+jwt", "application/at+jwt")});
+ * {@code JwtTypeValidator.jwt()} accepts {@code JWT} and no type.
+ *
+ * <p>Needs {@code org.springframework.security:spring-security-oauth2-jose}, which this module does not bring.
  *
  * @see <a href="https://docs.spring.io/spring-security/reference/servlet/oauth2/resource-server/jwt.html">OAuth 2.0 Resource Server JWT</a>
  */
@@ -45,6 +52,7 @@ public final class AccessTokens {
      *
      * @param keys      the public keys that verify token signatures
      * @param algorithm the required JWS signature algorithm
+     * @param types     judges the {@code typ} header
      * @param issuer    the required {@code iss} claim value; must not be blank
      * @param audience  the required {@code aud} claim entry; must not be blank
      * @param clock     the clock used for expiration validation
@@ -52,8 +60,8 @@ public final class AccessTokens {
      * @throws NullPointerException when any argument is null
      * @throws IllegalArgumentException when {@code issuer} or {@code audience} is blank
      */
-    public static JwtDecoder decoder(JWKSource<SecurityContext> keys, SignatureAlgorithm algorithm, String issuer, String audience, Clock clock) {
-        return decoder(keys, algorithm, issuer, audience, clock, Duration.ZERO);
+    public static JwtDecoder decoder(JWKSource<SecurityContext> keys, SignatureAlgorithm algorithm, JwtTypeValidator types, String issuer, String audience, Clock clock) {
+        return decoder(keys, algorithm, types, issuer, audience, clock, Duration.ZERO);
     }
 
     /**
@@ -62,6 +70,7 @@ public final class AccessTokens {
      *
      * @param keys      the public keys that verify token signatures
      * @param algorithm the required JWS signature algorithm
+     * @param types     judges the {@code typ} header
      * @param issuer    the required {@code iss} claim value; must not be blank
      * @param audience  the required {@code aud} claim entry; must not be blank
      * @param clock     the clock used for expiration validation
@@ -70,9 +79,11 @@ public final class AccessTokens {
      * @throws NullPointerException when any argument is null
      * @throws IllegalArgumentException when {@code issuer} or {@code audience} is blank, or when {@code clockSkew} is negative
      */
-    public static JwtDecoder decoder(JWKSource<SecurityContext> keys, SignatureAlgorithm algorithm, String issuer, String audience, Clock clock, Duration clockSkew) {
+    public static JwtDecoder decoder(JWKSource<SecurityContext> keys, SignatureAlgorithm algorithm, JwtTypeValidator types, String issuer, String audience, Clock clock,
+            Duration clockSkew) {
         Objects.requireNonNull(keys, "keys");
         Objects.requireNonNull(algorithm, "algorithm");
+        Objects.requireNonNull(types, "types");
         requireNonBlank(issuer, "issuer");
         requireNonBlank(audience, "audience");
         Objects.requireNonNull(clock, "clock");
@@ -85,6 +96,7 @@ public final class AccessTokens {
         times.setClock(clock);
         times.setAllowEmptyExpiryClaim(false);
         decoder.setJwtValidator(new DelegatingOAuth2TokenValidator<>(List.of(
+                types,
                 times,
                 new JwtIssuerValidator(issuer),
                 new JwtClaimValidator<>("aud", (Object aud) -> aud instanceof List<?> list && list.contains(audience)))));
@@ -92,25 +104,27 @@ public final class AccessTokens {
     }
 
     /**
-     * Convenience overload of {@link #decoder(JWKSource, SignatureAlgorithm, String, String, Clock)} where the server's public URL is both issuer and audience.
+     * Convenience overload of {@link #decoder(JWKSource, SignatureAlgorithm, JwtTypeValidator, String, String, Clock)} where the server's public URL is both issuer and audience.
      *
      * @param keys      the public keys that verify token signatures
      * @param algorithm the required JWS signature algorithm
+     * @param types     judges the {@code typ} header
      * @param serverUrl the public URL used as both issuer and audience; must not be blank
      * @param clock     the clock used for expiration validation
      * @return a configured {@link JwtDecoder}
      * @throws NullPointerException when any argument is null
      * @throws IllegalArgumentException when {@code serverUrl} is blank
      */
-    public static JwtDecoder decoder(JWKSource<SecurityContext> keys, SignatureAlgorithm algorithm, String serverUrl, Clock clock) {
-        return decoder(keys, algorithm, serverUrl, serverUrl, clock, Duration.ZERO);
+    public static JwtDecoder decoder(JWKSource<SecurityContext> keys, SignatureAlgorithm algorithm, JwtTypeValidator types, String serverUrl, Clock clock) {
+        return decoder(keys, algorithm, types, serverUrl, serverUrl, clock, Duration.ZERO);
     }
 
     /**
-     * Convenience overload of {@link #decoder(JWKSource, SignatureAlgorithm, String, String, Clock, Duration)} where the server's public URL is both issuer and audience.
+     * Convenience overload of {@link #decoder(JWKSource, SignatureAlgorithm, JwtTypeValidator, String, String, Clock, Duration)} where the server's public URL is both issuer and audience.
      *
      * @param keys      the public keys that verify token signatures
      * @param algorithm the required JWS signature algorithm
+     * @param types     judges the {@code typ} header
      * @param serverUrl the public URL used as both issuer and audience; must not be blank
      * @param clock     the clock used for expiration validation
      * @param clockSkew non-negative clock skew tolerance applied to timestamp validation
@@ -118,8 +132,8 @@ public final class AccessTokens {
      * @throws NullPointerException when any argument is null
      * @throws IllegalArgumentException when {@code serverUrl} is blank, or when {@code clockSkew} is negative
      */
-    public static JwtDecoder decoder(JWKSource<SecurityContext> keys, SignatureAlgorithm algorithm, String serverUrl, Clock clock, Duration clockSkew) {
-        return decoder(keys, algorithm, serverUrl, serverUrl, clock, clockSkew);
+    public static JwtDecoder decoder(JWKSource<SecurityContext> keys, SignatureAlgorithm algorithm, JwtTypeValidator types, String serverUrl, Clock clock, Duration clockSkew) {
+        return decoder(keys, algorithm, types, serverUrl, serverUrl, clock, clockSkew);
     }
 
     /**

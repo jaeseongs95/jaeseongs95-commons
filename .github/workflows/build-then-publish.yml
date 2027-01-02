@@ -1,0 +1,144 @@
+name: Build Then Publish
+
+# Builds in a job that can only read, hands the files over, and publishes them in a job that runs no code of the repository.
+# Call it with the full commit of this repository:
+#   jobs:
+#     release:
+#       permissions:
+#         contents: read      # the build job
+#         packages: read      # the build job
+#       # plus what publish-command needs, such as packages: write or contents: write
+#       uses: jaeseongs95/jaeseongs95-commons/.github/workflows/build-then-publish.yml@<40 hex digits of a commit>
+#       with: { build-command: ..., artifact-path: ..., publish-command: ... }
+#       secrets:
+#         publish-token: ${{ secrets.NAME }}   # only when publish-command needs a credential beyond the token of the run
+#
+# build-command runs with bash in the checkout of the ref of the run, with JDK java-version when it is given, and with the
+# read-only token of the run as GITHUB_TOKEN. It leaves the files to publish in the folder artifact-path.
+# publish-command runs with bash in a folder that holds exactly those files, after their SHA-256 digests were verified. It
+# gets the token of the run (GITHUB_TOKEN and GH_TOKEN, with the permissions that the caller grants), GH_REPO, PUBLISH_TOKEN
+# (the secret publish-token) and SHA256SUMS_FILE, the verified list of digests. A caller that calls this twice in one run
+# gives each call its own artifact-name.
+
+on:
+  workflow_call:
+    inputs:
+      build-command:
+        description: Command that builds the files to publish
+        required: true
+        type: string
+      artifact-path:
+        description: Folder of the checkout that holds the files to publish
+        required: true
+        type: string
+      publish-command:
+        description: Command that publishes the files
+        required: true
+        type: string
+      java-version:
+        description: Temurin JDK that build-command needs; empty sets up none
+        required: false
+        type: string
+        default: ""
+      artifact-name:
+        description: Name under which the files go from job to job
+        required: false
+        type: string
+        default: staged
+    secrets:
+      publish-token:
+        required: false
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  build:
+    name: build (read only)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: read
+    outputs:
+      digest: ${{ steps.list.outputs.digest }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Validate the Gradle wrapper
+        if: inputs.java-version != ''
+        uses: gradle/actions/wrapper-validation@0723195856401067f7a2779048b490ace7a47d7c # v5.0.2
+
+      - name: Set up JDK (Temurin)
+        if: inputs.java-version != ''
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: ${{ inputs.java-version }}
+
+      - name: Build
+        env:
+          BUILD_COMMAND: ${{ inputs.build-command }}
+          GITHUB_TOKEN: ${{ github.token }}
+        run: bash -euo pipefail -c "$BUILD_COMMAND"
+
+      # the digest of the list of digests goes to the publishing job beside the files, as an output of this job
+      - name: List the digests of the files
+        id: list
+        env:
+          ARTIFACT_PATH: ${{ inputs.artifact-path }}
+        run: |
+          set -euo pipefail
+          cd "$ARTIFACT_PATH"
+          find . -type f -not -path '*/.*' -printf '%P\0' | LC_ALL=C sort -z | xargs -0 -r sha256sum -- > "$RUNNER_TEMP/SHA256SUMS"
+          if [[ ! -s "$RUNNER_TEMP/SHA256SUMS" ]]; then
+            echo "::error::$ARTIFACT_PATH holds no file to publish."
+            exit 1
+          fi
+          echo "digest=$(sha256sum < "$RUNNER_TEMP/SHA256SUMS" | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
+
+      - name: Hand the files over
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ inputs.artifact-name }}
+          path: ${{ inputs.artifact-path }}
+          if-no-files-found: error
+          # A re-run of the failed publish job, which GitHub allows for 30 days, must publish these same bytes.
+          retention-days: 30
+          overwrite: true
+
+  # No permissions of its own: it has what the caller grants to the job that calls this workflow.
+  publish:
+    name: publish (no repository code runs here)
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Take over the files
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ inputs.artifact-name }}
+          path: ${{ runner.temp }}/staged
+
+      - name: Verify the files and publish them
+        env:
+          PUBLISH_COMMAND: ${{ inputs.publish-command }}
+          EXPECTED: ${{ needs.build.outputs.digest }}
+          GITHUB_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          PUBLISH_TOKEN: ${{ secrets.publish-token }}
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/staged"
+          export SHA256SUMS_FILE="$RUNNER_TEMP/SHA256SUMS"
+          find . -type f -not -path '*/.*' -printf '%P\0' | LC_ALL=C sort -z | xargs -0 -r sha256sum -- > "$SHA256SUMS_FILE"
+          if [[ "$(sha256sum < "$SHA256SUMS_FILE" | cut -d ' ' -f 1)" != "$EXPECTED" ]]; then
+            echo "::error::The files handed over are not the files that were built."
+            exit 1
+          fi
+          bash -euo pipefail -c "$PUBLISH_COMMAND"

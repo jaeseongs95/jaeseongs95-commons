@@ -13,7 +13,6 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import jakarta.servlet.ReadListener;
@@ -43,7 +42,7 @@ class BodyGuardFilterUndeclaredLengthTest {
 
     private final List<HttpStatusCode> statuses = new ArrayList<>();
     private final List<BodyGuardFilter.Reason> reasons = new ArrayList<>();
-    private final BodyGuardFilter filter = new BodyGuardFilter(LIMIT, Set.of(), (_, _, status, reason) -> {
+    private final BodyGuardFilter filter = BodyGuardFilter.of(BodyGuardFilter.Settings.json(LIMIT), (_, _, status, reason, _) -> {
         statuses.add(status);
         reasons.add(reason);
     });
@@ -106,7 +105,7 @@ class BodyGuardFilterUndeclaredLengthTest {
     void aBodyOfUndeclaredLengthWithoutTransferEncodingIsChecked() throws ServletException, IOException {
         assertNull(passed("application/json", new byte[LIMIT + 1]));
         assertNull(passed("text/plain", new byte[] {'1'}));
-        assertEquals(List.of(BodyGuardFilter.Reason.BODY_TOO_LARGE, BodyGuardFilter.Reason.CONTENT_TYPE_NOT_JSON), reasons);
+        assertEquals(List.of(BodyGuardFilter.Reason.BODY_TOO_LARGE, BodyGuardFilter.Reason.CONTENT_TYPE_NOT_ACCEPTED), reasons);
         assertEquals(List.of(413, 415), statuses.stream().map(HttpStatusCode::value).toList());
 
         byte[] json = "[1,2]".getBytes(StandardCharsets.UTF_8);
@@ -139,6 +138,7 @@ class BodyGuardFilterUndeclaredLengthTest {
     }
 
     @ParameterizedTest
+    @VeridgerCase("CF-TC-SEC-0121")
     @ValueSource(booleans = {false, true})
     void undeclaredNonJsonBodyRejects415AfterReadingOnlyOneByte(boolean chunked) throws ServletException, IOException {
         AtomicInteger bytesRead = new AtomicInteger();
@@ -152,15 +152,16 @@ class BodyGuardFilterUndeclaredLengthTest {
         assertNull(chain.getRequest());
         assertEquals(1, bytesRead.get(), "only the first probe byte must be read before 415 rejection");
         assertEquals(List.of(415), statuses.stream().map(HttpStatusCode::value).toList());
-        assertEquals(List.of(BodyGuardFilter.Reason.CONTENT_TYPE_NOT_JSON), reasons);
+        assertEquals(List.of(BodyGuardFilter.Reason.CONTENT_TYPE_NOT_ACCEPTED), reasons);
         assertEquals("close", response.getHeader("Connection"));
     }
 
     @Test
+    @VeridgerCase("CF-TC-SEC-0122")
     void zeroMaxBodyBytesRejectsOneByteUndeclaredJsonWith413AndAllowsEmptyBody() throws ServletException, IOException {
         List<HttpStatusCode> zeroStatuses = new ArrayList<>();
         List<BodyGuardFilter.Reason> zeroReasons = new ArrayList<>();
-        BodyGuardFilter zeroFilter = new BodyGuardFilter(0, Set.of(), (_, _, status, reason) -> {
+        BodyGuardFilter zeroFilter = BodyGuardFilter.of(BodyGuardFilter.Settings.json(0), (_, _, status, reason, _) -> {
             zeroStatuses.add(status);
             zeroReasons.add(reason);
         });

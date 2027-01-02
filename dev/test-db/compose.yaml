@@ -65,8 +65,9 @@ services:
             ALTER SESSION SET CONTAINER = FREEPDB1;
             CREATE USER IF NOT EXISTS commons_test IDENTIFIED BY "$${pw}";
             GRANT CREATE SESSION, CREATE TABLE, CREATE SEQUENCE, CREATE VIEW, UNLIMITED TABLESPACE TO commons_test;
-            -- The tests read who waits for whom (V$$SESSION, commons-test SessionQueries).
+            -- The tests read who waits for whom (V$$SESSION), and a lease takes a lock of a name (DBMS_LOCK).
             GRANT SELECT ON v_\$$session TO commons_test;
+            GRANT EXECUTE ON sys.dbms_lock TO commons_test;
             EXIT
             SQL
     healthcheck:

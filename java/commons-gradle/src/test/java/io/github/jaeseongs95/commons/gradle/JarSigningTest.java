@@ -9,6 +9,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import java.io.IOException;
 import java.io.OutputStream;
@@ -113,6 +114,7 @@ class JarSigningTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-SEC-0291")
     void aSignedJarVerifiesWithItsChecksumAndTheUnsignedJarStaysAsItWas() throws IOException {
         byte[] before = Files.readAllBytes(unsigned);
 
@@ -125,6 +127,7 @@ class JarSigningTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-SEC-0292")
     void signingWithoutTheSettingsSaysWhichAreMissingAndMakesNoJar() {
         SignJarTask task = signTask("unset", "");
         task.getStorePassword().set("");
@@ -138,6 +141,7 @@ class JarSigningTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-SEC-0293")
     void anUnsignedJarIsRefusedThoughJarsignerAcceptsIt() throws IOException {
         Files.createDirectories(signed.getParent());
         Files.copy(unsigned, signed);
@@ -148,6 +152,7 @@ class JarSigningTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-SEC-0294")
     void anEntryAddedAfterSigningIsRefused() throws IOException {
         sign();
         try (FileSystem zip = FileSystems.newFileSystem(signed)) {
@@ -160,6 +165,7 @@ class JarSigningTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-SEC-0295")
     void aSignedJarOfOtherContentThanTheUnsignedOneIsRefused() throws IOException {
         sign();
         try (FileSystem zip = FileSystems.newFileSystem(unsigned)) {
@@ -172,6 +178,7 @@ class JarSigningTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-SEC-0296")
     void anotherCertificateThanTheExpectedOneIsRefused() {
         sign();
         VerifySignedJarTask task = verifyTask();
@@ -183,6 +190,7 @@ class JarSigningTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-SEC-0297")
     void theExpectedFingerprintIsReadAsKeytoolPrintsIt() {
         sign();
         String printed = SignedJars.signature(signed).certificateSha256().toUpperCase(Locale.ROOT).replaceAll("(..)(?!$)", "$1:");
@@ -193,6 +201,23 @@ class JarSigningTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-SEC-0112")
+    void anEntryRemovedAfterSigningIsRefused() throws IOException {
+        try (FileSystem zip = FileSystems.newFileSystem(unsigned)) {
+            Files.writeString(zip.getPath("kept.txt"), "stays in the jar");
+        }
+        sign();
+        try (FileSystem zip = FileSystems.newFileSystem(signed)) {
+            Files.delete(zip.getPath("a", "Main.class"));
+        }
+
+        GradleException refused = assertThrows(GradleException.class, () -> SignedJars.signature(signed));
+
+        assertTrue(refused.getMessage().contains("lacks the signed entry a/Main.class"), refused.getMessage());
+    }
+
+    @Test
+    @VeridgerCase("CF-TC-SEC-0298")
     void anEntryChangedAfterSigningDoesNotMatchTheSignature() throws IOException {
         sign();
         try (FileSystem zip = FileSystems.newFileSystem(signed)) {
@@ -205,6 +230,7 @@ class JarSigningTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-SEC-0299")
     void aJarSignedBySecondSignerIsRefused() throws IOException, InterruptedException {
         sign();
         newKey("second");
@@ -239,6 +265,7 @@ class JarSigningTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-SEC-0300")
     void duplicateZipEntryIsRefused() throws IOException {
         Path duplicate = folder.resolve("duplicate.jar");
         try (OutputStream out = Files.newOutputStream(duplicate); ZipOutputStream zip = new ZipOutputStream(out)) {
@@ -278,6 +305,7 @@ class JarSigningTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-SEC-0301")
     void unsignedMetaInfSigAndForgedSignatureEntriesAreRefused() throws IOException {
         sign();
         String[] injectedEntries = {
@@ -311,6 +339,7 @@ class JarSigningTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-SEC-0302")
     void nonEmptyDirectoryEntryIsRefused() throws IOException {
         Path badDir = folder.resolve("non-empty-dir.jar");
         try (OutputStream out = Files.newOutputStream(badDir); ZipOutputStream zip = new ZipOutputStream(out)) {
@@ -327,7 +356,7 @@ class JarSigningTest {
 
         GradleException refusedSig = assertThrows(GradleException.class, () -> SignedJars.signature(badDir));
         assertTrue(refusedSig.getMessage().contains("non-empty directory"), refusedSig.getMessage());
-        GradleException refusedSame = assertThrows(GradleException.class, () -> SignedJars.requireSameContent(unsigned, badDir));
+        GradleException refusedSame = assertThrows(GradleException.class, () -> SignedJars.verifySameContent(unsigned, badDir));
         assertTrue(refusedSame.getMessage().contains("non-empty directory"), refusedSame.getMessage());
     }
 
@@ -384,23 +413,6 @@ class JarSigningTest {
         assertThrows(GradleException.class, () -> SignJarTask.requireSafeFilePath("keystore path", "conf"));
         assertThrows(GradleException.class, () -> SignJarTask.requireSafeFilePath("keystore path", "conf\u0301"));
 
-        if (nativeCharset().newEncoder().canEncode("Cafe\u0301")) {
-            Path nfdDir = Files.createDirectories(folder.resolve("Cafe\u0301"));
-            Path nfdKeystore = Files.copy(folder.resolve("test.p12"), nfdDir.resolve("test.p12"));
-            Path nfdUnsigned = Files.copy(unsigned, nfdDir.resolve("nfd-product.jar"));
-            Path nfdOutDir = Files.createDirectories(nfdDir.resolve("out"));
-            SignJarTask nfdSign = signTask("signNfd", nfdKeystore.toString());
-            nfdSign.getUnsignedJar().set(nfdUnsigned.toFile());
-            nfdSign.getOutputDirectory().set(nfdOutDir.toFile());
-            nfdSign.sign();
-            Path nfdSigned = nfdOutDir.resolve("nfd-product.jar");
-            VerifySignedJarTask nfdVerify = project.getTasks().register("verifyNfd", VerifySignedJarTask.class).get();
-            nfdVerify.getSignedJar().set(nfdSigned.toFile());
-            nfdVerify.getUnsignedJar().set(nfdUnsigned.toFile());
-            nfdVerify.getExpectedCertificateSha256().set("");
-            assertDoesNotThrow(nfdVerify::verify);
-        }
-
         // Child jarsigner JVM is pinned to en_US, so aliases that collide with options in other locales (such as "veryfy" in lt_LT) sign and verify cleanly.
         newKey("veryfy");
         Path veryfyOutDir = Files.createDirectories(folder.resolve("veryfy-out"));
@@ -421,8 +433,28 @@ class JarSigningTest {
         assertLocalePinningAndEnvironmentSanitization();
     }
 
-    private void assertLocalePinningAndEnvironmentSanitization() {
-        List<String> signCommand = new ArrayList<>();
+    // TODO-CASE a keystore, a jar and an output folder whose names hold a decomposed accent sign and verify
+    @Test
+    void pathsWithADecomposedAccentSignAndVerify() throws IOException {
+        assumeTrue(nativeCharset().newEncoder().canEncode("Cafe\u0301"), "the file names of this system cannot hold a combining accent");
+        Path nfdDir = Files.createDirectories(folder.resolve("Cafe\u0301"));
+        Path nfdKeystore = Files.copy(folder.resolve("test.p12"), nfdDir.resolve("test.p12"));
+        Path nfdUnsigned = Files.copy(unsigned, nfdDir.resolve("nfd-product.jar"));
+        Path nfdOutDir = Files.createDirectories(nfdDir.resolve("out"));
+        SignJarTask nfdSign = signTask("signNfd", nfdKeystore.toString());
+        nfdSign.getUnsignedJar().set(nfdUnsigned.toFile());
+        nfdSign.getOutputDirectory().set(nfdOutDir.toFile());
+        nfdSign.sign();
+        Path nfdSigned = nfdOutDir.resolve("nfd-product.jar");
+        VerifySignedJarTask nfdVerify = project.getTasks().register("verifyNfd", VerifySignedJarTask.class).get();
+        nfdVerify.getSignedJar().set(nfdSigned.toFile());
+        nfdVerify.getUnsignedJar().set(nfdUnsigned.toFile());
+        nfdVerify.getExpectedCertificateSha256().set("");
+        assertDoesNotThrow(nfdVerify::verify);
+    }
+
+    /** An environment with locale options of the host and passwords left by an earlier run, in spellings that differ in case only. */
+    private static Map<String, Object> staleSigningEnvironment() {
         Map<String, Object> signEnv = new LinkedHashMap<>();
         signEnv.put("JAVA_TOOL_OPTIONS", "-Duser.language=lt");
         signEnv.put("_java_options", "-Duser.language=lt -Duser.country=LT");
@@ -432,6 +464,12 @@ class JarSigningTest {
         signEnv.put("commons_jarsigner_storepass", "STALE_LOWER");
         signEnv.put("commons_jarsigner_keypass", "STALE_LOWER_KEY");
         signEnv.put("COMMONS_JARSIGNER_KEYPASS", "STALE_UPPER");
+        return signEnv;
+    }
+
+    private void assertLocalePinningAndEnvironmentSanitization() {
+        List<String> signCommand = new ArrayList<>();
+        Map<String, Object> signEnv = staleSigningEnvironment();
         ExecOperations signOps = recordingExecOperations(signCommand, signEnv);
         SignJarTask recordingSign = project.getTasks().register("recordingSign", RecordingSignJarTask.class, signOps).get();
         recordingSign.getUnsignedJar().set(unsigned.toFile());
@@ -578,7 +616,7 @@ class JarSigningTest {
         }
 
         @Override
-        protected @org.jspecify.annotations.NonNull ExecOperations getExecOperations() {
+        protected ExecOperations getExecOperations() {
             return recordingOps;
         }
     }
@@ -593,7 +631,7 @@ class JarSigningTest {
         }
 
         @Override
-        protected @org.jspecify.annotations.NonNull ExecOperations getExecOperations() {
+        protected ExecOperations getExecOperations() {
             return recordingOps;
         }
     }

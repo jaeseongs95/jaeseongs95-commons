@@ -58,6 +58,20 @@ public final class MariaDbDdl implements DdlSyntax {
     }
 
     /**
+     * The catalog has what {@code MODIFY COLUMN} replaces, a check of the column among it
+     * (<a href="https://mariadb.com/docs/server/reference/system-tables/information-schema/information-schema-tables/information-schema-columns-table">COLUMNS</a>). The comment
+     * is written as a literal of doubled quotes, with doubled backslashes unless the session reads a backslash as a letter.
+     */
+    @Override
+    public Optional<@Untainted String> columnRestatementQuery() {
+        return Optional.of("SELECT c.COLUMN_NAME, c.COLUMN_TYPE, c.CHARACTER_SET_NAME, c.COLLATION_NAME, c.EXTRA,"
+                + " CASE WHEN CHAR_LENGTH(c.COLUMN_COMMENT) = 0 THEN NULL ELSE CONCAT('''', REPLACE(CASE WHEN @@SESSION.sql_mode LIKE '%NO_BACKSLASH_ESCAPES%' THEN c.COLUMN_COMMENT"
+                + " ELSE REPLACE(c.COLUMN_COMMENT, CHAR(92 USING utf8mb4), CONCAT(CHAR(92 USING utf8mb4), CHAR(92 USING utf8mb4))) END, '''', ''''''), '''') END,"
+                + " k.CHECK_CLAUSE, NULL FROM information_schema.COLUMNS c LEFT JOIN information_schema.CHECK_CONSTRAINTS k ON k.CONSTRAINT_SCHEMA = c.TABLE_SCHEMA"
+                + " AND k.TABLE_NAME = c.TABLE_NAME AND k.CONSTRAINT_NAME = c.COLUMN_NAME AND k.LEVEL = 'Column' WHERE c.TABLE_SCHEMA = ? AND c.TABLE_NAME = ?");
+    }
+
+    /**
      * Restates the column definition with {@code NOT NULL} using {@code MODIFY COLUMN}; returns an empty list when the column is already {@code NOT NULL}.
      */
     @Override
@@ -66,7 +80,7 @@ public final class MariaDbDdl implements DdlSyntax {
         if (DdlSyntax.hasNotNull(current.definition())) {
             return List.of();
         }
-        return List.of("ALTER TABLE " + table + " MODIFY COLUMN " + column + " " + current.definition() + " NOT NULL");
+        return List.of("ALTER TABLE " + table + " MODIFY COLUMN " + column + " " + current.definition() + " NOT NULL" + current.trailing());
     }
 
     @Override
@@ -110,7 +124,7 @@ public final class MariaDbDdl implements DdlSyntax {
     }
 
     @Override
-    public Optional<@Untainted String> identityRestart(@Untainted String table, @Untainted String column, long next) {
+    public Optional<@Untainted String> identityRestart(@Untainted String table, @Untainted String column, @Untainted long next) {
         return Optional.empty();
     }
 
@@ -121,5 +135,37 @@ public final class MariaDbDdl implements DdlSyntax {
     @Override
     public @Untainted String emptyText(@Untainted String expression) {
         return "CHAR_LENGTH(" + expression + ") = 0";
+    }
+
+    @Override
+    public boolean schemaIsDatabase() {
+        return true;
+    }
+
+    @Override
+    public @Untainted String dropForeignKey(@Untainted String table, @Untainted String key) {
+        return "ALTER TABLE " + table + " DROP FOREIGN KEY " + key;
+    }
+
+    // https://dev.mysql.com/doc/refman/8.4/en/create-database.html
+    @Override
+    public Optional<@Untainted String> databaseDefaultsQuery() {
+        return Optional.of("SELECT default_character_set_name, default_collation_name FROM information_schema.schemata WHERE schema_name = DATABASE()");
+    }
+
+    @Override
+    public Optional<@Untainted String> createDatabase(@Untainted String name, @Untainted String characterSet, @Untainted String collation) {
+        return Optional.of("CREATE DATABASE " + name + " CHARACTER SET " + characterSet + " COLLATE " + collation);
+    }
+
+    // https://dev.mysql.com/doc/refman/8.4/en/drop-database.html
+    @Override
+    public List<@Untainted String> dropDatabase(@Untainted String name) {
+        return List.of("DROP DATABASE " + name);
+    }
+
+    @Override
+    public Optional<@Untainted String> databaseNamesQuery() {
+        return Optional.of("SELECT schema_name FROM information_schema.schemata");
     }
 }

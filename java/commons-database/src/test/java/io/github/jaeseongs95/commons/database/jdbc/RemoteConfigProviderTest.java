@@ -10,6 +10,8 @@ import java.nio.file.Path;
 import java.util.Set;
 
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 import io.github.jaeseongs95.commons.database.DatabaseException;
 import io.github.jaeseongs95.commons.database.DatabaseFailure;
@@ -17,11 +19,13 @@ import io.github.jaeseongs95.commons.database.DatabaseProduct;
 import io.github.jaeseongs95.commons.database.jdbc.DatabaseConnectionConfig.TlsPolicy;
 
 /** Cases: {@link RemoteConfigProvider} delegates to {@link DatabaseConnectionConfig#create} and derives policy consistently. */
+@VeridgerKind("SEC")
 class RemoteConfigProviderTest {
     private static final Path PASSWORD_FILE = Path.of("no-such-dir", "unused.credential");
     private static final Path DRIVER = Path.of("no-such-dir", "unused-driver.jar");
 
     @Test
+    @VeridgerCase("CF-TC-SEC-0275")
     void derivesLoopbackPlaintextWhenNoTlsOptionAndNoChosenPolicy() {
         RemoteConfigProvider provider = new RemoteConfigProvider(
                 "jdbc:postgresql://127.0.0.1:5432/app", "owner", PASSWORD_FILE, DRIVER, 4, null, Set.of(DatabaseProduct.H2));
@@ -31,6 +35,7 @@ class RemoteConfigProviderTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-SEC-0276")
     void derivesVerifyFullWhenUrlAsksForTlsAndNoChosenPolicy() {
         RemoteConfigProvider provider = new RemoteConfigProvider(
                 "jdbc:postgresql://db.example.com:5432/app?sslmode=verify-full&sslrootcert=/ca.pem",
@@ -40,6 +45,7 @@ class RemoteConfigProviderTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-SEC-0277")
     void respectsExplicitChosenPolicyAndEnforcesStrictVerification() {
         RemoteConfigProvider provider = new RemoteConfigProvider(
                 "jdbc:postgresql://127.0.0.1:5432/app", "owner", PASSWORD_FILE, DRIVER, 2, TlsPolicy.VERIFY_FULL, Set.of());
@@ -48,6 +54,7 @@ class RemoteConfigProviderTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-SEC-0278")
     void refusesRefusedProductBeforeParsingMalformedUrl() {
         RemoteConfigProvider provider = new RemoteConfigProvider(
                 "jdbc:postgresql://not a valid uri", "owner", PASSWORD_FILE, DRIVER, 2, null, Set.of(DatabaseProduct.POSTGRESQL));
@@ -56,6 +63,7 @@ class RemoteConfigProviderTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-SEC-0279")
     void refusesFragmentAndPasswordWhenChosenPolicyIsNull() {
         RemoteConfigProvider fragment = new RemoteConfigProvider(
                 "jdbc:postgresql://127.0.0.1:5432/app#frag", "owner", PASSWORD_FILE, DRIVER, 2, null, Set.of());

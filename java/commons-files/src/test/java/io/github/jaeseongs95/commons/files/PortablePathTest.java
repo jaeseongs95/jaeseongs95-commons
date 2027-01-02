@@ -25,15 +25,19 @@ import org.junit.jupiter.api.condition.EnabledIf;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 import io.github.jaeseongs95.commons.files.PortablePathException.Reason;
 import io.github.jaeseongs95.commons.test.FileSystemFeatures;
 
+@VeridgerKind("UNIT")
 class PortablePathTest {
     @TempDir
     Path work;
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0724")
     void thePathOfAFileUnderTheWorkFolderIsItsNamesJoinedByTheSlashOnEveryMachine() throws Exception {
         Path file = Files.createDirectories(work.resolve("src").resolve("main")).resolve("App.java");
         PortablePath path = PortablePath.relativize(work, file);
@@ -46,6 +50,7 @@ class PortablePathTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0725")
     void theWorkFolderItselfIsADotAndEveryRelativeSpellingOfItGivesIt() {
         assertEquals(PortablePath.ROOT, PortablePath.relativize(work, work));
         assertEquals(PortablePath.ROOT, PortablePath.relativize(work, work.resolve("a").resolve("..")));
@@ -60,12 +65,14 @@ class PortablePathTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0726")
     void aPathIsNormalizedBeforeItsNamesAreRead() {
         assertEquals("a/c", PortablePath.of(Path.of("a", ".", "b", "..", "c")).text());
         assertEquals("a/b", PortablePath.relativize(work, work.resolve("a").resolve("x").resolve("..").resolve("b")).text());
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0727")
     void aPathOutsideTheWorkFolderOrAboveItIsRefused() {
         assertEquals(Reason.OUTSIDE_ROOT, assertThrows(PortablePathException.class, () -> PortablePath.relativize(work, work.getParent())).reason());
         assertEquals(Reason.OUTSIDE_ROOT, assertThrows(PortablePathException.class, () -> PortablePath.relativize(work, work.resolve("..").resolve("x"))).reason());
@@ -78,6 +85,7 @@ class PortablePathTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0728")
     void theTextIsReadByTheSlashAndRefusesWhatWouldMeanSomethingElse() {
         assertEquals(Reason.EMPTY, reason(""));
         assertEquals(Reason.ABSOLUTE, reason("/a"));
@@ -94,12 +102,14 @@ class PortablePathTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0729")
     void aBackslashIsALetterOfTheTextNotASeparator() {
         assertEquals(List.of("dir", "a\\b"), PortablePath.parse("dir/a\\b").names());
     }
 
     /** There a backslash separates and a colon names a drive or a stream: the text could reach a file it does not name. */
     @ParameterizedTest
+    @VeridgerCase("CF-TC-UNIT-0730")
     @ValueSource(strings = {"dir/a\\b", "a/b:c", "C:", "a/C:/b"})
     @EnabledIf(value = FileSystemFeatures.BACKSLASH_SEPARATES, disabledReason = "the texts are no names where a backslash separates")
     void aNameThatIsNoNameOnWindowsCannotBeResolvedThere(String text) {
@@ -108,6 +118,7 @@ class PortablePathTest {
     }
 
     @ParameterizedTest
+    @VeridgerCase("CF-TC-UNIT-0731")
     @ValueSource(strings = {"dir/a\\b", "a/b:c", "C:", "a/C:/b"})
     @DisabledIf(value = FileSystemFeatures.BACKSLASH_SEPARATES, disabledReason = "a backslash must be a letter of a name")
     void aBackslashAndAColonAreLettersOfANameWhereTheFileSystemTakesThem(String text) {
@@ -120,6 +131,7 @@ class PortablePathTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0732")
     void aPathIsResolvedInTheFileSystemOfTheWorkFolder() throws Exception {
         Path zip = work.resolve("p.zip");
         try (FileSystem fileSystem = FileSystems.newFileSystem(URI.create("jar:" + zip.toUri()), Map.of("create", "true"))) {
@@ -130,6 +142,7 @@ class PortablePathTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0733")
     void aPathIsMadeFromNamesAndComparedOnWholeNames() {
         PortablePath src = PortablePath.parse("src");
         assertTrue(src.covers(PortablePath.parse("src")));
@@ -152,6 +165,7 @@ class PortablePathTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0734")
     void theOrderIsTheOrderOfTheTextAndCaseIsNeverFolded() {
         List<PortablePath> sorted = Stream.of("b", "a/z", "a-b", "A", "a").map(PortablePath::parse).sorted().toList();
         assertEquals(List.of("A", "a", "a-b", "a/z", "b"), sorted.stream().map(PortablePath::text).toList());
@@ -161,5 +175,18 @@ class PortablePathTest {
 
     private static Reason reason(String text) {
         return assertThrows(PortablePathException.class, () -> PortablePath.parse(text), text).reason();
+    }
+
+    @Test
+    @VeridgerCase("CF-TC-UNIT-0295")
+    void theReasonOfARefusalSurvivesSerialization() throws java.io.IOException, ClassNotFoundException {
+        PortablePathException refused = org.junit.jupiter.api.Assertions.assertThrows(PortablePathException.class, () -> PortablePath.parse("../x"));
+        java.io.ByteArrayOutputStream bytes = new java.io.ByteArrayOutputStream();
+        try (java.io.ObjectOutputStream out = new java.io.ObjectOutputStream(bytes)) {
+            out.writeObject(refused);
+        }
+        try (java.io.ObjectInputStream in = new java.io.ObjectInputStream(new java.io.ByteArrayInputStream(bytes.toByteArray()))) {
+            org.junit.jupiter.api.Assertions.assertEquals(refused.reason(), ((PortablePathException) in.readObject()).reason());
+        }
     }
 }

@@ -16,6 +16,8 @@ import org.gradle.testkit.runner.BuildResult;
 import org.gradle.testkit.runner.TaskOutcome;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
  * What {@code io.github.jaeseongs95.commons.mutation-testing} states for PIT, in a real build with the property prefix {@code product}: {@code core}, {@code app} (which depends on it) and the
@@ -26,10 +28,13 @@ import org.junit.jupiter.api.io.TempDir;
  * what is mutated             product.pitest.classes                  targets and tests; the classes and sources of core beside those of app
  * narrowed on the command     -Ppitest.targetClasses                  the command line's targets; the tests stay those of the property
  * the mutant JVM              product.test.heap, excludedTags         that heap, the folders of the pitest task, no JaCoCo agent; the tags and the migration tag excluded
+ * not asked for               no pitest task name, no -Ppitest        the PIT plugin is not applied
+ * stated by the module        mutationTesting { threads }             that number
  * database module             database-tests                          one mutant JVM at a time, and no run without a database
  * catalog without versions    no version pit                          the build fails and names the version
  * </pre>
  */
+@VeridgerKind("CLI")
 class MutationTestingBuildTest {
     private static final String SHOW = """
             val pit = tasks.named<info.solidsoft.gradle.pitest.PitestTask>("pitest").get()
@@ -69,6 +74,7 @@ class MutationTestingBuildTest {
                 """);
         build.write("gradle.properties", """
                 group=example
+                pitest=true
                 commons.propertyPrefix=product
                 product.pitest.classes=example.*, other.*
                 product.pitest.excludedTags=slow,paid
@@ -84,6 +90,7 @@ class MutationTestingBuildTest {
         build.write("app/build.gradle.kts", """
                 plugins {
                     java
+                    id("io.github.jaeseongs95.commons.java-conventions")
                     id("io.github.jaeseongs95.commons.mutation-testing")
                 }
                 dependencies {
@@ -94,6 +101,7 @@ class MutationTestingBuildTest {
         build.write("store/build.gradle.kts", """
                 plugins {
                     java
+                    id("io.github.jaeseongs95.commons.java-conventions")
                     id("io.github.jaeseongs95.commons.database-tests")
                     id("io.github.jaeseongs95.commons.mutation-testing")
                 }
@@ -108,6 +116,7 @@ class MutationTestingBuildTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-CLI-0053")
     void theModulesTheTestsRunAreMutatedAndTheMutantJvmIsIsolatedAsATestJvmIs() throws IOException {
         BuildResult result = build(true).succeeds(":app:show");
 
@@ -127,6 +136,7 @@ class MutationTestingBuildTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-CLI-0054")
     void theCommandLineNarrowsWhatIsMutated() throws IOException {
         BuildResult result = build(true).succeeds(":app:show", "-Ppitest.targetClasses=example.App");
 
@@ -135,6 +145,7 @@ class MutationTestingBuildTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-CLI-0055")
     void theMutantsOfADatabaseModuleRunOneAtATimeAndNotWithoutADatabase() throws IOException {
         GradleFixture build = build(true);
 
@@ -146,9 +157,49 @@ class MutationTestingBuildTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-CLI-0056")
     void aCatalogWithoutTheVersionOfPitIsRefused() throws IOException {
         BuildResult result = build(false).fails("help");
 
         assertTrue(result.getOutput().contains("Version catalog 'libs' has no version pit"), result.getOutput());
+    }
+
+    @Test
+    @VeridgerCase("CF-TC-CLI-0023")
+    void thePitPluginIsAppliedOnlyWhenAsked() throws IOException {
+        GradleFixture build = build(true);
+        // The script of store names types of the PIT plugin, which a build that does not ask for a run does not have.
+        build.write("store/build.gradle.kts", "");
+        build.write("app/build.gradle.kts", """
+                plugins {
+                    java
+                    id("io.github.jaeseongs95.commons.mutation-testing")
+                }
+                val applied = pluginManager.hasPlugin("info.solidsoft.pitest")
+                tasks.register("applied") {
+                    val line = "pit $applied"
+                    doLast { println(line) }
+                }
+                """);
+
+        assertEquals("pit false", line(build.succeeds(":app:applied", "-Ppitest=false"), "pit"));
+        assertEquals("pit true", line(build.succeeds(":app:applied"), "pit"));
+    }
+
+    @Test
+    @VeridgerCase("CF-TC-CLI-0024")
+    void theModuleStatesTheNumberOfMutantJvms() throws IOException {
+        GradleFixture build = build(true);
+        build.write("app/build.gradle.kts", """
+                plugins {
+                    java
+                    id("io.github.jaeseongs95.commons.mutation-testing")
+                }
+                mutationTesting {
+                    threads = 5
+                }
+                """ + SHOW);
+
+        assertEquals("threads 5", line(build.succeeds(":app:show"), "threads"));
     }
 }

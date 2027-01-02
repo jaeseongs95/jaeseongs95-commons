@@ -22,12 +22,16 @@ import org.gradle.testkit.runner.BuildResult;
 import org.gradle.testkit.runner.GradleRunner;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /** Unit and TestKit verification for {@link VeridgerSettingsPlugin} and {@link VeridgerTestRepositoryPlugin}. */
+@VeridgerKind("INT")
 class VeridgerTestRepositoryPluginTest {
     private static final String GUIDANCE = "Cannot resolve test dependency org.veridger:ledger-test-adapter without repository access.";
 
     @Test
+    @VeridgerCase("CF-TC-INT-0068")
     void isVeridgerCapableChecksNullUrlBeforeNameAndExcludesCentralAndPluginPortal() {
         Project project = ProjectBuilder.builder().build();
         MavenArtifactRepository nullNamedPackages = project.getRepositories().maven(repo ->
@@ -55,6 +59,7 @@ class VeridgerTestRepositoryPluginTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-INT-0069")
     void failOnProjectReposAcceptsSettingsRepoAndFailsWithGuidanceWithoutRepo(@TempDir Path dir) throws IOException {
         Path repoDir = Files.createDirectories(dir.resolve("local-repo"));
         writeConsumerProject(dir,
@@ -91,6 +96,7 @@ class VeridgerTestRepositoryPluginTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-INT-0070")
     void preferSettingsIgnoresProjectRepositoriesWhenCheckingAvailability(@TempDir Path dir) throws IOException {
         Path repoDir = Files.createDirectories(dir.resolve("local-repo"));
         writeConsumerProject(dir,
@@ -122,6 +128,7 @@ class VeridgerTestRepositoryPluginTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-INT-0071")
     void preferProjectFailsWhenProjectReposOverrideSettingsVeridgerRepo(@TempDir Path dir) throws IOException {
         Path repoDir = Files.createDirectories(dir.resolve("local-repo"));
         writeConsumerProject(dir,

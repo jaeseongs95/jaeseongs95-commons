@@ -69,7 +69,7 @@ public interface ColumnTypes {
      * @throws IllegalArgumentException if {@code precision < 1}, {@code scale < 0}, or
      *     {@code scale > precision}
      */
-    default @Untainted String decimalType(int precision, int scale) {
+    default @Untainted String decimalType(@Untainted int precision, @Untainted int scale) {
         requireDecimalPrecisionAndScale(precision, scale);
         return "DECIMAL(" + precision + ", " + scale + ")";
     }
@@ -81,7 +81,7 @@ public interface ColumnTypes {
      * @return the SQL fixed-length character type name
      * @throws IllegalArgumentException if {@code length < 1}
      */
-    default @Untainted String charType(int length) {
+    default @Untainted String charType(@Untainted int length) {
         requirePositiveLength(length);
         return "CHAR(" + length + ")";
     }
@@ -94,7 +94,7 @@ public interface ColumnTypes {
      * @return the SQL variable-length character type name
      * @throws IllegalArgumentException if {@code length < 1}
      */
-    default @Untainted String varcharType(int length) {
+    default @Untainted String varcharType(@Untainted int length) {
         requirePositiveLength(length);
         return "VARCHAR(" + length + ")";
     }
@@ -108,7 +108,7 @@ public interface ColumnTypes {
      * @return the SQL Unicode variable-length character type name
      * @throws IllegalArgumentException if {@code length < 1}
      */
-    default @Untainted String nvarcharType(int length) {
+    default @Untainted String nvarcharType(@Untainted int length) {
         return varcharType(length);
     }
 
@@ -143,7 +143,7 @@ public interface ColumnTypes {
      * @return the SQL variable-length binary type name
      * @throws IllegalArgumentException if {@code length < 1}
      */
-    default @Untainted String varbinaryType(int length) {
+    default @Untainted String varbinaryType(@Untainted int length) {
         requirePositiveLength(length);
         return "VARBINARY(" + length + ")";
     }

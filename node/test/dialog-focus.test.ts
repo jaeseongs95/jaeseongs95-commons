@@ -1,0 +1,64 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright (C) 2027 Jaeseong Song
+// What a dialog does while it closes and after it.
+import { screen, waitFor, within } from "@testing-library/react";
+import { veridgerKind } from "@jaeseongs95/veridger-test-adapter/veridger-sdk.js";
+import { afterEach, expect, test, vi } from "vitest";
+import { keepFocus } from "../src/ui/dialog-state.js";
+import { closePage, dialog, openPage } from "./console-app.js";
+
+veridgerKind("UNIT");
+
+afterEach(closePage);
+
+const frame = () => new Promise((done) => requestAnimationFrame(done));
+
+// TODO-CASE a dialog that has closed leaves the focus alone while another one is on the screen
+test("a dialog that has closed leaves the focus alone while another one is on the screen", async () => {
+  const main = document.createElement("main");
+  main.id = "main";
+  main.tabIndex = -1;
+  const next = document.createElement("div");
+  next.setAttribute("role", "dialog");
+  document.body.replaceChildren(main, next);
+  const closed = async () => {
+    keepFocus(false);
+    for (let i = 0; i < 3; i++) await frame();
+  };
+
+  await closed();
+  expect(document.activeElement, "the other dialog gives it back itself").toBe(document.body);
+  next.remove();
+  await closed();
+  expect(document.activeElement, "nothing else takes it").toBe(main);
+});
+
+// TODO-CASE a dialog keeps what it showed while it closes, takes no more input, and starts anew when it is opened again
+test("a dialog keeps what it showed while it closes, takes no more input, and starts anew when it is opened again", async () => {
+  const { user } = await openPage("entries");
+  const name = "Add entry";
+  const opener = screen.getByRole("button", { name });
+  const field = async () => within(await dialog(name)).getByRole<HTMLInputElement>("textbox", { name: "Code" });
+  await user.click(opener);
+  await field();
+
+  // the browser is still fading it out
+  let faded = () => {};
+  const fading = { finished: new Promise<void>((done) => (faded = done)) } as unknown as Animation;
+  const animations = vi.spyOn(Element.prototype, "getAnimations").mockReturnValue([fading]);
+  try {
+    await user.keyboard("{Escape}");
+    const shown = document.querySelector<HTMLElement>("[role=dialog]")!;
+    expect(shown.hasAttribute("data-open")).toBe(false);
+    expect(shown.textContent).toContain(name);
+    const left = shown.querySelector<HTMLInputElement>("input[type=text], input:not([type])")!;
+    expect(left.closest("[inert]"), "nobody types into it or sends it any more").not.toBeNull();
+    left.value = "LEFT";
+    opener.click();
+    await waitFor(() => expect(shown.hasAttribute("data-open")).toBe(true));
+    expect((await field()).value).toBe("");
+  } finally {
+    animations.mockRestore();
+    faded();
+  }
+});

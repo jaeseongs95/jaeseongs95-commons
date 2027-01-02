@@ -31,15 +31,16 @@ class OwnerOnlyTest {
     Path work;
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0663")
     void aFolderAndAFileMadeWithTheAccessOfTheirOwnerAreAcceptedByTheCheck() throws IOException {
-        OwnerOnly.Kind kind = OwnerOnly.kindOf(work).orElseThrow();
         UserPrincipal owner = OwnerOnly.ownerOfNewFiles(work.resolve("any"), PREFIX);
+        OwnerOnly protection = new OwnerOnly(AccessPolicy.ownedBy(owner, AccessPolicy.OwnerCheck.ONE_OF_OWNERS), OwnerOnly.AdministratorEntries.KEEP_EXISTING);
 
-        Path folder = Files.createDirectory(work.resolve("private"), OwnerOnly.folderAccess(kind, owner));
-        Path file = Files.createFile(folder.resolve("secret"), OwnerOnly.fileAccess(kind, owner));
+        Path folder = Files.createDirectory(work.resolve("private"), protection.creation(work, true));
+        Path file = Files.createFile(folder.resolve("secret"), protection.creation(folder, false));
 
-        assertEquals(java.util.Optional.empty(), OwnerOnly.violation(folder, true, PREFIX));
-        assertEquals(java.util.Optional.empty(), OwnerOnly.violation(file, false, PREFIX));
+        assertEquals(java.util.List.of(), protection.inspect(folder, true));
+        assertEquals(java.util.List.of(), protection.inspect(file, false));
         try (Stream<Path> left = Files.list(folder)) {
             assertEquals(List.of(file), left.toList(), "no probe file stays");
         }
@@ -52,28 +53,30 @@ class OwnerOnlyTest {
         assumeTrue(Files.notExists(missing, LinkOption.NOFOLLOW_LINKS), "the name must not be there");
         Path current = Path.of("").toAbsolutePath();
 
-        assertEquals(OwnerOnly.kindOf(current), OwnerOnly.kindOf(missing));
+        assertEquals(FileKind.of(current), FileKind.of(missing));
         // ownerOfNewFiles makes a short-lived probe file in the current folder (the module's folder in a Gradle run) and deletes it.
         assertEquals(OwnerOnly.ownerOfNewFiles(current.resolve(missing), PREFIX), OwnerOnly.ownerOfNewFiles(missing, PREFIX));
     }
 
     @Test
-    void kindOfClimbsPastDanglingDirectoryLinks() throws IOException {
+    @VeridgerCase("CF-TC-UNIT-0664")
+    void theKindClimbsPastDanglingDirectoryLinks() throws IOException {
         Path link = work.resolve("dangling-dir");
         LinkFixtures.danglingDirectoryLink(link, work.resolve("missing-target"));
         try {
-            assertEquals(OwnerOnly.kindOf(work), OwnerOnly.kindOf(link));
-            assertEquals(OwnerOnly.kindOf(work), OwnerOnly.kindOf(link.resolve("child")));
+            assertEquals(FileKind.of(work), FileKind.of(link));
+            assertEquals(FileKind.of(work), FileKind.of(link.resolve("child")));
         } finally {
             Files.deleteIfExists(link);
         }
     }
 
     @Test
-    void kindOfClimbsPastDanglingFileSymbolicLinks() throws IOException {
+    @VeridgerCase("CF-TC-UNIT-0665")
+    void theKindClimbsPastDanglingFileSymbolicLinks() throws IOException {
         Path link = LinkFixtures.symbolicLink(work.resolve("dangling-file"), work.resolve("missing.txt"));
         try {
-            assertEquals(OwnerOnly.kindOf(work), OwnerOnly.kindOf(link));
+            assertEquals(FileKind.of(work), FileKind.of(link));
         } finally {
             Files.deleteIfExists(link);
         }

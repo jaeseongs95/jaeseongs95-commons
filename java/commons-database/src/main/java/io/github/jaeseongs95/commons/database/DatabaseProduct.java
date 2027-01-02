@@ -4,6 +4,7 @@
 package io.github.jaeseongs95.commons.database;
 
 import java.util.Locale;
+import java.util.Map;
 import java.util.Optional;
 
 import org.springframework.boot.jdbc.DatabaseDriver;
@@ -54,6 +55,22 @@ public enum DatabaseProduct implements SqlTarget {
     MARIADB,
     /** MySQL (8.0+). */
     MYSQL;
+
+    /**
+     * The oldest server version of the product that this library's SQL is written for.
+     *
+     * @return the major and minor version
+     */
+    public Runtime.Version minimumVersion() {
+        return Runtime.Version.parse(switch (this) {
+            case H2 -> "2.2";
+            case POSTGRESQL, SQLSERVER -> "15";
+            case ORACLE -> "12.2";
+            case DB2 -> "11.5";
+            case MARIADB -> "10.11";
+            case MYSQL -> "8";
+        });
+    }
 
     /**
      * The query dialect of the product with the product's default quoting of identifiers. It is for SQL written by hand where no connection is at hand (the migration
@@ -158,7 +175,8 @@ public enum DatabaseProduct implements SqlTarget {
         DatabaseProduct configured = ofJdbcUrl(jdbcUrl);
         DatabaseProduct actual = ofProductName(productName);
         if (configured != actual) {
-            throw new DatabaseException(DatabaseFailure.DATABASE_PRODUCT_MISMATCH, "Configured database " + configured + " does not match connected product " + actual);
+            throw new DatabaseException(DatabaseFailure.DATABASE_PRODUCT_MISMATCH, null, DatabaseException.Effect.NONE,
+                    "Configured database " + configured + " does not match connected product " + actual, null, Map.of("expected", configured.name(), "actual", productName));
         }
     }
 }

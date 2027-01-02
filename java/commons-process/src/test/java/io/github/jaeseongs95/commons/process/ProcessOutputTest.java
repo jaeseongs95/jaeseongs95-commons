@@ -3,11 +3,13 @@
 
 package io.github.jaeseongs95.commons.process;
 
+import static io.github.jaeseongs95.commons.process.Nulls.nullValue;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.ByteArrayInputStream;
@@ -18,12 +20,13 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.util.concurrent.ThreadFactory;
+import java.util.Objects;
 import java.util.Arrays;
 import java.util.List;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
-import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.UnaryOperator;
 
 import org.jspecify.annotations.NullMarked;
@@ -31,12 +34,15 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
  * What is kept of the output of a command (the first and the last bytes in memory, every byte in a log file up to its limit). It also shows what it does about a process that holds the
  * pipes of the output after the command ended. The processes are real JVMs; the order of what happens is fixed by files the programs write and wait for, and no time is asserted (a
  * wait has a deadline only so that a failure ends the test).
  */
+@VeridgerKind("UNIT")
 class ProcessOutputTest {
     private static final int HEAD_BYTES = 64 * 1024;
     private static final int TAIL_BYTES = 256 * 1024;
@@ -45,16 +51,13 @@ class ProcessOutputTest {
     private static final String LAST_LINE = "the command's last line";
     private static final AtomicInteger FILES = new AtomicInteger();
 
-    private static <T> T nullValue() {
-        return new AtomicReference<T>().get();
-    }
-
     @Test
+    @VeridgerCase("CF-TC-UNIT-0850")
     void whatIsKeptDoesNotShowTheOutputWhenItIsPrinted() {
         byte[] head = "a password".getBytes(StandardCharsets.UTF_8);
         byte[] tail = "a token".getBytes(StandardCharsets.UTF_8);
 
-        ProcessOutput.Kept kept = new ProcessOutput.Kept(head, tail, 17, false);
+        ProcessOutput.Kept kept = new ProcessOutput.Kept(head, tail, 17, false, null);
         String printed = kept.toString();
 
         for (byte[] part : List.of(head, tail)) {
@@ -74,10 +77,10 @@ class ProcessOutputTest {
         leakedTail[0] = 'W';
         assertEquals("a token", new String(kept.tail(), StandardCharsets.UTF_8));
 
-        assertThrows(NullPointerException.class, () -> new ProcessOutput.Kept(nullValue(), new byte[0], 0, false));
-        assertThrows(NullPointerException.class, () -> new ProcessOutput.Kept(new byte[0], nullValue(), 0, false));
-        assertThrows(IllegalArgumentException.class, () -> new ProcessOutput.Kept(new byte[0], new byte[0], -1, false));
-        assertThrows(IllegalArgumentException.class, () -> new ProcessOutput.Kept(new byte[2], new byte[2], 3, false));
+        assertThrows(NullPointerException.class, () -> new ProcessOutput.Kept(nullValue(), new byte[0], 0, false, null));
+        assertThrows(NullPointerException.class, () -> new ProcessOutput.Kept(new byte[0], nullValue(), 0, false, null));
+        assertThrows(IllegalArgumentException.class, () -> new ProcessOutput.Kept(new byte[0], new byte[0], -1, false, null));
+        assertThrows(IllegalArgumentException.class, () -> new ProcessOutput.Kept(new byte[2], new byte[2], 3, false, null));
     }
 
     @TempDir
@@ -187,6 +190,7 @@ class ProcessOutputTest {
         private final ByteArrayInputStream given;
         private final CountDownLatch never = new CountDownLatch(1);
         private final AtomicInteger parkedReads = new AtomicInteger();
+        private final CountDownLatch taken = new CountDownLatch(1);
         private volatile boolean closed;
 
         SilentPipe() {
@@ -198,7 +202,21 @@ class ProcessOutputTest {
             if (closed) {
                 throw new IOException("Stream closed");
             }
-            return given.available();
+            int left = given.available();
+            if (left == 0) {
+                // the reader asks again once it has kept what it read
+                taken.countDown();
+            }
+            return left;
+        }
+
+        void awaitTaken() {
+            try {
+                taken.await();
+            } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+                throw new IllegalStateException(interrupted);
+            }
         }
 
         @Override
@@ -290,10 +308,13 @@ class ProcessOutputTest {
     private static final int READ_AT_A_TIME = 8192;
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0851")
     void aPipeThatAProcessHoldsOpenAndWritesNothingToIsReadAndClosedAndNoReaderWaitsOnIt() throws IOException {
         SilentPipe silent = new SilentPipe();
         try {
             ProcessOutput output = output(silent, new ByteArrayInputStream(new byte[0]), Duration.ofSeconds(1));
+            // Without this wait the case would ask that the reader's virtual thread had run within the grace of finish(), which nothing orders.
+            silent.awaitTaken();
 
             output.finish(UnaryOperator.identity());
 
@@ -306,6 +327,7 @@ class ProcessOutputTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0852")
     void aPipeThatIsNeverEmptyIsClosedWhenTheGraceIsOverAndTheMemoryKeepsTheFirstAndTheLastBytesOnly() throws IOException, InterruptedException {
         FullPipe full = new FullPipe();
         ProcessOutput output = output(full, new ByteArrayInputStream(new byte[0]), Duration.ofMillis(200));
@@ -324,6 +346,7 @@ class ProcessOutputTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0853")
     void theReadersAreWaitedForOnlyOnceHoweverOftenTheRunFinishesTheOutput() throws IOException {
         ProcessOutput output = output(new ByteArrayInputStream(new byte[] {'x'}), new ByteArrayInputStream(new byte[0]), Duration.ofSeconds(30));
         AtomicInteger waits = new AtomicInteger();
@@ -339,6 +362,7 @@ class ProcessOutputTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0854")
     void whatFitsInTheMemoryIsKeptWholeAndOneByteMoreLeavesOneByteOutOfTheMiddle() throws IOException {
         byte[] exact = pattern(MEMORY);
         ProcessOutput whole = output(new ByteArrayInputStream(exact), new ByteArrayInputStream(new byte[0]), Duration.ofSeconds(30)).finish(UnaryOperator.identity());
@@ -374,6 +398,7 @@ class ProcessOutputTest {
 
     /** The memory of the last bytes is no multiple of the pieces, so it is full in the middle of one, at another place each time it is filled. */
     @ParameterizedTest
+    @VeridgerCase("CF-TC-UNIT-0855")
     @ValueSource(ints = {5000, 8191})
     void theFirstAndTheLastBytesAreRightWhereverTheReadsEnd(int piece) throws IOException {
         byte[] data = pattern(1_000_003);
@@ -386,6 +411,7 @@ class ProcessOutputTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0856")
     void theLogFileTakesEveryByteUpToItsLimitAndThenOnlyMarksWhileTheMemoryKeepsReading() throws IOException {
         byte[] data = pattern(300_000);
         Path file = logs.resolve("limited.log");
@@ -402,6 +428,7 @@ class ProcessOutputTest {
 
     /** The log file is removed after the first piece was written; the file system of the test then fails a write to it. */
     @Test
+    @VeridgerCase("CF-TC-UNIT-0857")
     void aLogFileThatFailsInTheMiddleMarksTheStreamAndTheReaderGoesOn() throws IOException {
         byte[] data = pattern(50_000);
         Path file = logs.resolve("removed.log");
@@ -429,6 +456,7 @@ class ProcessOutputTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0858")
     void aDetachedProcessThatHoldsThePipeDoesNotKeepTheReadOpenGetsABrokenPipeAndNothingPastTheLimitIsKept(@TempDir Path folder) throws Exception {
         Files.writeString(folder.resolve("FloodingHolder.java"), FLOODING_HOLDER);
         Process leader = startLeader(folder, "FloodingHolder");
@@ -462,6 +490,7 @@ class ProcessOutputTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0859")
     void theWaitsOfFinishAreWithinWhatIsLeftOfTheDeadlineOfTheStopThoughTheGraceIsLonger() throws Exception {
         FullPipe full = new FullPipe();
         // a grace for each of the two waits, and a pipe that is never empty: without the deadline the reader is waited for the whole grace, twice (a finish that keeps the deadline has
@@ -478,6 +507,7 @@ class ProcessOutputTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0860")
     void theOutputOfTheCommandIsKeptWholeAlthoughADetachedProcessHoldsThePipe(@TempDir Path folder) throws Exception {
         Files.writeString(folder.resolve("QuietHolder.java"), QUIET_HOLDER);
         Process leader = startLeader(folder, "QuietHolder");
@@ -510,6 +540,7 @@ class ProcessOutputTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0861")
     void supportsZeroHeadOrTailLimitsAndHugeDrainGrace() throws IOException {
         byte[] data = pattern(128);
         ProcessOutput zeroHead = new ProcessOutput(new ByteArrayInputStream(data), new ByteArrayInputStream(new byte[0]),
@@ -519,19 +550,20 @@ class ProcessOutputTest {
         assertEquals(data.length - 16, zeroHead.stdout().omitted());
 
         ProcessOutput zeroTail = new ProcessOutput(new ByteArrayInputStream(data), new ByteArrayInputStream(new byte[0]),
-                Duration.ofSeconds(1), log(), log(), 16, 0).finish(UnaryOperator.identity());
+                Duration.ofDays(200_000), log(), log(), 16, 0).finish(UnaryOperator.identity());
         assertArrayEquals(Arrays.copyOfRange(data, 0, 16), zeroTail.stdout().head());
         assertEquals(0, zeroTail.stdout().tail().length);
         assertEquals(data.length - 16, zeroTail.stdout().omitted());
 
         ProcessOutput bothZero = new ProcessOutput(new ByteArrayInputStream(data), new ByteArrayInputStream(new byte[0]),
-                Duration.ofSeconds(1), log(), log(), 0, 0).finish(UnaryOperator.identity());
+                Duration.ofDays(200_000), log(), log(), 0, 0).finish(UnaryOperator.identity());
         assertEquals(0, bothZero.stdout().head().length);
         assertEquals(0, bothZero.stdout().tail().length);
         assertEquals(data.length, bothZero.stdout().omitted());
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0862")
     void capThrowingDuringDrainStillReleasesPumps() throws Exception {
         FullPipe full = new FullPipe();
         ProcessOutput output = new ProcessOutput(full, new ByteArrayInputStream(new byte[0]), Duration.ofSeconds(1), log(), log(), 64, 64);
@@ -542,6 +574,7 @@ class ProcessOutputTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0863")
     void rejectsInvalidConstructorArguments() throws IOException {
         InputStream empty = new ByteArrayInputStream(new byte[0]);
         LogFile outLog = log();
@@ -551,6 +584,61 @@ class ProcessOutputTest {
             assertThrows(IllegalArgumentException.class, () -> new ProcessOutput(empty, empty, Duration.ofMillis(-1), outLog, errLog, 0, 0));
             assertThrows(IllegalArgumentException.class, () -> new ProcessOutput(empty, empty, Duration.ZERO, outLog, errLog, -1, 0));
             assertThrows(IllegalArgumentException.class, () -> new ProcessOutput(empty, empty, Duration.ZERO, outLog, errLog, 0, -1));
+        }
+    }
+
+    @Test
+    @VeridgerCase("CF-TC-UNIT-0358")
+    void aReadThatFailsIsToldWithWhatWasKept() throws IOException {
+        InputStream unreadable = new InputStream() {
+            @Override
+            public int available() throws IOException {
+                throw new IOException("the pipe cannot be read");
+            }
+
+            @Override
+            public int read() throws IOException {
+                throw new IOException("the pipe cannot be read");
+            }
+        };
+
+        ProcessOutput output = output(unreadable, new ByteArrayInputStream(new byte[0]), Duration.ofSeconds(30)).finish(UnaryOperator.identity());
+
+        assertEquals("the pipe cannot be read", Objects.requireNonNull(output.stdout().readFailure()).getMessage());
+        assertNull(output.stderr().readFailure());
+    }
+
+    @Test
+    @VeridgerCase("CF-TC-UNIT-0359")
+    void aSecondReaderThatCannotBeStartedClosesBothStreamsAndBothFiles() throws IOException {
+        AtomicInteger asked = new AtomicInteger();
+        ThreadFactory second = task -> {
+            if (asked.incrementAndGet() > 1) {
+                throw new OutOfMemoryError("no thread");
+            }
+            return Thread.ofVirtual().unstarted(task);
+        };
+        AtomicInteger closed = new AtomicInteger();
+        InputStream first = new ByteArrayInputStream(new byte[0]) {
+            @Override
+            public void close() {
+                closed.incrementAndGet();
+            }
+        };
+        InputStream other = new ByteArrayInputStream(new byte[0]) {
+            @Override
+            public void close() {
+                closed.incrementAndGet();
+            }
+        };
+        try (LogFile outLog = log(); LogFile errLog = log()) {
+            assertThrows(OutOfMemoryError.class, () -> new ProcessOutput(second, first, other, Duration.ofSeconds(30), outLog, errLog, HEAD_BYTES, TAIL_BYTES));
+
+            assertEquals(2, closed.get());
+            outLog.write(new byte[1], 1);
+            errLog.write(new byte[1], 1);
+            assertTrue(outLog.truncated(), "a closed file takes nothing");
+            assertTrue(errLog.truncated());
         }
     }
 }

@@ -12,36 +12,44 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
+import java.util.Optional;
 
 import org.checkerframework.checker.tainting.qual.Untainted;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 import io.github.jaeseongs95.commons.database.syntax.ColumnTypes;
 import io.github.jaeseongs95.commons.database.syntax.DdlSyntax;
+import io.github.jaeseongs95.commons.test.database.DatabaseLease;
+import io.github.jaeseongs95.commons.test.database.TestSql;
 import io.github.jaeseongs95.commons.test.database.DatabaseTest;
-import io.github.jaeseongs95.commons.test.database.TestDatabase;
 
 /** The statements of {@link DdlSyntax} run on the database of the run, and what the table is afterwards as the driver tells it. */
 @DatabaseTest
+@VeridgerKind("INT")
 class DdlDatabaseTest {
     private static final String TABLE = "ddl_change";
     private static final String QUALIFIED = TestTables.SCHEMA + "." + TABLE;
     private static final String INDEX = "ddl_change_ix";
 
-    private final ColumnTypes types = TestDatabase.product().columnTypes();
-    private final DdlSyntax ddl = TestDatabase.product().ddl();
+    private ColumnTypes types;
+    private DdlSyntax ddl;
     private Connection connection;
     private JdbcClient jdbc;
 
     @BeforeEach
-    void connect() throws SQLException {
-        connection = TestDatabase.connect();
+    void connect(DatabaseLease database) throws SQLException {
+        types = database.product().columnTypes();
+        ddl = database.product().ddl();
+        connection = TestSql.connect(database.owner());
         TestTables.ensureSchema(connection);
         TestTables.drop(connection, TABLE);
         jdbc = TestTables.jdbc(connection);
@@ -49,9 +57,6 @@ class DdlDatabaseTest {
 
     @AfterEach
     void dropTable() throws SQLException {
-        if (connection == null) {
-            return;
-        }
         try (Connection closed = connection) {
             TestTables.drop(closed, TABLE);
         }
@@ -74,6 +79,7 @@ class DdlDatabaseTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-INT-0079")
     void addedColumnsAreThereAndTheRowThatWasThereTakesTheDefault() throws SQLException {
         jdbc.sql("CREATE TABLE " + QUALIFIED + " (id " + types.bigintType() + " NOT NULL PRIMARY KEY)").update();
         jdbc.sql("INSERT INTO " + QUALIFIED + " (id) VALUES (1)").update();
@@ -89,6 +95,7 @@ class DdlDatabaseTest {
 
     /** On Db2 the table is made anew: the rows, the primary key, the index and the next number of the identity column have to come along. */
     @Test
+    @VeridgerCase("CF-TC-INT-0080")
     void aDroppedColumnLeavesTheRowsTheKeysAndTheIdentityNumbersThatWereGivenOut() throws SQLException {
         jdbc.sql("CREATE TABLE " + QUALIFIED + " (id " + types.bigintType() + " " + types.identityClause() + " NOT NULL PRIMARY KEY, name " + types.varcharType(32)
                 + " NOT NULL, gone " + types.booleanType() + " DEFAULT " + types.booleanLiteral(false) + " NOT NULL)").update();
@@ -132,6 +139,7 @@ class DdlDatabaseTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-INT-0081")
     void aColumnSetNotNullRefusesNullAndKeepsTheRowsAndTheIndex() throws SQLException {
         jdbc.sql("CREATE TABLE " + QUALIFIED + " (id " + types.bigintType() + " NOT NULL PRIMARY KEY, name " + types.varcharType(32) + " NOT NULL, note "
                 + types.varcharType(32) + ")").update();
@@ -150,6 +158,7 @@ class DdlDatabaseTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-INT-0082")
     void aDroppedIndexIsGone() throws SQLException {
         jdbc.sql("CREATE TABLE " + QUALIFIED + " (id " + types.bigintType() + " NOT NULL PRIMARY KEY, name " + types.varcharType(32) + ")").update();
         jdbc.sql("CREATE INDEX " + INDEX + " ON " + QUALIFIED + " (name)").update();
@@ -161,6 +170,7 @@ class DdlDatabaseTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-INT-0083")
     void theCheckOfATableIsListedWithItsTable() throws SQLException {
         jdbc.sql("CREATE TABLE " + QUALIFIED + " (amount INTEGER NOT NULL, CONSTRAINT ddl_change_ck CHECK (amount > 0))").update();
         List<String> found = new ArrayList<>();
@@ -178,8 +188,66 @@ class DdlDatabaseTest {
         TestTables.assertRefused(DatabaseFailure.INVALID_INPUT, () -> jdbc.sql("INSERT INTO " + QUALIFIED + " (amount) VALUES (0)").update());
     }
 
+    // TODO-CASE checks of the same name on two tables are each listed once, with their own table and condition
+    @Test
+    void checksOfOneNameOnTwoTablesAreListedWithTheirOwnTableAndCondition(DatabaseLease database) throws SQLException {
+        // PostgreSQL and MariaDB name a check within its table; the others within the schema.
+        boolean perTable = database.product() == DatabaseProduct.POSTGRESQL || database.product() == DatabaseProduct.MARIADB;
+        String second = TABLE + "_second";
+        String firstName = "ddl_change_ck";
+        String secondName = perTable ? firstName : "ddl_change_second_ck";
+        TestTables.drop(connection, second);
+        jdbc.sql("CREATE TABLE " + QUALIFIED + " (amount INTEGER NOT NULL, CONSTRAINT " + firstName + " CHECK (amount > 111))").update();
+        jdbc.sql("CREATE TABLE " + TestTables.SCHEMA + "." + second + " (amount INTEGER NOT NULL, CONSTRAINT " + secondName + " CHECK (amount > 222))").update();
+        try {
+            List<String> found = new ArrayList<>();
+            try (Statement statement = connection.createStatement(); ResultSet rows = statement.executeQuery(ddl.checksQuery(TestTables.SCHEMA))) {
+                while (rows.next()) {
+                    String table = rows.getString(1).toLowerCase(Locale.ROOT);
+                    String constraint = rows.getString(2).toLowerCase(Locale.ROOT);
+                    String condition = rows.getString(3);
+                    if (constraint.equals(firstName) || constraint.equals(secondName)) {
+                        found.add(table + " " + (condition.contains("111") ? "111" : condition.contains("222") ? "222" : condition));
+                    }
+                }
+            }
+            Collections.sort(found);
+            assertEquals(List.of(TABLE + " 111", second + " 222"), found);
+        } finally {
+            TestTables.drop(connection, second);
+        }
+    }
+
+    // TODO-CASE an expression default with quotes and backslashes, read from the catalog where a column change needs it, is the same default after the change
+    @Test
+    void anExpressionDefaultReadFromTheCatalogStaysTheSameDefault(DatabaseLease database) throws SQLException {
+        Optional<String> query = ddl.columnDefaultsQuery(TestTables.SCHEMA, TABLE);
+        if (query.isEmpty()) {
+            assertFalse(database.product() == DatabaseProduct.MYSQL || database.product() == DatabaseProduct.MARIADB, "these two products read defaults from their catalog");
+            return;
+        }
+        String type = types.varcharType(64);
+        jdbc.sql("CREATE TABLE " + QUALIFIED + " (id INTEGER NOT NULL, note " + type + " DEFAULT (CONCAT('it''s ', 'a\\\\b', ' \"q\" ', '\\n')))").update();
+        String text = null;
+        try (Statement statement = connection.createStatement(); ResultSet rows = statement.executeQuery(query.get())) {
+            while (rows.next()) {
+                if (rows.getString(1).equalsIgnoreCase("note")) {
+                    text = rows.getString(2);
+                }
+            }
+        }
+        jdbc.sql("INSERT INTO " + QUALIFIED + " (id) VALUES (1)").update();
+
+        run(ddl.setNotNull(QUALIFIED, "note", List.of(new DdlSyntax.Column("note", type + " DEFAULT " + Objects.requireNonNull(text), type)), List.of()));
+        jdbc.sql("INSERT INTO " + QUALIFIED + " (id) VALUES (2)").update();
+
+        List<String> notes = jdbc.sql("SELECT note FROM " + QUALIFIED + " ORDER BY id").query(String.class).stream().map(Objects::<String>requireNonNull).toList();
+        assertEquals(List.of("it's a\\b \"q\" \n", "it's a\\b \"q\" \n"), notes);
+    }
+
     /** {@link DdlSyntax#ddlCommitsImmediately} says what a rollback after a DDL statement leaves behind. */
     @Test
+    @VeridgerCase("CF-TC-INT-0084")
     void aRollbackAfterADdlStatementUndoesWhatTheDialectSaysItDoes() throws SQLException {
         String second = TABLE + "_second";
         jdbc.sql("CREATE TABLE " + QUALIFIED + " (id INTEGER NOT NULL)").update();

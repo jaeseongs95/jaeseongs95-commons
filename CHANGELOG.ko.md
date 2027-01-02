@@ -6,6 +6,291 @@
 
 ## [Unreleased]
 
+이번 릴리스는 공개 API를 바꿉니다. 0.5.2에서 올리기 전에 **바뀜**과 **지움**을 읽으세요.
+
+### 추가
+
+- Java 모듈 15개. 발행하는 모듈은 26개입니다.
+  - `commons-secure-files`: 소유자 전용 파일과 폴더, 고정한 폴더, 접근 목록, 비공개 임시 폴더, `OwnFiles`, `FileLanding`, `PrivateRecordFolder`, `AclSnapshot`, `AclAccess.keepOutInherited`.
+  - `commons-http`: 교환 하나의 기한과 무응답 제한, 상한이 있는 내려받기, 주소를 고정한 GET, 공개 주소 확인, `CallerNetwork`, `GitHubLatestRelease`(이 타입에만 Jackson이 필요). `PinnedHttpGet`에는 직접 선언한 `httpclient5`가 필요합니다.
+  - `commons-spring-database`: 데이터베이스가 필요한 Spring·Spring Data 부분(전에는 `commons-spring`에 있었음), `AggregateUpdates`(`update`, 그리고 판 번호가 없어도 고칠 행이 없으면 실패하는 `updateExisting`), `ValueConverters`, `ValidatingBeforeConvert`, `UsedKeys`(`consume`, 기록하지 않고 묻는 `isUsed`)를 비롯해 애플리케이션이 이름을 주는 표에 대한 조건 문장(`store`), 멱등 호출과 배경 호출(`work`).
+  - `commons-test-database`: 시험마다 자기 데이터베이스를 주는 데이터베이스 시험 지원, H2 임대, `HeldTransaction`, `HeldWork`, `DefaultTestDatabaseProfile`, `@EnabledOnDatabase`, `@DisabledOnDatabase`. `TestDatabases.copyOfKept`는 남겨 두었거나 복원한 데이터베이스의 복사본을 빌려주고, `LockWaits.startBehind`는 부른 쪽 트랜잭션 뒤에서 일을 시작하며, `TestDatabaseSettings.password()`와 `applicationPassword()`는 설정의 암호를 읽습니다.
+  - `commons-test-browser`: 시험에서 쓰는 헤드리스 Chrome, Chromium, Edge, Firefox와 모든 화면과 창에 대한 쪽 검사(`audit`). `DevToolsBrowser`의 페이지에는 가상 패스키 인증기를 붙이고 뗄 수 있으며(`addVirtualAuthenticator`, `removeVirtualAuthenticator`) 자기 컨텍스트의 쿠키만 지울 수 있고(`clearCookies`), `Screen`은 일부러 내는 오류를 선언할 수 있고(`expecting`), `WalkRules.withoutNavigationScreen`은 모든 화면에서 내비게이션을 누릅니다.
+  - `commons-test-rules`: ArchUnit 규칙과 소스 규칙. 스크립트, 문서, 워크플로, SQL 파일, Gradle wrapper도 봅니다. 검사할 것이 없는 규칙은 실패합니다. `DocumentRules.brokenLinks`는 폴더 링크에 붙은 앵커도 알리고, `ScriptSource.silentCatchesOfMarkup`은 실패를 숨기는 처리기와 함께 읽은 처리기 수를 답하며, `PrincipleRules`의 소스 규칙은 지적의 키를 파일 이름이 아니라 뿌리 아래의 파일 경로로 냅니다. `SqlRules.writesTo`와 `changesTo`는 소스나 파일을 읽어 `Write(verb, table)`로 답하며, `DELETE`의 표 목록, 뒤에 붙인 conflict 절, 이어 붙인 문자열, `SqlMerge.into`로 만든 모든 빌더, 이름을 준 upsert와 insert 메서드(`SqlRules.WriteCalls`)도 찾습니다. `SqlRules.appendOnlyTables`는 권한 부여문을 읽습니다. `MessageArguments.check`는 여러 코드 enum을 받아 센 곳의 수와 인수가 모자란 곳을 함께 답합니다. `ImageRules`는 같은 줄에 값이 없는 `image:`를 알립니다. `CodingScan`은 넓은 타입을 잡아도 되는 파일을 뿌리 아래의 경로로 지정합니다. `brokenLinks`는 Markdown이 아닌 파일에 붙은 앵커를 그 파일에 있는 줄을 가리킬 때만 받습니다. `ScriptRules.differingLines`는 두 스크립트가 이름 없이 갖는 줄들을 견주고, `PrincipleRules.textInSources`는 경로별 허용 목록으로 어떤 글을 거절하며, `ScriptSource.withoutMarkupComments`는 마크업에서 주석을 지우고, `SourceRules.operatingSystemDetection`은 셸, PowerShell, Groovy 빌드 스크립트도 읽고 셸이나 Gradle에 플랫폼을 묻는 곳을 찾습니다.
+  - `commons-test-spring`: 서블릿과 Spring 애플리케이션의 시험 도구(MockMvc 브라우저, Inertia 쪽, 패스키 절차, 쿠키 세션 등). 쓰는 도구에 필요한 Spring 모듈은 직접 선언합니다.
+  - `commons-test-report`: 시험 결과와 병합, JUnit XML, JaCoCo·Cobertura·lcov 커버리지, 크기를 제한한 gzip.
+  - `commons-segment-store`: 암호화 파일의 덧붙이기 저장소 `SegmentStore`.
+  - `commons-oauth`: PKCE 로그인, 비공개 토큰 캐시, 확인한 공개 주소에서 받는 원격 키, RS256·ES256·EdDSA 토큰 검증.
+  - `commons-mcp`: Streamable HTTP 서버 전송, 도구 스키마, 인자 바인딩, 등록, 클라이언트에 필요한 부분. Spring Web MVC와 servlet API는 서버에만 필요합니다.
+  - `commons-cli`: 명령줄 프로그램의 틀.
+  - `commons-resident`: 사용자 한 명을 위해 계속 도는 프로그램: 단일 실행, 로컬 연결, 설치한 사본, 로그인 때 시작, MCP stdio 다리.
+  - `commons-java-source`: Java 소스를 읽고 컴파일 없이 시험을 찾습니다.
+  - `commons-install`: 관리 파일, 스냅숏, 설정 문서, systemd unit, WinSW 설정, Windows 예약 작업, AOT 캐시, 상태 확인.
+  - `commons-secure-files`, `commons-segment-store`, `commons-oauth`, `commons-resident`, `commons-install`을 쓰는 프로그램은 `--enable-native-access=ALL-UNNAMED`로 실행합니다.
+- `commons-base`: `CanonicalText`, `VisibleText`, `VisibleLines`, `NaturalOrder`, `WebAddress`, `LocalAddress`, `RedirectUris`, `XmlReaders`, `TimeBudget`, `DurationText`, `TextEdits`, `RepositorySlug`, `LineInput`, `Utf8Lines`, `SecretInput`, `SideBySide`, `NameValues`, `KeyValueLine`, `Patch`, `Token`, `FilterValues`, `WholeNumbers`, `CursorCodec`, `Page`, `PhraseCatalog`, `Deprecation`, `Keysets`, `FramedText`, `Fingerprints`, `Reorder`, `Batches`, `CalendarRange`, `RevisionedSnapshot`, `UniqueCodes`, `RandomText`, 검증 제약과 `PropertyPaths`, `Digests.stream`·`copy`·`textBytes`, `FrozenValues.shallowList`·`shallowMap`.
+- `commons-json`: `CanonicalJson.of(JsonNode, CanonicalText.Options)`, `StrictJson.Strictness`, `FieldSelection`, `NullMeansAbsent`.
+- `commons-files`: `AccessPolicy`, `PathProtection`, `Exposure`, `FileKind`, `PathGuards`, `FolderRemoval`, `FileModes`, `PosixAccess`, 시간 제한이 있는 `FileLocks.lock`, `AtomicFiles.write`, `Retry.whileDenied`, 쓰는 중인 파일의 복사, 보호를 지키는 복사, 폴더 이동, `ChecksumManifest`, `ReportSources`, `JarManifests`, `PathForms`, `PlainFile`, `Reconciler`.
+- `commons-crypto`: `Ed25519`, `Ed25519Jws`, `SshSignatureVerifier`, `KeyFiles`, `LocalPrivateStorage.writeSecret`과 `repair`.
+- `commons-process`: `ToolRunner`, `ShellWords`, `WindowsPrograms`, `WindowsCommandLine`, `ProcStat`, `ProcessAccount`, `Environment.removingPrefixes`, `ProcessIdentity.of`와 `running`, `ProgramLocator.onPath`·`allOnPath`·`currentJava`.
+- `commons-database`: H2 메모리 데이터베이스, `InLists`, `TableLocks`, `IdentifierCollation`, keyset 쪽 나누기(`KeysetOrder`, `created_at DESC, id ASC`처럼 id의 방향을 시각과 따로 줄 수 있음), `LIKE` 패턴과 낱말 검색(`KeywordSearch.condition`, 값 없이 조건의 글만 주는 `sql`), `ReadProbes`, `ConnectionSettings`(스키마 설정은 MySQL, MariaDB, SQL Server에서 거절), `UrlCheck`, SHA-256으로 고정하는 드라이버, `SqlMerge.increment`와 `insertAllIfAbsent`, `AllowList`, `ConstantParameters`, `SqlClauses`, `BatchCounts`, `SqlDialect.anyRowsLimit`와 `statisticsRefresh`.
+- `commons-migration`: `HistoryMigrator.prepare`, `readHistory`, `verify`, 받아들인 다이제스트, 타입이 있는 이력, 시도마다 실행하는 `AttemptBody`, `UpgradeFloor`, `ScriptCatalog`, `GrantScript`.
+- `commons-spring`: 읽을 수 있는 기동 실패를 알려 주는 설정 파일 로더(애플리케이션이 등록), 비밀 옵션 이름, 지원 중단 설정 경고, 입력받는 계정, 격리한 환경, 그리고 `web`과 `web.inertia`의 브라우저 화면 서버 쪽. Spring Web MVC와 servlet API는 선택 의존 그대로입니다.
+- `commons-server`: CSRF 규칙(`csrf`), OAuth 2와 OpenID Connect 부품(`oauth2`), 재인증(`reauth`), 패스키 relying party 설정(`webauthn`), `DelayBudget`, `DelayedSignInFilter`, `SuccessLimiter`, `LoopbackListener`, `SealedTickets` 등.
+- `commons-test`: 메모리 파일 시스템과 결함을 넣는 파일 시스템, 모의 OIDC 제공자, 소프트웨어 패스키, HTTP 대역, `LogCapture`(시험에 Logback 필요), `MutableClock`, `Parallel`, `ChildProcesses`, `ChildJvm`의 입력과 분리한 오류 출력 등. `TlsStandIn`은 키 저장소의 암호도 받습니다.
+- `commons-gradle`: 플러그인 `test-conventions`, `test-isolation`, `compiler-checks`, `coverage`, `coverage-aggregate`(모든 모듈의 `jacocoAggregateReport`), `test-time-summary`, `third-party-notices`, `trusted-artifacts`, `runtime-classpath`. 시험 묶음과 태그 분할(`testSuites.suite`와 `split`, `-P<prefix>.test.forks`). `database-tests`에 `maxParallelForks`, `maxParallelTasks`, `-P<prefix>.test.database.connections`. `mutation-testing`에 `mutationTesting` 확장. `script-assembly` 플러그인의 `AssembleScriptTask`는 틀과 공용 조각으로 sh·cmd 설치 스크립트를 조립합니다: 릴리스 서명과 digest 검사, HTTPS로만 릴리스 파일 내려받기(`release-fetch`), 끝나면 지우는 소유자 전용 임시 폴더(`private-stage`), 링크 없는 경로, `JAVA_OPTS` 낱말, 루프백 상태 확인.
+- npm 패키지 `@jaeseongs95/commons-web`(`node/`). 태그 `node-vX.Y.Z`로 릴리스합니다. 진입점: `.`(화면 부품이 없는 함수), `./ui`(링크와 기기, 애플리케이션의 글을 `UiProvider`와 인자로 받는 화면 부품), `./inertia`(보관한 쪽, 폼, 확인 질문, 재확인, 쪽 불러오기. `startConsole`로 시작), `./console`과 `./console/phone`, `tablet`, `desktop`(목록, 필터, 표, 검색, 애플리케이션이 준 `Frame`으로 그리는 쪽의 틀. 검색은 전에 고른 기록을 애플리케이션이 정한 수까지만 보관), `./vite`(JSON 파일과 Java `.properties` 번들의 문구, 첫 그리기 전 테마 스크립트, 미리 압축한 빌드 파일, 디스크의 경로 대소문자), `./testing`(jsdom 채움 `prepareDom`, Inertia 쪽 하네스, IndexedDB 대역, 색과 view 검사, `walkRules`. vitest, `@testing-library/react`, `@testing-library/user-event`가 필요). `Paging`에 `firstHref`가 있고, `ListPager`는 앞 쪽이 없는 빈 쪽에서 첫 쪽으로 가는 단추를 보입니다. `Status`와 `Badge`는 상태 값을 받아 `data-state`로 씁니다.
+- 저장소 도구인 Python 패키지 `jaeseongs95-commons-repo`(`python/`), 셸 스크립트(`shell/`), composite action, 재사용 워크플로 `build-then-publish.yml`: 커밋 위생, 릴리스 노트 링크, SonarQube 기준과 배지. 로컬 `commit-msg` 훅은 커밋 해시로 고정한 git 주소에서 패키지를 설치합니다([python/README.ko.md](python/README.ko.md)).
+- 풀 리퀘스트를 Linux와 Windows에서 빌드하고, 데이터베이스 시험을 서버 제품 여섯 개와 H2에서 돌립니다.
+
+### 바뀜
+
+#### 동작
+
+- 정규 JSON은 짝 없는 서로게이트, 2^53-1을 넘는 정수(반올림하려면 `CanonicalText.Numbers.ROUND`), 너무 깊게 겹친 나무를 거절합니다.
+- 짝 없는 서로게이트가 든 글의 `Digests` 값이 달라집니다. 서로게이트 반쪽을 더는 `?`로 바꾸지 않습니다. 그런 글의 저장 값은 다시 계산하세요.
+- `StrictJson`의 엄격 매퍼는 `java.time`, `Date`, `Calendar` 값을 JSON 문자열에서만 읽습니다. `Json.MAPPER`는 이름이 겹친 객체를 거절합니다.
+- `SecretValue.of`와 `fromJson`은 짝 없는 서로게이트가 있는 글자를 거절합니다. 요청의 빈 글자는 지금도 빈 값으로 읽습니다.
+- `FrozenValues.freeze*`는 얼린 뒤 같아지는 키나 원소, 256보다 깊게 겹친 값을 거절합니다.
+- 파일 이름 검사가 더 많은 이름을 거절합니다(**고침** 참고). 메타데이터만 허용하는 접근 목록 항목은 노출로 보지 않습니다.
+- 검사 예외를 포함한 모든 예외에서 트랜잭션을 롤백합니다.
+- 새 풀은 auto-commit이 꺼져 있으므로 쓰기는 트랜잭션 안에서 합니다. 빈 글자를 `NULL`로 쓰는 것은 Oracle만입니다. 전처럼 하려면 `withAutoCommit(true)`와 `withEmptyTextAsNull(true)`를 씁니다.
+- 새 풀은 제품과 판, 인코딩, UTC를 검사합니다. JVM에 `-Duser.timezone=UTC`가 필요합니다.
+- 시간 초과나 알 수 없는 까닭으로 실패한 커밋은 결과를 알 수 없음으로 알립니다.
+- 길이 타입에 인자 둘을 주거나 scale이 precision보다 큰 열 타입 재정의는 거절합니다.
+- `PoolOptions`는 1~29999ms의 keepalive를 거절합니다. 0(끔) 또는 30000 이상을 줍니다.
+- `DatabaseTransactionConfiguration`을 쓰면, 트랜잭션 없이 실행될 `@Transactional` 메서드가 있을 때 기동이 실패합니다. private·static 메서드와, 클래스 기반 프록시가 없는 빈의 public이 아닌 메서드입니다.
+- `SqlStatement.limit`에는 `ORDER BY`와 정해진 모양의 매개변수가 필요합니다. 아니면 `IllegalArgumentException`입니다.
+- 마이그레이션:
+  - 실행기는 자기 트랜잭션을 만들며, 트랜잭션 안에서 부르면 거절합니다.
+  - DDL이 바로 커밋되는 데이터베이스에서는 실행이 두 번째 연결로 `<표>_lock` 표를 잠급니다. 데이터 소스는 연결 둘을 동시에 주어야 하고, 마이그레이션 표 이름은 51자 이하입니다.
+  - 스크립트 폴더와 하위 폴더의 모든 파일 이름은 `V<번호>__<이름>.sql`이어야 하고 번호를 함께 쓰며, 비었거나 없는 폴더는 실패합니다. 0.5.2는 다른 이름의 파일을 지나쳤습니다.
+  - 파일이 없는데 실패 기록만 있는 판, 성공 뒤에 실패가 있는 판은 거절합니다. 0.5.2로 돌린 DDL 즉시 커밋 데이터베이스에만 `SUCCEEDED` 뒤의 `FAILED` 시도가 있을 수 있습니다. `SELECT version, attempt, outcome FROM <표> ORDER BY version, attempt`로 확인하고, 스크립트가 만드는 것이 스키마에 있는지 본 뒤 번호가 높은 시도의 `FAILED` 행을 지웁니다.
+  - 새 이력 표의 기본 키 이름은 `pk_<표>`입니다. 기존 이력 표는 그대로 읽습니다.
+- `minimumIdle` 0인 새 풀은 처음 연 연결을 idle timeout까지 가집니다.
+- Gradle: 올바른 숫자가 아닌 `<접두사>.test.cpus`와 힙 장부 값은 속성 이름을 말하며 거절합니다.
+- `CatalogMessageSource`는 번역할 수 있는 인자를 번역하고, 겹친 키, 글자가 아닌 값, 빈 파일을 거절합니다.
+- `BodyGuardFilter`는 길이 없는 폼 `POST`에 `tomcat-embed-core`가 필요합니다.
+- 거절 방식의 `LocalPrivateStorage`는 남이 쓸 수 있는 폴더의 비밀을 읽지 않습니다.
+- `commons-test` 시험 지원: `LinkFixtures`의 링크 메서드는 건너뛰지 않고 실패합니다(건너뛰려면 `...OrSkip`). `GitFixtures`는 git이 없으면 실패하고 `GIT_*` 변수를 넘기지 않습니다. `ChildJvm`은 자식에게서 `CLASSPATH`, `JAVA_TOOL_OPTIONS`, `_JAVA_OPTIONS`, `JDK_JAVA_OPTIONS`를 지우고, 양수의 timeout이 필요하며, 입력 없이 `run()`하면 자식의 입력이 바로 끝납니다. `TlsStandIn.close()`는 응답이 실패했으면 `AssertionError`를 던집니다. `TestSealer`(이제 `commons-test-database`)는 `null` 인수에 `IllegalArgumentException`이 아니라 `NullPointerException`을 던집니다.
+- Gradle: 시험은 무작위 차례(씨앗 `-P<prefix>.test.seed`)로, UTC와 UTF-8에서 돌며, 파이프라인 토큰을 받지 않습니다. 시간대는 `<prefix>.test.timeZone`으로 바꾸고, `<prefix>.test.withheldEnvironment`는 시험이 받지 않을 이름을 더합니다.
+- Gradle: `-P<prefix>.coverage`, `.test.failFast`, `.test.parts` 같은 켜고 끄는 속성은 `true`나 `false`여야 하고, 크기가 아닌 힙 속성은 구성에서 실패합니다.
+- Gradle: `SignJarTask`는 부를 때마다 실행합니다. 상대 드라이버 경로는 루트 폴더 기준으로 읽습니다.
+- Gradle: `database-tests`는 이제 JUnit 확장 자동 등록을 켜지 않습니다. 자동 등록에 기대는 확장이 있으면 `junit.jupiter.extensions.autodetection.enabled=true`를 직접 설정합니다.
+- Gradle: `database-tests`와 `mutation-testing`은 이제 `java-conventions`를 적용하지 않습니다. 필요하면 직접 적용합니다.
+- Gradle: `mutation-testing`은 실행이 `pitest`(작업 이름 전체)를 요청하거나 `-Ppitest=true`를 줄 때만 PIT를 적용하고, `commons-gradle`은 PIT를 가져오지 않습니다. `plugins` 블록에 `id("info.solidsoft.pitest") version "..." apply false`를 넣습니다.
+- 발행은 같은 검사를 먼저 돌리고, 사전 릴리스에서는 돌지 않으며, 일부만 올라간 뒤에는 이어 갈 수 있습니다.
+
+#### API 변경: 옮기는 법
+
+**`commons-base`**
+
+| 0.5.2 | 지금 |
+|---|---|
+| `Timestamps.format/toTimestamp/toTimestampOrNull`(static) | `new Timestamps(ChronoUnit.MILLIS).format(...)` 등. `parse`, `toInstant`, `toInstantOrNull`은 static 그대로 |
+
+**`commons-json`**
+
+| 0.5.2 | 지금 |
+|---|---|
+| `CanonicalJson.number(value)` | `CanonicalText.of(value)` |
+| `CanonicalJson.hmacSha256(ObjectNode, byte[], ...)` | `hmacSha256(JsonNode, byte[], ...)`(소스 호환, 다시 컴파일) |
+| `StrictJson.of(mapper)` | `StrictJson.of(mapper, StrictJson.Strictness.ALL)`. `ALL`은 모르는 속성과 겹친 이름도 거절 |
+
+**`commons-files`**
+
+| 0.5.2 | 지금 |
+|---|---|
+| `OwnerOnly`의 static 메서드, `Kind`, `Problem`, `RefusedException` | `new OwnerOnly(AccessPolicy.ownedBy(owner, OwnerCheck.ONE_OF_OWNERS), AdministratorEntries.KEEP_EXISTING)`의 `creation`, `inspect`, `enforce`, `repair`, `settleNew`; `FileKind.of`, `Exposure`, `ExposedPathException`, `PathGuards.LinkException` |
+
+**`commons-crypto`**
+
+| 0.5.2 | 지금 |
+|---|---|
+| `new LocalPrivateStorage(prefix[, strict])`, `LocalPrivateStorage.strict(prefix)` | `new LocalPrivateStorage(protection, ReadCheck.REFUSE 또는 NONE, maxBytes, PinnedDirectory::fileKey)`. `protection`의 예는 위의 `OwnerOnly`이고, `PinnedDirectory`는 `commons-secure-files`에 있음 |
+| `PrivateStorage.createFile`, `createDraft`(`LocalPrivateStorage`와 `TestPrivateStorage` 포함) | `writeSecret(file, bytes, AtomicFiles.Existing.NOTHING)`. 빈 파일은 `commons-secure-files`의 `OwnFiles.createFile` |
+| `PrivateStorage` 구현체 | `writeSecret(Path, byte[], AtomicFiles.Existing)`도 구현 |
+| `SecretStorageFailure.PRIVATE_STORAGE_USER_UNKNOWN` | 삭제. 추가: `PRIVATE_STORAGE_NOT_OWNED`, `PRIVATE_STORAGE_EXPOSED`, `PRIVATE_STORAGE_TOO_LARGE`, `PRIVATE_STORAGE_WRONG_LENGTH` |
+| `SegmentCipher.seal/open(byte[] key, String storageKey, ...)` | `new SecretKeySpec(key, "AES")`와 `SegmentCipher.aadPrefix(storageKey)`로 `seal/open(SecretKey, byte[] aadPrefix, ...)`. 저장된 바이트는 바뀌지 않음 |
+| `SegmentFiles` | `commons-segment-store`의 `SegmentStore`, `commons-files`의 `FileModes.makeReadOnly`·`makeWritable`. `makeWritable`은 이제 소유자의 쓰기 비트만 더함. `SegmentException.reason`의 파일 단어는 이제 `SegmentStoreException.detail()` |
+
+**`commons-process`**
+
+| 0.5.2 | 지금 |
+|---|---|
+| `ToolProcess.Request`, `run(request, home, prefix, killGrace)` | `ToolProcess.Command.of(command, timeout, grace, endWait)`와 `run(command)` |
+| `withInput` | `withStdin(Stdin.bytes(...))` |
+| `limitedTo` | `withOutput`에 `Capture.bytes(max, Overflow.FAIL 또는 KEEP_HEAD)` |
+| 값이 `null`인 환경 변수 | `Environment.without(name)` |
+| `Stderr`, `Outcome`, `Finished`, `TimedOut`, `Overflowed`, `StreamOutput` | `Capture`와 `Result`(`exitCode`, `timedOut`, `overflowed`, `survivors`) |
+| `startStdio(command, ...)`(자식에게 적은 변수만 줌) | `start(Command.of(...))`(환경 변수를 모두 물려받음). 전과 같게 하려면 `Environment.empty().setting(...)`을 지정. `Stdio.end()`는 살아남은 프로세스를 돌려줌 |
+| `ProcessTree.sample()` | `look()` |
+| `boolean`을 돌려주는 `ProcessTree.kill(grace[, cap])` | 살아남은 것을 돌려주는 `end(grace, wait[, cap])`. 빈 목록이 성공 |
+| static `ProcessTree.end(...)`, `ProcessTree.Processes` | `ProcessTree.empty().spare(...)`, `add`, `end` |
+| `new ProcessOutput.Kept(head, tail, total, logTruncated)` | `readFailure`도 넘김 |
+| `LogFile.create(path, limit)` | 다시 컴파일하면 같은 호출. 이제 파일 속성을 받으며 기본은 소유자 전용 파일 |
+
+**`commons-database`**
+
+| 0.5.2 | 지금 |
+|---|---|
+| `SqlMerge.into(table)` | `into(SqlTarget, table)`. 이름은 `[A-Za-z_][A-Za-z0-9_]*`, 표는 `schema.` 가능, 겹친 열은 거절 |
+| `upsert(JdbcClient, bind)` | Spring 트랜잭션 안에서 `upsert(JdbcTemplate, bind)` |
+| `int insertIfAbsent(JdbcClient, bind)` | `boolean insertIfAbsent(JdbcTemplate, bind)` |
+| `SqlMerge.existsSql()` | 삭제 |
+| `new JdbcDrivers(name)` | `new JdbcDrivers(name, DriverCopies.temporaryFiles())`. 클래스는 `final` |
+| `JdbcDrivers.find(jar, className)` | `load(DriverRequest)`; `describe(jars, className, url)` |
+| `new DataSourceFactory(drivers, isolation, storage, settings)` | `new DataSourceFactory(isolation, settings)`와 `new ConfiguredDataSources(drivers, storage, factory)` |
+| `factory.create(config[, options])`, `factory.direct(config)` | `configured.create(config, options)`, `configured.direct(config)` |
+| 성분 6개의 `PoolOptions` | 성분 10개. `verifyEncoding`은 이제 집합 `checks`에 들어가고, 마지막은 `connectionInitSql`. `PoolOptions.defaults()`에서 시작 |
+| `DataSourceFactory.verifyEncoding(Connection)` | `verifyEncoding(DataSource)`, `EncodingAnswer` 반환 |
+| `verifyPageSize(Connection, bytes)` | `verifyPageSize(DataSource, bytes)` |
+| `DatabaseClock.requireUtc(Connection, clock)` | `requireUtc(DataSource, clock[, tolerance])`, 기본 1분 |
+| `Optional<String> SqlDialect.databaseTimeProbe()` | `String` |
+| 직접 만든 `SqlDialect` 구현 | `sessionIdQuery()`와 `blockedSessionsQuery(long)`도 구현 |
+| `DdlSyntax.Column(name, definition, type)` 패턴 | 네 번째 성분 `trailing` |
+| `null`이 아니던 `DatabaseConnectionConfig.ownerPasswordRef()`, `driverPath()` | H2 메모리 데이터베이스에서는 둘 다 `null` 가능 |
+| `DatabaseFailure` | 추가: `DB_DRIVER_DIGEST_MISMATCH`, `DB_VERSION_TOO_OLD`, `DATABASE_COLLATION_INSENSITIVE` |
+| 아무 성분이나 묶던 `EncryptedRecords` | `String`, `UUID`, 정수, enum(이름), 성분 하나짜리 record만 묶고 성분마다 열 하나. 다른 타입이나 `toString`을 바꾼 enum에 묶어 봉인한 행은 0.5.2로 열어 다시 봉인 |
+
+**`commons-migration`**
+
+| 0.5.2 | 지금 |
+|---|---|
+| `new HistoryMigrator(clock, name[, overrides])` | `new HistoryMigrator(dataSource, clock, MigrationOptions.of(name, new Timestamps(ChronoUnit.MICROS)).withColumnTypes(overrides))` |
+| `run(connection, target, scripts)` | `migrate(target, scripts)`, 적용한 스크립트를 반환 |
+| `SqlTarget` 인자 | `options.withTarget(target)` |
+| `ScriptExecutor`, `ScriptRun`, `TimestampBindings` | `migrate(target, scripts, (attempt, statements) -> ...)`. `statements.sql()`이 글이고 `statements.run(part)`가 일부를 실행함. 값을 바인딩하려면 문장 앞부분을 실행하고, `statements.unit(...)` 안에서 자기 문장을 실행한 뒤, 뒷부분을 실행 |
+| `PendingGuard`, `TargetPendingGuard` | `migrate` 앞에서 `readHistory(target)`와 그 `pending(...)`으로 확인 |
+| `ClaimCheck`, `AttemptView` | 다른 실행기가 적용한 것은 `migrate`가 돌아온 뒤에 확인. 본문은 그것에 대해 돌지 않음 |
+| `SQLException`, `CommitOutcomeUnknown` | `MigrationException`, 코드 `COMMIT_OUTCOME_UNKNOWN` |
+| `MigrationScript.load(location)` | `load(resolver, folder)` |
+| `MigrationCode` | 새 상수 7개: `PENDING`, `RECORDED_FAILED`, `COMMIT_OUTCOME_UNKNOWN`, `DUPLICATE_VERSION`, `FILE_NAME`, `CONCURRENT_RUNNER`, `UPGRADE_PATH`. 빠짐없이 가르는 `switch`는 추가 필요 |
+
+**`commons-spring` → `commons-spring-database`**
+
+| 0.5.2 | 지금 |
+|---|---|
+| `commons.spring.AggregateInserts`, `EntityConverters`, `GuardedWrite`, `GuardedWriteProperties`, `UtcTimestampColumns`, `UtcTimestampConversions`, `CommonsDatabaseTypeProperties`, `CommonsDatabaseTypesAutoConfiguration` | `commons-spring-database` 모듈의 `commons.spring.database`에 같은 이름 |
+| `AggregateInserts.insertNew(x)` | `insert(x)`(저장한 객체 반환) 또는 `insertAll(list)` |
+| `new UtcTimestampColumns()`, `converters()`, `toColumn()` | 각각 `Timestamps`를 넘김 |
+| `UtcTimestampColumns.useUtcAsTheJvmZone()` | `commons-database`의 `DatabaseClock.useUtcAsTheJvmZone()` |
+| `EntityConverters.of(codec)` | `of(codec, timestamps)` |
+| `UtcTimestampConversions` | `Timestamps` 빈이 필요 |
+| `GuardedWriteAdmission`(`@Import`) | `@EnableGuardedWrites` |
+| `GuardedWriteAdmission.ORDER` | `GuardedWrite.ORDER` |
+| `new GuardedWriteProperties(permits[, name])` | `(permits, maxWait[, name])`. `maxWait`는 필수 |
+| 빈 이름 `secureRandom`, `idGenerator`(`commons-spring`의 `RandomConfiguration`) | `commonsSecureRandom`, `commonsIdGenerator` |
+
+**`commons-server`**
+
+| 0.5.2 | 지금 |
+|---|---|
+| `AccessTokens.decoder(keys, algorithm, issuer, ...)` | `decoder(keys, algorithm, types, issuer, ...)`. RFC 9068은 `new JwtTypeValidator("at+jwt", "application/at+jwt")` |
+| `new AttemptLimiter(clock, ...)` | `new AttemptLimiter(System::nanoTime, ...)` |
+| `new BodyGuardFilter(max, unguarded, [types,] refusals)` | `BodyGuardFilter.of(new BodyGuardFilter.Settings(max, contentTypes, unguarded, maxFormParameters), refusals)` 또는 `Settings.json(max)` |
+| `Refusals.refuse(request, response, status, reason)` | 마지막 매개변수 `@Nullable String detail` 추가 |
+| `Reason.CONTENT_TYPE_NOT_JSON` | `CONTENT_TYPE_UNREADABLE`, `CONTENT_TYPE_NOT_ACCEPTED`, `CHARSET_UNSUPPORTED`. `FORM_INVALID`도 추가 |
+| `BodyGuardFilter.doFilterInternal` 재정의 | 클래스는 상속할 수 있지만 이 메서드는 `final`. `limit(request)`를 재정의 |
+| 1초 미만의 `new Challenges(clock, lifetime)` | `IllegalArgumentException` |
+| `Challenges.read(text, purpose)` | `consume(text, purpose, firstUse)`. `firstUse`는 그 challenge가 아직 쓰이지 않았는지 답함 |
+
+**`commons-test`**
+
+| 0.5.2 | 지금 |
+|---|---|
+| `ForeignAccess.grant(path)` | `grantReadWrite(path)`(같은 동작) 또는 `grantRead(path)` |
+| `new ChildJvm.Result(exitCode, output)`이나 그 패턴 | `error`와 `inputNotTaken` 추가 |
+| `FileNames.assumeMakeable` | `MakeableNames.assumeMakeable` |
+
+**`commons-gradle`**
+
+| 0.5.2 | 지금 |
+|---|---|
+| 속성 `test.classOrder` | 삭제. 차례는 무작위. 같은 실행을 다시 하려면 `-P<prefix>.test.seed` |
+| `databaseTests.separateTest(task, tag)` | `testSuites.split("databaseTest", task, tag) { }`. 나눈 작업은 `databaseTest`의 lane을 받음. lane 1을 지키려면 `databaseTests.lanes`에 적음 |
+| `databaseTests.runsOnTheDatabase(Test)` | `runsOnTheDatabase("묶음", ...)` |
+| `SignedJars.requireSameContent` | `verifySameContent` |
+| `JavaConventionsPlugin.executionFiles` | `CoveragePlugin.executionFiles` |
+| `ModuleOutputs.COVERAGE_TASKS` | `ModuleOutputs.TEST_TASKS` |
+| `HeapLedgerPlugin`이 PIT를 스스로 셈 | `mutation-testing`이 셈. PIT만 적용하는 빌드는 `HeapLedgerPlugin.claim`을 불러야 함 |
+
+#### 의존성
+
+다른 모듈이 가져와서 쓰던 것은 직접 선언하세요.
+
+| 모듈 | 0.5.2 이후 바뀐 것 |
+|---|---|
+| `commons-base` | Jackson annotations는 이제 컴파일에만 |
+| `commons-crypto` | `commons-files`가 이제 `api` |
+| `commons-database` | `commons-secure-files` 추가 |
+| `commons-migration` | `commons-base`가 이제 `api` |
+| `commons-server` | Spring Security Web, Spring Security OAuth2 JOSE, Actuator 자동 구성을 더 가져오지 않음. `commons-http` 추가. `spring-security-web`, `AccessTokens`용 `spring-security-oauth2-jose`, `server.oauth2`용 `spring-security-oauth2-client`와 `jackson-databind`를 선언 |
+| `commons-spring` | `commons-database`, Boot 자동 구성, Spring Data JDBC, Spring AOP, AspectJ, Spring Web MVC를 더 가져오지 않음. `commons-base`가 이제 `api`. `commons-spring-database`나 쓰는 Spring 모듈을 선언 |
+| `commons-test` | `commons-database`, `commons-migration`, HikariCP를 더 가져오지 않음. `commons-test-database`를 사용. `commons-process`, `commons-secure-files` 추가 |
+| `commons-gradle` | `commons-base`, `commons-files` 추가. PIT를 더 가져오지 않음 |
+
+### 지움
+
+| 0.5.2 | 대체 |
+|---|---|
+| `commons.server.StableVersion`(`BigInteger`, `of(Matcher)`) | `commons.base.StableVersion`(`int`, 자리마다 최대 아홉 자리) |
+| `commons.process.Utf8Boundary` | `commons.base.Utf8Boundary` |
+| `commons.database.JdbcUrlPassword` | `commons.base.JdbcUrlPassword` |
+| `StoredValues.randomHex`, `randomBase64Url` | `commons.base.RandomText.hex`, `base64Url` |
+| `commons.json.ImmutableValues`의 `list`, `map` | `FrozenValues.shallowList`, `shallowMap` |
+| `ImmutableValues`의 `json`, `jsonMap` | `ImmutableJson.freeze`, `freezeMap` |
+| `commons.server.Ed25519Verifiers.verifies(key, message, signature)` | `Ed25519.publicKey(key)` 뒤 `Ed25519.verifies(publicKey, message, signatureBytes)` |
+| `commons.server.ReleaseJarSignature`, `JarSignatureException` | `commons.crypto`의 같은 이름 |
+| `passed()`가 있는 `commons.server.BodyDeadline` | `commons.http.Deadline.after(time).guard(body)`. 늦은 읽기는 `HttpTimeoutException`, 0인 시간은 거절 |
+| `commons.server.HeaderTimeoutHttpClient` | `commons.http.HeaderTimeoutHttpClient` |
+| `HeaderTimeoutHttpClient.restClient` | `commons.server.HeaderTimeoutRestClients.restClient` |
+| `commons-test`의 `commons.test.database.*` | `commons-test-database`, 아래 참고 |
+
+**데이터베이스 시험(`commons-test-database`).** static `TestDatabase`와 자동 등록되던 `TestDatabaseExtension`이 없어졌습니다. `@DatabaseTest` 클래스의 시험 메서드나 `@BeforeEach`/`@AfterEach` 메서드는 `DatabaseLease` 매개변수를 받고, 마이그레이션한 데이터베이스를 얻습니다.
+
+| 0.5.2 | 지금 |
+|---|---|
+| `TestDatabase.config()`, `config(n)`, `product()`, `dataSources()`, `dataSources(isolation)`, `TestDatabaseExtension.dataSources(...)` | `lease.config()`, `config(n)`, `product()`, `dataSources()`, `dataSources(isolation)` |
+| `TestDatabase.pool()`, `TestDatabaseExtension.pool()` | `lease.owner()` 또는 `lease.application()`, `lease.newPool(size, initSql)` |
+| `TestDatabase.connect()` | `TestSql.connect(lease.owner())` |
+| `TestDatabase.update(connection, sql, values...)` | `TestSql.client(dataSource).sql(sql).params(values...).update()` |
+| `TestDatabase.prepare()`, `reset()`, `clearData()`, `dropManagedSchemas()`, `dropTables(...)` | 필요 없음: 임대마다 자기 데이터베이스. 표가 없는 것은 `TestDatabases.newEmptyDatabase()` |
+| `TestDatabase.createNamedDatabase(...)` | `TestDatabases`가 데이터베이스를 만듦 |
+| `TestDatabase.renewConnections(pool)` | `Pools.renewConnections(pool)` |
+| `TestDatabase.tables(connection)`, `managedSchemas()` | `commons-migration`의 `SchemaMetadata` |
+| `TestDatabase.firstRow()`, `lockedSelect(...)` | 삭제: 시험이 도는 제품에 맞는 문장을 씀 |
+| `TestDatabase.POOL_SIZE`, `TestDatabaseExtension.POOL_SIZE`, `ACCOUNT_CONNECTION_LIMIT`, `RESERVED_CONNECTIONS` | 삭제. 계정의 연결 예산은 `-P<prefix>.test.database.connections` |
+| `@DatabaseTest.Fresh` | 삭제: 모든 시험이 자기 데이터베이스를 가짐 |
+| `LockWaits`의 static 메서드 | `LockWaits.observing(dataSource)` 또는 `lease.lockWaits()`의 `awaitSoleWaiterBlockedBy(holder, limit)`, `awaitBlockedBy(holder, waiters, limit)`. `pause()`는 삭제 |
+| `ScarcePool.leaving(free)` | `lease.leaving(free)` |
+| `Overlap.of(manager, dataSource, ...)`, `queuedFor(...)` | `LockWaits`와 시간 제한도 넘김. 실패한 첫 호출은 자기 예외를 던지고, `queuedFor`는 행을 쓰는 잠금 문장을 거절 |
+| `TestDatabaseProfile.keptTables`, `afterClear` | 삭제. 시험마다 마이그레이션한 데이터베이스를 받음 |
+| `TestDatabaseProfile.dataSources(drivers, isolation, storage)`, `migrate(DataSourceFactory, config)` | `dataSources(isolation)`, `migrate(ConfiguredDataSources, config)` |
+
+### 고침
+
+- 파일 이름 검사가 `CLOCK$`, 스트림 이름이 붙은 장치 이름, C1 제어 문자, 방향 제어 문자를 거절합니다.
+- 대소문자와 정규화를 폴더마다 확인합니다.
+- `commons-files`는 로거를 쓸 때 만들고, 지우지 못한 초안을 알립니다.
+- `LocalFileSealer`의 새 키 파일을 장치에 강제 기록하고, 첫 봉인 경합에서 진 쪽은 이긴 키를 씁니다.
+- `HeaderTimeoutHttpClient`는 Java 26에서도 머리만 잽니다.
+- JDBC URL 검사가 포트 뒤의 부호화된 `@`를 통과시키고, 앞 공백 뒤의 Oracle 비밀번호 형식을 찾으며, 올바른 Db2 URL을 더는 거절하지 않습니다.
+- MariaDB 스냅샷 충돌과 Oracle 시계 검사.
+- 마이그레이션 실행기가 PostgreSQL의 달러 인용 문자열을 문장 하나로 둡니다. 함께 시작한 두 실행기가 성공한 스크립트에 실패 행을 남기지 않습니다.
+- MariaDB와 MySQL의 `SET NOT NULL`이 열의 타입, 정밀도, `ON UPDATE`, 주석, 문자 집합, 정렬 규칙을 지킵니다.
+- 제품에 맞춰 만드는 SQL: SQL Server의 `ORDER BY` 없는 제한 서브쿼리, 괄호 뒤의 `ORDER BY`, PostgreSQL CHECK 제약 조회, MySQL 식 기본값의 이스케이프.
+- `TlsStandIn`이 코드 페이지 밖의 폴더에서도 동작합니다.
+
+### 보안
+
+- `commons-crypto`와 `commons-gradle`의 서명 jar 검사가 서명 항목이 빠진 jar를 거절합니다.
+- 비공개 저장소와 파일 접근 검사가 더 엄격합니다. 누가 파일을 쓸 수 있는지 호출자가 밝히고, 비밀 크기를 제한합니다.
+- 정확한 바이트 형태가 없는 비밀, 저장 키, 정규 JSON 입력을 거절하고, 공용 JSON 매핑은 겹친 이름을 거절합니다.
+- 모든 예외에서 트랜잭션을 롤백합니다.
+- 데이터베이스 연결이 사용 전에 더 많이 검사하고, JDBC 드라이버를 다이제스트로 고정할 수 있습니다.
+- JDBC URL의 비밀번호를 더 많은 형태에서 찾아 가립니다.
+- Gradle 시험이 파이프라인 토큰을 받지 않습니다.
+
 ## [0.5.2] - 2026-12-31
 
 ### 고침

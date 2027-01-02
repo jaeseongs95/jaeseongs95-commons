@@ -16,7 +16,9 @@ import java.sql.Types;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Objects;
 
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.BeforeEach;
@@ -25,8 +27,9 @@ import org.springframework.jdbc.core.SqlParameterValue;
 import org.springframework.jdbc.core.simple.JdbcClient;
 
 import io.github.jaeseongs95.commons.database.syntax.ColumnTypes;
+import io.github.jaeseongs95.commons.test.database.DatabaseLease;
+import io.github.jaeseongs95.commons.test.database.TestSql;
 import io.github.jaeseongs95.commons.test.database.DatabaseTest;
-import io.github.jaeseongs95.commons.test.database.TestDatabase;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 
@@ -42,16 +45,19 @@ class ColumnTypesDatabaseTest {
     /** 100,000 UTF-16 units, past what a VARCHAR of any product holds. */
     private static final String LONG_TEXT = "가😀 x".repeat(20_000);
 
-    private record Row(long id, String code, String title, String body, Boolean flag, LocalDateTime madeAt, Long amount) {
+    private record Row(long id, @Nullable String code, @Nullable String title, @Nullable String body, @Nullable Boolean flag, @Nullable LocalDateTime madeAt, @Nullable Long amount) {
     }
 
     private Connection connection;
     private JdbcClient jdbc;
-    private final ColumnTypes types = TestDatabase.product().columnTypes();
+    private DatabaseLease lease;
+    private ColumnTypes types;
 
     @BeforeEach
-    void makeTable() throws SQLException {
-        connection = TestDatabase.connect();
+    void makeTable(DatabaseLease database) throws SQLException {
+        lease = database;
+        types = database.product().columnTypes();
+        connection = TestSql.connect(database.owner());
         TestTables.ensureSchema(connection);
         TestTables.drop(connection, TABLE);
         jdbc = TestTables.jdbc(connection);
@@ -62,9 +68,6 @@ class ColumnTypesDatabaseTest {
 
     @AfterEach
     void dropTable() throws SQLException {
-        if (connection == null) {
-            return;
-        }
         try (Connection closed = connection) {
             TestTables.drop(closed, TABLE);
         }
@@ -72,11 +75,11 @@ class ColumnTypesDatabaseTest {
 
     private void insert(Row row) {
         jdbc.sql("INSERT INTO " + QUALIFIED + " (id, code, title, body, flag, made_at, amount) VALUES (?, ?, ?, ?, ?, ?, ?)")
-                .params(row.id(), row.code(), row.title(), row.body(), row.flag(), row.madeAt(), row.amount()).update();
+                .param(row.id()).param(row.code()).param(row.title()).param(row.body()).param(row.flag()).param(row.madeAt()).param(row.amount()).update();
     }
 
     private List<Row> rows() {
-        return jdbc.sql("SELECT id, code, title, body, flag, made_at, amount FROM " + QUALIFIED + " ORDER BY id").query(Row.class).list();
+        return jdbc.sql("SELECT id, code, title, body, flag, made_at, amount FROM " + QUALIFIED + " ORDER BY id").query(Row.class).stream().map(Objects::<Row>requireNonNull).toList();
     }
 
     @Test
@@ -93,6 +96,7 @@ class ColumnTypesDatabaseTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-INT-0072")
     void surrogatePairsAcross8kStreamBoundariesRoundTripViaClobAndReaderBindings() throws SQLException {
         // Place a surrogate pair straddling the 8192-char boundary (indices 8191..8192) inside a >32766-char text and a >4000-char text.
         String longWithBoundaryEmoji = "a".repeat(8191) + "😀" + "b".repeat(30_000);
@@ -108,7 +112,7 @@ class ColumnTypesDatabaseTest {
 
         // On Oracle, EmptyTextAsNullDataSource(longTextAsClob=true) intercepts CLOB/Reader/CharSequence bindings and materializes
         // temporary Clobs safely across 8K buffer boundaries (MariaDB Connector/J 4.0.0 ReaderCodec splits UTF-16 surrogates at 4096 chars).
-        if (TestDatabase.product() == DatabaseProduct.ORACLE) {
+        if (lease.product() == DatabaseProduct.ORACLE) {
             jdbc.sql("INSERT INTO " + QUALIFIED + " (id, body) VALUES (?, ?)")
                     .params(12L, new SqlParameterValue(Types.CLOB, longWithBoundaryEmoji)).update();
             try (PreparedStatement ps = connection.prepareStatement("INSERT INTO " + QUALIFIED + " (id, body) VALUES (?, ?)")) {
@@ -138,6 +142,7 @@ class ColumnTypesDatabaseTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-INT-0073")
     void theBooleanLiteralsAreTheDefaultsTheyName() throws SQLException {
         TestTables.drop(connection, TABLE);
         jdbc.sql("CREATE TABLE " + QUALIFIED + " (id " + types.bigintType() + " NOT NULL PRIMARY KEY, enabled " + types.booleanType() + " DEFAULT "
@@ -149,12 +154,13 @@ class ColumnTypesDatabaseTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-INT-0074")
     void anIdentityColumnCountsOnPastARowThatBroughtItsOwnNumber() throws SQLException {
         TestTables.drop(connection, TABLE);
         jdbc.sql("CREATE TABLE " + QUALIFIED + " (id " + types.bigintType() + " " + types.identityClause() + " NOT NULL PRIMARY KEY, code " + types.varcharType(LENGTH) + ")").update();
         jdbc.sql("INSERT INTO " + QUALIFIED + " (code) VALUES ('a')").update();
         jdbc.sql("INSERT INTO " + QUALIFIED + " (code) VALUES ('b')").update();
-        ConnectedDialect database = new ConnectedDialect(TestDatabase.pool());
+        ConnectedDialect database = new ConnectedDialect(lease.owner());
         try {
             // A session setting, run as a plain statement (DdlSyntax.identityInsert).
             for (String sql : database.identityInsert(QUALIFIED, true).stream().toList()) {

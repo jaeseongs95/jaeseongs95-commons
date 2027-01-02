@@ -3,9 +3,12 @@
 
 package io.github.jaeseongs95.commons.database.syntax;
 
+import java.time.Duration;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeParseException;
+import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 
@@ -41,6 +44,64 @@ public interface SqlDialect extends JdbcDialect {
      */
     default @Untainted String rowLimit(@Untainted String parameter) {
         return "FETCH FIRST " + parameter + " ROWS ONLY";
+    }
+
+    /**
+     * {@code sql} with {@link #rowLimit} appended, checked: {@code parameter} is a JDBC placeholder ({@code ?} or {@code :name}) or a positive whole number of at most nine digits, and the
+     * query orders its rows itself. A limit without an order gives rows that differ from one run to the next.
+     *
+     * @param sql fixed SQL of a query with an {@code ORDER BY} of its own (one inside parentheses or a literal does not count)
+     * @param parameter the row limit: {@code ?}, {@code :name} or digits
+     * @return the limited query
+     * @throws IllegalArgumentException if the parameter has another shape or the query has no {@code ORDER BY}
+     */
+    default @Untainted String applyLimit(@Untainted String sql, @Untainted String parameter) {
+        RowLimitShape.requireParameter(parameter);
+        RowLimitShape.requireOrdered(sql);
+        return sql + " " + rowLimit(parameter);
+    }
+
+    /**
+     * {@code select} limited to any {@code parameter} of its rows, for work in pieces where it does not matter which rows are taken (deleting old rows): no {@code ORDER BY}
+     * is asked for, and one is added where the product's limit cannot stand without it ({@link #limitNeedsOrder}). A limit whose rows matter is {@link #applyLimit}.
+     *
+     * @param select fixed SQL of a query without a row limit
+     * @param parameter the row limit: {@code ?}, {@code :name} or digits
+     * @return the limited query
+     * @throws IllegalArgumentException if the parameter has another shape
+     */
+    default @Untainted String anyRowsLimit(@Untainted String select, @Untainted String parameter) {
+        RowLimitShape.requireParameter(parameter);
+        @Untainted String query = limitNeedsOrder() && RowLimitShape.unordered(select) ? select + " ORDER BY (SELECT NULL)" : select;
+        return query + " " + rowLimit(parameter);
+    }
+
+    /**
+     * Whether {@link #rowLimit} is a part of the {@code ORDER BY} clause, so that it cannot follow a query without one.
+     *
+     * @return {@code true} for SQL Server's {@code OFFSET ... FETCH}
+     */
+    default boolean limitNeedsOrder() {
+        return false;
+    }
+
+    /**
+     * Whether {@code LIKE} reads {@code [} as the start of a set of characters, so that a literal one has to be escaped.
+     *
+     * @return {@code true} for SQL Server
+     */
+    default boolean likeReadsBrackets() {
+        return false;
+    }
+
+    /**
+     * A statement that brings the planner's statistics of a table up to date, for use after a large write in the same transaction.
+     *
+     * @param table the table, fixed SQL
+     * @return the statement, or empty where this library knows none that the product runs inside a transaction
+     */
+    default Optional<@Untainted String> statisticsRefresh(@Untainted String table) {
+        return Optional.empty();
     }
 
     /**
@@ -155,7 +216,7 @@ public interface SqlDialect extends JdbcDialect {
      * @throws IllegalArgumentException if {@code precision < 1}, {@code scale < 0}, or
      *     {@code scale > precision}
      */
-    default @Untainted String castDecimalType(int precision, int scale) {
+    default @Untainted String castDecimalType(@Untainted int precision, @Untainted int scale) {
         ColumnTypes.requireDecimalPrecisionAndScale(precision, scale);
         return "DECIMAL(" + precision + ", " + scale + ")";
     }
@@ -188,7 +249,7 @@ public interface SqlDialect extends JdbcDialect {
      * @return the target character cast type
      * @throws IllegalArgumentException if {@code length < 1}
      */
-    default @Untainted String castVarcharType(int length) {
+    default @Untainted String castVarcharType(@Untainted int length) {
         if (length < 1) {
             throw new IllegalArgumentException("length must be at least 1.");
         }
@@ -441,7 +502,7 @@ public interface SqlDialect extends JdbcDialect {
      *
      * @return the two-parameter SQL encoding probe query
      */
-    String encodingProbe();
+    @Untainted String encodingProbe();
 
     /**
      * Whether the count of {@link #encodingProbe()} is the number of code points of the text.
@@ -451,11 +512,149 @@ public interface SqlDialect extends JdbcDialect {
     boolean countsCodePoints();
 
     /**
-     * A query of one column, the local time of the database's clock; empty where the answer would not be the database's own.
+     * A query of one column, the local time of the database at the statement, as a {@code TIMESTAMP} without a time zone: the clock that {@code TIMESTAMP} columns written by the database hold.
      *
-     * @return the database time probe query, or empty
+     * @return the database time probe query
      */
-    Optional<String> databaseTimeProbe();
+    String databaseTimeProbe();
+
+    /**
+     * Connection properties of the product's driver that no JDBC setting stands for; the factory's connections carry them over any property of the same name.
+     *
+     * @return the properties; none by default
+     */
+    default Map<String, String> driverProperties() {
+        return Map.of();
+    }
+
+    /**
+     * The query that answers, in one row of one number, the id of the session it runs in.
+     *
+     * @return the query
+     */
+    @Untainted String sessionIdQuery();
+
+    /**
+     * The query that answers the ids of the sessions that wait for what the session {@code holder} has. No standard names this; the account needs the product's right to read
+     * the view.
+     *
+     * @param holder a session id of {@link #sessionIdQuery}
+     * @return the query, one id a row
+     */
+    @Untainted String blockedSessionsQuery(@Untainted long holder);
+
+    /**
+     * How long to rest between two looks of {@link #blockedSessionsQuery}.
+     *
+     * @return the rest; 10 ms by default, the product's view being live
+     */
+    default Duration blockedSessionsRest() {
+        return Duration.ofMillis(10);
+    }
+
+    /**
+     * A query that waits for the lock of {@code key}, a lock of the session with no table behind it, and answers 1 in one row once the session holds it. The lock ends with the
+     * session.
+     *
+     * @param key the number that names the lock
+     * @return the query, or empty where the product's lock of a name is not used by this library
+     */
+    default Optional<@Untainted String> sessionLockQuery(@Untainted long key) {
+        return Optional.empty();
+    }
+
+    /**
+     * As {@link #sessionLockQuery} without a wait: answers 1 in one row when the session got the lock, and another value when another session holds it.
+     *
+     * @param key the number that names the lock
+     * @return the query, or empty where the library does not try the lock of a name
+     */
+    default Optional<@Untainted String> trySessionLockQuery(@Untainted long key) {
+        return Optional.empty();
+    }
+
+    /**
+     * A query that answers, in one row of three numbers, the most connections the account, a second account and the database take ({@code -1} for no limit). Its one parameter is
+     * the name of the second account; an account the server does not know, or a {@code null} name, answers {@code NULL} in the second place.
+     *
+     * @return the query, or empty where the product states no such limit to the account itself
+     */
+    default Optional<@Untainted String> connectionLimitQuery() {
+        return Optional.empty();
+    }
+
+    /**
+     * Whether a failure of {@link #encodingProbe()} says that the database cannot take the text. ANSI: a data exception, SQLSTATE class 22.
+     *
+     * @param sqlState the first SQLSTATE of the failure
+     * @param errorCode the vendor error code that came with it
+     * @return {@code true} when the failure is about the text
+     */
+    default boolean refusesText(String sqlState, int errorCode) {
+        return sqlState.startsWith("22");
+    }
+
+    /**
+     * Whether {@code Connection.setSchema} of the product's driver changes the schema of unqualified names, with the driver's default settings.
+     *
+     * @return {@code true} when a connection's schema can be set
+     */
+    default boolean setsSessionSchema() {
+        return true;
+    }
+
+    /**
+     * Whether the product's driver takes {@code Connection.releaseSavepoint}.
+     *
+     * @return {@code true} when a savepoint can be released before the transaction ends
+     */
+    default boolean releasesSavepoints() {
+        return true;
+    }
+
+    /**
+     * One statement that inserts a row and, when a row of the same {@code keys} is there, updates it or leaves it, where the product has one. Its parameters are those of the
+     * {@code columns}, in their order. Only a conflict on {@code keys} is taken up; another unique key fails the statement.
+     *
+     * @param table the table, fixed SQL
+     * @param columns the columns of the insert
+     * @param keys the columns of the unique key the conflict is on
+     * @param replaced the columns an existing row takes from the new one
+     * @param incremented the columns of an existing row that go up by one; with {@code replaced} also empty, an existing row is left as it is
+     * @return the statement, or empty where the product has none (the caller then inserts under a savepoint)
+     */
+    default Optional<@Untainted String> insertOnConflict(@Untainted String table, List<@Untainted String> columns, List<@Untainted String> keys, List<@Untainted String> replaced,
+            List<@Untainted String> incremented) {
+        return Optional.empty();
+    }
+
+    /**
+     * A statement that keeps every other transaction from writing to the table until this transaction ends.
+     *
+     * @param table the table, fixed SQL
+     * @return the statement, or empty where the product has no table lock that lasts for the transaction
+     */
+    default Optional<@Untainted String> lockTableExclusive(@Untainted String table) {
+        return Optional.empty();
+    }
+
+    /**
+     * A query of one column, whose result is not 0 when the database's default collation finds a name equal to the same name in upper case or with an accent.
+     *
+     * @return the query, or empty where the product's collation is not checked by this library
+     */
+    default Optional<@Untainted String> inexactDefaultCollationQuery() {
+        return Optional.empty();
+    }
+
+    /**
+     * A query of the columns ({@code table.column}) of the current schema whose collation may find two different texts equal.
+     *
+     * @return the query, or empty where the product's collation is not checked by this library
+     */
+    default Optional<@Untainted String> inexactColumnsQuery() {
+        return Optional.empty();
+    }
 
     /**
      * A query of one column, the page size in bytes of the database, for the check before the migrations that the database can hold the keys of the tables; empty where the
@@ -463,7 +662,7 @@ public interface SqlDialect extends JdbcDialect {
      *
      * @return the page-size probe query, or empty
      */
-    default Optional<String> pageSizeProbe() {
+    default Optional<@Untainted String> pageSizeProbe() {
         return Optional.empty();
     }
 
@@ -472,7 +671,7 @@ public interface SqlDialect extends JdbcDialect {
      *
      * @return the schema character set probe query, or empty
      */
-    default Optional<String> schemaCharsetProbe() {
+    default @Untainted Optional<@Untainted String> schemaCharsetProbe() {
         return Optional.empty();
     }
 }

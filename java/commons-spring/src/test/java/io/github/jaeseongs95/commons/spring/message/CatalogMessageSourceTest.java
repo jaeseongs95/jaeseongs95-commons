@@ -3,8 +3,10 @@
 
 package io.github.jaeseongs95.commons.spring.message;
 
+import static io.github.jaeseongs95.commons.spring.message.Nulls.nullValue;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -21,6 +23,8 @@ import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.context.NoSuchMessageException;
 import org.springframework.core.io.AbstractResource;
 import org.springframework.core.io.Resource;
@@ -36,11 +40,6 @@ import org.veridger.adapter.junit5.VeridgerKind;
 @NullMarked
 @VeridgerKind("SEC")
 class CatalogMessageSourceTest {
-    private static <T> T nullValue() {
-        List<@Nullable T> slot = new java.util.ArrayList<>(1);
-        slot.add(null);
-        return slot.getFirst();
-    }
 
     private static ResourcePatternResolver realCountingResolver(AtomicInteger resolverCalls, AtomicInteger emptyCatalogStreamOpens) {
         PathMatchingResourcePatternResolver delegate = new PathMatchingResourcePatternResolver();
@@ -165,6 +164,36 @@ class CatalogMessageSourceTest {
         }
         assertEquals("Hello", source.getMessage("greeting", null, Locale.FRENCH));
         assertEquals(1, resolverCalls.get(), "unknown valid locales must never invoke getResources() again");
+    }
+
+    @ParameterizedTest
+    @VeridgerCase("CF-TC-SEC-0113")
+    @CsvSource(delimiter = ';', textBlock = """
+            {"greeting":null}                  ; greeting
+            {"greeting":{"nested":"x"}}        ; greeting
+            {"greeting":["x"]}                 ; greeting
+            {"greeting":1}                     ; greeting
+            {"greeting":"a","greeting":"b"}    ; greeting
+            ["greeting"]                       ; messages.json
+            {"greeting":                       ; messages.json
+            """)
+    void aCatalogThatIsNotOneFlatObjectOfStringsIsRefused(String json, String named, @TempDir Path root) throws IOException {
+        CatalogMessageSource source = source(root, json);
+
+        IllegalStateException refused = assertThrows(IllegalStateException.class, () -> source.getMessage("greeting", null, Locale.ENGLISH));
+
+        assertTrue(refused.getMessage().contains("messages.json") && refused.getMessage().contains(named), refused.getMessage());
+    }
+
+    @Test
+    @VeridgerCase("CF-TC-SEC-0114")
+    void aKeyInTwoFilesOfOneLanguageIsRefused(@TempDir Path root) throws IOException {
+        CatalogMessageSource source = source(root, "{\"greeting\":\"Hello\"}");
+        Files.writeString(root.resolve("en/more.json"), "{\"greeting\":\"Hi\"}", StandardCharsets.UTF_8);
+
+        IllegalStateException refused = assertThrows(IllegalStateException.class, () -> source.getMessage("greeting", null, Locale.ENGLISH));
+
+        assertTrue(refused.getMessage().contains(".json") && refused.getMessage().contains("greeting"), refused.getMessage());
     }
 
     @Nested

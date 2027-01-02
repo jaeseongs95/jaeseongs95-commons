@@ -11,6 +11,7 @@ import java.nio.file.FileSystems;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
+import java.nio.file.attribute.BasicFileAttributes;
 import java.nio.file.attribute.FileTime;
 import java.util.Locale;
 import java.util.Map;
@@ -34,6 +35,9 @@ import org.jspecify.annotations.Nullable;
  * <p>A probe that cannot answer (an unreadable folder, a read-only volume with no letter in any name) is {@link Verdict#UNKNOWN}, never a guess, and it is not remembered, so a later
  * call may answer. {@link #distinguishesCase(Path)} reads {@code UNKNOWN} as "does not distinguish", the conservative default when checking whether two paths might collide. A definite
  * answer is remembered for the folder, as long as the probe is kept, so repeated comparisons ask each folder once.
+ *
+ * <p>A remembered answer belongs to the folder that was asked, not to its name. Where the file system gives no file key (Windows), a folder is told apart by the identity of the
+ * {@link PathGuards.FileKeys} the probe was made with, and without one by its time of creation, which NTFS gives again to a folder made anew under a name just deleted.
  */
 public final class CaseSensitivity {
     /** What a probe found about two forms of one name: two cases here, two Unicode spellings in {@link NormalizationSensitivity}. */
@@ -68,14 +72,35 @@ public final class CaseSensitivity {
         return key.toString();
     }
 
-    private static final System.Logger LOG = System.getLogger(CaseSensitivity.class.getName());
     /** Keeps one probe from listing a huge folder; with no answer among these a probe file decides, so nothing is lost. */
     private static final int ENTRIES_LOOKED_AT = 64;
     /** Keeps the memory of a long-running program bounded; a full cache is emptied and its folders are asked again. */
     private static final int MAX_REMEMBERED_FOLDERS = 4096;
 
-    private final Map<Path, Verdict> rememberedFolders = new ConcurrentHashMap<>();
+    /**
+     * A folder as it was when it was asked: a folder that was removed and made again under the same name is another one and may have another rule. The identity is the one of the
+     * given keys, else the file key of the file system, else the time of creation.
+     */
+    record FolderKey(Path folder, @Nullable Object identity) {
+        static FolderKey of(Path folder, PathGuards.@Nullable FileKeys keys) {
+            try {
+                BasicFileAttributes attributes = Files.readAttributes(folder, BasicFileAttributes.class);
+                // The attributes are those of what the name leads to, so the keys are asked about that folder too.
+                Object key = keys == null ? null : keys.of(folder.toRealPath(), attributes);
+                if (key == null) {
+                    key = attributes.fileKey();
+                }
+                return new FolderKey(folder, key != null ? key : attributes.creationTime());
+            } catch (IOException unreadable) {
+                log().log(System.Logger.Level.DEBUG, "The attributes of a folder cannot be read ({0})", unreadable.getClass().getSimpleName());
+                return new FolderKey(folder, null);
+            }
+        }
+    }
+
+    private final Map<FolderKey, Verdict> rememberedFolders = new ConcurrentHashMap<>();
     private final Function<Path, Verdict> folderProbe;
+    private final PathGuards.@Nullable FileKeys folderKeys;
 
     /**
      * A probe with a memory of its own. A program keeps one instance for its whole run, so that each folder is asked once.
@@ -85,13 +110,35 @@ public final class CaseSensitivity {
      * @throws IllegalArgumentException when {@code probeFilePrefix} is shorter than 3 characters or contains {@code /}, {@code \}, {@code ..}, or NUL
      */
     public CaseSensitivity(String probeFilePrefix) {
-        String prefix = OwnerOnly.validateProbePrefix(probeFilePrefix);
+        String prefix = ProbeFiles.validatePrefix(probeFilePrefix);
         this.folderProbe = folder -> probeFolder(folder, prefix);
+        this.folderKeys = null;
+    }
+
+    /**
+     * As {@link #CaseSensitivity(String)}, telling a folder from one made anew under its name by {@code folderKeys}, for a file system that gives no file key.
+     *
+     * @param probeFilePrefix the start of the name of the probe file, as for {@link #CaseSensitivity(String)}
+     * @param folderKeys the identity of a folder; where it answers {@code null} the folder is told apart as without it
+     * @throws NullPointerException when an argument is {@code null}
+     * @throws IllegalArgumentException when the prefix is not usable
+     */
+    public CaseSensitivity(String probeFilePrefix, PathGuards.FileKeys folderKeys) {
+        String prefix = ProbeFiles.validatePrefix(probeFilePrefix);
+        this.folderProbe = folder -> probeFolder(folder, prefix);
+        this.folderKeys = Objects.requireNonNull(folderKeys, "folderKeys");
     }
 
     /** For the tests: what one folder's file system is asked with is given. */
     CaseSensitivity(Function<Path, Verdict> folderProbe) {
         this.folderProbe = Objects.requireNonNull(folderProbe, "folderProbe");
+        this.folderKeys = null;
+    }
+
+    /** For the tests: as the one above, with the identities of the folders given. */
+    CaseSensitivity(Function<Path, Verdict> folderProbe, PathGuards.FileKeys folderKeys) {
+        this.folderProbe = Objects.requireNonNull(folderProbe, "folderProbe");
+        this.folderKeys = Objects.requireNonNull(folderKeys, "folderKeys");
     }
 
     /**
@@ -102,20 +149,22 @@ public final class CaseSensitivity {
      * @return the case-sensitivity {@link Verdict}
      */
     public Verdict probe(Path location) {
-        return probeRemembered(location, rememberedFolders, folderProbe);
+        return probeRemembered(location, rememberedFolders, folderProbe, folderKeys);
     }
 
     /**
      * The answer of the probe for the nearest existing folder at or above the location, from {@code remembered} when it has one. A definite answer is kept there; {@code UNKNOWN}
      * is not. {@link NormalizationSensitivity} asks and remembers in the same way.
      */
-    static Verdict probeRemembered(Path location, Map<Path, Verdict> remembered, Function<Path, Verdict> folderProbe) {
+    static Verdict probeRemembered(Path location, Map<FolderKey, Verdict> remembered, Function<Path, Verdict> folderProbe,
+            PathGuards.@Nullable FileKeys keys) {
         Objects.requireNonNull(location, "location");
         Path folder = nearestExistingFolder(location);
         if (folder == null) {
             return Verdict.UNKNOWN;
         }
-        Verdict known = remembered.get(folder);
+        FolderKey key = FolderKey.of(folder, keys);
+        Verdict known = remembered.get(key);
         if (known != null) {
             return known;
         }
@@ -124,7 +173,7 @@ public final class CaseSensitivity {
             if (remembered.size() >= MAX_REMEMBERED_FOLDERS) {
                 remembered.clear();
             }
-            remembered.putIfAbsent(folder, verdict);
+            remembered.putIfAbsent(key, verdict);
         }
         return verdict;
     }
@@ -159,6 +208,10 @@ public final class CaseSensitivity {
         return null;
     }
 
+    private static System.Logger log() {
+        return System.getLogger(CaseSensitivity.class.getName());
+    }
+
     private static String keyOf(FileStore store) {
         return store.type() + "|" + store.name() + "|" + store;
     }
@@ -167,7 +220,7 @@ public final class CaseSensitivity {
         try {
             return Files.getFileStore(path);
         } catch (IOException | UnsupportedOperationException | SecurityException unknown) {
-            LOG.log(System.Logger.Level.DEBUG, "No file store ({0})", unknown.getClass().getSimpleName());
+            log().log(System.Logger.Level.DEBUG, "No file store ({0})", unknown.getClass().getSimpleName());
             return null;
         }
     }
@@ -193,7 +246,7 @@ public final class CaseSensitivity {
 
     /** Package-private for the tests: the part of the probe that asks the entries of the folder and writes nothing. */
     static Verdict probeByExistingNames(Path folder) {
-        return askEntries(folder, CaseSensitivity::askAboutName, LOG);
+        return askEntries(folder, CaseSensitivity::askAboutName, log());
     }
 
     /** The first answer that {@code ask} has for one of the first entries of the folder; {@code UNKNOWN} when none has one or the folder cannot be listed (noted in {@code log}). */
@@ -253,56 +306,34 @@ public final class CaseSensitivity {
             }
             return compare(existing, sibling);
         } catch (IOException | SecurityException failed) {
-            LOG.log(System.Logger.Level.DEBUG, "A case probe failed ({0})", failed.getClass().getSimpleName());
+            log().log(System.Logger.Level.DEBUG, "A case probe failed ({0})", failed.getClass().getSimpleName());
             return Verdict.UNKNOWN;
         }
     }
 
     /** Package-private for the tests: the part of the probe that makes a file in the folder and deletes it again. */
     static Verdict probeByProbeFile(Path folder, String probeFilePrefix) {
-        FileTime changed = modifiedTime(folder);
+        FileTime changed = ProbeFiles.modifiedTime(folder);
         Path created;
         try {
             created = Files.createTempFile(folder, probeFilePrefix, null);
         } catch (IOException | SecurityException | UnsupportedOperationException cannotWrite) {
-            LOG.log(System.Logger.Level.DEBUG, "Cannot create a probe file ({0})", cannotWrite.getClass().getSimpleName());
+            log().log(System.Logger.Level.DEBUG, "Cannot create a probe file ({0})", cannotWrite.getClass().getSimpleName());
             return Verdict.UNKNOWN;
         }
         try {
             Path swapped = folder.resolve(created.getFileName().toString().toUpperCase(Locale.ROOT));
             return compare(created, swapped);
         } catch (IOException | SecurityException failed) {
-            LOG.log(System.Logger.Level.DEBUG, "A case probe file failed ({0})", failed.getClass().getSimpleName());
+            log().log(System.Logger.Level.DEBUG, "A case probe file failed ({0})", failed.getClass().getSimpleName());
             return Verdict.UNKNOWN;
         } finally {
             try {
                 Files.deleteIfExists(created);
             } catch (IOException | SecurityException notDeleted) {
-                LOG.log(System.Logger.Level.WARNING, "A case probe file stays ({0})", notDeleted.getClass().getSimpleName());
+                log().log(System.Logger.Level.WARNING, "A case probe file stays ({0})", notDeleted.getClass().getSimpleName());
             }
-            restoreModifiedTime(folder, changed);
-        }
-    }
-
-    /** The time of the folder's last change; null when it cannot be read. */
-    static @Nullable FileTime modifiedTime(Path folder) {
-        try {
-            return Files.getLastModifiedTime(folder);
-        } catch (IOException | SecurityException unknown) {
-            LOG.log(System.Logger.Level.DEBUG, "Cannot read the modification time of a folder ({0})", unknown.getClass().getSimpleName());
-            return null;
-        }
-    }
-
-    /** Gives a folder back the time of its last change, which a probe file made and deleted in it has moved; nothing for a time that was not read. */
-    static void restoreModifiedTime(Path folder, @Nullable FileTime changed) {
-        if (changed == null) {
-            return;
-        }
-        try {
-            Files.setLastModifiedTime(folder, changed);
-        } catch (IOException | SecurityException notRestored) {
-            LOG.log(System.Logger.Level.WARNING, "The modification time of a folder stays moved by a probe file ({0})", notRestored.getClass().getSimpleName());
+            ProbeFiles.restoreModifiedTime(folder, changed);
         }
     }
 

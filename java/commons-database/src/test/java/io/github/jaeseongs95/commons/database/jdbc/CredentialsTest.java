@@ -25,7 +25,10 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
+import io.github.jaeseongs95.commons.files.AtomicFiles;
 import io.github.jaeseongs95.commons.crypto.SecretStorageFailure;
 import io.github.jaeseongs95.commons.crypto.SecretStorageException;
 import io.github.jaeseongs95.commons.base.SecretValue;
@@ -35,11 +38,13 @@ import io.github.jaeseongs95.commons.database.DatabaseFailure;
 import io.github.jaeseongs95.commons.database.DatabaseException;
 
 /** The password file of the database, read through the port of the storage of secrets. */
+@VeridgerKind("SEC")
 class CredentialsTest {
     @TempDir
     Path folder;
 
     @Test
+    @VeridgerCase("CF-TC-SEC-0181")
     void theFirstLineTrimmedIsThePassword() throws Exception {
         Path file = Files.writeString(folder.resolve("password"), "  secret-value \nsecond line\n", StandardCharsets.UTF_8);
         assertArrayEquals("secret-value".getBytes(StandardCharsets.UTF_8), Credentials.read(file, new TestPrivateStorage()).revealBytes());
@@ -47,6 +52,7 @@ class CredentialsTest {
 
     /** The value read from the file is an intermediate and is overwritten once the characters are taken from it; the password the caller gets is a separate value. */
     @Test
+    @VeridgerCase("CF-TC-SEC-0182")
     void theValueReadFromThePasswordFileIsDestroyed() throws Exception {
         Path file = Files.writeString(folder.resolve("password"), "secret-value\n", StandardCharsets.UTF_8);
         List<SecretValue> read = new ArrayList<>();
@@ -61,6 +67,7 @@ class CredentialsTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-SEC-0183")
     void anEmptyPasswordFileAndABlankFirstLineAreAnUnreadableCredential() throws Exception {
         Path empty = Files.createFile(folder.resolve("empty"));
         DatabaseException emptyFailure = assertThrows(DatabaseException.class, () -> Credentials.read(empty, new TestPrivateStorage()));
@@ -72,6 +79,7 @@ class CredentialsTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-SEC-0184")
     void aPathThatIsNotAFileIsTheRefusalOfThePortAndAMissingFileIsUnreadable() {
         SecretStorageException notPlain = assertThrows(SecretStorageException.class, () -> Credentials.read(folder, new TestPrivateStorage()));
         assertEquals(SecretStorageFailure.PRIVATE_STORAGE_NOT_PLAIN, notPlain.failure());
@@ -80,6 +88,7 @@ class CredentialsTest {
 
     /** The bytes EF BB BF that a Windows editor or PowerShell 5.1 puts first in a UTF-8 file are a mark of the file, not a character of the password. */
     @ParameterizedTest
+    @VeridgerCase("CF-TC-SEC-0185")
     @ValueSource(strings = {"secret-value", "secret-value\n", "secret-value\r\n", " \tsecret-value \r\nsecond line\r\n"})
     void aByteOrderMarkAtTheStartOfTheFileIsNotPartOfThePassword(String content) throws Exception {
         byte[] expected = "secret-value".getBytes(StandardCharsets.UTF_8);
@@ -99,6 +108,7 @@ class CredentialsTest {
 
     /** Only the mark at the very start is the file's; the same character inside the password is part of it, and a file of nothing but the mark has no password. */
     @Test
+    @VeridgerCase("CF-TC-SEC-0186")
     void theMarkIsDroppedOnlyAtTheStartAndAFileOfOnlyTheMarkHasNoPassword() throws Exception {
         Path inside = Files.writeString(folder.resolve("inside"), "pass\uFEFFword\n", StandardCharsets.UTF_8);
         assertArrayEquals("pass\uFEFFword".getBytes(StandardCharsets.UTF_8), Credentials.read(inside, new TestPrivateStorage()).revealBytes());
@@ -108,6 +118,7 @@ class CredentialsTest {
 
     /** What PowerShell 5.1's redirection writes is UTF-16: it is named as a file that is not UTF-8 text, not sent to the database as a password with NUL characters in it. */
     @ParameterizedTest
+    @VeridgerCase("CF-TC-SEC-0187")
     @MethodSource("utf16Files")
     void aUtf16FileIsRefusedAsNotBeingUtf8Text(Charset charset, String mark) throws Exception {
         Path utf16 = Files.writeString(folder.resolve("utf16-" + charset.name() + mark.length()), mark + "secret-value\r\n", charset);
@@ -130,16 +141,6 @@ class CredentialsTest {
         }
 
         @Override
-        public void createFile(Path path) throws IOException {
-            inner.createFile(path);
-        }
-
-        @Override
-        public Path createDraft(Path target) throws IOException {
-            return inner.createDraft(target);
-        }
-
-        @Override
         public void requireSafeFolder(Path path) throws IOException {
             inner.requireSafeFolder(path);
         }
@@ -149,6 +150,11 @@ class CredentialsTest {
             SecretValue value = inner.readSecret(path);
             read.add(value);
             return value;
+        }
+
+        @Override
+        public void writeSecret(Path path, byte[] content, AtomicFiles.Existing existing) throws IOException {
+            inner.writeSecret(path, content, existing);
         }
     }
 }

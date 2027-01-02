@@ -2,8 +2,8 @@
 // Copyright (C) 2026 Jaeseong Song
 
 /**
- * Test support for JUnit that names no operating system: child JVMs, what the file system does, links, access denials, waiting for another process, Git repositories, a TLS
- * stand-in server and a stand-in of the storage of secrets.
+ * Test support for JUnit that names no operating system: waiting, child JVMs and processes, what the file system does and how it fails, links, access, Git repositories, HTTP, TLS and
+ * OpenID stand-ins, raw HTTP, the logs and failures of programs, log capture, clocks, parallel runs and signing fixtures.
  */
 @NullMarked
 package io.github.jaeseongs95.commons.test;

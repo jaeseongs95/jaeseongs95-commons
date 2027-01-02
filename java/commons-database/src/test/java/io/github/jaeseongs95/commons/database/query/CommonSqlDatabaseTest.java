@@ -24,6 +24,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 
@@ -42,8 +43,9 @@ import io.github.jaeseongs95.commons.database.transaction.SqlErrors;
 import io.github.jaeseongs95.commons.migration.SchemaMetadata;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
+import io.github.jaeseongs95.commons.test.database.DatabaseLease;
+import io.github.jaeseongs95.commons.test.database.TestSql;
 import io.github.jaeseongs95.commons.test.database.DatabaseTest;
-import io.github.jaeseongs95.commons.test.database.TestDatabase;
 
 /** Executes {@link CommonSql}-compiled statements via JDBC {@link PreparedStatement} on the active test database. */
 @VeridgerKind("INT")
@@ -56,13 +58,14 @@ class CommonSqlDatabaseTest {
     private static final String UNIQUE_INDEX = "common_sql_uq";
     private static final String UTF8_SAMPLE = "한글😀";
 
-    private final DatabaseProduct product = TestDatabase.product();
-    private final ColumnTypes types = product.columnTypes();
+    private DatabaseProduct product;
     private Connection connection;
 
     @BeforeEach
-    void createTable() throws SQLException {
-        connection = TestDatabase.connect();
+    void createTable(DatabaseLease lease) throws SQLException {
+        product = lease.product();
+        ColumnTypes types = product.columnTypes();
+        connection = TestSql.connect(lease.owner());
         ensureSchema(connection);
         drop(connection);
         JdbcClient jdbc = jdbc(connection);
@@ -78,15 +81,13 @@ class CommonSqlDatabaseTest {
 
     @AfterEach
     void dropTable() throws SQLException {
-        if (connection == null) {
-            return;
-        }
         try (Connection closed = connection) {
             drop(closed);
         }
     }
 
     @Test
+    @VeridgerCase("CF-TC-INT-0117")
     void createsAndDropsPlainAndUniqueIndexesAndVerifiesMetadata() throws SQLException {
         CompiledQuery createPlain = CommonSql.compile(
                 product,
@@ -118,6 +119,7 @@ class CommonSqlDatabaseTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-INT-0118")
     void executesDmlJoinGroupHavingNullsOrderingAndUnionAll() throws SQLException {
         CompiledQuery insert = CommonSql.compile(
                 product,
@@ -169,6 +171,7 @@ class CommonSqlDatabaseTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-INT-0119")
     void executesCastsTimestampLiteralsBooleanNullAndEscapedLike() throws SQLException {
         CompiledQuery insert = CommonSql.compile(
                 product,
@@ -303,7 +306,9 @@ class CommonSqlDatabaseTest {
             // Non-UTF-8 column collations must still return exact UTF-8 byte lengths and code-point indexing.
             String collTable = SCHEMA + ".common_sql_coll_test";
             try (Statement stmt = connection.createStatement()) {
+                //language=TSQL
                 stmt.execute("IF OBJECT_ID(N'" + collTable + "', 'U') IS NOT NULL DROP TABLE " + collTable);
+                //language=TSQL
                 stmt.execute("CREATE TABLE " + collTable + " ("
                         + "id BIGINT NOT NULL PRIMARY KEY, "
                         + "ko VARCHAR(40) COLLATE Korean_Wansung_CI_AS, "
@@ -320,6 +325,7 @@ class CommonSqlDatabaseTest {
                                 rs -> List.of(rs.getLong(1), rs.getLong(2), rs.getString(3), rs.getLong(4))));
             } finally {
                 try (Statement stmt = connection.createStatement()) {
+                    //language=TSQL
                     stmt.execute("IF OBJECT_ID(N'" + collTable + "', 'U') IS NOT NULL DROP TABLE " + collTable);
                 }
             }
@@ -365,6 +371,7 @@ class CommonSqlDatabaseTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-INT-0120")
     void locksSingleTableRowWithForUpdateInsideTransaction() throws SQLException {
         CompiledQuery insert = CommonSql.compile(
                 product,
@@ -403,7 +410,7 @@ class CommonSqlDatabaseTest {
     }
 
     @FunctionalInterface
-    private interface RowReader<T> {
+    private interface RowReader<T extends @Nullable Object> {
         T read(ResultSet row) throws SQLException;
     }
 
@@ -419,7 +426,7 @@ class CommonSqlDatabaseTest {
         return queryColumn(compiled, values, rs -> rs.getLong(1));
     }
 
-    private <T> List<T> queryColumn(CompiledQuery compiled, Map<String, @Nullable Object> values, RowReader<T> reader) throws SQLException {
+    private <T extends @Nullable Object> List<T> queryColumn(CompiledQuery compiled, Map<String, @Nullable Object> values, RowReader<T> reader) throws SQLException {
         @Nullable Object[] bound = compiled.bind(values);
         List<T> rows = new ArrayList<>();
         try (PreparedStatement statement = connection.prepareStatement(compiled.sql())) {
@@ -453,19 +460,20 @@ class CommonSqlDatabaseTest {
     private static Map<String, @Nullable Object> params(@Nullable Object... keyValues) {
         Map<String, @Nullable Object> map = new HashMap<>();
         for (int i = 0; i < keyValues.length; i += 2) {
-            map.put((String) keyValues[i], keyValues[i + 1]);
+            map.put((String) Objects.requireNonNull(keyValues[i]), keyValues[i + 1]);
         }
         return map;
     }
 
     private static JdbcClient jdbc(Connection connection) {
-        JdbcTemplate template = new JdbcTemplate(new SingleConnectionDataSource(connection, true));
-        template.setExceptionTranslator(SqlErrors.translator(TestDatabase.pool()));
+        SingleConnectionDataSource single = new SingleConnectionDataSource(connection, true);
+        JdbcTemplate template = new JdbcTemplate(single);
+        template.setExceptionTranslator(SqlErrors.translator(single));
         return JdbcClient.create(template);
     }
 
-    private static void ensureSchema(Connection connection) throws SQLException {
-        DdlSyntax ddl = TestDatabase.product().ddl();
+    private void ensureSchema(Connection connection) throws SQLException {
+        DdlSyntax ddl = product.ddl();
         Optional<String> create = ddl.createSchema(SCHEMA);
         if (create.isEmpty()) {
             return;
@@ -481,12 +489,12 @@ class CommonSqlDatabaseTest {
         }
     }
 
-    private static void drop(Connection connection) throws SQLException {
+    private void drop(Connection connection) throws SQLException {
         if (!new SchemaMetadata(connection, SCHEMA).hasTable(TABLE)) {
             return;
         }
         try (Statement statement = connection.createStatement()) {
-            statement.execute("DROP TABLE " + SCHEMA + "." + TABLE + (TestDatabase.product() == DatabaseProduct.ORACLE ? " PURGE" : ""));
+            statement.execute("DROP TABLE " + SCHEMA + "." + TABLE + (product == DatabaseProduct.ORACLE ? " PURGE" : ""));
         }
     }
 

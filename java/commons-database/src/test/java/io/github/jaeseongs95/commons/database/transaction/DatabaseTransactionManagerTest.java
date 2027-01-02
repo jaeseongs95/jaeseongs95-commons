@@ -21,6 +21,8 @@ import org.junit.jupiter.api.Test;
 import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.DefaultTransactionDefinition;
 import org.springframework.transaction.support.DefaultTransactionStatus;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 import com.zaxxer.hikari.HikariDataSource;
 import com.zaxxer.hikari.HikariPoolMXBean;
@@ -29,8 +31,10 @@ import io.github.jaeseongs95.commons.database.DatabaseException;
 import io.github.jaeseongs95.commons.database.DatabaseFailure;
 
 /** Cases: {@link DatabaseTransactionManager} preserves store failures on begin and turns lost commits into {@link DatabaseFailure#STORE_RESULT_UNKNOWN}. */
+@VeridgerKind("UNIT")
 class DatabaseTransactionManagerTest {
     @Test
+    @VeridgerCase("CF-TC-UNIT-0880")
     void doBeginRethrowsDatabaseExceptionDirectly() throws SQLException {
         DataSource dataSource = mock(DataSource.class);
         DatabaseException preparing = new DatabaseException(DatabaseFailure.STORE_PREPARING, "preparing");
@@ -98,6 +102,22 @@ class DatabaseTransactionManagerTest {
 
         DatabaseTransactionManager manager = new DatabaseTransactionManager(dataSource);
         var status = manager.getTransaction(new DefaultTransactionDefinition(TransactionDefinition.PROPAGATION_REQUIRED));
+        DatabaseException thrown = assertThrows(DatabaseException.class, () -> manager.commit(status));
+        assertEquals(DatabaseFailure.STORE_RESULT_UNKNOWN, thrown.code());
+        assertEquals(DatabaseException.Effect.UNKNOWN, thrown.effect());
+    }
+
+    // TODO-CASE a commit that ends in a statement timeout is reported with an unknown result
+    @Test
+    void doCommitConvertsATimeLimitToResultUnknown() throws SQLException {
+        DataSource dataSource = mock(DataSource.class);
+        Connection connection = mock(Connection.class);
+        when(dataSource.getConnection()).thenReturn(connection);
+        when(connection.getAutoCommit()).thenReturn(true);
+        doThrow(new SQLException("canceling statement due to statement timeout", "57014")).when(connection).commit();
+
+        DatabaseTransactionManager manager = new DatabaseTransactionManager(dataSource);
+        var status = manager.getTransaction(new DefaultTransactionDefinition());
         DatabaseException thrown = assertThrows(DatabaseException.class, () -> manager.commit(status));
         assertEquals(DatabaseFailure.STORE_RESULT_UNKNOWN, thrown.code());
         assertEquals(DatabaseException.Effect.UNKNOWN, thrown.effect());

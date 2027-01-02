@@ -4,7 +4,8 @@
 package e2e;
 
 import java.io.IOException;
-import java.util.Set;
+import java.security.InvalidKeyException;
+import java.time.Duration;
 
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
@@ -28,26 +29,27 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.filter.OncePerRequestFilter;
 
+import io.github.jaeseongs95.commons.crypto.Ed25519;
 import io.github.jaeseongs95.commons.database.DatabaseProduct;
 import io.github.jaeseongs95.commons.database.syntax.ColumnTypeOverrides;
 import io.github.jaeseongs95.commons.database.transaction.DatabaseTransactionConfiguration;
 import io.github.jaeseongs95.commons.server.BodyGuardFilter;
-import io.github.jaeseongs95.commons.server.Ed25519Verifiers;
 import io.github.jaeseongs95.commons.server.SecurityHeaders;
-import io.github.jaeseongs95.commons.spring.GuardedWrite;
-import io.github.jaeseongs95.commons.spring.GuardedWriteAdmission;
-import io.github.jaeseongs95.commons.spring.GuardedWriteProperties;
 import io.github.jaeseongs95.commons.spring.RequestLocale;
+import io.github.jaeseongs95.commons.spring.database.EnableGuardedWrites;
+import io.github.jaeseongs95.commons.spring.database.GuardedWrite;
+import io.github.jaeseongs95.commons.spring.database.GuardedWriteProperties;
 import io.github.jaeseongs95.commons.spring.message.CatalogMessageSource;
 import tools.jackson.databind.json.JsonMapper;
 
 @SpringBootApplication
-@Import({DatabaseTransactionConfiguration.class, GuardedWriteAdmission.class})
+@Import(DatabaseTransactionConfiguration.class)
+@EnableGuardedWrites
 @EnableConfigurationProperties(Application.E2eGuardedProps.class)
 @RestController
 public class Application {
     @ConfigurationProperties(prefix = "e2e.guarded")
-    record E2eGuardedProps(int permits, String transactionManagerBeanName) {
+    record E2eGuardedProps(int permits, Duration maxWait, String transactionManagerBeanName) {
     }
 
     private final MessageSource messages;
@@ -68,7 +70,7 @@ public class Application {
 
     @Bean
     static GuardedWriteProperties guardedWriteProperties(E2eGuardedProps props) {
-        return new GuardedWriteProperties(props.permits(), props.transactionManagerBeanName());
+        return new GuardedWriteProperties(props.permits(), props.maxWait(), props.transactionManagerBeanName());
     }
 
     @GetMapping("/guarded-check")
@@ -85,7 +87,12 @@ public class Application {
         String decimal = oracleTypes.decimalType(10, 2);
         String date = oracleTypes.dateType();
         String varbinary = oracleTypes.varbinaryType(16);
-        boolean invalidRejected = !Ed25519Verifiers.verifies("not-a-key", new byte[] {1}, "not-a-sig");
+        boolean invalidRejected = false;
+        try {
+            Ed25519.publicKey("not-a-key");
+        } catch (InvalidKeyException refused) {
+            invalidRejected = true;
+        }
         return one + "|" + varchar + "|" + decimal + "|" + date + "|" + varbinary + "|" + invalidRejected;
     }
 
@@ -121,10 +128,7 @@ public class Application {
 
     @Bean
     static FilterRegistrationBean<BodyGuardFilter> bodyGuard() {
-        FilterRegistrationBean<BodyGuardFilter> registration = new FilterRegistrationBean<>(new BodyGuardFilter(32, Set.of(), (_, response, status, reason) -> {
-            response.setStatus(status.value());
-            response.setHeader("X-Refusal", reason.name());
-        }));
+        FilterRegistrationBean<BodyGuardFilter> registration = new FilterRegistrationBean<>(BodyGuardFilter.of(BodyGuardFilter.Settings.json(32), (_, response, _, reason, _) -> response.setHeader("X-Refusal", reason.name())));
         registration.setOrder(Ordered.HIGHEST_PRECEDENCE + 1);
         return registration;
     }

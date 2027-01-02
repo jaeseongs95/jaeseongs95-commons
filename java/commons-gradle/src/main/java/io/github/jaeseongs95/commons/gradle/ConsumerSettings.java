@@ -6,6 +6,7 @@ package io.github.jaeseongs95.commons.gradle;
 import java.util.List;
 import java.util.Locale;
 import java.util.stream.Stream;
+import org.gradle.api.GradleException;
 import org.gradle.api.provider.Provider;
 import org.gradle.api.provider.ProviderFactory;
 
@@ -41,6 +42,58 @@ record ConsumerSettings(ProviderFactory providers) {
     /** The value of the property {@code <prefix>.<name>}. */
     Provider<String> property(String name) {
         return providers.gradleProperty(name(name));
+    }
+
+    /** {@code <prefix>.<name>} as {@code true} or {@code false}; anything else fails, so that a misspelled switch is not read as off. */
+    boolean flag(String name, boolean fallback) {
+        String value = property(name).getOrNull();
+        if (value == null) {
+            return fallback;
+        }
+        if (!value.equals("true") && !value.equals("false")) {
+            throw new GradleException(name(name) + " must be true or false, not '" + value + "'");
+        }
+        return value.equals("true");
+    }
+
+    /** {@code <prefix>.<name>} as a whole number of at least 1. */
+    int positiveInt(String name, int fallback) {
+        String value = property(name).getOrNull();
+        if (value == null) {
+            return fallback;
+        }
+        try {
+            int parsed = Integer.parseInt(value.strip());
+            if (parsed >= 1) {
+                return parsed;
+            }
+        } catch (NumberFormatException notANumber) {
+            throw new GradleException(name(name) + " must be a positive whole number, not '" + value + "'", notANumber);
+        }
+        throw new GradleException(name(name) + " must be a positive whole number, not '" + value + "'");
+    }
+
+    /** {@code <prefix>.<name>} as a whole number of at least {@code minimum}. */
+    long wholeNumber(String name, long minimum, long fallback) {
+        String value = property(name).getOrNull();
+        if (value == null) {
+            return fallback;
+        }
+        String refusal = name(name) + " must be a whole number of at least " + minimum + ", not '" + value + "'";
+        try {
+            long parsed = Long.parseLong(value.strip());
+            if (parsed >= minimum) {
+                return parsed;
+            }
+        } catch (NumberFormatException notANumber) {
+            throw new GradleException(refusal, notANumber);
+        }
+        throw new GradleException(refusal);
+    }
+
+    /** The words of a property that separates them with white space (compiler arguments hold commas); none when it is not given. */
+    List<String> words(String name) {
+        return property(name).map(value -> Stream.of(value.split("\\s+")).filter(word -> !word.isEmpty()).toList()).getOrElse(List.of());
     }
 
     /** The entries of a property that lists them with commas; {@code fallback} when the property is not given, none when it is empty. */

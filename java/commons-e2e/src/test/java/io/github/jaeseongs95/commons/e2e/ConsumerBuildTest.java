@@ -15,9 +15,12 @@ import java.nio.file.Path;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.HexFormat;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
+import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
@@ -43,6 +46,11 @@ class ConsumerBuildTest {
 
     /** The Gradle user home of these builds. It outlives a test run, so what one of them downloaded is there for the next. */
     private static final Path USER_HOME = Path.of("build", "test-kit").toAbsolutePath();
+
+    private static final String COMMONS = "io.github.jaeseongs95.commons:";
+
+    /** The start of a line of the consumer build published-dependencies: a module and one component it brings. */
+    private static final String DEPENDENCY = "e2e.dependency=";
 
     @TempDir
     Path project;
@@ -128,9 +136,9 @@ class ConsumerBuildTest {
     void publishedArtifactsAcrossAllModulesContainNoProductSpecificMarkers() throws IOException {
         Path repoDir = Path.of(java.net.URI.create(Objects.requireNonNull(System.getProperty("commons.e2e.repository"))));
         String version = Objects.requireNonNull(System.getProperty("commons.e2e.version"));
-        List<String> modules = List.of(
-                "commons-base", "commons-files", "commons-crypto", "commons-process", "commons-json",
-                "commons-database", "commons-migration", "commons-spring", "commons-server", "commons-test", "commons-gradle");
+        String published = publishedModules();
+        assertThat(published).as("the published modules").isNotBlank();
+        List<String> modules = List.of(published.split(","));
         for (String module : modules) {
             Path artifactDir = repoDir.resolve("io/github/jaeseongs95/commons/" + module + "/" + version);
             assertThat(artifactDir).as("published module dir for %s", module).isDirectory();
@@ -218,8 +226,214 @@ class ConsumerBuildTest {
         assertThat(outcome(result, ":verifyRequestedPoms")).isEqualTo(TaskOutcome.SUCCESS);
     }
 
+    @Test
+    @VeridgerCase("CF-TC-E2E-0012")
+    void aFolderAndAFileOnlyTheirOwnerReaches() throws IOException, URISyntaxException {
+        List<String> output = lines(build("secure-files", "run"));
+
+        assertThat(output).contains("e2e.folder.exposures=[]", "e2e.file.exposures=[]", "e2e.inheritance.blocked=true");
+    }
+
+    @Test
+    @VeridgerCase("CF-TC-E2E-0013")
+    void aStandInOnTheLoopbackIsAskedWithinBoundsAndAtACheckedAddress() throws IOException, URISyntaxException {
+        List<String> output = lines(build("http", "run"));
+
+        assertThat(output).contains("e2e.download=hello from the stand-in", "e2e.download.bounded=true",
+                "e2e.pinned.status=200", "e2e.pinned.body=hello from the stand-in");
+    }
+
+    @Test
+    @VeridgerCase("CF-TC-E2E-0014")
+    void aDatabaseTestWithoutADatabaseFailsAndNamesTheMissingSetting() throws IOException, URISyntaxException {
+        GradleRunner runner = copyConsumer("test-database", "test");
+
+        assertTimeoutPreemptively(DEADLINE, runner::buildAndFail, "the build test-database did not finish");
+
+        assertThat(project.resolve("test-database/build/test-results/test/TEST-e2e.LeaseTest.xml")).content()
+                .contains("tests=\"1\" skipped=\"0\" failures=\"1\" errors=\"0\"", "The test database is not configured: e2e.nodatabase.url");
+        // The same published module leases a database that needs no server.
+        assertThat(project.resolve("test-database/build/test-results/test/TEST-e2e.MemoryTest.xml")).content()
+                .contains("tests=\"1\" skipped=\"0\" failures=\"0\" errors=\"0\"");
+    }
+
+    @Test
+    @VeridgerCase("CF-TC-E2E-0015")
+    void aPublishedSourceRuleTellsAPassingSourceFromAViolatingOne() throws IOException, URISyntaxException {
+        List<String> output = lines(build("test-rules", "run"));
+
+        assertThat(output).contains("e2e.rule.passing=0", "e2e.rule.violating=1");
+    }
+
+    @Test
+    @VeridgerCase("CF-TC-E2E-0016")
+    void theBrowserSupportResolvesAndCompilesWithoutABrowser() throws IOException, URISyntaxException {
+        List<String> output = lines(build("test-browser", "run"));
+
+        assertThat(output).contains("e2e.browser.places=1", "e2e.browser.extension=TestBrowser");
+    }
+
+    @Test
+    @VeridgerCase("CF-TC-E2E-0017")
+    void eachModuleBringsOnlyWhatItMeansTo() throws IOException, URISyntaxException {
+        String modules = "-PcommonsModules=" + publishedModules();
+
+        Map<String, List<String>> byMetadata = dependencies(build("published-dependencies", "printDependencies", modules));
+        Map<String, List<String>> byPom = dependencies(build("published-dependencies", "printDependencies", modules, "-PfromPom=true"));
+
+        assertThat(byMetadata.keySet()).containsExactlyInAnyOrder(publishedModules().split(","));
+        assertThat(byPom.keySet()).containsExactlyInAnyOrderElementsOf(byMetadata.keySet());
+        assertThat(byMetadata.get("commons-base")).noneMatch(component -> component.contains("jackson"));
+        // The constraints on test results compile against the validation API and bring none of it at run time.
+        assertThat(byMetadata.get("commons-test-report")).anyMatch(component -> component.startsWith(COMMONS + "commons-base:"))
+                .noneMatch(component -> component.contains("jackson") || component.startsWith("org.springframework") || component.startsWith("jakarta."));
+        // A POM has no place for a dependency of compiling alone, so the annotations of Jackson are listed there; the library itself is not.
+        assertThat(byPom.get("commons-base")).noneMatch(component -> component.contains("jackson-core") || component.contains("jackson-databind"));
+        for (Map<String, List<String>> brought : List.of(byMetadata, byPom)) {
+            assertThat(brought.get("commons-test")).anyMatch(component -> component.startsWith(COMMONS + "commons-base:"))
+                    .noneMatch(component -> component.startsWith("org.springframework") || component.startsWith(COMMONS + "commons-database:")
+                            || component.startsWith(COMMONS + "commons-migration:") || component.startsWith(COMMONS + "commons-test-database:")
+                            || component.startsWith("com.zaxxer:") || component.startsWith("com.h2database:") || component.startsWith("org.postgresql:"));
+            assertThat(brought.get("commons-spring")).anyMatch(component -> component.startsWith("org.springframework:spring-context:"))
+                    .noneMatch(component -> component.startsWith(COMMONS + "commons-database:") || component.startsWith(COMMONS + "commons-spring-database:")
+                            || component.startsWith(COMMONS + "commons-migration:") || component.startsWith("org.springframework:spring-jdbc:")
+                            || component.startsWith("org.springframework:spring-tx:") || component.startsWith("org.springframework.data:")
+                            || component.startsWith("com.zaxxer:") || component.startsWith("org.springframework:spring-web")
+                            || component.startsWith("jakarta.servlet:"));
+        }
+    }
+
+    // TODO-CASE An application with spring-web and without Web MVC or the servlet API uses the addresses of commons-spring.
+    @Test
+    void theWebAddressesWorkWithoutWebMvc() throws IOException, URISyntaxException {
+        List<String> output = lines(build("spring-web-plain", "run"));
+
+        assertThat(output).contains("e2e.address=/items?q=a%20b", "e2e.read=a b", "e2e.webmvc=false", "e2e.servlet=false");
+    }
+
+    // TODO-CASE A program of one command runs on the published command line module and refuses a secret on the line.
+    @Test
+    void aCommandRunsWithoutAnApplication() throws IOException, URISyntaxException {
+        List<String> output = lines(build("cli", "run"));
+
+        assertThat(output).contains("e2e.cli.operands=[world]",
+                "e2e.cli.exit=0",
+                "e2e.cli.refused=2",
+                "e2e.cli.warned=true",
+                "e2e.cli.leaked=false");
+        assertThat(output).noneMatch(line -> line.contains("hidden-value"));
+    }
+
+    // TODO-CASE The published install module renders a service unit and waits until a check passes.
+    @Test
+    void aServiceUnitIsRenderedAndReadinessAwaited() throws IOException, URISyntaxException {
+        List<String> output = lines(build("install", "run"));
+
+        assertThat(output).contains("e2e.unit.exec=true",
+                "e2e.ready.asked=2");
+    }
+
+    // TODO-CASE A client uses the MCP module without Spring Web MVC or the servlet API.
+    @Test
+    void theMcpClientPartsWorkWithoutAWebStack() throws IOException, URISyntaxException {
+        List<String> output = lines(build("mcp", "run"));
+
+        assertThat(output).contains("e2e.namespace=app_get",
+                "e2e.schema.open=false",
+                "e2e.webmvc=false",
+                "e2e.servlet=false");
+    }
+
+    // TODO-CASE An access token is verified with the published OAuth module and refused for another audience.
+    @Test
+    void anAccessTokenIsVerified() throws IOException, URISyntaxException {
+        List<String> output = lines(build("oauth", "run"));
+
+        assertThat(output).contains("e2e.token.key=k1",
+                "e2e.token.other=false");
+    }
+
+    // TODO-CASE A resident program claims its instance, publishes and withdraws its address and renders its sign-in entry.
+    @Test
+    void aResidentProgramPublishesItsAddress() throws IOException, URISyntaxException {
+        List<String> output = lines(build("resident", "run"));
+
+        assertThat(output).contains("e2e.resident.published=true",
+                "e2e.resident.withdrawn=true",
+                "e2e.resident.unit=true");
+    }
+
+    // TODO-CASE A file is written to the published segment store, finished and read back.
+    @Test
+    void aSegmentedFileIsWrittenAndReadBack() throws IOException, URISyntaxException {
+        List<String> output = lines(build("segment-store", "run"));
+
+        assertThat(output).contains("e2e.segment=e2e segment");
+    }
+
+    // TODO-CASE The tests of a Java source are found with the published reader.
+    @Test
+    void theTestsOfASourceAreFound() throws IOException, URISyntaxException {
+        List<String> output = lines(build("java-source", "run"));
+
+        assertThat(output).contains("e2e.tests=[sample.SampleTest.adds()]");
+    }
+
+    // TODO-CASE Test and coverage reports are read without the validation API.
+    @Test
+    void testReportsAreRead() throws IOException, URISyntaxException {
+        List<String> output = lines(build("test-report", "run"));
+
+        assertThat(output).contains("e2e.junit=[PASS, FAIL]",
+                "e2e.coverage=1/2",
+                "e2e.validation=false");
+    }
+
+    // TODO-CASE Spring test tools that need no web stack are used without one.
+    @Test
+    void theSpringTestToolsWorkWithoutWebMvc() throws IOException, URISyntaxException {
+        List<String> output = lines(build("test-spring", "run"));
+
+        assertThat(output).contains("e2e.paths=/login",
+                "e2e.failure=true",
+                "e2e.webmvc=false");
+    }
+
+    // TODO-CASE A build with the published test plugins runs its suites and its tag split and reports their coverage together.
+    @Test
+    void theSuitesOfABuildAreRunAndTheirCoverageAddedUp() throws IOException, URISyntaxException {
+        BuildResult result = build("test-suites", "check", "jacocoAggregateReport");
+
+        assertThat(List.of(outcome(result, ":test"), outcome(result, ":slowTest"), outcome(result, ":integrationTest"), outcome(result, ":jacocoAggregateReport")))
+                .containsOnly(TaskOutcome.SUCCESS);
+        assertThat(lines(result)).contains("e2e.aggregate.covered=true");
+        // A task succeeds whichever tests it ran, so the reports say which ones the tag split gave to each.
+        Path results = project.resolve("test-suites/build/test-results");
+        assertThat(results.resolve("test/TEST-e2e.GreetingTest.xml")).exists();
+        assertThat(results.resolve("test/TEST-e2e.SlowGreetingTest.xml")).doesNotExist();
+        assertThat(results.resolve("slowTest/TEST-e2e.SlowGreetingTest.xml")).exists();
+        assertThat(results.resolve("slowTest/TEST-e2e.GreetingTest.xml")).doesNotExist();
+        assertThat(results.resolve("integrationTest/TEST-e2e.GreetingIntegrationTest.xml")).exists();
+    }
+
+    /** The modules this build published, comma separated, as the test task states them. */
+    private static String publishedModules() {
+        return Objects.requireNonNull(System.getProperty("commons.e2e.modules"), "commons.e2e.modules is set by the test task");
+    }
+
+    private static Map<String, List<String>> dependencies(BuildResult result) {
+        return lines(result).stream().filter(line -> line.startsWith(DEPENDENCY)).map(line -> line.substring(DEPENDENCY.length()).split(" ", 2))
+                .collect(Collectors.groupingBy(parts -> parts[0], Collectors.mapping(parts -> parts[1], Collectors.toList())));
+    }
+
     /** Copies the consumer build of this name into a fresh folder and runs a task of it, which must succeed. */
-    private BuildResult build(String consumer, String task) throws IOException, URISyntaxException {
+    private BuildResult build(String consumer, String task, String... more) throws IOException, URISyntaxException {
+        GradleRunner runner = copyConsumer(consumer, task, more);
+        return assertTimeoutPreemptively(DEADLINE, runner::build, "the build " + consumer + " did not finish");
+    }
+
+    /** Copies the consumer build of this name into a fresh folder and prepares a run of a task of it. */
+    private GradleRunner copyConsumer(String consumer, String task, String... more) throws IOException, URISyntaxException {
         Path consumerDir = project.resolve(consumer);
         if (Files.exists(consumerDir)) {
             consumerDir = Files.createTempDirectory(project, consumer + "-");
@@ -231,13 +445,13 @@ class ConsumerBuildTest {
         Files.copy(consumers.resolve("settings.gradle.kts"), consumerDir.resolve("settings.gradle.kts"));
         copy(consumers.resolve(consumer), consumerDir);
 
-        List<String> arguments = List.of(task,
+        List<String> arguments = new ArrayList<>(List.of(task,
                 property("commonsRepository", "commons.e2e.repository"),
                 property("commonsVersion", "commons.e2e.version"),
                 property("springBootVersion", "commons.e2e.springBootVersion"),
-                "--console=plain", "--no-watch-fs", "--stacktrace");
-        GradleRunner runner = GradleRunner.create().withProjectDir(consumerDir.toFile()).withTestKitDir(USER_HOME.toFile()).withArguments(arguments);
-        return assertTimeoutPreemptively(DEADLINE, runner::build, "the build " + consumer + " did not finish");
+                "--console=plain", "--no-watch-fs", "--stacktrace"));
+        arguments.addAll(List.of(more));
+        return GradleRunner.create().withProjectDir(consumerDir.toFile()).withTestKitDir(USER_HOME.toFile()).withArguments(arguments);
     }
 
     private static String property(String gradleProperty, String systemProperty) {

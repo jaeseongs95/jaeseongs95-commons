@@ -20,44 +20,36 @@ public final class MigrationTarget {
     private final @Untainted String table;
     private final String location;
     private final @Untainted String qualified;
-    private final @Untainted String readHistorySql;
-    private final @Untainted String publishSql;
-    private final @Untainted String claimSql;
     /** The statement progress of the scripts, kept only where the database commits a DDL statement at once. */
     private final @Untainted String progressName;
-    private final @Untainted String progressQualified;
-    private final @Untainted String unfinishedSql;
-    private final @Untainted String readProgressSql;
-    private final @Untainted String startProgressSql;
-    private final @Untainted String restartProgressSql;
-    private final @Untainted String moveProgressSql;
+    /** The row a run holds to the end, kept only where the database commits a DDL statement at once. */
+    private final @Untainted String lockName;
+    /** The longest history table name: the primary key of the progress table, {@code pk_<table>_progress}, has 12 characters more and no name may pass the 63 of PostgreSQL. */
+    private static final int MAX_TABLE_LENGTH = 63 - "pk__progress".length();
 
     /**
      * Declares a migration history target.
      *
      * @param schema the schema of the history tables, matching {@code [A-Za-z_][A-Za-z0-9_]*}
-     * @param table the history table, matching {@code [A-Za-z_][A-Za-z0-9_]*}; the statement progress is kept in {@code <table>_progress}
+     * @param table the history table, matching {@code [A-Za-z_][A-Za-z0-9_]*}, of at most 51 characters; the statement progress is kept in {@code <table>_progress} and the run
+     *     lock in {@code <table>_lock}
      * @param location the non-blank classpath folder of the scripts, for example {@code db/main}
-     * @throws IllegalArgumentException if {@code schema} or {@code table} is {@code null} or does not match {@code [A-Za-z_][A-Za-z0-9_]*}, or if {@code location} is {@code null} or blank
+     * @throws IllegalArgumentException if {@code schema} or {@code table} is {@code null} or does not match {@code [A-Za-z_][A-Za-z0-9_]*}, if {@code table} is longer than
+     *     51 characters, or if {@code location} is {@code null} or blank
      */
-    public MigrationTarget(@Untainted String schema, @Untainted String table, String location) {
+    public MigrationTarget(@Untainted String schema, @Untainted String table, @Nullable String location) {
         this.schema = requireIdentifier(schema, "schema");
         this.table = requireIdentifier(table, "table");
+        if (this.table.length() > MAX_TABLE_LENGTH) {
+            throw new IllegalArgumentException("A migration table name has at most " + MAX_TABLE_LENGTH + " characters, so that the names of its keys fit every database: " + table);
+        }
         if (location == null || location.isBlank()) {
             throw new IllegalArgumentException("Migration location must not be null or blank.");
         }
         this.location = location;
         this.qualified = this.schema + "." + this.table;
-        this.readHistorySql = "SELECT version, attempt, script, digest, outcome FROM " + qualified + " ORDER BY version, attempt";
-        this.publishSql = "UPDATE " + qualified + " SET outcome = ? WHERE version = ? AND attempt = ? AND script = ? AND digest = ? AND outcome = ?";
-        this.claimSql = "INSERT INTO " + qualified + " (version, attempt, script, digest, applied_at, outcome) VALUES (?, ?, ?, ?, ?, ?)";
         this.progressName = this.table + "_progress";
-        this.progressQualified = this.schema + "." + progressName;
-        this.unfinishedSql = "SELECT version, digest, done_statements FROM " + progressQualified + " WHERE done_statements > 0";
-        this.readProgressSql = "SELECT done_statements FROM " + progressQualified + " WHERE version = ?";
-        this.startProgressSql = "INSERT INTO " + progressQualified + " (version, attempt, digest, done_statements) VALUES (?, ?, ?, 0)";
-        this.restartProgressSql = "UPDATE " + progressQualified + " SET attempt = ?, digest = ? WHERE version = ?";
-        this.moveProgressSql = "UPDATE " + progressQualified + " SET done_statements = ? WHERE version = ? AND done_statements = ?";
+        this.lockName = this.table + "_lock";
     }
 
     private static @Untainted String requireIdentifier(@Nullable @Untainted String value, String name) {
@@ -102,13 +94,10 @@ public final class MigrationTarget {
      */
     public @Untainted String progressName() { return progressName; }
 
-    @Untainted String progressQualified() { return progressQualified; }
-    @Untainted String readHistorySql() { return readHistorySql; }
-    @Untainted String publishSql() { return publishSql; }
-    @Untainted String claimSql() { return claimSql; }
-    @Untainted String unfinishedSql() { return unfinishedSql; }
-    @Untainted String readProgressSql() { return readProgressSql; }
-    @Untainted String startProgressSql() { return startProgressSql; }
-    @Untainted String restartProgressSql() { return restartProgressSql; }
-    @Untainted String moveProgressSql() { return moveProgressSql; }
+    /**
+     * The table of the row a run locks, without its schema. It is made only where the database commits a DDL statement at once.
+     *
+     * @return the lock table name
+     */
+    public @Untainted String lockName() { return lockName; }
 }

@@ -3,8 +3,9 @@
 
 package io.github.jaeseongs95.commons.gradle;
 
-import info.solidsoft.gradle.pitest.PitestTask;
 import java.io.File;
+import java.io.Serial;
+import java.io.Serializable;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
@@ -27,6 +28,7 @@ import org.gradle.api.tasks.JavaExec;
 import org.gradle.api.tasks.TaskContainer;
 import org.gradle.api.tasks.testing.Test;
 import org.gradle.build.event.BuildEventsListenerRegistry;
+import org.jspecify.annotations.Nullable;
 
 /**
  * The heap ledger ({@link HeapLedger}) of one project. Every project whose tasks start a JVM applies it (a module by {@link JavaConventionsPlugin}, the root project by applying it itself);
@@ -57,6 +59,45 @@ public abstract class HeapLedgerPlugin implements Plugin<Project> {
     static final String GUARDED_PROPERTY = "commons.heapLedger.guarded";
 
     private static final String RESERVATION_SERVICE = "heapReservation";
+    private static final String CLAIM_PROPERTY = "commons.heapLedger.claim";
+
+    /** What a task whose JVM starts further JVMs of its own reserves, read when the task graph is known and again when the task runs. */
+    public interface HeapClaim extends Serializable {
+        /**
+         * The heap of the task's JVM and of every JVM it starts.
+         *
+         * @param task the task that claimed
+         * @return the claim in MiB
+         */
+        long mib(Task task);
+    }
+
+    /**
+     * States what a JavaExec task reserves in place of its own heap alone, as a plugin whose task forks further JVMs does. It may be stated before or after the ledger is applied; without the
+     * ledger nothing reads it.
+     *
+     * @param task the task
+     * @param claim its claim
+     */
+    public static void claim(JavaExec task, HeapClaim claim) {
+        holder(task).claim = Objects.requireNonNull(claim, "claim");
+    }
+
+    /** The claim of one task, made by whoever asks first: the reserving action keeps the object, so a claim stated after the ledger was applied still reaches it. */
+    private static final class ClaimHolder implements Serializable {
+        @Serial
+        private static final long serialVersionUID = 1L;
+
+        private @Nullable HeapClaim claim;
+    }
+
+    private static ClaimHolder holder(Task task) {
+        var properties = task.getExtensions().getExtraProperties();
+        if (!properties.has(CLAIM_PROPERTY)) {
+            properties.set(CLAIM_PROPERTY, new ClaimHolder());
+        }
+        return (ClaimHolder) Objects.requireNonNull(properties.get(CLAIM_PROPERTY));
+    }
 
     /** The slot that the tasks reserving heap share, so that Gradle's scheduler runs them one at a time ({@code maxParallelUsages = 1}). It holds nothing. */
     public abstract static class HeapSlot implements BuildService<BuildServiceParameters.None> {
@@ -115,17 +156,18 @@ public abstract class HeapLedgerPlugin implements Plugin<Project> {
         ProviderFactory providers = project.getProviders();
         Gradle gradle = project.getGradle();
         ConsumerSettings settings = new ConsumerSettings(providers);
-        Provider<Long> limit = settings.property("build.heapLimitMiB").map(Long::parseLong);
-        if (!limit.isPresent()) {
+        if (!settings.property("build.heapLimitMiB").isPresent()) {
             throw new GradleException("The heap ledger is on (" + settings.name("heap.ledger") + "=true) and its limit is not stated: give -P" + settings.name("build.heapLimitMiB") + "=<MiB>");
         }
+        long limit = settings.wholeNumber("build.heapLimitMiB", 1, 0);
+        // A build that waits for heap fails after an hour instead of holding its place for ever; -P<prefix>.heap.maxWaitMinutes changes it.
+        long maxWaitMinutes = settings.wholeNumber("heap.maxWaitMinutes", 0, 60);
         // The first project registers the services and the later ones get the same ones.
         Provider<HeapReservationService> heapReservation = gradle.getSharedServices().registerIfAbsent(RESERVATION_SERVICE, HeapReservationService.class, spec -> {
             HeapReservationService.Parameters parameters = spec.getParameters();
             parameters.getLedgerFolder().set(settings.property("heap.ledgerDir").orElse(new File(gradle.getGradleUserHomeDir(), settings.prefix() + "-heap-ledger").getPath()));
-            parameters.getLimitMiB().set(limit.get());
-            // A build that waits for heap fails after an hour instead of holding its place for ever; -P<prefix>.heap.maxWaitMinutes changes it.
-            parameters.getMaxWaitMinutes().set(settings.property("heap.maxWaitMinutes").map(Long::parseLong).getOrElse(60L));
+            parameters.getLimitMiB().set(limit);
+            parameters.getMaxWaitMinutes().set(maxWaitMinutes);
             parameters.getOwner().set(ownerName(project.getRootDir()));
         });
         getEventsListenerRegistry().onTaskCompletion(heapReservation);
@@ -166,11 +208,7 @@ public abstract class HeapLedgerPlugin implements Plugin<Project> {
             if (exec.getMaxHeapSize() == null) {
                 exec.setMaxHeapSize(sizes.exec().get());
             }
-            if (exec instanceof PitestTask) {
-                exec.doFirst("reservePitestHeap", new ReservePitestHeap(heapReservation, sizes.exec(), sizes.test(), sizes.child(), sizes.childrenFloorMiB()));
-            } else {
-                exec.doFirst("reserveExecHeap", new ReserveJavaExecHeap(heapReservation, sizes.exec()));
-            }
+            exec.doFirst("reserveExecHeap", new ReserveJavaExecHeap(heapReservation, sizes.exec(), holder(exec)));
         });
         // An Exec task can start a JVM too (one that runs java): it reserves -P<prefix>.exec.heap (512m) before it starts, and the JVM gets -Xmx of the
         // same size. The option is added to JAVA_TOOL_OPTIONS, which every one of them reads
@@ -188,22 +226,16 @@ public abstract class HeapLedgerPlugin implements Plugin<Project> {
 
     /** What a task reserves, in MiB: 0 for one that starts no JVM. */
     static long claimMiB(Task task, HeapSizes sizes) {
+        HeapClaim claim = task instanceof JavaExec ? holder(task).claim : null;
+        if (claim != null) {
+            return claim.mib(task);
+        }
         return switch (task) {
             case Test test -> testClaimMiB(test, sizes.test().get(), sizes.child().get(), sizes.childrenFloorMiB());
-            case PitestTask pitest -> pitestClaimMiB(pitest, sizes.exec().get(), sizes.test().get(), sizes.child().get(), sizes.childrenFloorMiB());
             case JavaExec exec -> HeapBudget.parseMiB(exec.getMaxHeapSize() != null ? exec.getMaxHeapSize() : sizes.exec().get());
             case Exec _ -> HeapBudget.parseMiB(sizes.exec().get());
             default -> 0L;
         };
-    }
-
-    /** What a Pitest task reserves: its main JVM plus one minion JVM (and its child JVMs) per PIT thread. */
-    static long pitestClaimMiB(PitestTask pitest, String execHeap, String testHeap, String childHeap, long childrenFloorMiB) {
-        long mainHeap = HeapBudget.parseMiB(pitest.getMaxHeapSize() != null ? pitest.getMaxHeapSize() : execHeap);
-        long minionHeap = HeapBudget.parseMiB(testHeap);
-        long children = Math.max(Math.multiplyExact(2L, HeapBudget.parseMiB(childHeap)), childrenFloorMiB);
-        int threads = Math.max(1, pitest.getThreads().getOrElse(1));
-        return Math.addExact(mainHeap, Math.multiplyExact(threads, Math.addExact(minionHeap, children)));
     }
 
     /** What a Test task reserves: every fork's heap and the heap of the JVMs its tests start. */
@@ -253,20 +285,12 @@ public abstract class HeapLedgerPlugin implements Plugin<Project> {
         }
     }
 
-    private record ReservePitestHeap(Provider<HeapReservationService> reservation, Provider<String> execHeap, Provider<String> testHeap, Provider<String> childHeap, long childrenFloorMiB)
-            implements Action<Task> {
-        @Override
-        public void execute(Task task) {
-            PitestTask pitest = (PitestTask) task;
-            reserve(reservation, pitest.getPath(), pitestClaimMiB(pitest, execHeap.get(), testHeap.get(), childHeap.get(), childrenFloorMiB));
-        }
-    }
-
-    private record ReserveJavaExecHeap(Provider<HeapReservationService> reservation, Provider<String> execHeap) implements Action<Task> {
+    private record ReserveJavaExecHeap(Provider<HeapReservationService> reservation, Provider<String> execHeap, ClaimHolder stated) implements Action<Task> {
         @Override
         public void execute(Task task) {
             JavaExec exec = (JavaExec) task;
-            reserve(reservation, exec.getPath(), HeapBudget.parseMiB(exec.getMaxHeapSize() != null ? exec.getMaxHeapSize() : execHeap.get()));
+            HeapClaim claim = stated.claim;
+            reserve(reservation, exec.getPath(), claim != null ? claim.mib(exec) : HeapBudget.parseMiB(exec.getMaxHeapSize() != null ? exec.getMaxHeapSize() : execHeap.get()));
         }
     }
 

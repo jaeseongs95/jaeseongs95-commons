@@ -3,6 +3,7 @@
 
 package io.github.jaeseongs95.commons.migration;
 
+import static io.github.jaeseongs95.commons.migration.Nulls.nullValue;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
@@ -36,8 +37,13 @@ class MigrationTargetTest {
         assertThrows(IllegalArgumentException.class, () -> new MigrationTarget("app", bad, "db/main"));
     }
 
-    private static <T> T nullValue() {
-        return new java.util.concurrent.atomic.AtomicReference<T>().get();
+    // TODO-CASE a table name whose key names would pass the identifier length of a database is refused
+    @Test
+    void aTableNameTooLongForTheNamesOfItsKeysIsRefused() {
+        String longest = "t".repeat(51);
+        assertEquals(63, ("pk_" + new MigrationTarget("app", longest, "db/main").progressName()).length());
+        assertEquals(longest + "_lock", new MigrationTarget("app", longest, "db/main").lockName());
+        assertThrows(IllegalArgumentException.class, () -> new MigrationTarget("app", longest + "t", "db/main"));
     }
 
     @Test

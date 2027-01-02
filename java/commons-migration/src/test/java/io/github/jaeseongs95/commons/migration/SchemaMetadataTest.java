@@ -3,6 +3,7 @@
 
 package io.github.jaeseongs95.commons.migration;
 
+import static io.github.jaeseongs95.commons.migration.Nulls.nullValue;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -10,6 +11,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -29,6 +31,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.jdbc.datasource.embedded.EmbeddedDatabase;
 import org.springframework.jdbc.datasource.embedded.EmbeddedDatabaseBuilder;
@@ -44,6 +47,9 @@ import org.veridger.adapter.junit5.VeridgerKind;
 /** What a driver's metadata says about the schema of the scripts, on H2: it stores an unquoted name in upper case. */
 @VeridgerKind("MIG")
 class SchemaMetadataTest {
+    /** Digits that a reader takes for ASCII digits, so they are given by their code points. */
+    private static final String ARABIC_INDIC_DIGITS = Character.toString(0x0660) + Character.toString(0x0661);
+    private static final String FULLWIDTH_DIGITS = Character.toString(0xFF10) + Character.toString(0xFF11);
     private EmbeddedDatabase database;
     private Connection connection;
 
@@ -113,6 +119,107 @@ class SchemaMetadataTest {
         assertEquals("appdb", catalogMeta.resolvedSchema());
     }
 
+    // TODO-CASE the current schema is searched with the letters the catalog stores, not folded once more
+    @Test
+    void theCurrentSchemaIsTakenAsTheCatalogStoresIt() throws SQLException {
+        Connection mockConn = mock(Connection.class);
+        DatabaseMetaData meta = mock(DatabaseMetaData.class);
+        ResultSet rows = mock(ResultSet.class);
+        when(mockConn.getMetaData()).thenReturn(meta);
+        when(mockConn.getSchema()).thenReturn("MySchema");
+        when(meta.supportsSchemasInTableDefinitions()).thenReturn(true);
+        when(meta.storesLowerCaseIdentifiers()).thenReturn(true);
+        when(meta.getTables(any(), any(), anyString(), any())).thenReturn(rows);
+
+        for (SchemaMetadata current : List.of(SchemaMetadata.forCurrentSchema(mockConn), SchemaMetadata.forCurrentSchema(mockConn, PostgresDdl.INSTANCE))) {
+            assertEquals("MySchema", current.resolvedSchema());
+            current.hasTable("Note");
+        }
+
+        verify(meta, times(2)).getTables(any(), eq("MySchema"), eq("note"), any());
+    }
+
+    // TODO-CASE a column of times that is restated keeps the type and the digits the catalog has for it
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', textBlock = """
+            MySQL                | DATETIME       | 93   | 26 | 6  | DATETIME(6)
+            MySQL                | TIMESTAMP      | 93   | 26 | 6  | TIMESTAMP(6)
+            MySQL                | TIME           | 92   | 17 | 6  | TIME(6)
+            MariaDB              | DATETIME       | 93   | 26 |    | DATETIME(6)
+            MariaDB              | DATETIME       | 93   | 19 |    | DATETIME(0)
+            MariaDB              | TIME           | 92   | 17 |    | TIME(6)
+            Microsoft SQL Server | datetime2      | 93   | 27 | 7  | datetime2(7)
+            Microsoft SQL Server | datetime       | 93   | 23 | 3  | datetime
+            Microsoft SQL Server | smalldatetime  | 93   | 16 | 0  | smalldatetime
+            Microsoft SQL Server | time           | 92   | 8  | 0  | time(0)
+            Microsoft SQL Server | datetimeoffset | -155 | 30 | 3  | datetimeoffset(3)
+            DB2/LINUXX8664       | TIME           | 92   | 8  | 0  | TIME
+            DB2/LINUXX8664       | TIMESTAMP      | 93   | 32 | 12 | TIMESTAMP(12)
+            """)
+    void aColumnOfTimesKeepsItsTypeAndDigits(String product, String typeName, int jdbcType, int size, @Nullable Integer digits, String expected) throws SQLException {
+        Connection mockConn = mock(Connection.class);
+        DatabaseMetaData meta = mock(DatabaseMetaData.class);
+        when(mockConn.getMetaData()).thenReturn(meta);
+        when(meta.getDatabaseProductName()).thenReturn(product);
+        when(meta.supportsSchemasInTableDefinitions()).thenReturn(true);
+        ResultSet column = singleColumnResultSet("at", jdbcType, typeName, size, null);
+        when(column.getInt("DECIMAL_DIGITS")).thenReturn(digits == null ? 0 : digits);
+        when(column.wasNull()).thenReturn(digits == null);
+        when(meta.getColumns(any(), any(), anyString(), anyString())).thenReturn(column);
+
+        SchemaMetadata schema = new SchemaMetadata(mockConn, "app", PostgresDdl.INSTANCE);
+
+        assertEquals(expected, TableRebuild.columnsOf(schema, "t", DatabaseProduct.MYSQL.columnTypes(), null).getFirst().column().type());
+    }
+
+    // TODO-CASE the ON UPDATE clause the catalog reports is written again with its digits and another clause is refused
+    @Test
+    void theOnUpdateClauseOfTheCatalogIsWrittenAgain() {
+        assertEquals(" ON UPDATE CURRENT_TIMESTAMP(6)", TableRebuild.onUpdate("DEFAULT_GENERATED on update CURRENT_TIMESTAMP(6)"));
+        assertEquals(" ON UPDATE CURRENT_TIMESTAMP(3)", TableRebuild.onUpdate("on update current_timestamp(3)"));
+        assertEquals(" ON UPDATE CURRENT_TIMESTAMP", TableRebuild.onUpdate("on update current_timestamp()"));
+        assertEquals(" ON UPDATE CURRENT_TIMESTAMP", TableRebuild.onUpdate("on update CURRENT_TIMESTAMP"));
+        assertThrows(IllegalArgumentException.class, () -> TableRebuild.onUpdate("on update something_else()"));
+    }
+
+    // TODO-CASE a restated column says again its declared type, character set, collation, default, ON UPDATE clause and the clauses after its nullability
+    @Test
+    void aRestatedColumnKeepsWhatTheCatalogSaysOfIt() {
+        DdlSyntax.Column name = new DdlSyntax.Column("name", "VARCHAR(20) DEFAULT 'x'", "VARCHAR(20)");
+        DdlSyntax.Column restated = TableRebuild.restated(name,
+                new TableRebuild.CatalogColumn("varchar(20)", "latin1", "latin1_general_cs", "INVISIBLE", "'it''s NOT NULL'", "char_length(`name`) > 0", null));
+
+        assertEquals("varchar(20) CHARACTER SET latin1 COLLATE latin1_general_cs DEFAULT 'x'", restated.definition());
+        assertEquals(" INVISIBLE COMMENT 'it''s NOT NULL' CHECK (char_length(`name`) > 0)", restated.trailing());
+        assertFalse(DdlSyntax.hasNotNull(restated.definition()), "the words of a comment are no constraint");
+        assertEquals(List.of("ALTER TABLE t MODIFY COLUMN name " + restated.definition() + " NOT NULL" + restated.trailing()),
+                MySqlDdl.INSTANCE.setNotNull("t", "name", List.of(restated), List.of()));
+
+        DdlSyntax.Column changed = TableRebuild.restated(new DdlSyntax.Column("at", "DATETIME(3) NOT NULL", "DATETIME(3)"),
+                new TableRebuild.CatalogColumn("timestamp(6)", null, null, "DEFAULT_GENERATED on update CURRENT_TIMESTAMP(6)", null, null, null));
+        assertEquals("timestamp(6) NOT NULL ON UPDATE CURRENT_TIMESTAMP(6)", changed.definition());
+        assertEquals("", changed.trailing());
+
+        DdlSyntax.Column place = TableRebuild.restated(new DdlSyntax.Column("place", "GEOMETRY", "GEOMETRY"),
+                new TableRebuild.CatalogColumn("point", null, null, "", null, null, 4326L));
+        assertEquals("point", place.definition());
+        assertEquals(" SRID 4326", place.trailing());
+    }
+
+    // TODO-CASE a generated column and a character set or collation that is no name are refused, not restated
+    @Test
+    void aColumnThatCannotBeRestatedWholeIsRefused() {
+        DdlSyntax.Column column = new DdlSyntax.Column("a", "INTEGER", "INTEGER");
+        for (String extra : List.of("VIRTUAL GENERATED", "STORED GENERATED")) {
+            assertThrows(IllegalArgumentException.class,
+                    () -> TableRebuild.restated(column, new TableRebuild.CatalogColumn("int", null, null, extra, null, null, null)));
+        }
+        assertThrows(IllegalArgumentException.class,
+                () -> TableRebuild.restated(column, new TableRebuild.CatalogColumn("int", "latin1;", null, "", null, null, null)));
+        assertThrows(IllegalArgumentException.class,
+                () -> TableRebuild.restated(column, new TableRebuild.CatalogColumn("int", null, "a b", "", null, null, null)));
+    }
+
     @Test
     void mapsSqlServerAndBinaryColumnTypesAndSkipsNullColumnNamesInSinglePass() throws SQLException {
         Connection mockConn = mock(Connection.class);
@@ -145,7 +252,7 @@ class SchemaMetadataTest {
         when(rows.getString("IS_AUTOINCREMENT")).thenReturn("NO", "NO", "NO", "NO", "NO", "NO", "NO", "NO", "NO", "YES");
 
         SchemaMetadata schema = new SchemaMetadata(mockConn, "dbo");
-        List<SchemaMetadata.TableColumn> columns = schema.tableColumnsOf("t", DatabaseProduct.SQLSERVER.columnTypes(), null);
+        List<TableRebuild.TableColumn> columns = TableRebuild.columnsOf(schema, "t", DatabaseProduct.SQLSERVER.columnTypes(), null);
 
         verify(meta, times(1)).getColumns(any(), any(), anyString(), anyString());
         assertEquals(10, columns.size());
@@ -199,13 +306,13 @@ class SchemaMetadataTest {
         when(idx.next()).thenReturn(true, false);
         when(idx.getString("INDEX_NAME")).thenReturn(null);
         when(idx.getString("COLUMN_NAME")).thenReturn("name");
-        assertEquals(List.of(), schema.indexStatements("t", "app", DatabaseProduct.H2.ddl(), List.of()));
+        assertEquals(List.of(), TableRebuild.indexStatements(schema, "t", "app", DatabaseProduct.H2.ddl(), List.of()));
 
         when(idx.next()).thenReturn(true, false);
         when(idx.getString("INDEX_NAME")).thenReturn("ix_expr");
         when(idx.getString("COLUMN_NAME")).thenReturn(null);
         assertThrows(IllegalArgumentException.class,
-                () -> schema.indexStatements("t", "app", DatabaseProduct.H2.ddl(), List.of()));
+                () -> TableRebuild.indexStatements(schema, "t", "app", DatabaseProduct.H2.ddl(), List.of()));
 
         when(idx.next()).thenReturn(true, true, false);
         when(idx.getString("INDEX_NAME")).thenReturn("ux_expr", "ux_expr");
@@ -213,7 +320,7 @@ class SchemaMetadataTest {
         when(idx.getShort("ORDINAL_POSITION")).thenReturn((short) 1, (short) 2);
         when(idx.getString("COLUMN_NAME")).thenReturn("a", (String) null);
         assertThrows(IllegalArgumentException.class,
-                () -> schema.indexStatements("t", "app", DatabaseProduct.H2.ddl(), List.of()));
+                () -> TableRebuild.indexStatements(schema, "t", "app", DatabaseProduct.H2.ddl(), List.of()));
     }
 
     @Test
@@ -243,7 +350,7 @@ class SchemaMetadataTest {
             when(cols.getString("TABLE_NAME")).thenReturn("t");
             when(cols.getString("COLUMN_NAME")).thenReturn("col; DROP TABLE x");
             SchemaMetadata metadata = new SchemaMetadata(unsafeColConn, "app");
-            assertThrows(IllegalArgumentException.class, () -> metadata.tableColumnsOf("t", DatabaseProduct.POSTGRESQL.columnTypes(), null));
+            assertThrows(IllegalArgumentException.class, () -> TableRebuild.columnsOf(metadata, "t", DatabaseProduct.POSTGRESQL.columnTypes(), null));
 
             ResultSet unsafeDefCols = mock(ResultSet.class);
             when(unsafeMeta.getColumns(any(), any(), anyString(), anyString())).thenReturn(unsafeDefCols);
@@ -255,7 +362,7 @@ class SchemaMetadataTest {
             when(unsafeDefCols.getInt("NULLABLE")).thenReturn(DatabaseMetaData.columnNullable);
             when(unsafeDefCols.getString("COLUMN_DEF")).thenReturn("0; DROP TABLE t");
             when(unsafeDefCols.getString("IS_AUTOINCREMENT")).thenReturn("NO");
-            assertThrows(IllegalArgumentException.class, () -> metadata.tableColumnsOf("t", DatabaseProduct.POSTGRESQL.columnTypes(), null));
+            assertThrows(IllegalArgumentException.class, () -> TableRebuild.columnsOf(metadata, "t", DatabaseProduct.POSTGRESQL.columnTypes(), null));
 
             ResultSet db2BitDataCols = mock(ResultSet.class);
             when(unsafeMeta.getColumns(any(), any(), anyString(), anyString())).thenReturn(db2BitDataCols);
@@ -269,7 +376,7 @@ class SchemaMetadataTest {
             when(db2BitDataCols.getString("COLUMN_DEF")).thenReturn(null);
             when(db2BitDataCols.getString("IS_AUTOINCREMENT")).thenReturn("NO");
             assertEquals("VARCHAR (32) FOR BIT DATA",
-                    metadata.tableColumnsOf("t", DatabaseProduct.DB2.columnTypes(), null).getFirst().column().type());
+                    TableRebuild.columnsOf(metadata, "t", DatabaseProduct.DB2.columnTypes(), null).getFirst().column().type());
 
             ResultSet escapedBreakout = mock(ResultSet.class);
             when(unsafeMeta.getColumns(any(), any(), anyString(), anyString())).thenReturn(escapedBreakout);
@@ -282,7 +389,7 @@ class SchemaMetadataTest {
             when(escapedBreakout.getInt("NULLABLE")).thenReturn(DatabaseMetaData.columnNullable);
             when(escapedBreakout.getString("COLUMN_DEF")).thenReturn("'a\\\\'; DROP TABLE t");
             when(escapedBreakout.getString("IS_AUTOINCREMENT")).thenReturn("NO");
-            assertThrows(IllegalArgumentException.class, () -> metadata.tableColumnsOf("t", DatabaseProduct.MYSQL.columnTypes(), null));
+            assertThrows(IllegalArgumentException.class, () -> TableRebuild.columnsOf(metadata, "t", DatabaseProduct.MYSQL.columnTypes(), null));
         }
 
         try (Connection mysqlConn = mock(Connection.class)) {
@@ -304,7 +411,7 @@ class SchemaMetadataTest {
             when(mysqlQuotedDef.getString("IS_AUTOINCREMENT")).thenReturn("NO");
             SchemaMetadata mysqlSchema = new SchemaMetadata(mysqlConn, "app");
             assertEquals("VARCHAR(32) DEFAULT 'it''s'",
-                    mysqlSchema.tableColumnsOf("t", DatabaseProduct.MYSQL.columnTypes(), null).getFirst().column().definition());
+                    TableRebuild.columnsOf(mysqlSchema, "t", DatabaseProduct.MYSQL.columnTypes(), null).getFirst().column().definition());
         }
     }
 
@@ -322,12 +429,12 @@ class SchemaMetadataTest {
 
             ResultSet breakout = singleColumnResultSet("note", Types.VARCHAR, "VARCHAR", 64, "'\\'; DROP TABLE users; -- '");
             when(meta.getColumns(any(), any(), anyString(), anyString())).thenReturn(breakout);
-            assertThrows(IllegalArgumentException.class, () -> schema.tableColumnsOf("t", DatabaseProduct.POSTGRESQL.columnTypes(), null));
+            assertThrows(IllegalArgumentException.class, () -> TableRebuild.columnsOf(schema, "t", DatabaseProduct.POSTGRESQL.columnTypes(), null));
 
             ResultSet drivePath = singleColumnResultSet("path", Types.VARCHAR, "VARCHAR", 64, "'C:\\'");
             when(meta.getColumns(any(), any(), anyString(), anyString())).thenReturn(drivePath);
             assertEquals("VARCHAR(64) DEFAULT 'C:\\'",
-                    schema.tableColumnsOf("t", DatabaseProduct.POSTGRESQL.columnTypes(), null).getFirst().column().definition());
+                    TableRebuild.columnsOf(schema, "t", DatabaseProduct.POSTGRESQL.columnTypes(), null).getFirst().column().definition());
         }
     }
 
@@ -362,7 +469,7 @@ class SchemaMetadataTest {
             ResultSet cols = singleColumnResultSet("c", Types.INTEGER, "INTEGER", 10, unsafeDefault);
             when(meta.getColumns(any(), any(), anyString(), anyString())).thenReturn(cols);
             SchemaMetadata schema = new SchemaMetadata(mockConn, "app");
-            assertThrows(IllegalArgumentException.class, () -> schema.tableColumnsOf("t", DatabaseProduct.POSTGRESQL.columnTypes(), null));
+            assertThrows(IllegalArgumentException.class, () -> TableRebuild.columnsOf(schema, "t", DatabaseProduct.POSTGRESQL.columnTypes(), null));
         }
     }
 
@@ -391,7 +498,7 @@ class SchemaMetadataTest {
             when(meta.getColumns(any(), any(), anyString(), anyString())).thenReturn(cols);
             SchemaMetadata schema = new SchemaMetadata(mockConn, "app");
             assertEquals("INTEGER DEFAULT " + validDefault,
-                    schema.tableColumnsOf("t", DatabaseProduct.POSTGRESQL.columnTypes(), null).getFirst().column().definition());
+                    TableRebuild.columnsOf(schema, "t", DatabaseProduct.POSTGRESQL.columnTypes(), null).getFirst().column().definition());
         }
     }
 
@@ -425,7 +532,7 @@ class SchemaMetadataTest {
             ResultSet cols = singleColumnResultSet("c", Types.OTHER, typeName, 0, null);
             when(meta.getColumns(any(), any(), anyString(), anyString())).thenReturn(cols);
             SchemaMetadata schema = new SchemaMetadata(mockConn, "app");
-            assertEquals(typeName, schema.tableColumnsOf("t", DatabaseProduct.POSTGRESQL.columnTypes(), null).getFirst().column().type());
+            assertEquals(typeName, TableRebuild.columnsOf(schema, "t", DatabaseProduct.POSTGRESQL.columnTypes(), null).getFirst().column().type());
         }
     }
 
@@ -463,7 +570,7 @@ class SchemaMetadataTest {
             ResultSet cols = singleColumnResultSet("c", Types.OTHER, badTypeName, 0, null);
             when(meta.getColumns(any(), any(), anyString(), anyString())).thenReturn(cols);
             SchemaMetadata schema = new SchemaMetadata(mockConn, "app");
-            assertThrows(IllegalArgumentException.class, () -> schema.tableColumnsOf("t", DatabaseProduct.POSTGRESQL.columnTypes(), null));
+            assertThrows(IllegalArgumentException.class, () -> TableRebuild.columnsOf(schema, "t", DatabaseProduct.POSTGRESQL.columnTypes(), null));
         }
     }
 
@@ -479,10 +586,6 @@ class SchemaMetadataTest {
         when(cols.getString("COLUMN_DEF")).thenReturn(defaultExpr);
         when(cols.getString("IS_AUTOINCREMENT")).thenReturn("NO");
         return cols;
-    }
-
-    private static <T> T nullValue() {
-        return new java.util.concurrent.atomic.AtomicReference<T>().get();
     }
 
     @Test
@@ -552,26 +655,26 @@ class SchemaMetadataTest {
                     "ALTER TABLE app.t ADD CONSTRAINT pk_t PRIMARY KEY (id)",
                     "CREATE INDEX app.ix_mixed ON app.t (a, b DESC)",
                     "CREATE UNIQUE INDEX app.ux_code ON app.t (code)"),
-                    schema.indexStatements("t", "app", DatabaseProduct.H2.ddl(), List.of("gone")));
+                    TableRebuild.indexStatements(schema, "t", "app", DatabaseProduct.H2.ddl(), List.of("gone")));
             assertEquals(List.of(
                     "ALTER TABLE app.t ADD CONSTRAINT pk_t PRIMARY KEY (id)",
                     "CREATE INDEX ix_mixed ON app.t (a, b DESC)",
                     "CREATE UNIQUE INDEX ux_code ON app.t (code)"),
-                    schema.indexStatements("t", "app", DatabaseProduct.POSTGRESQL.ddl(), List.of("gone")));
+                    TableRebuild.indexStatements(schema, "t", "app", DatabaseProduct.POSTGRESQL.ddl(), List.of("gone")));
 
             assertThrows(IllegalArgumentException.class,
-                    () -> schema.indexStatements("t", "app.t", DatabaseProduct.H2.ddl(), List.of()));
+                    () -> TableRebuild.indexStatements(schema, "t", "app.t", DatabaseProduct.H2.ddl(), List.of()));
             assertThrows(IllegalArgumentException.class,
-                    () -> schema.indexStatements("t", "app; DROP TABLE x", DatabaseProduct.H2.ddl(), List.of()));
+                    () -> TableRebuild.indexStatements(schema, "t", "app; DROP TABLE x", DatabaseProduct.H2.ddl(), List.of()));
             assertThrows(IllegalArgumentException.class,
-                    () -> schema.indexStatements("t; DROP TABLE x --", "app", DatabaseProduct.H2.ddl(), List.of()));
+                    () -> TableRebuild.indexStatements(schema, "t; DROP TABLE x --", "app", DatabaseProduct.H2.ddl(), List.of()));
             assertThrows(IllegalArgumentException.class,
-                    () -> schema.indexStatements(nullValue(), "app", DatabaseProduct.H2.ddl(), List.of()));
+                    () -> TableRebuild.indexStatements(schema, nullValue(), "app", DatabaseProduct.H2.ddl(), List.of()));
             assertEquals(List.of(
                     "ALTER TABLE t ADD CONSTRAINT pk_t PRIMARY KEY (id)",
                     "CREATE INDEX ix_mixed ON t (a, b DESC)",
                     "CREATE UNIQUE INDEX ux_code ON t (code)"),
-                    schema.indexStatements("t", null, DatabaseProduct.H2.ddl(), List.of("gone")));
+                    TableRebuild.indexStatements(schema, "t", null, DatabaseProduct.H2.ddl(), List.of("gone")));
 
             when(meta.getIndexInfo(any(), any(), anyString(), anyBoolean(), anyBoolean())).thenAnswer(_ -> {
                 ResultSet idx = mock(ResultSet.class);
@@ -586,7 +689,7 @@ class SchemaMetadataTest {
                 return idx;
             });
             assertThrows(IllegalArgumentException.class,
-                    () -> schema.indexStatements("t", "app", DatabaseProduct.ORACLE.ddl(), List.of()));
+                    () -> TableRebuild.indexStatements(schema, "t", "app", DatabaseProduct.ORACLE.ddl(), List.of()));
         }
     }
 
@@ -614,7 +717,7 @@ class SchemaMetadataTest {
 
             SchemaMetadata schema = new SchemaMetadata(mockConn, "app", DatabaseProduct.POSTGRESQL.ddl());
             IllegalArgumentException failure = assertThrows(IllegalArgumentException.class,
-                    () -> schema.indexStatements("t", "app", DatabaseProduct.POSTGRESQL.ddl(), List.of()));
+                    () -> TableRebuild.indexStatements(schema, "t", "app", DatabaseProduct.POSTGRESQL.ddl(), List.of()));
             assertFalse(failure.getMessage().contains("secret_col"), failure.getMessage());
         }
     }
@@ -636,11 +739,11 @@ class SchemaMetadataTest {
             when(meta.getColumns(any(), any(), anyString(), anyString()))
                     .thenAnswer(_ -> singleColumnResultSet("note", Types.VARCHAR, "VARCHAR", 32, "'it\\'s'"));
             assertEquals("VARCHAR(32) DEFAULT 'it''s'",
-                    new SchemaMetadata(mockConn, "app", MySqlDdl.INSTANCE)
-                            .tableColumnsOf("t", DatabaseProduct.MYSQL.columnTypes(), null).getFirst().column().definition());
+                    TableRebuild.columnsOf(new SchemaMetadata(mockConn, "app", MySqlDdl.INSTANCE),
+                            "t", DatabaseProduct.MYSQL.columnTypes(), null).getFirst().column().definition());
             assertEquals("VARCHAR(32) DEFAULT 'it''s'",
-                    SchemaMetadata.forCurrentSchema(mockConn, MySqlDdl.INSTANCE)
-                            .tableColumnsOf("t", DatabaseProduct.MYSQL.columnTypes(), null).getFirst().column().definition());
+                    TableRebuild.columnsOf(SchemaMetadata.forCurrentSchema(mockConn, MySqlDdl.INSTANCE),
+                            "t", DatabaseProduct.MYSQL.columnTypes(), null).getFirst().column().definition());
 
             when(meta.getDatabaseProductName()).thenReturn("MySQL");
             SchemaMetadata pgByArg = new SchemaMetadata(mockConn, "app", PostgresDdl.INSTANCE);
@@ -648,16 +751,16 @@ class SchemaMetadataTest {
             when(meta.getColumns(any(), any(), anyString(), anyString()))
                     .thenAnswer(_ -> singleColumnResultSet("note", Types.VARCHAR, "VARCHAR", 64, "'\\'; DROP TABLE users; -- '"));
             assertThrows(IllegalArgumentException.class,
-                    () -> pgByArg.tableColumnsOf("t", DatabaseProduct.POSTGRESQL.columnTypes(), null));
+                    () -> TableRebuild.columnsOf(pgByArg, "t", DatabaseProduct.POSTGRESQL.columnTypes(), null));
             assertThrows(IllegalArgumentException.class,
-                    () -> pgCurrentByArg.tableColumnsOf("t", DatabaseProduct.POSTGRESQL.columnTypes(), null));
+                    () -> TableRebuild.columnsOf(pgCurrentByArg, "t", DatabaseProduct.POSTGRESQL.columnTypes(), null));
 
             when(meta.getColumns(any(), any(), anyString(), anyString()))
                     .thenAnswer(_ -> singleColumnResultSet("path", Types.VARCHAR, "VARCHAR", 64, "'C:\\'"));
             assertEquals("VARCHAR(64) DEFAULT 'C:\\'",
-                    pgByArg.tableColumnsOf("t", DatabaseProduct.POSTGRESQL.columnTypes(), null).getFirst().column().definition());
+                    TableRebuild.columnsOf(pgByArg, "t", DatabaseProduct.POSTGRESQL.columnTypes(), null).getFirst().column().definition());
             assertEquals("VARCHAR(64) DEFAULT 'C:\\'",
-                    pgCurrentByArg.tableColumnsOf("t", DatabaseProduct.POSTGRESQL.columnTypes(), null).getFirst().column().definition());
+                    TableRebuild.columnsOf(pgCurrentByArg, "t", DatabaseProduct.POSTGRESQL.columnTypes(), null).getFirst().column().definition());
         }
     }
 
@@ -680,16 +783,16 @@ class SchemaMetadataTest {
             when(meta.getColumns(any(), any(), anyString(), anyString()))
                     .thenAnswer(_ -> singleColumnResultSet("note", Types.VARCHAR, "VARCHAR", 64, "'\\'; DROP TABLE users; -- '"));
             assertThrows(IllegalArgumentException.class,
-                    () -> named.tableColumnsOf("t", DatabaseProduct.POSTGRESQL.columnTypes(), null));
+                    () -> TableRebuild.columnsOf(named, "t", DatabaseProduct.POSTGRESQL.columnTypes(), null));
             assertThrows(IllegalArgumentException.class,
-                    () -> current.tableColumnsOf("t", DatabaseProduct.POSTGRESQL.columnTypes(), null));
+                    () -> TableRebuild.columnsOf(current, "t", DatabaseProduct.POSTGRESQL.columnTypes(), null));
 
             when(meta.getColumns(any(), any(), anyString(), anyString()))
                     .thenAnswer(_ -> singleColumnResultSet("path", Types.VARCHAR, "VARCHAR", 64, "'C:\\'"));
             assertEquals("VARCHAR(64) DEFAULT 'C:\\'",
-                    named.tableColumnsOf("t", DatabaseProduct.POSTGRESQL.columnTypes(), null).getFirst().column().definition());
+                    TableRebuild.columnsOf(named, "t", DatabaseProduct.POSTGRESQL.columnTypes(), null).getFirst().column().definition());
             assertEquals("VARCHAR(64) DEFAULT 'C:\\'",
-                    current.tableColumnsOf("t", DatabaseProduct.POSTGRESQL.columnTypes(), null).getFirst().column().definition());
+                    TableRebuild.columnsOf(current, "t", DatabaseProduct.POSTGRESQL.columnTypes(), null).getFirst().column().definition());
         }
     }
 
@@ -714,17 +817,17 @@ class SchemaMetadataTest {
             when(meta.getColumns(any(), any(), anyString(), anyString()))
                     .thenAnswer(_ -> singleColumnResultSet("path", Types.VARCHAR, "VARCHAR", 64, "'C:\\'"));
             assertEquals("VARCHAR(64) DEFAULT 'C:\\'",
-                    schema.tableColumnsOf("t", DatabaseProduct.MYSQL.columnTypes(), null).getFirst().column().definition());
+                    TableRebuild.columnsOf(schema, "t", DatabaseProduct.MYSQL.columnTypes(), null).getFirst().column().definition());
 
             when(meta.getColumns(any(), any(), anyString(), anyString()))
                     .thenAnswer(_ -> singleColumnResultSet("quote", Types.VARCHAR, "VARCHAR", 64, "'\\'''"));
             assertEquals("VARCHAR(64) DEFAULT '\\'''",
-                    schema.tableColumnsOf("t", DatabaseProduct.MYSQL.columnTypes(), null).getFirst().column().definition());
+                    TableRebuild.columnsOf(schema, "t", DatabaseProduct.MYSQL.columnTypes(), null).getFirst().column().definition());
 
             when(meta.getColumns(any(), any(), anyString(), anyString()))
                     .thenAnswer(_ -> singleColumnResultSet("note", Types.VARCHAR, "VARCHAR", 64, "'\\'; DROP TABLE users; -- '"));
             assertThrows(IllegalArgumentException.class,
-                    () -> schema.tableColumnsOf("t", DatabaseProduct.MYSQL.columnTypes(), null));
+                    () -> TableRebuild.columnsOf(schema, "t", DatabaseProduct.MYSQL.columnTypes(), null));
 
             ResultSet underscoreRows = mock(ResultSet.class);
             when(underscoreRows.next()).thenReturn(true, true, false);
@@ -739,7 +842,7 @@ class SchemaMetadataTest {
             when(meta.getColumns(org.mockito.ArgumentMatchers.eq("app"), org.mockito.ArgumentMatchers.isNull(),
                     org.mockito.ArgumentMatchers.eq("mig_nbe"), org.mockito.ArgumentMatchers.eq("%")))
                     .thenReturn(underscoreRows);
-            List<SchemaMetadata.TableColumn> migCols = schema.tableColumnsOf("mig_nbe", DatabaseProduct.MYSQL.columnTypes(), null);
+            List<TableRebuild.TableColumn> migCols = TableRebuild.columnsOf(schema, "mig_nbe", DatabaseProduct.MYSQL.columnTypes(), null);
             assertEquals(1, migCols.size());
             assertEquals("p", migCols.getFirst().column().name());
             assertEquals("VARCHAR(20) DEFAULT 'C:\\'", migCols.getFirst().column().definition());
@@ -789,7 +892,7 @@ class SchemaMetadataTest {
             when(rows.getString("IS_AUTOINCREMENT")).thenReturn("NO");
 
             SchemaMetadata schema = new SchemaMetadata(mockConn, "app");
-            List<SchemaMetadata.TableColumn> cols = schema.tableColumnsOf("t", DatabaseProduct.POSTGRESQL.columnTypes(), null);
+            List<TableRebuild.TableColumn> cols = TableRebuild.columnsOf(schema, "t", DatabaseProduct.POSTGRESQL.columnTypes(), null);
             assertEquals("BYTEA", cols.get(0).column().type());
             assertEquals("BYTEA", cols.get(1).column().type());
             assertEquals("DATE", cols.get(2).column().type());
@@ -799,7 +902,7 @@ class SchemaMetadataTest {
 
             ResultSet rawCols = singleColumnResultSet("r", Types.VARBINARY, "raw", 16, null);
             when(meta.getColumns(any(), any(), anyString(), anyString())).thenReturn(rawCols);
-            assertEquals("RAW(16)", schema.tableColumnsOf("t", DatabaseProduct.ORACLE.columnTypes(), null).getFirst().column().type());
+            assertEquals("RAW(16)", TableRebuild.columnsOf(schema, "t", DatabaseProduct.ORACLE.columnTypes(), null).getFirst().column().type());
         }
 
         try (Connection badFlagConn = mock(Connection.class)) {
@@ -834,7 +937,7 @@ class SchemaMetadataTest {
                 when(meta.getColumns(any(), any(), anyString(), anyString()))
                         .thenAnswer(_ -> singleColumnResultSet("raw_col", Types.VARCHAR, "VARCHAR", 16, badLiteral));
                 assertThrows(IllegalArgumentException.class,
-                        () -> schema.tableColumnsOf("t", DatabaseProduct.MYSQL.columnTypes(), null),
+                        () -> TableRebuild.columnsOf(schema, "t", DatabaseProduct.MYSQL.columnTypes(), null),
                         badLiteral);
             }
         }
@@ -853,20 +956,20 @@ class SchemaMetadataTest {
             when(meta.getColumns(any(), any(), anyString(), anyString()))
                     .thenAnswer(_ -> singleColumnResultSet("e", Types.OTHER, "ENUM('secret_val\\')", 0, null));
             IllegalArgumentException badEscape = assertThrows(IllegalArgumentException.class,
-                    () -> schema.tableColumnsOf("t", DatabaseProduct.MYSQL.columnTypes(), null));
+                    () -> TableRebuild.columnsOf(schema, "t", DatabaseProduct.MYSQL.columnTypes(), null));
             assertFalse(badEscape.getMessage().contains("secret_val"), badEscape.getMessage());
 
             when(meta.getColumns(any(), any(), anyString(), anyString()))
                     .thenAnswer(_ -> singleColumnResultSet("e", Types.OTHER, "ENUM('unterminated_secret)", 0, null));
             IllegalArgumentException unterminated = assertThrows(IllegalArgumentException.class,
-                    () -> schema.tableColumnsOf("t", DatabaseProduct.MYSQL.columnTypes(), null));
+                    () -> TableRebuild.columnsOf(schema, "t", DatabaseProduct.MYSQL.columnTypes(), null));
             assertFalse(unterminated.getMessage().contains("unterminated_secret"), unterminated.getMessage());
 
             ResultSet decimalCols = singleColumnResultSet("amt", Types.DECIMAL, "DECIMAL UNSIGNED", 10, null);
             when(decimalCols.getInt("DECIMAL_DIGITS")).thenReturn(2);
             when(meta.getColumns(any(), any(), anyString(), anyString())).thenReturn(decimalCols);
             assertEquals("DECIMAL(10, 2) UNSIGNED",
-                    schema.tableColumnsOf("t", DatabaseProduct.MYSQL.columnTypes(), null).getFirst().column().type());
+                    TableRebuild.columnsOf(schema, "t", DatabaseProduct.MYSQL.columnTypes(), null).getFirst().column().type());
         }
     }
 
@@ -920,7 +1023,7 @@ class SchemaMetadataTest {
                     return idx;
                 });
                 assertThrows(IllegalArgumentException.class,
-                        () -> schema.indexStatements("t", "app", DatabaseProduct.H2.ddl(), List.of()));
+                        () -> TableRebuild.indexStatements(schema, "t", "app", DatabaseProduct.H2.ddl(), List.of()));
             }
 
             // Empty PKs for index checks.
@@ -951,7 +1054,7 @@ class SchemaMetadataTest {
                     return idx;
                 });
                 assertThrows(IllegalArgumentException.class,
-                        () -> schema.indexStatements("t", "app", DatabaseProduct.H2.ddl(), List.of()));
+                        () -> TableRebuild.indexStatements(schema, "t", "app", DatabaseProduct.H2.ddl(), List.of()));
             }
 
             // Unsupported ASC_OR_DESC values ("I" for Db2 INCLUDE, "X").
@@ -969,7 +1072,7 @@ class SchemaMetadataTest {
                     return idx;
                 });
                 assertThrows(IllegalArgumentException.class,
-                        () -> schema.indexStatements("t", "app", DatabaseProduct.DB2.ddl(), List.of()), dir);
+                        () -> TableRebuild.indexStatements(schema, "t", "app", DatabaseProduct.DB2.ddl(), List.of()), dir);
             }
 
             // Conflicting NON_UNIQUE flags on the same index.
@@ -986,17 +1089,17 @@ class SchemaMetadataTest {
                 return idx;
             });
             assertThrows(IllegalArgumentException.class,
-                    () -> schema.indexStatements("t", "app", DatabaseProduct.H2.ddl(), List.of()));
+                    () -> TableRebuild.indexStatements(schema, "t", "app", DatabaseProduct.H2.ddl(), List.of()));
         }
     }
 
     @Test
     void rejectsEmptyBitLiteralAndNonAsciiHexLiteralInColumnDefaults() {
-        assertThrows(IllegalArgumentException.class, () -> SchemaMetadata.normalizeSafeDefaultExpression("B''", false));
-        assertThrows(IllegalArgumentException.class, () -> SchemaMetadata.normalizeSafeDefaultExpression("b''", false));
-        assertThrows(IllegalArgumentException.class, () -> SchemaMetadata.normalizeSafeDefaultExpression("X'\u0660\u0661'", false));
-        assertThrows(IllegalArgumentException.class, () -> SchemaMetadata.normalizeSafeDefaultExpression("x'\uFF10\uFF11'", false));
-        assertEquals("X'0A1F'", SchemaMetadata.normalizeSafeDefaultExpression("X'0A1F'", false));
-        assertEquals("B'01'", SchemaMetadata.normalizeSafeDefaultExpression("B'01'", false));
+        assertThrows(IllegalArgumentException.class, () -> TableRebuild.normalizeSafeDefaultExpression("B''", false));
+        assertThrows(IllegalArgumentException.class, () -> TableRebuild.normalizeSafeDefaultExpression("b''", false));
+        assertThrows(IllegalArgumentException.class, () -> TableRebuild.normalizeSafeDefaultExpression("X'" + ARABIC_INDIC_DIGITS + "'", false));
+        assertThrows(IllegalArgumentException.class, () -> TableRebuild.normalizeSafeDefaultExpression("x'" + FULLWIDTH_DIGITS + "'", false));
+        assertEquals("X'0A1F'", TableRebuild.normalizeSafeDefaultExpression("X'0A1F'", false));
+        assertEquals("B'01'", TableRebuild.normalizeSafeDefaultExpression("B'01'", false));
     }
 }

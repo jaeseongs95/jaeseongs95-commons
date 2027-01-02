@@ -1,0 +1,53 @@
+# Fails an analysis of SonarQube whose measures miss the quality criteria (python/src/commons_repo/sonar_quality_criteria.py).
+# Call it after the analysis, with Python 3.11 or later on the path:
+#   uses: jaeseongs95/jaeseongs95-commons/.github/actions/sonar-quality@<40 hex digits of a commit>
+# The caller gives, from its secrets: host-url (the HTTPS address of the server), token (reads the task of the analysis) and,
+# when another user reads the measures and hotspots, read-token. Nothing of them is printed.
+name: SonarQube quality criteria
+description: Judges the measures of one analysis of SonarQube
+inputs:
+  project:
+    description: SonarQube project key
+    required: true
+  revision:
+    description: Full SHA-1 of the analyzed commit
+    required: true
+  max-duplication:
+    description: Percentage of duplicated lines that all code and new code must stay below
+    required: true
+  task-id:
+    description: Compute Engine task of the analysis; give this or report-task
+    default: ""
+  report-task:
+    description: report-task.txt of the scanner; give this or task-id
+    default: ""
+  host-url:
+    description: Address of the server
+    required: true
+  token:
+    description: Token of the analysis
+    required: true
+  read-token:
+    description: Token that reads the measures and hotspots, when it is another one
+    default: ""
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        ACTION_PATH: ${{ github.action_path }}
+        PROJECT: ${{ inputs.project }}
+        REVISION: ${{ inputs.revision }}
+        MAX_DUPLICATION: ${{ inputs.max-duplication }}
+        TASK_ID: ${{ inputs.task-id }}
+        REPORT_TASK: ${{ inputs.report-task }}
+        SONAR_HOST_URL: ${{ inputs.host-url }}
+        SONAR_TOKEN: ${{ inputs.token }}
+        SONAR_READ_TOKEN: ${{ inputs.read-token }}
+      run: |
+        set -euo pipefail
+        task=()
+        if [[ -n "$TASK_ID" ]]; then task+=("--task-id=$TASK_ID"); fi
+        if [[ -n "$REPORT_TASK" ]]; then task+=("--report-task=$REPORT_TASK"); fi
+        bash "$ACTION_PATH/../../../python/run.sh" sonar_quality_criteria "--project=$PROJECT" "--revision=$REVISION" \
+          "--max-duplication=$MAX_DUPLICATION" ${task[@]+"${task[@]}"}

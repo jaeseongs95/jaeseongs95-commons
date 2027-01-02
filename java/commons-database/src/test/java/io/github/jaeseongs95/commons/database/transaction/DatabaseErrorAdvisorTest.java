@@ -25,39 +25,38 @@ import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.dao.IncorrectResultSizeDataAccessException;
 import org.springframework.stereotype.Repository;
 import org.springframework.stereotype.Service;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 import io.github.jaeseongs95.commons.database.DatabaseException;
 import io.github.jaeseongs95.commons.database.DatabaseFailure;
 
 /** Cases: {@link DatabaseErrorAdvisor} excludes {@link Object} methods in both repository and service packages and translates SQL-backed repository failures. */
+@VeridgerKind("UNIT")
 class DatabaseErrorAdvisorTest {
     @Repository
-    static class SampleRepository {
-        public void save() {
-        }
+    abstract static class SampleRepository {
+        public abstract void save();
 
-        void helper() {
-        }
+        abstract void helper();
     }
 
     @Service
-    static class SampleService {
-        public void run() {
-        }
+    abstract static class SampleService {
+        public abstract void run();
 
-        void internal() {
-        }
+        abstract void internal();
 
         private void hidden() {
         }
     }
 
-    static class PlainClass {
-        public void run() {
-        }
+    abstract static class PlainClass {
+        public abstract void run();
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0878")
     void pointcutMatchesExpectedMethodsAndExcludesObjectMethodsInBothPackages() throws NoSuchMethodException {
         String repoPrefix = SampleRepository.class.getName();
         String servicePrefix = SampleService.class.getName();
@@ -88,6 +87,7 @@ class DatabaseErrorAdvisorTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0879")
     void adviceTranslatesSqlBackedFailuresAndPassesThroughNonSqlFailures() throws Throwable {
         DataSource dataSource = mock(DataSource.class);
         DatabaseErrorAdvisor advisor = new DatabaseErrorAdvisor(() -> dataSource, new AdvisedPackages(List.of(), List.of()));

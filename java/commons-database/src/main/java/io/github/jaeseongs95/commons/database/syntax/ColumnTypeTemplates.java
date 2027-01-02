@@ -3,6 +3,7 @@
 
 package io.github.jaeseongs95.commons.database.syntax;
 
+import java.math.BigInteger;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
@@ -207,7 +208,7 @@ public final class ColumnTypeTemplates {
      * @throws IllegalArgumentException if {@code length < 1}, {@code key} is not a length type
      *     key, or {@code template} is invalid
      */
-    public static @Untainted String renderLength(@Nullable String key, @Nullable String template, int length) {
+    public static @Untainted String renderLength(@Nullable String key, @Nullable String template, @Untainted int length) {
         ColumnTypes.requirePositiveLength(length);
         String normalizedKey = normalizeKey(key);
         if (!LENGTH_KEYS.contains(normalizedKey)) {
@@ -228,7 +229,7 @@ public final class ColumnTypeTemplates {
      * @throws IllegalArgumentException if precision/scale bounds are violated or {@code template}
      *     is invalid
      */
-    public static @Untainted String renderDecimal(@Nullable String template, int precision, int scale) {
+    public static @Untainted String renderDecimal(@Nullable String template, @Untainted int precision, @Untainted int scale) {
         ColumnTypes.requireDecimalPrecisionAndScale(precision, scale);
         ParsedTemplate parsed = parse(KEY_DECIMAL, template);
         return parsed.render(null, precision, scale);
@@ -393,6 +394,10 @@ public final class ColumnTypeTemplates {
             }
             ArgValue precision = parsePrecisionArg(key, first);
             ArgValue scale = parseScaleArg(key, second);
+            if (precision instanceof ArgValue.Digits(var total) && scale instanceof ArgValue.Digits(var fraction)
+                    && new BigInteger(fraction).compareTo(new BigInteger(total)) > 0) {
+                throw invalid(key);
+            }
             return new Args.Pair(precision, scale);
         }
         throw invalid(key);
@@ -443,13 +448,23 @@ public final class ColumnTypeTemplates {
     }
 
     private static @Untainted String copyDigits(String key, String token) {
-        StringBuilder digits = new StringBuilder(token.length());
+        // As with the type names, what goes into the SQL is this class's own text for each part of what was given, never that text itself.
+        StringBuilder digits = new StringBuilder();
         for (int i = 0; i < token.length(); i++) {
-            char c = token.charAt(i);
-            if (c < '0' || c > '9') {
-                throw invalid(key);
-            }
-            digits.append(c);
+            @Untainted String digit = switch (token.charAt(i)) {
+                case '0' -> "0";
+                case '1' -> "1";
+                case '2' -> "2";
+                case '3' -> "3";
+                case '4' -> "4";
+                case '5' -> "5";
+                case '6' -> "6";
+                case '7' -> "7";
+                case '8' -> "8";
+                case '9' -> "9";
+                default -> throw invalid(key);
+            };
+            digits.append(digit);
         }
         return digits.toString();
     }
@@ -462,7 +477,8 @@ public final class ColumnTypeTemplates {
             return;
         }
         if (LENGTH_KEYS.contains(key)) {
-            if (args.hasPrecisionPlaceholder() || args.hasScalePlaceholder()) {
+            // A length type has one argument: a pair would pass here and fail only in the DDL.
+            if (args instanceof Args.Pair || args.hasPrecisionPlaceholder() || args.hasScalePlaceholder()) {
                 throw invalid(key);
             }
             return;
@@ -485,13 +501,13 @@ public final class ColumnTypeTemplates {
 
     private sealed interface ArgValue permits ArgValue.Digits, ArgValue.LengthPlaceholder,
             ArgValue.PrecisionPlaceholder, ArgValue.ScalePlaceholder {
-        @Untainted String render(@Nullable Integer length, @Nullable Integer precision, @Nullable Integer scale);
+        @Untainted String render(@Nullable @Untainted Integer length, @Nullable @Untainted Integer precision, @Nullable @Untainted Integer scale);
 
         @Untainted String canonical();
 
         record Digits(@Untainted String value) implements ArgValue {
             @Override
-            public @Untainted String render(@Nullable Integer length, @Nullable Integer precision, @Nullable Integer scale) {
+            public @Untainted String render(@Nullable @Untainted Integer length, @Nullable @Untainted Integer precision, @Nullable @Untainted Integer scale) {
                 return value;
             }
 
@@ -503,7 +519,7 @@ public final class ColumnTypeTemplates {
 
         record LengthPlaceholder() implements ArgValue {
             @Override
-            public @Untainted String render(@Nullable Integer length, @Nullable Integer precision, @Nullable Integer scale) {
+            public @Untainted String render(@Nullable @Untainted Integer length, @Nullable @Untainted Integer precision, @Nullable @Untainted Integer scale) {
                 return Integer.toString(length != null ? length : 0);
             }
 
@@ -515,7 +531,7 @@ public final class ColumnTypeTemplates {
 
         record PrecisionPlaceholder() implements ArgValue {
             @Override
-            public @Untainted String render(@Nullable Integer length, @Nullable Integer precision, @Nullable Integer scale) {
+            public @Untainted String render(@Nullable @Untainted Integer length, @Nullable @Untainted Integer precision, @Nullable @Untainted Integer scale) {
                 return Integer.toString(precision != null ? precision : 0);
             }
 
@@ -527,7 +543,7 @@ public final class ColumnTypeTemplates {
 
         record ScalePlaceholder() implements ArgValue {
             @Override
-            public @Untainted String render(@Nullable Integer length, @Nullable Integer precision, @Nullable Integer scale) {
+            public @Untainted String render(@Nullable @Untainted Integer length, @Nullable @Untainted Integer precision, @Nullable @Untainted Integer scale) {
                 return Integer.toString(scale != null ? scale : 0);
             }
 
@@ -551,7 +567,7 @@ public final class ColumnTypeTemplates {
 
         @Untainted String canonical();
 
-        @Untainted String render(@Nullable Integer length, @Nullable Integer precision, @Nullable Integer scale);
+        @Untainted String render(@Nullable @Untainted Integer length, @Nullable @Untainted Integer precision, @Nullable @Untainted Integer scale);
 
         record Max() implements Args {
             @Override
@@ -575,7 +591,7 @@ public final class ColumnTypeTemplates {
             }
 
             @Override
-            public @Untainted String render(@Nullable Integer length, @Nullable Integer precision, @Nullable Integer scale) {
+            public @Untainted String render(@Nullable @Untainted Integer length, @Nullable @Untainted Integer precision, @Nullable @Untainted Integer scale) {
                 return "MAX";
             }
         }
@@ -602,7 +618,7 @@ public final class ColumnTypeTemplates {
             }
 
             @Override
-            public @Untainted String render(@Nullable Integer length, @Nullable Integer precision, @Nullable Integer scale) {
+            public @Untainted String render(@Nullable @Untainted Integer length, @Nullable @Untainted Integer precision, @Nullable @Untainted Integer scale) {
                 @Untainted String rendered = value.render(length, precision, scale);
                 return unit == null ? rendered : rendered + " " + unit;
             }
@@ -630,7 +646,7 @@ public final class ColumnTypeTemplates {
             }
 
             @Override
-            public @Untainted String render(@Nullable Integer length, @Nullable Integer precision, @Nullable Integer scale) {
+            public @Untainted String render(@Nullable @Untainted Integer length, @Nullable @Untainted Integer precision, @Nullable @Untainted Integer scale) {
                 return first.render(length, precision, scale) + ", " + second.render(length, precision, scale);
             }
         }
@@ -648,7 +664,7 @@ public final class ColumnTypeTemplates {
             return out.toString();
         }
 
-        @Untainted String render(@Nullable Integer length, @Nullable Integer precision, @Nullable Integer scale) {
+        @Untainted String render(@Nullable @Untainted Integer length, @Nullable @Untainted Integer precision, @Nullable @Untainted Integer scale) {
             StringBuilder out = new StringBuilder(baseType);
             if (args != null) {
                 out.append('(').append(args.render(length, precision, scale)).append(')');

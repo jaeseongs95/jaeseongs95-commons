@@ -4,21 +4,16 @@
 package io.github.jaeseongs95.commons.process;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.Path;
 import java.time.Duration;
-import java.util.HashMap;
-import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
 import org.opentest4j.AssertionFailedError;
 
 import io.github.jaeseongs95.commons.test.ChildJvm;
@@ -28,43 +23,14 @@ import org.veridger.adapter.junit5.VeridgerKind;
 /** Security boundary tests for case-variant inherited environment variable handling in {@link ToolProcess}. */
 @VeridgerKind("SEC")
 class ToolProcessEnvironmentSecurityTest {
-    private static final Duration LONG = Duration.ofMinutes(2);
-    private static final Duration KILL_GRACE = Duration.ofSeconds(10);
-
-    @TempDir
-    Path temporary;
-
-    private Path scratchHome;
-
-    @BeforeEach
-    void prepareScratchHome() throws IOException {
-        scratchHome = ScratchHomes.ownerOnly(temporary);
-    }
-
-    private ToolProcess.Outcome run(ToolProcess.Request request) throws IOException, InterruptedException {
-        return ToolProcess.run(request, scratchHome, ScratchHomes.PREFIX, KILL_GRACE);
-    }
-
-    private static List<String> probe(String... arguments) {
-        return ChildJvm.running(ToolProcessProbe.class, "commons.test").arguments(arguments).command();
-    }
-
-    private static ToolProcess.Request request(String... arguments) {
-        return ToolProcess.Request.of(probe(arguments), ToolProcess.Stderr.DISCARD, LONG);
-    }
-
-    private static ToolProcess.Finished finished(ToolProcess.Outcome outcome) {
-        return switch (outcome) {
-            case ToolProcess.Finished done -> done;
-            case ToolProcess.TimedOut _ -> throw new AssertionFailedError("the tool did not finish within its deadline");
-            case ToolProcess.Overflowed _ -> throw new AssertionFailedError("the tool wrote more than its limit");
-        };
-    }
-
-    private static String text(ToolProcess.Finished done) {
-        byte[] output = done.output();
-        assertNotNull(output);
-        return new String(output, StandardCharsets.UTF_8);
+    private static String run(String variable, ToolProcess.Environment environment) throws IOException, InterruptedException {
+        var command = ToolProcess.Command
+                .of(ChildJvm.running(ToolProcessProbe.class, "commons.test").arguments("env", variable).command(), Duration.ofMinutes(2), Duration.ZERO, Duration.ofSeconds(10))
+                .withEnvironment(environment)
+                .withOutput(ToolProcess.Capture.bytes(64 * 1024, ToolProcess.Overflow.FAIL), ToolProcess.Capture.discard());
+        ToolProcess.Result result = ToolProcess.run(command);
+        assertFalse(result.timedOut(), "the tool did not finish within its deadline");
+        return new String(result.stdout().bytes(), StandardCharsets.UTF_8);
     }
 
     @Test
@@ -77,19 +43,15 @@ class ToolProcessEnvironmentSecurityTest {
                 .findFirst().orElseThrow(() -> new AssertionFailedError("this process has no lettered variable"));
         String original = System.getenv(inherited);
         String swapped = swapAsciiCase(inherited);
-        Map<String, String> removed = new HashMap<>();
-        removed.put(swapped, null);
-        Map<String, String> overridden = new HashMap<>();
-        overridden.put(swapped, "replaced");
+        var removed = ToolProcess.Environment.inherited().without(swapped);
+        var overridden = ToolProcess.Environment.inherited().setting(Map.of(swapped, "replaced"));
         if (EnvironmentNames.hostIgnoresCase()) {
-            assertEquals("<unset>", text(finished(run(request("env", inherited).withEnvironment(removed)))));
-            assertEquals("replaced", text(finished(run(request("env", inherited).withEnvironment(overridden)))));
+            assertEquals("<unset>", run(inherited, removed));
+            assertEquals("replaced", run(inherited, overridden));
         } else {
-            assertEquals(original, text(finished(run(request("env", inherited).withEnvironment(removed)))));
-            assertEquals("replaced", text(finished(run(request("env", swapped).withEnvironment(overridden)))));
-            Map<String, String> exactRemoved = new HashMap<>();
-            exactRemoved.put(inherited, null);
-            assertEquals("<unset>", text(finished(run(request("env", inherited).withEnvironment(exactRemoved)))));
+            assertEquals(original, run(inherited, removed));
+            assertEquals("replaced", run(swapped, overridden));
+            assertEquals("<unset>", run(inherited, ToolProcess.Environment.inherited().without(inherited)));
         }
     }
 

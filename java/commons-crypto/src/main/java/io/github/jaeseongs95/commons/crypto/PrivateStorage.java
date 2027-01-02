@@ -7,6 +7,7 @@ import java.io.IOException;
 import java.nio.file.Path;
 
 import io.github.jaeseongs95.commons.base.SecretValue;
+import io.github.jaeseongs95.commons.files.AtomicFiles;
 
 /**
  * Where the folders and files that hold a secret (key and password files and the folders around them) are made and read: the one port every one of them goes through, so that no
@@ -28,24 +29,6 @@ public interface PrivateStorage {
     void createFolder(Path folder) throws IOException;
 
     /**
-     * Creates the empty file, private to its owner from its first instant, failing when it exists.
-     *
-     * @param file the file path to create
-     * @throws IOException when the file already exists or cannot be created
-     */
-    void createFile(Path file) throws IOException;
-
-    /**
-     * Creates an empty draft of {@code target} beside it, under a name no other file has, private to its owner from its first instant: what is written there is then published whole
-     * under the name of {@code target} ({@link io.github.jaeseongs95.commons.files.AtomicFiles}).
-     *
-     * @param target the target path beside which the draft is created
-     * @return the draft, which the caller publishes or removes
-     * @throws IOException when creating the draft fails
-     */
-    Path createDraft(Path target) throws IOException;
-
-    /**
      * Verifies that {@code folder} is a folder the caller may use.
      *
      * @param folder the folder path to verify
@@ -63,4 +46,17 @@ public interface PrivateStorage {
      * @throws IOException when the file does not exist or cannot be read
      */
     SecretValue readSecret(Path file) throws IOException;
+
+    /**
+     * Publishes {@code content}, byte for byte, as the secret file: it is written beside the target, private before its first byte, and then takes the name in one step, so a reader
+     * sees the old file or the whole new one and a failure leaves the old one.
+     *
+     * @param file the secret file to write, in a folder that exists
+     * @param content its bytes, at least one
+     * @param existing what the file may take the place of
+     * @throws IllegalArgumentException when {@code content} is empty or {@code file} names no file
+     * @throws java.nio.file.FileAlreadyExistsException when {@code existing} is {@link AtomicFiles.Existing#NOTHING} and the name is taken
+     * @throws IOException when the target may not be replaced or the file cannot be written
+     */
+    void writeSecret(Path file, byte[] content, AtomicFiles.Existing existing) throws IOException;
 }

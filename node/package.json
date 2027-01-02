@@ -1,0 +1,96 @@
+{
+  "name": "@jaeseongs95/commons-web",
+  "version": "0.6.0",
+  "description": "Screen parts for React and Inertia applications: texts, formats, kept pages, dialogs, forms, lists and the frames of phones, tablets and desktops.",
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/jaeseongs95/jaeseongs95-commons.git",
+    "directory": "node"
+  },
+  "publishConfig": {
+    "registry": "https://npm.pkg.github.com"
+  },
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "files": ["dist", "styles", "messages", "assets"],
+  "exports": {
+    ".": { "types": "./dist/index.d.ts", "default": "./dist/index.js" },
+    "./ui": { "types": "./dist/ui/index.d.ts", "default": "./dist/ui/index.js" },
+    "./inertia": { "types": "./dist/inertia/index.d.ts", "default": "./dist/inertia/index.js" },
+    "./console": { "types": "./dist/console/index.d.ts", "default": "./dist/console/index.js" },
+    "./console/phone": { "types": "./dist/console/phone/index.d.ts", "default": "./dist/console/phone/index.js" },
+    "./console/tablet": { "types": "./dist/console/tablet/index.d.ts", "default": "./dist/console/tablet/index.js" },
+    "./console/desktop": { "types": "./dist/console/desktop/index.d.ts", "default": "./dist/console/desktop/index.js" },
+    "./vite": { "types": "./dist/vite/index.d.ts", "default": "./dist/vite/index.js" },
+    "./testing": { "types": "./dist/testing/index.d.ts", "default": "./dist/testing/index.js" },
+    "./styles/theme.css": "./styles/theme.css",
+    "./styles/base.css": "./styles/base.css",
+    "./styles/console.css": "./styles/console.css",
+    "./messages/en.json": "./messages/en.json",
+    "./messages/ko.json": "./messages/ko.json"
+  },
+  "sideEffects": ["**/*.css", "./dist/core/ime.js", "./dist/ui/dialog-state.js"],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json",
+    "lint": "oxlint -c .oxlintrc.json --type-aware --tsconfig tsconfig.json --deny-warnings src test e2e vitest.config.ts",
+    "test": "vitest run",
+    "e2e": "npm run build && vitest run --config e2e/vitest.config.ts"
+  },
+  "peerDependencies": {
+    "@base-ui/react": "^1.10.0",
+    "@inertiajs/core": "^3.12.0",
+    "@inertiajs/react": "^3.12.0",
+    "@testing-library/react": "^16.3.3",
+    "@testing-library/user-event": "^14.6.15",
+    "clsx": "^2.1.1",
+    "lucide-react": "^1.96.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "react-markdown": "^10.1.0",
+    "remark-breaks": "^4.0.0",
+    "remark-gfm": "^4.0.1",
+    "tailwind-merge": "^3.7.3",
+    "tailwindcss": "^4.3.5",
+    "vite": "^8.4.6",
+    "vitest": "^5.1.2"
+  },
+  "peerDependenciesMeta": {
+    "@testing-library/react": { "optional": true },
+    "@testing-library/user-event": { "optional": true },
+    "vite": { "optional": true },
+    "vitest": { "optional": true }
+  },
+  "devDependencies": {
+    "@base-ui/react": "1.10.0",
+    "@inertiajs/core": "3.12.0",
+    "@inertiajs/react": "3.12.0",
+    "@jaeseongs95/veridger-test-adapter": "18.4.4",
+    "@testing-library/react": "16.3.3",
+    "@testing-library/user-event": "14.6.15",
+    "@types/node": "24.19.5",
+    "@types/react": "19.3.4",
+    "@types/react-dom": "19.3.0",
+    "@vitejs/plugin-react": "6.4.0",
+    "@vitest/coverage-v8": "5.1.2",
+    "axe-core": "4.14.1",
+    "clsx": "2.1.1",
+    "jsdom": "31.3.0",
+    "lucide-react": "1.96.0",
+    "oxlint": "1.100.0",
+    "oxlint-tsgolint": "7.1.2000",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "react-markdown": "10.1.0",
+    "remark-breaks": "4.0.0",
+    "remark-gfm": "4.0.1",
+    "tailwind-merge": "3.7.3",
+    "tailwindcss": "4.3.5",
+    "typescript": "7.1.2",
+    "vite": "8.4.6",
+    "vitest": "5.1.2"
+  }
+}

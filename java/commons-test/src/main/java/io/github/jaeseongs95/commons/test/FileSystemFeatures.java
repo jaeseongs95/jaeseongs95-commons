@@ -34,6 +34,8 @@ public final class FileSystemFeatures {
     public static final String MANDATORY_LOCKS = HERE + "mandatoryLocks";
     /** The file system keeps POSIX permission bits (and replaces or unlinks an open file). */
     public static final String POSIX = HERE + "posix";
+    /** The file system can keep a file to its owner: it keeps POSIX permission bits or access lists. */
+    public static final String OWNER_ONLY_STORAGE = HERE + "ownerOnlyStorage";
     /** Another letter case of a name is the same entry. */
     public static final String FOLDS_CASE = HERE + "foldsCase";
     /** The command interpreter {@code cmd.exe} can be started. */
@@ -116,12 +118,21 @@ public final class FileSystemFeatures {
     }
 
     /**
+     * Returns whether the default file system can keep a file to its owner.
+     *
+     * @return {@code true} if it supports the {@code posix} or the {@code acl} view
+     */
+    public static boolean ownerOnlyStorage() {
+        return posix() || FileSystems.getDefault().supportedFileAttributeViews().contains("acl");
+    }
+
+    /**
      * Returns whether {@code cmd.exe} can be started on this machine.
      *
      * @return {@code true} if {@code cmd.exe} can be executed
      */
     public static boolean cmdShell() {
-        return starts("cmd.exe", "/d", "/c", "exit 0");
+        return HostShells.cmd().map(shell -> starts(shell.toString(), "/d", "/c", "exit 0")).orElse(false);
     }
 
     /**
@@ -130,7 +141,7 @@ public final class FileSystemFeatures {
      * @return {@code true} if {@code sh} can be executed
      */
     public static boolean posixShell() {
-        return starts("sh", "-c", "exit 0");
+        return HostShells.posix().or(() -> HostShells.onPath("sh")).map(shell -> starts(shell.toString(), "-c", "exit 0")).orElse(false);
     }
 
     /**
@@ -139,7 +150,7 @@ public final class FileSystemFeatures {
      * @return {@code true} if {@code powershell} can be executed
      */
     public static boolean powerShell() {
-        return starts("powershell", "-NoProfile", "-NonInteractive", "-Command", "exit 0");
+        return HostShells.powerShell().map(shell -> starts(shell.toString(), "-NoProfile", "-NonInteractive", "-Command", "exit 0")).orElse(false);
     }
 
     /** Whether the program can be started; one that starts and then fails or does not end is an error, not an absent shell. */

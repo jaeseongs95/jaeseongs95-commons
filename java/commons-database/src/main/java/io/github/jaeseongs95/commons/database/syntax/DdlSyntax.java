@@ -19,14 +19,35 @@ import org.jspecify.annotations.Nullable;
  */
 public interface DdlSyntax {
     /**
+     * Whether the product reads {@code $$...$$} and {@code $tag$...$tag$} as a quoted string, so that the statements of a script are not split inside one.
+     *
+     * @return {@code true} when the product has dollar quoting; by default {@code false}
+     */
+    default boolean dollarQuotes() {
+        return false;
+    }
+
+    /**
      * One column: its name, the rest of its definition (type, default, nullability) and, when it is known apart from the definition, its data type alone, all fixed SQL. The type
      * is known for a column read from the catalog of a table; a product whose statement that changes a column takes the type and nothing else needs it ({@link #setNotNull}).
      *
      * @param name the fixed SQL column name
      * @param definition the column definition (type, default/identity, nullability)
      * @param type the column data type alone, or {@code null} when unknown apart from {@code definition}
+     * @param trailing the clauses that stand after the nullability in a restated definition (comment, check of the column), with their leading space; empty when there are none
      */
-    record Column(@Untainted String name, @Untainted String definition, @Nullable @Untainted String type) {
+    record Column(@Untainted String name, @Untainted String definition, @Nullable @Untainted String type, @Untainted String trailing) {
+        /**
+         * A column with no clause after its nullability.
+         *
+         * @param name the fixed SQL column name
+         * @param definition the column definition
+         * @param type the column data type alone, or {@code null} when unknown apart from {@code definition}
+         */
+        public Column(@Untainted String name, @Untainted String definition, @Nullable @Untainted String type) {
+            this(name, definition, type, "");
+        }
+
         /**
          * A column written as a definition, whose type is not known apart from it.
          *
@@ -355,37 +376,53 @@ public interface DdlSyntax {
     }
 
     /**
-     * Whether a column definition already contains an unquoted {@code NOT NULL} constraint, ignoring single-quoted SQL string literals (with {@code ''} escapes).
+     * Whether a column definition already contains the constraint {@code NOT NULL}: the two words outside quotes and parentheses, and not as part of {@code IS NOT NULL}
+     * (the condition of a {@code CHECK} or of a generated value says nothing about the column).
      *
      * @param definition the SQL column definition text
-     * @return {@code true} if an unquoted {@code NOT NULL} clause is present
+     * @return {@code true} if the column is declared {@code NOT NULL}
      */
     static boolean hasNotNull(String definition) {
+        return containsNotNullConstraint(outsideQuotesAndParentheses(definition));
+    }
+
+    /** The definition without the text inside parentheses; a quoted literal or name is left as an empty pair of its quotes. */
+    private static CharSequence outsideQuotesAndParentheses(String definition) {
         StringBuilder outside = new StringBuilder(definition.length());
-        boolean inLiteral = false;
+        int depth = 0;
+        char closing = 0;
         for (int i = 0; i < definition.length(); i++) {
             char c = definition.charAt(i);
-            if (inLiteral) {
-                if (c == '\'') {
-                    if (i + 1 < definition.length() && definition.charAt(i + 1) == '\'') {
+            if (closing != 0) {
+                if (c == closing) {
+                    if (i + 1 < definition.length() && definition.charAt(i + 1) == closing) {
                         i++;
                     } else {
-                        inLiteral = false;
+                        closing = 0;
                     }
                 }
-            } else if (c == '\'') {
-                inLiteral = true;
-                outside.append("''");
-            } else {
+            } else if (c == '\'' || c == '"' || c == '`') {
+                closing = c;
+                if (depth == 0) {
+                    outside.append(c).append(c);
+                }
+            } else if (c == '(') {
+                depth++;
+                outside.append(' ');
+            } else if (c == ')') {
+                depth--;
+                outside.append(' ');
+            } else if (depth == 0) {
                 outside.append(c);
             }
         }
-        return containsNotNullTokenPair(outside);
+        return outside;
     }
 
-    private static boolean containsNotNullTokenPair(CharSequence text) {
+    private static boolean containsNotNullConstraint(CharSequence text) {
         int len = text.length();
         int i = 0;
+        boolean afterIs = false;
         while (i < len) {
             if (!isWordChar(text.charAt(i))) {
                 i++;
@@ -395,7 +432,7 @@ public interface DdlSyntax {
             while (i < len && isWordChar(text.charAt(i))) {
                 i++;
             }
-            if (i - wordStart == 3 && regionEqualsIgnoreCase(text, wordStart, "NOT")) {
+            if (!afterIs && i - wordStart == 3 && regionEqualsIgnoreCase(text, wordStart, "NOT")) {
                 int j = i;
                 while (j < len && Character.isWhitespace(text.charAt(j))) {
                     j++;
@@ -410,6 +447,7 @@ public interface DdlSyntax {
                     }
                 }
             }
+            afterIs = i - wordStart == 2 && regionEqualsIgnoreCase(text, wordStart, "IS");
         }
         return false;
     }
@@ -667,7 +705,7 @@ public interface DdlSyntax {
      * @param next the next value to generate
      * @return the restart statement, or empty
      */
-    Optional<@Untainted String> identityRestart(@Untainted String table, @Untainted String column, long next);
+    Optional<@Untainted String> identityRestart(@Untainted String table, @Untainted String column, @Untainted long next);
 
     /**
      * A query of one row and one column, the next value the identity column would give out, for a rebuild that has to go on from it (a value of a removed row is not given out
@@ -715,6 +753,18 @@ public interface DdlSyntax {
     }
 
     /**
+     * A parameterized query (schema, table, as the catalog stores them) of what a statement that restates a column has to say again, one row for each column: 1 the column name, 2
+     * the type as declared, 3 the character set and 4 the collation of a text, 5 the other words of the column ({@code ON UPDATE}, {@code INVISIBLE}, generated), 6 the comment as a
+     * literal the session reads, 7 the condition of a check of that column alone, 8 the spatial reference system. A value that the column does not have is null. Empty where
+     * {@link #setNotNull} does not restate the column.
+     *
+     * @return the catalog query, or empty
+     */
+    default Optional<@Untainted String> columnRestatementQuery() {
+        return Optional.empty();
+    }
+
+    /**
      * The statement that lets a row be written with its own value of the identity column, or ends that; empty where the product needs none. It is a session setting: run it as a
      * plain statement ({@link java.sql.Statement#execute}) on the connection that writes the rows. SQL Server runs a prepared statement in a batch of its own (sp_executesql), and
      * a SET made there ends with it (<a href="https://learn.microsoft.com/en-us/sql/relational-databases/system-stored-procedures/sp-executesql-transact-sql">sp_executesql</a>).
@@ -724,6 +774,96 @@ public interface DdlSyntax {
      * @return the toggle statement, or empty
      */
     default Optional<@Untainted String> identityInsert(@Untainted String table, boolean on) {
+        return Optional.empty();
+    }
+
+    /**
+     * Whether a schema of the product is a database, which the URL names, so that it must be there before the first connection.
+     *
+     * @return {@code false} by default
+     */
+    default boolean schemaIsDatabase() {
+        return false;
+    }
+
+    /**
+     * The statement that removes a foreign key. ANSI: {@code ALTER TABLE t DROP CONSTRAINT k}.
+     *
+     * @param table the qualified table
+     * @param key the name of the constraint
+     * @return the statement
+     */
+    default @Untainted String dropForeignKey(@Untainted String table, @Untainted String key) {
+        return "ALTER TABLE " + table + " DROP CONSTRAINT " + key;
+    }
+
+    /**
+     * The statement that removes a table so that nothing of it, its constraints' names among them, is kept.
+     *
+     * @param table the qualified table
+     * @return {@code DROP TABLE t} by default
+     */
+    default @Untainted String dropTableForGood(@Untainted String table) {
+        return "DROP TABLE " + table;
+    }
+
+    /**
+     * The statement that removes a schema with everything in it.
+     *
+     * @param schema the schema
+     * @return the statement, or empty where the product's tables have to be removed one by one
+     */
+    default Optional<@Untainted String> dropSchemaWithContents(@Untainted String schema) {
+        return Optional.empty();
+    }
+
+    /**
+     * The statement that ends a database inside this JVM and drops what is in it.
+     *
+     * @return the statement, or empty for a product whose database is a server's
+     */
+    default Optional<@Untainted String> closeMemoryDatabase() {
+        return Optional.empty();
+    }
+
+    /**
+     * A query of one row about the current database: its character set ({@code NULL} where a database has only a collation) and its collation, which a database made beside it
+     * is given.
+     *
+     * @return the query, or empty where the library does not make databases
+     */
+    default Optional<@Untainted String> databaseDefaultsQuery() {
+        return Optional.empty();
+    }
+
+    /**
+     * The statement that makes a database, run outside a transaction.
+     *
+     * @param name a plain name
+     * @param characterSet a plain character set name, ignored where a database has only a collation
+     * @param collation a plain collation name
+     * @return the statement, or empty where the library does not make databases
+     */
+    default Optional<@Untainted String> createDatabase(@Untainted String name, @Untainted String characterSet, @Untainted String collation) {
+        return Optional.empty();
+    }
+
+    /**
+     * The statements that drop a database, also one that other sessions are connected to, run outside a transaction.
+     *
+     * @param name a plain name
+     * @return the statements, in order; empty where the library does not make databases
+     */
+    default List<@Untainted String> dropDatabase(@Untainted String name) {
+        return List.of();
+    }
+
+    /**
+     * A query of one column, the names of the databases of the server that the session may see.
+     *
+     * @return the query, or empty where the library does not make databases
+     */
+    default Optional<@Untainted String> databaseNamesQuery() {
         return Optional.empty();
     }
 }

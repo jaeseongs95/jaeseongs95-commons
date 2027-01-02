@@ -6,8 +6,10 @@ package io.github.jaeseongs95.commons.process;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.function.Function;
 
+import java.util.stream.Stream;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -19,6 +21,10 @@ import org.jspecify.annotations.Nullable;
  * through {@link #find}.
  */
 public final class EnvironmentNames {
+    /** Variables through which the loader of the system puts code of the caller's choice into any program, for {@link ToolProcess.Environment#removingPrefixes}. */
+    public static final Set<String> CODE_INJECTION = Set.of("LD_PRELOAD", "LD_AUDIT", "DYLD_INSERT_LIBRARIES");
+    /** {@link #CODE_INJECTION} and the variables through which options or classes get into a Java program. */
+    public static final Set<String> JAVA_OPTIONS = Set.of("LD_PRELOAD", "LD_AUDIT", "DYLD_INSERT_LIBRARIES", "JAVA_TOOL_OPTIONS", "_JAVA_OPTIONS", "JDK_JAVA_OPTIONS", "CLASSPATH");
     private static final boolean HOST_IGNORES_CASE = ignoresCase(System.getenv(), System::getenv);
 
     private EnvironmentNames() {
@@ -43,7 +49,7 @@ public final class EnvironmentNames {
      * @return {@code true} if {@code lookup} resolves a case-swapped variable name
      * @throws NullPointerException when {@code environment} or {@code lookup} is {@code null}
      */
-    public static boolean ignoresCase(Map<String, String> environment, Function<String, ? extends @Nullable String> lookup) {
+    public static boolean ignoresCase(Map<? extends @Nullable String, ? extends @Nullable String> environment, Function<String, ? extends @Nullable String> lookup) {
         Objects.requireNonNull(environment, "environment");
         Objects.requireNonNull(lookup, "lookup");
         for (String name : environment.keySet().stream().filter(Objects::nonNull).sorted().toList()) {
@@ -66,7 +72,7 @@ public final class EnvironmentNames {
      * @return the matching entry, or empty if absent
      * @throws NullPointerException when {@code environment} or {@code name} is {@code null}
      */
-    public static Optional<Map.Entry<String, String>> find(Map<String, String> environment, String name, boolean ignoreCase) {
+    public static Optional<Map.Entry<String, String>> find(Map<? extends @Nullable String, ? extends @Nullable String> environment, String name, boolean ignoreCase) {
         Objects.requireNonNull(environment, "environment");
         Objects.requireNonNull(name, "name");
         String exact = environment.get(name);
@@ -77,9 +83,12 @@ public final class EnvironmentNames {
             return Optional.empty();
         }
         return environment.entrySet().stream()
-                .filter(variable -> variable.getKey() != null && variable.getKey().equalsIgnoreCase(name) && variable.getValue() != null)
-                .min(Map.Entry.comparingByKey())
-                .map(variable -> Map.entry(variable.getKey(), variable.getValue()));
+                .flatMap(variable -> {
+                    String key = variable.getKey();
+                    String value = variable.getValue();
+                    return key != null && value != null && key.equalsIgnoreCase(name) ? Stream.of(Map.entry(key, value)) : Stream.empty();
+                })
+                .min(Map.Entry.comparingByKey());
     }
 
     /**

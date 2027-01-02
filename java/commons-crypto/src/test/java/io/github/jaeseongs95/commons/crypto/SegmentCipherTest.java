@@ -11,12 +11,19 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import java.nio.ByteBuffer;
+import java.nio.charset.StandardCharsets;
 import java.security.InvalidKeyException;
 import java.security.SecureRandom;
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HexFormat;
+import java.util.List;
 
 import javax.crypto.AEADBadTagException;
+import javax.crypto.SecretKey;
+import javax.crypto.spec.SecretKeySpec;
 
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -36,11 +43,13 @@ import org.veridger.adapter.junit5.VeridgerKind;
  * s5  wrong key           another key does not open
  * s6  short body          a body shorter than IV and tag is CORRUPTED, reason segment-short
  * s7  round trip          plain bytes of 0, 1 and the largest chunk (262144 bytes) come back
+ * s8  stored bytes        segments written with a given key, IV and place are these bytes, whoever wrote them
+ * s9  storage key         a key that UTF-8 cannot say is refused
  * </pre>
  */
 @VeridgerKind("SEC")
 class SegmentCipherTest {
-    private static final String STORAGE_KEY = "0123456789abcdef0123456789abcdef";
+    private static final byte[] STORAGE_KEY = SegmentCipher.aadPrefix("0123456789abcdef0123456789abcdef");
     private static final int KEY_BYTES = 32;
     private static final int LARGEST_CHUNK = 262144;
     private static final int IV_FROM = SegmentCipher.LENGTH_BYTES;
@@ -49,10 +58,28 @@ class SegmentCipherTest {
     private final SecureRandom random = new SecureRandom();
     private final SegmentCipher cipher = new SegmentCipher(random);
 
-    private byte[] key() {
+    private SecretKey key() {
         byte[] key = new byte[KEY_BYTES];
         random.nextBytes(key);
-        return key;
+        return new SecretKeySpec(key, "AES");
+    }
+
+    /** A key with these encoded bytes, or with none that can be read; {@code SecretKeySpec} takes neither an empty key nor no bytes. */
+    private record EncodedKey(byte @Nullable [] encoded) implements SecretKey {
+        @Override
+        public String getAlgorithm() {
+            return "AES";
+        }
+
+        @Override
+        public String getFormat() {
+            return "RAW";
+        }
+
+        @Override
+        public byte @Nullable [] getEncoded() {
+            return encoded == null ? null : encoded.clone();
+        }
     }
 
     private byte[] plain(int length) {
@@ -75,8 +102,9 @@ class SegmentCipherTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-SEC-0229")
     void aSegmentIsALengthAnIvTheCiphertextAndATag() {
-        byte[] key = key();
+        SecretKey key = key();
         byte[] plain = plain(100);
         byte[] segment = cipher.seal(key, STORAGE_KEY, 3, false, plain);
 
@@ -89,8 +117,9 @@ class SegmentCipherTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-SEC-0230")
     void everySealMakesANewIvAndSoANewCiphertext() {
-        byte[] key = key();
+        SecretKey key = key();
         byte[] plain = plain(64);
         byte[] first = cipher.seal(key, STORAGE_KEY, 0, false, plain);
         byte[] second = cipher.seal(key, STORAGE_KEY, 0, false, plain);
@@ -102,12 +131,14 @@ class SegmentCipherTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-SEC-0231")
     void theAdditionalDataBindsTheStorageKeyTheNumberAndTheLastMark() {
-        byte[] key = key();
-        byte[] body = body(cipher.seal(key, STORAGE_KEY, 2, false, plain(40)));
+        SecretKey key = key();
+        byte[] plain = plain(40);
+        byte[] body = body(cipher.seal(key, STORAGE_KEY, 2, false, plain));
 
-        assertArrayEquals(cipher.open(key, STORAGE_KEY, 2, false, body), cipher.open(key, STORAGE_KEY, 2, false, body), "control: its own place opens it");
-        assertCorrupted("segment-tag", () -> cipher.open(key, "fedcba9876543210fedcba9876543210", 2, false, body)); // another file's place
+        assertArrayEquals(plain, cipher.open(key, STORAGE_KEY, 2, false, body), "control: its own place opens it");
+        assertCorrupted("segment-tag", () -> cipher.open(key, SegmentCipher.aadPrefix("fedcba9876543210fedcba9876543210"), 2, false, body)); // another file's place
         assertCorrupted("segment-tag", () -> cipher.open(key, STORAGE_KEY, 3, false, body)); // another number: segments in another order
         assertCorrupted("segment-tag", () -> cipher.open(key, STORAGE_KEY, 1, false, body));
         assertCorrupted("segment-tag", () -> cipher.open(key, STORAGE_KEY, 2, true, body)); // a segment is not the end mark of a file cut short at it
@@ -116,8 +147,9 @@ class SegmentCipherTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-SEC-0232")
     void aChangedByteInTheIvTheCiphertextOrTheTagDoesNotOpen() {
-        byte[] key = key();
+        SecretKey key = key();
         byte[] segment = cipher.seal(key, STORAGE_KEY, 0, false, plain(50));
         int[] places = {IV_FROM, CIPHERTEXT_FROM, CIPHERTEXT_FROM + 49, segment.length - 1};
 
@@ -128,6 +160,7 @@ class SegmentCipherTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-SEC-0233")
     void anotherKeyDoesNotOpenASegment() {
         byte[] body = body(cipher.seal(key(), STORAGE_KEY, 0, false, plain(10)));
 
@@ -135,16 +168,18 @@ class SegmentCipherTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-SEC-0234")
     void aBodyShorterThanTheIvAndTheTagIsRefusedAsShort() {
-        byte[] key = key();
+        SecretKey key = key();
 
         assertCorrupted("segment-short", () -> cipher.open(key, STORAGE_KEY, 0, false, new byte[SegmentCipher.IV_BYTES + SegmentCipher.TAG_BYTES - 1]));
         assertCorrupted("segment-short", () -> cipher.open(key, STORAGE_KEY, 0, false, new byte[0]));
     }
 
     @Test
+    @VeridgerCase("CF-TC-SEC-0235")
     void plainBytesOfAnyLengthUpToTheLargestChunkComeBack() {
-        byte[] key = key();
+        SecretKey key = key();
         int[] lengths = {0, 1, 255, 256, LARGEST_CHUNK};
 
         for (int length : lengths) {
@@ -159,7 +194,7 @@ class SegmentCipherTest {
     @VeridgerCase("CF-TC-SEC-0009")
     @ValueSource(ints = {0, 16, 24, 31, 33})
     void nonAes256KeyLengthsFailWithCipherFailedAndInvalidKeyCause(int length) {
-        byte[] wrongKey = new byte[length];
+        SecretKey wrongKey = new EncodedKey(new byte[length]);
         byte[] body = new byte[SegmentCipher.IV_BYTES + SegmentCipher.TAG_BYTES];
 
         SegmentException onSeal = assertThrows(SegmentException.class, () -> cipher.seal(wrongKey, STORAGE_KEY, 0, false, new byte[1]));
@@ -174,6 +209,52 @@ class SegmentCipherTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-SEC-0242")
+    void aKeyTheCipherCannotUseIsACipherFailureAndNotACorruptedFile() {
+        SecretKey wrongSize = new SecretKeySpec(new byte[5], "AES");
+        byte[] body = new byte[SegmentCipher.IV_BYTES + SegmentCipher.TAG_BYTES];
+
+        for (SegmentException failure : Arrays.asList(assertThrows(SegmentException.class, () -> cipher.seal(wrongSize, STORAGE_KEY, 0, false, new byte[1])),
+                assertThrows(SegmentException.class, () -> cipher.open(wrongSize, STORAGE_KEY, 0, false, body)))) {
+            assertEquals(SegmentFailure.CIPHER_FAILED, failure.failure());
+            assertNull(failure.reason());
+            assertEquals("CIPHER_FAILED", failure.getMessage());
+            assertInstanceOf(InvalidKeyException.class, failure.getCause());
+        }
+    }
+
+    // TODO-CASE A key whose bytes cannot be read is a cipher failure, and the copy of a key that is looked at is overwritten.
+    @Test
+    void aKeyWithoutAnEncodedFormIsRefusedAndTheCopyThatIsLookedAtIsOverwritten() {
+        SecretKey hidden = new EncodedKey(null);
+        assertEquals(SegmentFailure.CIPHER_FAILED, assertThrows(SegmentException.class, () -> cipher.seal(hidden, STORAGE_KEY, 0, false, new byte[1])).failure());
+
+        byte[] raw = key().getEncoded();
+        List<byte[]> handedOut = new ArrayList<>();
+        SecretKey key = new SecretKey() {
+            @Override
+            public String getAlgorithm() {
+                return "AES";
+            }
+
+            @Override
+            public String getFormat() {
+                return "RAW";
+            }
+
+            @Override
+            public byte[] getEncoded() {
+                byte[] copy = raw.clone();
+                handedOut.add(copy);
+                return copy;
+            }
+        };
+        cipher.seal(key, STORAGE_KEY, 0, false, new byte[1]);
+        assertArrayEquals(new byte[KEY_BYTES], handedOut.getFirst(), "the first copy is the one the length is read from");
+    }
+
+    @Test
+    @VeridgerCase("CF-TC-SEC-0236")
     void plainLengthValidatesMinimumOverhead() {
         assertEquals(0L, SegmentCipher.plainLength(SegmentCipher.IV_BYTES + SegmentCipher.TAG_BYTES));
         assertEquals(100L, SegmentCipher.plainLength(100L + SegmentCipher.IV_BYTES + SegmentCipher.TAG_BYTES));
@@ -182,6 +263,44 @@ class SegmentCipherTest {
         for (long invalid : new long[] {27L, 0L, -1L, Long.MIN_VALUE}) {
             assertThrows(IllegalArgumentException.class, () -> SegmentCipher.plainLength(invalid), "length " + invalid);
         }
+    }
+
+    /**
+     * The bytes on disk, computed apart from this class from the documented layout (AES-256-GCM over the storage key in ASCII, the segment number and the last mark): a file written
+     * before opens as long as these hold.
+     */
+    @Test
+    @VeridgerCase("CF-TC-SEC-0070")
+    void theBytesOfASegmentOnDiskAreFixed() {
+        byte[] keyBytes = new byte[KEY_BYTES];
+        for (int i = 0; i < keyBytes.length; i++) {
+            keyBytes[i] = (byte) i;
+        }
+        SecretKey key = new SecretKeySpec(keyBytes, "AES");
+        SegmentCipher fixedIv = new SegmentCipher(new SecureRandom() {
+            @Override
+            public void nextBytes(byte[] bytes) {
+                for (int i = 0; i < bytes.length; i++) {
+                    bytes[i] = (byte) (100 + i);
+                }
+            }
+        });
+        byte[] data = HexFormat.of().parseHex("0000002f6465666768696a6b6c6d6e6f3b7eb90b1c8722be4e0e3e81b445088436a775bf9c937ce3232ace6c29e5db5038bb40");
+        byte[] mark = HexFormat.of().parseHex("0000001c6465666768696a6b6c6d6e6f61adcf2e2a4e1bbea1cc00ab37f2e935");
+        byte[] plain = "segment plain bytes".getBytes(StandardCharsets.US_ASCII);
+
+        assertArrayEquals(data, fixedIv.seal(key, STORAGE_KEY, 3, false, plain));
+        assertArrayEquals(mark, fixedIv.seal(key, STORAGE_KEY, 4, true, new byte[0]));
+        assertArrayEquals(plain, cipher.open(key, STORAGE_KEY, 3, false, body(data)));
+        assertArrayEquals(new byte[0], cipher.open(key, STORAGE_KEY, 4, true, body(mark)));
+    }
+
+    @Test
+    @VeridgerCase("CF-TC-SEC-0071")
+    void aStorageKeyThatUtf8CannotSayIsRefused() {
+        assertThrows(IllegalArgumentException.class, () -> SegmentCipher.aadPrefix("key\uD800"));
+        assertThrows(IllegalArgumentException.class, () -> SegmentCipher.aadPrefix("\uDC00key"));
+        assertArrayEquals("key?".getBytes(StandardCharsets.US_ASCII), SegmentCipher.aadPrefix("key?"));
     }
 
     /** The bytes with one bit of the byte at {@code index} changed. */

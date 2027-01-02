@@ -4,7 +4,9 @@
 package io.github.jaeseongs95.commons.test;
 
 import java.io.IOException;
+import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.attribute.BasicFileAttributes;
 import java.util.List;
@@ -15,6 +17,7 @@ import io.github.jaeseongs95.commons.crypto.PrivateStorage;
 import io.github.jaeseongs95.commons.crypto.SecretStorageException;
 import io.github.jaeseongs95.commons.crypto.SecretStorageFailure;
 import io.github.jaeseongs95.commons.files.AtomicFiles;
+import io.github.jaeseongs95.commons.files.PathGuards;
 
 /**
  * The stand-in of the port {@link PrivateStorage} for the tests of code that takes the port and has no real storage of secrets. It keeps what every implementation keeps of the
@@ -31,7 +34,8 @@ public final class TestPrivateStorage implements PrivateStorage {
     }
 
     /**
-     * The calls taken so far, in order, as {@code createFolder <path>}, {@code createFile <path>}, {@code createDraft <path>}, {@code requireSafeFolder <path>}, {@code readSecret <path>}.
+     * The calls taken so far, in order, as {@code createFolder <path>}, {@code requireSafeFolder <path>}, {@code readSecret <path>} and
+     * {@code writeSecret <path>}.
      *
      * @return immutable snapshot of recorded calls in invocation order
      */
@@ -43,18 +47,6 @@ public final class TestPrivateStorage implements PrivateStorage {
     public void createFolder(Path folder) throws IOException {
         calls.add("createFolder " + folder);
         Files.createDirectories(folder);
-    }
-
-    @Override
-    public void createFile(Path file) throws IOException {
-        calls.add("createFile " + file);
-        Files.createFile(file);
-    }
-
-    @Override
-    public Path createDraft(Path target) throws IOException {
-        calls.add("createDraft " + target);
-        return AtomicFiles.createDraft(target);
     }
 
     @Override
@@ -77,6 +69,30 @@ public final class TestPrivateStorage implements PrivateStorage {
             return SecretValue.ofBytes(bytes);
         } finally {
             SecretValue.clear(bytes);
+        }
+    }
+
+    @Override
+    public void writeSecret(Path file, byte[] content, AtomicFiles.Existing existing) throws IOException {
+        calls.add("writeSecret " + file);
+        if (content.length == 0) {
+            throw new IllegalArgumentException("A secret has at least one byte");
+        }
+        // The entry itself is looked at: a link, also one that leads nowhere, is not a plain file.
+        if (existing == AtomicFiles.Existing.PLAIN_FILE
+                && PathGuards.attributesIfPresent(file, LinkOption.NOFOLLOW_LINKS).filter(there -> !there.isRegularFile()).isPresent()) {
+            throw refusal(SecretStorageFailure.PRIVATE_STORAGE_NOT_PLAIN, file);
+        }
+        Path draft = AtomicFiles.createDraft(file);
+        try {
+            Files.write(draft, content);
+            if (existing != AtomicFiles.Existing.NOTHING) {
+                AtomicFiles.replace(draft, file);
+            } else if (!AtomicFiles.createNew(draft, file)) {
+                throw new FileAlreadyExistsException(file.toString());
+            }
+        } finally {
+            Files.deleteIfExists(draft);
         }
     }
 

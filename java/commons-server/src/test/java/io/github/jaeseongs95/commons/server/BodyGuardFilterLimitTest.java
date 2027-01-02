@@ -9,7 +9,6 @@ import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import java.nio.charset.StandardCharsets;
-import java.util.Set;
 
 import jakarta.servlet.http.HttpServletRequest;
 
@@ -27,7 +26,7 @@ class BodyGuardFilterLimitTest {
     private static final long LARGEST = Integer.MAX_VALUE - 9;
 
     private static BodyGuardFilter filter(long limit) {
-        return new BodyGuardFilter(limit, Set.of(), (_, _, _, reason) -> {
+        return BodyGuardFilter.of(BodyGuardFilter.Settings.json(limit), (_, _, _, reason, _) -> {
             throw new AssertionError("refused: " + reason);
         });
     }

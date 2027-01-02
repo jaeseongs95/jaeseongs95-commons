@@ -24,10 +24,13 @@ import lombok.AccessLevel;
 import lombok.NoArgsConstructor;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 import io.github.jaeseongs95.commons.test.ChildJvm;
 
 /** The step that gives a new file its name where the file system has no hard links ({@link AtomicFiles#moveInTurn}). */
+@VeridgerKind("INT")
 class AtomicFilesTurnsTest {
     @TempDir
     Path folder;
@@ -37,11 +40,25 @@ class AtomicFilesTurnsTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-INT-0064")
     void aNameThatIsFreeIsGivenAndATakenOneIsLeft() throws IOException {
         Path target = folder.resolve("host-id");
         assertTrue(AtomicFiles.moveInTurn(draftWith(target, "first"), target));
         assertFalse(AtomicFiles.moveInTurn(draftWith(target, "second"), target));
         assertEquals("first", Files.readString(target, StandardCharsets.UTF_8));
+    }
+
+    // TODO-CASE A name that leaves no room for its lock file is still given once, and a name that leaves room keeps the lock file it had.
+    @Test
+    void theLongestNamesTakeTurnsToo() throws IOException {
+        Path longest = folder.resolve("x".repeat(255));
+        assertTrue(AtomicFiles.moveInTurn(draftWith(longest, "first"), longest));
+        assertFalse(AtomicFiles.moveInTurn(draftWith(longest, "second"), longest));
+        assertEquals("first", Files.readString(longest, StandardCharsets.UTF_8));
+
+        String fits = "y".repeat(249);
+        assertTrue(AtomicFiles.moveInTurn(draftWith(folder.resolve(fits), "first"), folder.resolve(fits)));
+        assertTrue(Files.exists(folder.resolve("." + fits + ".lock")));
     }
 
     /** Another program that has the turn: it says so, and names its file and ends its turn when its standard input ends. */
@@ -60,6 +77,7 @@ class AtomicFilesTurnsTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-INT-0065")
     void aWriterWaitsForTheTurnOfAnotherProgramAndFindsTheNameTaken() throws Exception {
         Path target = folder.resolve("host-id");
         Path draft = draftWith(target, "mine");

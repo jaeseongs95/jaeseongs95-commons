@@ -9,28 +9,43 @@ General-purpose framework modules organized as independent language roots. Every
 | Directory | Ecosystem | Status | Guide |
 |---|---|---|---|
 | [`java/`](java/) | Java 25 / Spring Boot 4.1 (Gradle 9.9.4) | Active | [java/README.md](java/README.md) |
-| `node/` | TypeScript / Node.js | Planned | [docs/ADDING_A_LANGUAGE.md](docs/ADDING_A_LANGUAGE.md) |
-| `python/` | Python | Planned | [docs/ADDING_A_LANGUAGE.md](docs/ADDING_A_LANGUAGE.md) |
+| [`node/`](node/) | TypeScript (React 19, Inertia 3), npm package `@jaeseongs95/commons-web` | Active | [node/README.md](node/README.md) |
+| [`python/`](python/) | Python 3.11+, package `jaeseongs95-commons-repo` (with the scripts of [`shell/`](shell/)) | Active | [python/README.md](python/README.md) |
 
 Each language root owns its build, test, and publish configuration. The repository root holds shared rules, license, documentation, and the shared test database setup ([`dev/test-db/`](dev/test-db/)).
 
 ## Java modules (`java/`)
 
-Maven coordinates (`io.github.jaeseongs95.commons:commons-<area>:<version>`) and Java package names remain unchanged under `java/`.
+There are 26 published modules. Maven coordinates (`io.github.jaeseongs95.commons:commons-<area>:<version>`) and Java package names remain unchanged under `java/`.
 
 | Artifact | What it provides |
 |---|---|
-| `commons-base` | Secret values that never leak into logs, digests, timestamp conversion, frozen values, safe failure summaries |
-| `commons-files` | Atomic file publication, owner-only files, portable paths, case and Unicode normalization probes, portable globs, file locks, sorted walks |
-| `commons-crypto` | Sealing of stored secrets (AES-GCM with a key file), a private secret storage, segment encryption |
+| `commons-base` | Secret values that never leak into logs, digests, canonical JSON text, timestamps, frozen values, release versions, visible text, web addresses, JDBC URL passwords, safe failure summaries |
+| `commons-files` | Atomic file publication, owner-only files and access policies, path guards, portable paths and globs, case and Unicode normalization probes, file locks, sorted walks |
+| `commons-secure-files` | Owner-only and shared files and folders, pinned folders, access lists, private temporary folders |
+| `commons-segment-store` | An append-only store of encrypted files |
+| `commons-crypto` | Sealing of stored secrets (AES-GCM with a key file), a private secret storage, segment encryption, Ed25519 and compact JWS, SSH signature and signed jar checks |
 | `commons-process` | Running OS tools with deadlines and output limits, process trees, process identity, program lookup |
 | `commons-json` | Jackson 3 mappers: shared, strict, canonical JSON with digest, immutable JSON |
-| `commons-database` | SQL dialects and `SqlTarget` abstraction for PostgreSQL, Oracle, MySQL, MariaDB, SQL Server, Db2 and H2 on Spring Data JDBC; closed ANSI SQL compiler (`CommonSql`), cross-DBMS index DDL, statement assembly, connection setup, transactions, error translation, encrypted columns |
+| `commons-http` | One deadline per exchange, bounded downloads, pinned GET requests, public address checks |
+| `commons-oauth` | Sign-in with PKCE, a token cache, remote keys and token verification outside a servlet container |
+| `commons-mcp` | MCP over Streamable HTTP: server transport, tool schemas, argument binding and the parts of a client |
+| `commons-cli` | A frame for command line programs: commands, options, messages and exit codes |
+| `commons-resident` | A program that stays running for one user: single instance, local connection, installed copies, start at sign-in |
+| `commons-install` | Installing a service on Windows and Linux: service definitions, managed files, backups, AOT caches and health checks |
+| `commons-database` | SQL dialects and `SqlTarget` abstraction for PostgreSQL, Oracle, MySQL, MariaDB, SQL Server, Db2 and H2 on Spring Data JDBC; closed ANSI SQL compiler (`CommonSql`), cross-DBMS index DDL, statement assembly, checked connections, pinned drivers, transactions, concurrent writes, error translation, encrypted columns |
 | `commons-migration` | History-based migration of SQL scripts translated to the connected product's dialect |
-| `commons-spring` | UTC timestamp converters, insert-only repository fragments, guarded writes, catalog message sources, validation constraints |
-| `commons-server` | Server entrance building blocks: attempt limits, stateless challenges, Ed25519 keys, JWT decoding, security headers, body limits, signed jar checks, loopback binding |
-| `commons-test` | JUnit test support: child JVMs, file system features, links, Git fixtures, TLS stand-ins, real test databases |
-| `commons-gradle` | Gradle plugins: Java conventions, coverage, test suites, machine-wide heap ledger, mutation testing, compiler warning and managed version checks, jar signing, database test lanes |
+| `commons-spring` | Catalog message sources, validation constraints, settings file loaders, random generator beans, resources by accepted encoding |
+| `commons-spring-database` | UTC timestamp converters, insert-only repository fragments, guarded writes, column type overrides |
+| `commons-server` | Server entrance building blocks: attempt limits, delay budgets, stateless challenges, sealed tickets, JWT decoding, security headers, body limits, loopback binding, OAuth2 sign-in cookies |
+| `commons-test` | JUnit test support: child JVMs and processes, in-memory and faulty file systems, links, Git fixtures, TLS, HTTP and OIDC stand-ins, software passkeys, log capture |
+| `commons-test-database` | A database of its own for each test, lock waits, overlapping transactions |
+| `commons-test-browser` | Headless Chrome, Chromium, Edge and Firefox |
+| `commons-test-rules` | ArchUnit and source rules |
+| `commons-test-spring` | Test tools for servlets and Spring applications |
+| `commons-test-report` | Reading JUnit XML and coverage reports, and merging the results of a case |
+| `commons-java-source` | Reading Java source without compiling it: declarations and tests |
+| `commons-gradle` | Gradle plugins: Java conventions, test suites, compiler checks, test isolation, coverage of one and of all modules, test time summary, third-party notices, trust rules, run time class path, heap ledger, mutation testing, jar signing, database test lanes |
 
 ## Quick start
 
@@ -56,6 +71,7 @@ dependencyResolutionManagement {
 dependencies {
     implementation("io.github.jaeseongs95.commons:commons-database:<version>")
     testImplementation("io.github.jaeseongs95.commons:commons-test:<version>")
+    testImplementation("io.github.jaeseongs95.commons:commons-test-database:<version>")
 }
 ```
 
@@ -67,6 +83,10 @@ cd java
 ```
 
 Running tests resolves the test-only `org.veridger:ledger-test-adapter` dependency from GitHub Packages, so configure a `read:packages` token (`githubUser`/`githubToken` or `GitHubPackagesUsername`/`GitHubPackagesPassword` in your user `gradle.properties`, or `GITHUB_ACTOR`/`GITHUB_TOKEN` environment variables), pass `-PveridgerLocalRepository=<dir>`, or provide a custom repository via `--init-script`; see [docs/TESTING.md](docs/TESTING.md).
+
+## TypeScript package (`node/`)
+
+`@jaeseongs95/commons-web` holds screen parts for React and Inertia applications. It is published to GitHub Packages, which asks for a login even for public packages (a token with `read:packages` in your user `~/.npmrc`). Put `@jaeseongs95:registry=https://npm.pkg.github.com` in the `.npmrc` of the project, then `npm install --save-exact @jaeseongs95/commons-web`. See [node/README.md](node/README.md) for the entries and the build and test commands.
 
 ## Supported databases
 
@@ -82,11 +102,11 @@ Running tests resolves the test-only `org.veridger:ledger-test-adapter` dependen
 
 Key `commons-database` contracts:
 
-- **`SqlTarget` extensibility**: `SqlTarget` (`dialect()`, `columnTypes()`, `ddl()`, `overrideKey()`) lets future database targets integrate with the query compiler (`CommonSql`), index DDL (`DdlSyntax`), `SchemaMetadata(Connection, String, DdlSyntax)` / `forCurrentSchema(Connection, DdlSyntax)`, `HistoryMigrator` (`SqlTarget` overloads and `ConfiguredColumnTypes`), and conformance tests without modifying compiler or emitter core code. Built-in connection auto-detection remains backed by `DatabaseProduct`.
+- **`SqlTarget` extensibility**: `SqlTarget` (`dialect()`, `columnTypes()`, `ddl()`, `overrideKey()`) lets future database targets integrate with the query compiler (`CommonSql`), index DDL (`DdlSyntax`), `SchemaMetadata(Connection, String, DdlSyntax)` / `forCurrentSchema(Connection, DdlSyntax)`, `HistoryMigrator` (`MigrationOptions.withTarget` and `ConfiguredColumnTypes`), and conformance tests without modifying compiler or emitter core code. Built-in connection auto-detection remains backed by `DatabaseProduct`.
 - **Closed ANSI SQL compiler**: `CommonSql.compile` / `ConnectedDialect.compile` (`CompiledQuery`) accepts a closed ANSI SQL subset (including ANSI `DATE 'YYYY-MM-DD'` literals and `CAST` to `SMALLINT`, `INTEGER`, `DECIMAL(p, s)`, `BIGINT`, `VARCHAR(n)`, `DATE`, `TIMESTAMP`) and excludes vendor-specific functions, hints, and syntax. Non-ANSI transformations belong in the application layer (Java).
 - **Cross-DBMS index DDL**: `DdlSyntax` provides `IndexDefinition`, `IndexColumn`, `SortDirection`, `IndexRef`, `createIndex`, and `dropIndex(IndexRef)`. `UNIQUE` indexes are contracted for `NOT NULL` columns only.
 - **Character-unit contract**: `OCTET_LENGTH` guarantees identical UTF-8 byte lengths across all 7 engines for non-LOB character expressions (`CLOB`/`clobType` excluded — use `Utf8Size`), including non-UTF-8 SQL Server collations. `SUBSTRING`/`POSITION` match across all 7 engines for BMP characters. For supplementary characters (such as emoji), all 6 server engines count Unicode code points across `varcharType(...)`, `nvarcharType(...)`, literals, and bound `:named` parameters, while H2 counts UTF-16 code units, so slice or locate supplementary characters in Java using `String.codePoints()` when targeting H2 as well.
-- **Transactions and multi-datasource wiring**: `DatabaseTransactionConfiguration` registers `transactionManager`, `databaseJdbcClient`, `databaseErrorTranslationAdvisor` (optional `AdvisedPackages`, defaulting to `AdvisedPackages.EMPTY`), and `databaseTransactionBinding` over the primary `DataSource` without forcing `proxyTargetClass`. Applications with multiple data sources can wire each one directly through `DatabaseTransactionSupport` static factories.
+- **Transactions and multi-datasource wiring**: `DatabaseTransactionConfiguration` registers `transactionManager`, `databaseJdbcClient`, `databaseErrorTranslationAdvisor` (optional `AdvisedPackages`, defaulting to `AdvisedPackages.EMPTY`), and `databaseTransactionBinding` over the primary `DataSource` without forcing `proxyTargetClass`. Every exception rolls a transaction back, checked exceptions too. Applications with multiple data sources can wire each one directly through `DatabaseTransactionSupport` static factories.
 
 ### Standard column types and physical limits
 
@@ -108,9 +128,9 @@ Key `commons-database` contracts:
 | `varbinaryType(n)` | `BYTEA` (~1 GB) | `RAW(n)` (2,000 bytes; 32,767 EXTENDED) | `VARBINARY(n)` (65,535B row) | `VARBINARY(n)` (65,535B row) | `VARBINARY(n)` (8,000 bytes) | `VARBINARY(n)` (32,672 bytes) | `VARBINARY(n)` |
 | `blobType()` | `BYTEA` (~1 GB) | `BLOB` | `LONGBLOB` (~4 GB) | `LONGBLOB` (~4 GB) | `VARBINARY(MAX)` (~2 GB) | `BLOB(2147483647)` | `BINARY LARGE OBJECT(2147483647)` |
 
-### YAML column type overrides (`commons-spring`)
+### YAML column type overrides (`commons-spring-database`)
 
-With `commons-spring` on the classpath, `CommonsDatabaseTypesAutoConfiguration` binds `commons.database.types.*` into a validated `ColumnTypeOverrides` bean (product entries override `defaults`, which override built-in mappings):
+With `commons-spring-database` on the classpath, `CommonsDatabaseTypesAutoConfiguration` binds `commons.database.types.*` into a validated `ColumnTypeOverrides` bean (product entries override `defaults`, which override built-in mappings):
 
 ```yaml
 commons:
@@ -128,7 +148,7 @@ Templates are validated fail-fast against a strict SQL type grammar allowlist (`
 
 ## Documentation
 
-See [docs/README.md](docs/README.md) for the Java guide ([java/README.md](java/README.md)), testing ([docs/TESTING.md](docs/TESTING.md)), release procedures ([docs/RELEASING.md](docs/RELEASING.md)), and adding a new language ([docs/ADDING_A_LANGUAGE.md](docs/ADDING_A_LANGUAGE.md)).
+See [docs/README.md](docs/README.md) for the Java guide ([java/README.md](java/README.md)), the TypeScript package ([node/README.md](node/README.md)), the Python tools ([python/README.md](python/README.md)), testing ([docs/TESTING.md](docs/TESTING.md)), release procedures ([docs/RELEASING.md](docs/RELEASING.md)), and adding a new language ([docs/ADDING_A_LANGUAGE.md](docs/ADDING_A_LANGUAGE.md)).
 
 ## Versioning
 

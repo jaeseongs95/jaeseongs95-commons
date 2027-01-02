@@ -3,32 +3,36 @@
 
 package io.github.jaeseongs95.commons.gradle;
 
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.regex.Pattern;
+import java.util.stream.Stream;
 import javax.inject.Inject;
 import org.gradle.api.Action;
 import org.gradle.api.GradleException;
 import org.gradle.api.Project;
 import org.gradle.api.Task;
-import org.gradle.api.artifacts.ModuleDependency;
 import org.gradle.api.artifacts.dsl.DependencyHandler;
 import org.gradle.api.file.Directory;
 import org.gradle.api.provider.MapProperty;
+import org.gradle.api.provider.Property;
 import org.gradle.api.provider.Provider;
 import org.gradle.api.provider.ProviderFactory;
 import org.gradle.api.services.BuildService;
 import org.gradle.api.services.BuildServiceParameters;
+import org.gradle.api.tasks.SourceSet;
 import org.gradle.api.tasks.Sync;
 import org.gradle.api.tasks.TaskProvider;
 import org.gradle.api.tasks.testing.Test;
-import org.gradle.api.tasks.testing.junitplatform.JUnitPlatformOptions;
 import org.jspecify.annotations.Nullable;
 
 /**
  * The extension {@code databaseTests} of a module whose tests use a database: which lane each of its tasks runs on, and what a task that runs on the database needs. {@code <prefix>} below is
- * the Gradle property {@code commons.propertyPrefix} of the consuming build, by default {@code commons}.
+ * the Gradle property {@code commons.propertyPrefix} of the consuming build, by default {@code commons}. A suite of the module runs on the database when the script says so
+ * ({@link #runsOnTheDatabase(String...)}); {@code databaseTest} always does.
  *
  * <p>The database is the one the build states as its default (typically in gradle.properties), unless the run names another one: {@code -P<prefix>.test.database.url=<jdbc url>},
  * {@code .user=<account>} and {@code .passwordFile=<file whose first line is the password>}. A run that names any of these settings names its databases itself, and a task whose connection is
@@ -38,15 +42,24 @@ import org.jspecify.annotations.Nullable;
  * <li>{@code .default.user}: the account of lane 1;</li>
  * <li>{@code .default.laneUser}: the account of lane n from 2, in which {@code {user}} and {@code {lane}} stand for the account of lane 1 and the number; by default {@code {user}_l{lane}};</li>
  * <li>{@code .default.passwordFile}: the file with the password of every lane, relative to the root folder of the build;</li>
- * <li>{@code .default.driver}: the module of the JDBC driver, by default {@code org.postgresql:postgresql}.</li>
+ * <li>{@code .default.driver}: the JDBC driver, a module ({@code group:name}) or an alias of the version catalog, by default {@code org.postgresql:postgresql};</li>
+ * <li>{@code .default.applicationUser} and {@code .default.applicationPasswordFile}: the second, less privileged account, for a build that has one; {@code {lane}} stands for the number.</li>
  * </ul>
  * Without a stated default, a run must name its database.
  *
- * <p>The database is one resource whose schemas the test classes drop and migrate anew, so the work that uses it is one at a time: a build service allows one user, and a task holds it for
- * its whole run, in one JVM, one test class after the other. The database tasks of a build run at the same time on several databases, the lanes. Lane 1 is the database of
+ * <p>{@code -P<prefix>.test.database.connections=<number>} limits the connections that the leased databases of one test JVM hold together; it reaches every database task as the system
+ * property of that name, and names no database.
+ *
+ * <p>A run that names a database passes {@code .applicationUser} and {@code .applicationPasswordFile} only when it names them too. A relative password file or driver path is read from the root folder of
+ * the build.
+ *
+ * <p>Unless the build says otherwise, the database is one resource whose schemas the test classes drop and migrate anew, so the work that uses it is one at a time: a build service allows one
+ * user, and a task holds it for its whole run, in one JVM, one test class after the other ({@link #getMaxParallelForks()}). The database tasks of a build run at the same time on several databases, the lanes. Lane 1 is the database of
  * {@code -P<prefix>.test.database.*}; lane n (from 2) is the one of {@code -P<prefix>.test.database.lane<n>.url}, {@code .user} and {@code .passwordFile}, a database of its own (and an
  * account of its own, so that each may size its connection pool for one account's limit). A lane that is not stated is lane 1, so a run that names one database runs every task on it, one at
  * a time.
+ *
+ * <p>The test JVMs of a database task at the same time are {@code -P<prefix>.test.forks}, else what its suite states ({@link TestSuites.Suite#getForks()}), else {@link #getMaxParallelForks()}.
  *
  * <p>{@code -P<prefix>.test.dbms=<product>} runs those same tasks on the test server of another product instead: its driver, address, account and password file, one database and so one lane.
  * The products are those of {@code <prefix>.test.dbms.products} (comma separated), each with {@code <prefix>.test.dbms.product.<name>.driver}, {@code .url}, {@code .user} and
@@ -57,6 +70,8 @@ public abstract class DatabaseTestsExtension {
     /** The name of the extension. */
     static final String NAME = "databaseTests";
     private static final List<String> SETTINGS = List.of("url", "user", "passwordFile");
+    /** The settings of the second, less privileged account of a database, which a build need not state. */
+    private static final List<String> APPLICATION_SETTINGS = List.of("applicationUser", "applicationPasswordFile");
     private static final String DBMS_TASK = "dbmsMigrationTest";
 
     /** A test server of another product: the driver module, the address, the account and the file with its password. */
@@ -72,6 +87,9 @@ public abstract class DatabaseTestsExtension {
 
     private final Project project;
     private final TaskProvider<Sync> drivers;
+    private final Set<String> databaseSuites = new HashSet<>();
+    /** The database tasks of one lane that run at the same time. */
+    private final int maxParallelTasks;
     private final ConsumerSettings settings;
     /** The start of the names of the connection settings, {@code <prefix>.test.database.} */
     private final String property;
@@ -95,7 +113,8 @@ public abstract class DatabaseTestsExtension {
         this.settings = new ConsumerSettings(project.getProviders());
         this.property = settings.name("test.database.");
         this.dbmsProperty = settings.name("test.dbms");
-        this.namesADatabase = Pattern.compile(Pattern.quote(property) + "(lane\\d+\\.)?(url|user|passwordFile)");
+        this.namesADatabase = Pattern.compile(Pattern.quote(property) + "(lane\\d+\\.)?(url|user|passwordFile|applicationUser|applicationPasswordFile)");
+        this.maxParallelTasks = settings.positiveInt("test.database.maxParallelTasks", 1);
         // Made here, while the plugin is applied: a configuration or a task cannot be registered while another task is being configured.
         this.other = otherProduct();
     }
@@ -120,8 +139,18 @@ public abstract class DatabaseTestsExtension {
         server.put("user", product.user());
         server.put("passwordFile", inRoot(product.passwordFile()));
         server.put("driverPath", project.getLayout().getBuildDirectory().dir("dbms-drivers").get().getAsFile().getAbsolutePath());
-        String override = dbmsProperty + ".";
-        server.replaceAll((setting, value) -> providers.gradleProperty(override + setting).getOrElse(value));
+        for (String setting : APPLICATION_SETTINGS) {
+            String value = providers.gradleProperty(dbmsProperty + ".product." + name + "." + setting).getOrNull();
+            if (value != null) {
+                server.put(setting, fromRoot(setting, value));
+            }
+        }
+        for (String setting : Stream.concat(Stream.of("url", "user", "passwordFile", "driverPath"), APPLICATION_SETTINGS.stream()).toList()) {
+            String value = providers.gradleProperty(dbmsProperty + "." + setting).getOrNull();
+            if (value != null) {
+                server.put(setting, fromRoot(setting, value));
+            }
+        }
         return new OtherProduct(name, server, otherDrivers(product));
     }
 
@@ -135,7 +164,18 @@ public abstract class DatabaseTestsExtension {
     }
 
     private String inRoot(String path) {
-        return project.getRootDir().toPath().resolve(path).toFile().getAbsolutePath();
+        return project.getRootDir().toPath().resolve(path).normalize().toFile().getAbsolutePath();
+    }
+
+    /** The value of a setting; one that names a file or a folder ({@code passwordFile}, {@code driverPath}) is read from the root folder of the build. */
+    private String fromRoot(String setting, String value) {
+        return setting.endsWith("File") || setting.endsWith("Path") ? inRoot(value) : value;
+    }
+
+    /** The driver path of the default database: the one the run names, else the folder of the drivers this build copies. */
+    private String defaultDriverPath() {
+        return project.getProviders().gradleProperty(property + "driverPath").map(this::inRoot)
+                .getOrElse(driverFolder(project).get().getAsFile().getAbsolutePath());
     }
 
     /** The folder the drivers are copied into, the driver path of the tests. */
@@ -144,34 +184,73 @@ public abstract class DatabaseTestsExtension {
     }
 
     /**
-     * The lane of each task that is not on lane 1, by its name. A PIT run takes the lane of {@code databaseTest}.
+     * The lane of each task that is not on lane 1, by its name. A part or a split of a suite that is not named takes the lane of its suite. A PIT run takes the lane of {@code databaseTest}.
      *
      * @return map property from task name to 1-based lane number
      */
     public abstract MapProperty<String, Integer> getLanes();
 
     /**
-     * Gives a Test task the database: its lane, the driver, the connection and the pool, one test class at a time.
+     * The test JVMs of a database task at the same time, by default {@code <prefix>.test.database.maxParallelForks}, else 1. More than one is for tests that give each JVM a database of its
+     * own; how many database tasks of one lane run at the same time is {@code <prefix>.test.database.maxParallelTasks} (1), one number for the whole build.
      *
-     * @param test the test task to configure for database execution
+     * @return property holding the number of forks
      */
-    public void runsOnTheDatabase(Test test) {
+    public abstract Property<Integer> getMaxParallelForks();
+
+    /**
+     * States suites of the module that use the database: each task of them, its parts and splits included, is given its lane, the driver, the connection and the pool, and runs one test class at
+     * a time.
+     *
+     * @param names names of suites the module has ({@link TestSuites#suite})
+     * @throws GradleException if a name is no suite of the module
+     */
+    public void runsOnTheDatabase(String... names) {
+        TestSuites suites = project.getExtensions().getByType(TestSuites.class);
+        for (String name : names) {
+            if (!suites.isSuite(name)) {
+                throw new GradleException("databaseTests.runsOnTheDatabase: there is no suite " + name + "; declare it first with testSuites.suite");
+            }
+            if (databaseSuites.add(name)) {
+                suites.tasks(name).configureEach(this::runsOnTheDatabase);
+                if (other != null) {
+                    suites.withoutSplits(name);
+                }
+            }
+        }
+    }
+
+    /** Gives a Test task the database. */
+    void runsOnTheDatabase(Test test) {
         Lane lane = laneOf(test.getName());
         hold(test, lane);
         if (other == null) {
-            test.systemProperty(property + "driverPath", project.getProviders().gradleProperty(property + "driverPath")
-                    .getOrElse(driverFolder(project).get().getAsFile().getAbsolutePath()));
+            test.systemProperty(property + "driverPath", defaultDriverPath());
         } else {
             // The lane's connection below is the other product's; this is its driver.
             test.systemProperty(property + "driverPath", other.settings().get("driverPath"));
         }
-        test.setMaxParallelForks(1);
-        // What the tests read is a database, not a file of this build: a run with nothing changed still has to ask it.
-        test.getOutputs().upToDateWhen(_ -> false);
-        // The one database pool of the test JVM is made by a JUnit extension of the test fixtures, which the engine finds by its META-INF/services
-        // entry once extension autodetection is on (JUnit User Guide, "Extension Registration", "Automatic Extension Registration").
-        test.systemProperty("junit.jupiter.extensions.autodetection.enabled", "true");
+        int forks = getMaxParallelForks().get();
+        if (forks < 1) {
+            throw new GradleException("databaseTests.maxParallelForks must be at least 1, not " + forks);
+        }
+        project.getExtensions().getByType(TestSuites.class).forks(test, forks);
+        neverReplayed(test);
+        limitConnections(test);
         lane.connection().forEach((setting, value) -> test.systemProperty(property + setting, value));
+    }
+
+    private void limitConnections(Test test) {
+        String connections = project.getProviders().gradleProperty(property + "connections").getOrNull();
+        if (connections != null) {
+            test.systemProperty(property + "connections", connections);
+        }
+    }
+
+    /** What the tests read is a database, not a file of this build: a run with nothing changed still has to ask it, and no cache holds its answer. */
+    private static void neverReplayed(Test test) {
+        test.getOutputs().upToDateWhen(_ -> false);
+        test.getOutputs().doNotCacheIf("the state of the test database is an input that Gradle cannot see", _ -> true);
     }
 
     /**
@@ -183,46 +262,21 @@ public abstract class DatabaseTestsExtension {
         if (other == null) {
             return;
         }
-        ProviderFactory providers = project.getProviders();
         String name = other.name();
-        project.getExtensions().getByType(TestSuites.class).register(DBMS_TASK, test -> {
+        project.getExtensions().getByType(TestSuites.class).register(DBMS_TASK, SourceSet.TEST_SOURCE_SET_NAME, test -> {
             test.setDescription("Runs the migrations on the test server of " + name + " and compares the schema with that of the database of databaseTest.");
             test.useJUnitPlatform(platform -> platform.includeTags(DatabaseTestsPlugin.DBMS_TAG));
             test.getInputs().files(other.drivers()).withPropertyName("dbmsDrivers");
-            // The other side of the comparison is the database of lane 1, which this task then holds as databaseTest does. The fixtures' shared pool is not used.
+            // The other side of the comparison is the database of lane 1, which this task then holds as databaseTest does.
             Lane lane = lane(1);
             hold(test, lane);
             lane.connection().forEach((setting, value) -> test.systemProperty(property + setting, value));
-            test.systemProperty(property + "driverPath", providers.gradleProperty(property + "driverPath")
-                    .getOrElse(driverFolder(project).get().getAsFile().getAbsolutePath()));
+            test.systemProperty(property + "driverPath", defaultDriverPath());
+            limitConnections(test);
             test.systemProperty(dbmsProperty, name);
             other.settings().forEach((setting, value) -> test.systemProperty(dbmsProperty + "." + setting, value));
             test.setMaxParallelForks(1);
-            test.getOutputs().upToDateWhen(_ -> false);
-        });
-    }
-
-    /**
-     * Registers a task for the tests of one tag that the suites {@code test} and {@code databaseTest} then leave out: it runs them on the database of {@code databaseTest}, which it holds
-     * as that task does. A run that names another product ({@code -P<prefix>.test.dbms}) has no such task: the test is one of the default database.
-     *
-     * @param taskName the name of the task
-     * @param tag the JUnit tag of its tests
-     */
-    public void separateTest(String taskName, String tag) {
-        TestSuites suites = project.getExtensions().getByType(TestSuites.class);
-        for (String suite : List.of(TestSuites.TEST, TestSuites.DATABASE_TEST)) {
-            // The options of the framework the task already has: useJUnitPlatform would begin with new ones.
-            suites.tasks(suite).configureEach(test -> ((JUnitPlatformOptions) test.getOptions()).excludeTags(tag));
-        }
-        if (other != null) {
-            return;
-        }
-        suites.register(taskName, test -> {
-            test.setDescription("Runs the tests tagged " + tag + " on the database of databaseTest.");
-            test.useJUnitPlatform(platform -> platform.includeTags(tag));
-            runsOnTheDatabase(test);
-            test.shouldRunAfter(project.getTasks().named(TestSuites.TEST));
+            neverReplayed(test);
         });
     }
 
@@ -236,9 +290,7 @@ public abstract class DatabaseTestsExtension {
         for (String bom : settings.list("java.platforms", List.of("spring-boot-bom"))) {
             dependencies.add(declared.getName(), dependencies.platform(JavaConventionsPlugin.library(JavaConventionsPlugin.catalog(project), bom)));
         }
-        ModuleDependency driver = project.getDependencyFactory().create(product.driver());
-        driver.setTransitive(false);
-        dependencies.add(declared.getName(), driver);
+        DatabaseTestsPlugin.addDriver(project, declared.getName(), product.driver());
         var files = project.getConfigurations().register("dbmsDriverFiles", configuration -> {
             configuration.setCanBeResolved(true);
             configuration.setCanBeConsumed(false);
@@ -258,7 +310,7 @@ public abstract class DatabaseTestsExtension {
 
     private void hold(Task task, Lane lane) {
         task.usesService(project.getGradle().getSharedServices().registerIfAbsent(lane.number() == 1 ? "sharedDatabase" : "sharedDatabaseLane" + lane.number(), SharedDatabase.class,
-                service -> service.getMaxParallelUsages().set(1)));
+                service -> service.getMaxParallelUsages().set(maxParallelTasks)));
         task.getInputs().files(drivers).withPropertyName("databaseDrivers");
         // dbmsMigrationTest states this input itself (its lane is the default database's).
         if (other != null && !task.getName().equals(DBMS_TASK)) {
@@ -278,7 +330,7 @@ public abstract class DatabaseTestsExtension {
 
     /**
      * The task's lane: its own when that lane's database is stated (in full, or partially so missing settings fail closed), falling back to lane 1 only when no setting of the lane is
-     * given. A part task ({@code databaseTestPart1}) inherits its suite's lane unless it states its own. A run that names another product has that one database, lane 1.
+     * given. A part or a split of a suite ({@code databaseTestPart1}) inherits its suite's lane unless it states its own. A run that names another product has that one database, lane 1.
      */
     private Lane laneOf(String taskName) {
         if (other != null) {
@@ -289,7 +341,7 @@ public abstract class DatabaseTestsExtension {
         Map<String, Integer> lanes = getLanes().get();
         Integer configured = lanes.get(taskName);
         if (configured == null) {
-            configured = lanes.get(TestSuites.suiteOf(taskName));
+            configured = lanes.get(project.getExtensions().getByType(TestSuites.class).owningSuite(taskName));
         }
         int laneNumber = configured != null ? configured : 1;
         if (laneNumber < 1) {
@@ -313,10 +365,10 @@ public abstract class DatabaseTestsExtension {
             return new Lane(number, defaultDatabase(number), property);
         }
         Map<String, String> connection = new LinkedHashMap<>();
-        for (String setting : SETTINGS) {
+        for (String setting : Stream.concat(SETTINGS.stream(), APPLICATION_SETTINGS.stream()).toList()) {
             String value = property(number, setting).getOrElse("");
             if (!value.isBlank()) {
-                connection.put(setting, value);
+                connection.put(setting, fromRoot(setting, value));
             }
         }
         return new Lane(number, connection, property);
@@ -344,6 +396,14 @@ public abstract class DatabaseTestsExtension {
         String passwordFile = settings.property("test.database.default.passwordFile").getOrNull();
         if (passwordFile != null) {
             connection.put("passwordFile", inRoot(passwordFile));
+        }
+        String applicationUser = settings.property("test.database.default.applicationUser").getOrNull();
+        if (applicationUser != null) {
+            connection.put("applicationUser", applicationUser.replace("{lane}", Integer.toString(lane)));
+        }
+        String applicationPasswordFile = settings.property("test.database.default.applicationPasswordFile").getOrNull();
+        if (applicationPasswordFile != null) {
+            connection.put("applicationPasswordFile", inRoot(applicationPasswordFile));
         }
         return connection;
     }

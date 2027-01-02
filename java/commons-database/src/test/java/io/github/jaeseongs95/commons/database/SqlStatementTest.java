@@ -3,22 +3,25 @@
 
 package io.github.jaeseongs95.commons.database;
 
+import static io.github.jaeseongs95.commons.database.Nulls.nullValue;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import java.util.Locale;
 import java.util.UUID;
-import java.util.concurrent.atomic.AtomicReference;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.parallel.ResourceLock;
 import org.junit.jupiter.api.parallel.Resources;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 import com.zaxxer.hikari.HikariDataSource;
 
 /** Cases: a statement is assembled from its pieces; its parameter names keep ASCII digits in any locale; the row limit is the database's. */
+@VeridgerKind("UNIT")
 class SqlStatementTest {
     private HikariDataSource pool;
     private ConnectedDialect database;
@@ -40,6 +43,7 @@ class SqlStatementTest {
 
     /** The alternatives of a group are positional; an empty group cannot match any row. */
     @Test
+    @VeridgerCase("CF-TC-UNIT-0806")
     void assemblesTheAlternativesOfAGroup() {
         assertEquals("SELECT (1 = 0)", database.query("SELECT ").orGroup("event = ?", 0).build());
         assertEquals("SELECT (event = ? OR event = ?)", database.query("SELECT ").orGroup("event = ?", 2).build());
@@ -47,6 +51,7 @@ class SqlStatementTest {
 
     /** A parameter name has the digits 0 to 9 also where the user's locale writes numbers in others. */
     @Test
+    @VeridgerCase("CF-TC-UNIT-0807")
     @ResourceLock(Resources.LOCALE)
     void eachPairOfAGroupHasItsOwnParametersWhateverDigitsTheLocaleWrites() {
         Locale previous = Locale.getDefault(Locale.Category.FORMAT);
@@ -62,6 +67,7 @@ class SqlStatementTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0808")
     void addsTheDialectLimitToAStatementAndToASubquery() {
         assertEquals("SELECT id FROM item ORDER BY id FETCH FIRST :count ROWS ONLY", database.applyLimit("SELECT id FROM item ORDER BY id", ":count"));
         assertEquals("DELETE FROM item WHERE id IN (SELECT id FROM item FETCH FIRST ? ROWS ONLY)",
@@ -69,15 +75,12 @@ class SqlStatementTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0809")
     void rejectsNegativeOrGroupCountAndNullClauses() {
         assertThrows(IllegalArgumentException.class, () -> database.query("SELECT ").orGroup("event = ?", -1));
         assertThrows(IllegalArgumentException.class, () -> database.query("SELECT ").orGroup(nullValue(), 1));
         assertThrows(IllegalArgumentException.class, () -> database.query("SELECT * FROM t WHERE 1 = 1").and(nullValue()));
         assertThrows(IllegalArgumentException.class, () -> database.query("SELECT * FROM t").orderBy(nullValue()));
         assertThrows(IllegalArgumentException.class, () -> database.query("SELECT * FROM t").limit(nullValue()));
-    }
-
-    private static <T> T nullValue() {
-        return new AtomicReference<T>().get();
     }
 }

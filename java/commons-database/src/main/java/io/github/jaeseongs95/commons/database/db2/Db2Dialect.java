@@ -44,7 +44,7 @@ public class Db2Dialect extends JdbcDb2Dialect implements SqlDialect {
     }
 
     @Override
-    public @Untainted String castVarcharType(int length) {
+    public @Untainted String castVarcharType(@Untainted int length) {
         if (length < 1) {
             throw new IllegalArgumentException("length must be at least 1.");
         }
@@ -62,13 +62,13 @@ public class Db2Dialect extends JdbcDb2Dialect implements SqlDialect {
     }
 
     @Override
-    public String encodingProbe() {
+    public @Untainted String encodingProbe() {
         return "SELECT CHARACTER_LENGTH(CAST(? AS VARCHAR(40)) USING CODEUNITS32), CAST(? AS VARCHAR(40)) FROM SYSIBM.SYSDUMMY1";
     }
 
     /** An index key of Db2 is at most a quarter of the page size, and a new database has 4K pages. */
     @Override
-    public Optional<String> pageSizeProbe() {
+    public Optional<@Untainted String> pageSizeProbe() {
         return Optional.of("SELECT PAGESIZE FROM SYSCAT.TABLESPACES WHERE TBSPACE = 'SYSCATSPACE'");
     }
 
@@ -78,7 +78,34 @@ public class Db2Dialect extends JdbcDb2Dialect implements SqlDialect {
     }
 
     @Override
-    public Optional<String> databaseTimeProbe() {
-        return Optional.of("SELECT CURRENT TIMESTAMP FROM SYSIBM.SYSDUMMY1");
+    public String databaseTimeProbe() {
+        return "SELECT CURRENT TIMESTAMP FROM SYSIBM.SYSDUMMY1";
+    }
+
+    @Override
+    public Optional<@Untainted String> lockTableExclusive(@Untainted String table) {
+        return Optional.of("LOCK TABLE " + table + " IN EXCLUSIVE MODE");
+    }
+
+    @Override
+    public @Untainted String sessionIdQuery() {
+        return "VALUES MON_GET_APPLICATION_HANDLE()";
+    }
+
+    // https://www.ibm.com/docs/en/db2/11.5?topic=views-mon-lockwaits-administrative-view
+    @Override
+    public @Untainted String blockedSessionsQuery(@Untainted long holder) {
+        return "SELECT DISTINCT req_application_handle FROM sysibmadm.mon_lockwaits WHERE hld_application_handle = " + holder;
+    }
+
+    // https://www.ibm.com/docs/en/db2/11.5?topic=collation-unicode-algorithm-based-collations : a literal compares with the database collation; _S1 ignores case and accents, _S2 case.
+    @Override
+    public Optional<@Untainted String> inexactDefaultCollationQuery() {
+        return Optional.of("SELECT COUNT(*) FROM SYSIBM.SYSDUMMY1 WHERE 'name' = 'NAME' OR 'name' = 'náme'");
+    }
+
+    @Override
+    public Optional<@Untainted String> inexactColumnsQuery() {
+        return Optional.of("SELECT RTRIM(tabname) || '.' || colname FROM syscat.columns WHERE tabschema = CURRENT SCHEMA AND (LOCATE('_S1', collationname) > 0 OR LOCATE('_S2', collationname) > 0) ORDER BY 1");
     }
 }

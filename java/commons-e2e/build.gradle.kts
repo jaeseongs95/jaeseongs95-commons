@@ -29,17 +29,19 @@ tasks.withType<JavaCompile>().configureEach {
     options.compilerArgs.addAll(listOf("-Xlint:all", "-Werror"))
 }
 
-// Every published module, by task path: no other project's model is touched.
-val publishTasks = listOf(
-    "base", "files", "crypto", "process", "json", "database", "migration", "spring", "server", "test", "gradle",
-).map { ":commons-$it:publishAllPublicationsToE2eRepository" }
+// Every module of the settings but this one is published. Only the paths of the other projects are read: no other project's model is touched.
+val modulePaths = rootProject.subprojects.map { it.path }.filter { it != project.path }
+val publishTasks = modulePaths.map { "$it:publishAllPublicationsToE2eRepository" }
 val e2eRepository = layout.settingsDirectory.dir("build/e2e-repository")
 
 tasks.test {
     useJUnitPlatform()
     dependsOn(publishTasks)
+    // The consumer builds do not inherit the tokens of the pipeline, as the tests of the modules do not.
+    io.github.jaeseongs95.commons.gradle.WithheldEnvironment.remove(project, this)
     systemProperty("commons.e2e.repository", e2eRepository.asFile.toURI().toString())
     systemProperty("commons.e2e.version", project.version.toString())
+    systemProperty("commons.e2e.modules", modulePaths.joinToString(",") { it.removePrefix(":") })
     systemProperty("commons.e2e.springBootVersion", libs.versions.springBoot.get())
     // The builds under test download from repositories and start processes, and what was published is not an input Gradle tracks here.
     outputs.upToDateWhen { false }

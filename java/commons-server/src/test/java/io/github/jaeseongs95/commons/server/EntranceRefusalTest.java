@@ -6,20 +6,19 @@ package io.github.jaeseongs95.commons.server;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
 import java.io.InputStream;
 import java.net.InetAddress;
 import java.net.ServerSocket;
 import java.net.Socket;
+import java.net.http.HttpTimeoutException;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Set;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
@@ -29,6 +28,7 @@ import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.security.oauth2.jose.jws.SignatureAlgorithm;
 import org.springframework.security.oauth2.jwt.BadJwtException;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
+import org.springframework.security.oauth2.jwt.JwtTypeValidator;
 
 import com.nimbusds.jose.JOSEException;
 import com.nimbusds.jose.jwk.Curve;
@@ -39,6 +39,8 @@ import com.nimbusds.jwt.JWTClaimsSet;
 import com.nimbusds.jwt.PlainJWT;
 
 import jakarta.servlet.ServletException;
+
+import io.github.jaeseongs95.commons.http.Deadline;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 
@@ -52,7 +54,7 @@ class EntranceRefusalTest {
     @VeridgerCase("CF-TC-SEC-0002")
     void anOversizedOrStalledBodyAndAnUnsignedTokenAreRefused() throws IOException, ServletException, JOSEException {
         List<BodyGuardFilter.Reason> refused = new ArrayList<>();
-        BodyGuardFilter filter = new BodyGuardFilter(LIMIT, Set.of(), (_, _, _, reason) -> refused.add(reason));
+        BodyGuardFilter filter = BodyGuardFilter.of(BodyGuardFilter.Settings.json(LIMIT), (_, _, _, reason, _) -> refused.add(reason));
         for (boolean chunked : new boolean[] {false, true}) {
             MockHttpServletRequest request = new MockHttpServletRequest("POST", "/api") {
                 @Override
@@ -78,18 +80,17 @@ class EntranceRefusalTest {
         try (ServerSocket listener = new ServerSocket(0, 1, InetAddress.getLoopbackAddress());
                 Socket client = new Socket(listener.getInetAddress(), listener.getLocalPort());
                 Socket sender = listener.accept();
-                InputStream body = client.getInputStream();
-                BodyDeadline deadline = new BodyDeadline(body, Duration.ofMillis(200))) {
+                InputStream body = Deadline.after(Duration.ofMillis(200)).guard(client.getInputStream())) {
             sender.getOutputStream().write('[');
             sender.getOutputStream().flush();
-            assertThrows(IOException.class, body::readAllBytes);
-            assertTrue(deadline.passed());
+            assertThrows(HttpTimeoutException.class, body::readAllBytes);
         }
 
         String server = "https://server.example.test";
         JwtDecoder decoder = AccessTokens.decoder(
                 new ImmutableJWKSet<>(new JWKSet(new ECKeyGenerator(Curve.P_256).keyID("k").generate().toPublicJWK())),
                 SignatureAlgorithm.ES256,
+                JwtTypeValidator.jwt(),
                 server,
                 Clock.fixed(Instant.parse("2026-01-01T00:00:00Z"), ZoneOffset.UTC));
         String unsigned = new PlainJWT(new JWTClaimsSet.Builder().issuer(server).audience(server).subject("p1").build()).serialize();

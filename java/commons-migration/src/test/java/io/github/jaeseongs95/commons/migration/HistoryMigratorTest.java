@@ -5,6 +5,7 @@ package io.github.jaeseongs95.commons.migration;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -24,18 +25,22 @@ import java.sql.DatabaseMetaData;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
-import java.time.Clock;
-import java.time.Instant;
+import java.time.LocalDateTime;
 import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 
+import javax.sql.DataSource;
+
 import org.h2.api.ErrorCode;
+import org.checkerframework.checker.tainting.qual.Untainted;
 import org.h2.jdbcx.JdbcDataSource;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -60,15 +65,14 @@ import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
  * What the runner does when something else happens between two of its statements, on a real H2 database: another connection acts just before the statement named, so the failure the
- * runner meets is the database's own. H2 commits at each DDL statement, like MariaDB. Two runners that wait for one another on a server database and the lost answer of a commit
- * need such a database and are not covered here.
+ * runner meets is the database's own. H2 commits at each DDL statement, like MariaDB. Two runners that wait for one another need a server database
+ * and are not covered here.
  */
 @VeridgerKind("MIG")
 class HistoryMigratorTest {
     private static final MigrationTarget TARGET = new MigrationTarget("app", "history", "db/main");
     private static final MigrationScript SCRIPT = script("CREATE TABLE app.t (id INTEGER)");
 
-    private final HistoryMigrator migrator = new HistoryMigrator(Clock.fixed(Instant.parse("2026-06-01T10:00:00Z"), ZoneOffset.UTC), "Example");
     private final String name = UUID.randomUUID().toString();
     private EmbeddedDatabase database;
     private Connection other;
@@ -114,12 +118,12 @@ class HistoryMigratorTest {
 
     private int run(List<MigrationScript> scripts, Before before) throws SQLException {
         try (Connection connection = database.getConnection()) {
-            return migrator.run(watched(Connection.class, connection, before), TARGET, scripts);
+            return Migrators.on(watched(Connection.class, connection, before)).migrate(TARGET, scripts).size();
         }
     }
 
     private List<String> texts(String query) {
-        return onOther.sql(query).query(String.class).list();
+        return onOther.sql(query).query((row, _) -> Objects.requireNonNull(row.getString(1))).list();
     }
 
     private List<String> attempts() {
@@ -127,7 +131,7 @@ class HistoryMigratorTest {
     }
 
     private List<String> madeTables() {
-        return texts("SELECT LOWER(table_name) FROM information_schema.tables WHERE LOWER(table_schema) = 'app' AND LOWER(table_name) NOT IN ('history', 'history_progress')");
+        return texts("SELECT LOWER(table_name) FROM information_schema.tables WHERE LOWER(table_schema) = 'app' AND LOWER(table_name) NOT IN ('history', 'history_progress', 'history_lock')");
     }
 
     /** Two servers that start at once both find no history; the one whose statement comes second finds it made and goes on. */
@@ -137,8 +141,7 @@ class HistoryMigratorTest {
         AtomicBoolean made = new AtomicBoolean();
         int applied = run(List.of(SCRIPT), sql -> {
             if (sql.startsWith(statement) && made.compareAndSet(false, true)) {
-                migrator.run(other, TARGET, List.of());
-                other.setAutoCommit(true);
+                Migrators.elsewhere(() -> Migrators.on(other).prepare(TARGET));
             }
         });
         assertTrue(made.get(), "the other runner came between");
@@ -154,7 +157,8 @@ class HistoryMigratorTest {
         JdbcDataSource withoutSettings = new JdbcDataSource();
         withoutSettings.setURL("jdbc:h2:mem:" + name);
         try (Connection plain = withoutSettings.getConnection("plain", "plain")) {
-            assertEquals(ErrorCode.ADMIN_RIGHTS_REQUIRED, assertThrows(SQLException.class, () -> migrator.run(plain, TARGET, List.of(SCRIPT))).getErrorCode());
+            MigrationException told = assertThrows(MigrationException.class, () -> Migrators.on(plain).migrate(TARGET, List.of(SCRIPT)));
+            assertEquals(ErrorCode.ADMIN_RIGHTS_REQUIRED, assertInstanceOf(SQLException.class, told.getCause()).getErrorCode());
         }
     }
 
@@ -163,24 +167,27 @@ class HistoryMigratorTest {
     @CsvSource({"FAILED, true", "SUCCEEDED, false"})
     void aNumberThatAnotherRunnerTookWithoutApplyingThisScriptStopsTheRun(String outcome, boolean sameText) {
         String digest = sameText ? SCRIPT.digest() : Digests.sha256Hex("another text");
-        assertEquals(MigrationCode.FAILED, assertThrows(MigrationException.class, () -> run(List.of(SCRIPT), sql -> {
-            if (sql.startsWith("INSERT INTO app.history")) {
+        MigrationException stopped = assertThrows(MigrationException.class, () -> run(List.of(SCRIPT), sql -> {
+            if (sql.startsWith("INSERT INTO app.history (")) {
                 onOther.sql("INSERT INTO app.history (version, attempt, script, digest, applied_at, outcome) VALUES (1, 1, 'V1__init.sql', ?, TIMESTAMP '2026-06-01 10:00:00', ?)")
                         .params(digest, outcome).update();
             }
-        })).code());
+        }));
+        assertEquals(MigrationCode.FAILED, stopped.code());
+        assertEquals(1, stopped.version().orElseThrow());
+        assertEquals(SCRIPT.file(), stopped.file().orElseThrow());
         assertEquals(List.of("1/1 " + outcome), attempts());
         assertEquals(List.of(), madeTables());
     }
 
-    /** What the other runner did cannot be read: that is a failure and not "applied by another". */
+    /** What the other runner did cannot be read: that is a failure and not "applied by another". The other runner is one that takes no run lock. */
     @Test
     void aHistoryThatCannotBeReadAfterALostNumberIsAFailure() {
         AtomicBoolean lost = new AtomicBoolean();
         assertEquals(MigrationCode.FAILED, assertThrows(MigrationException.class, () -> run(List.of(SCRIPT), sql -> {
-            if (sql.startsWith("INSERT INTO app.history")) {
-                migrator.run(other, TARGET, List.of(SCRIPT));
-                lost.set(true);
+            if (sql.startsWith("INSERT INTO app.history (") && lost.compareAndSet(false, true)) {
+                onOther.sql("INSERT INTO app.history (version, attempt, script, digest, applied_at, outcome) VALUES (1, 1, 'V1__init.sql', ?, TIMESTAMP '2026-06-01 10:00:00', 'SUCCEEDED')")
+                        .params(SCRIPT.digest()).update();
             } else if (lost.get() && sql.contains("FROM app.history")) {
                 throw new SQLException("connection lost", "08006");
             }
@@ -192,7 +199,7 @@ class HistoryMigratorTest {
     @ValueSource(strings = {"FROM app.history", "INSERT INTO app.history"})
     void aHistoryThatCannotBeReadOrClaimedIsAFailureOfTheRun(String statement) {
         assertEquals(MigrationCode.FAILED, assertThrows(MigrationException.class, () -> run(List.of(SCRIPT), sql -> {
-            if (sql.contains(statement)) {
+            if (sql.contains(statement) && !sql.contains("history_lock")) {
                 throw new SQLException("connection lost", "08006");
             }
         })).code());
@@ -211,11 +218,11 @@ class HistoryMigratorTest {
                 }
                 return invoke(real, method, args);
             });
-            return migrator.run(connection, TARGET, scripts);
+            return Migrators.on(connection).migrate(TARGET, scripts).size();
         }
     }
 
-    private static Object invoke(Object target, Method method, Object[] args) throws Throwable {
+    private static Object invoke(Object target, Method method, Object @Nullable [] args) throws Throwable {
         try {
             return method.invoke(target, args);
         } catch (InvocationTargetException failure) {
@@ -299,37 +306,123 @@ class HistoryMigratorTest {
                 texts("SELECT LOWER(table_name) FROM information_schema.tables WHERE LOWER(table_schema) = 'app' ORDER BY 1"));
     }
 
-    /** The statement that takes the time of the attempt has to be in the script exactly once; otherwise the script is not the one the adapter was written for, and nothing is tried. */
+    /** One statement of a script and what is run in its place, with the time of the attempt bound. */
+    private record Binding(String written, @Untainted String bound) {
+    }
+
+    /** Runs the scripts with each bound statement in its place; refused before anything runs when the script does not hold one of them exactly once. */
+    private int runBinding(MigrationScript script, List<Binding> bindings, Before before) throws SQLException {
+        try (Connection connection = database.getConnection()) {
+            DataSource own = Migrators.sharing(watched(Connection.class, connection, before));
+            JdbcClient jdbc = JdbcClient.create(own);
+            return Migrators.over(own, Migrators.OPTIONS).migrate(TARGET, List.of(script), (attempt, statements) -> {
+                @Untainted String sql = statements.sql();
+                int[] starts = new int[bindings.size()];
+                int done = 0;
+                for (int i = 0; i < starts.length; i++) {
+                    String written = bindings.get(i).written();
+                    starts[i] = sql.indexOf(written, done);
+                    if (starts[i] < 0 || sql.indexOf(written, starts[i] + written.length()) >= 0) {
+                        throw new MigrationException(MigrationCode.CHANGED, "The script does not hold the statement to bind exactly once.");
+                    }
+                    done = starts[i] + written.length();
+                }
+                done = 0;
+                for (int i = 0; i < starts.length; i++) {
+                    Binding binding = bindings.get(i);
+                    statements.run(sql.substring(done, starts[i]));
+                    statements.unit(() -> jdbc.sql(binding.bound()).param(LocalDateTime.ofInstant(attempt.appliedAt(), ZoneOffset.UTC)).update());
+                    done = starts[i] + binding.written().length();
+                }
+                statements.run(sql.substring(done));
+            }).size();
+        }
+    }
+
+    /** The statement that takes the time of the attempt has to be in the script exactly once; otherwise the script is not the one the body was written for, and nothing is tried. */
+    // TODO-CASE a script that does not hold the statement to bind exactly once is refused with no attempt
     @ParameterizedTest
     @ValueSource(strings = {"CREATE TABLE app.t (id INTEGER);", "INSERT INTO app.t VALUES (1); INSERT INTO app.t VALUES (1);"})
-    void aScriptWithoutTheOneStatementToBindIsRefusedBeforeAnAttempt(String sql) throws SQLException {
-        HistoryMigrator.TimestampBinding binding = new HistoryMigrator.TimestampBinding("INSERT INTO app.t VALUES (1);", "INSERT INTO app.t VALUES (?)");
-        try (Connection connection = database.getConnection()) {
-            List<MigrationScript> scripts = List.of(script(sql));
-            assertEquals(MigrationCode.CHANGED,
-                    assertThrows(MigrationException.class, () -> migrator.run(connection, TARGET, scripts, _ -> List.of(binding))).code());
-        }
+    void aScriptWithoutTheOneStatementToBindIsRefusedWithoutAnAttempt(String sql) {
+        Binding binding = new Binding("INSERT INTO app.t VALUES (1);", "INSERT INTO app.t VALUES (?)");
+        assertEquals(MigrationCode.CHANGED, assertThrows(MigrationException.class, () -> runBinding(script(sql), List.of(binding), _ -> { })).code());
         assertEquals(List.of(), attempts());
     }
 
     /**
-     * Statements that are bound one after the other leave only a line break, or a comment, between them: that text holds no statement and the script applies, each bound statement
+     * Statements that are bound one after the other leave only a line break, or a comment, between them: that part holds no statement and the script applies, each bound statement
      * with the time of the attempt.
      */
+    // TODO-CASE statements bound one after the other apply with the time of the attempt and a part with no statement runs nothing
     @ParameterizedTest
     @ValueSource(strings = {"\n", "\n-- the next row\n"})
     void boundStatementsWithNoStatementBetweenThemApply(String between) throws SQLException {
         String first = "INSERT INTO app.t (id, at) VALUES (1, CURRENT_TIMESTAMP);";
         String second = "INSERT INTO app.t (id, at) VALUES (2, CURRENT_TIMESTAMP);";
-        List<HistoryMigrator.TimestampBinding> bindings = List.of(
-                new HistoryMigrator.TimestampBinding(first, "INSERT INTO app.t (id, at) VALUES (1, ?)"),
-                new HistoryMigrator.TimestampBinding(second, "INSERT INTO app.t (id, at) VALUES (2, ?)"));
+        List<Binding> bindings = List.of(new Binding(first, "INSERT INTO app.t (id, at) VALUES (1, ?)"), new Binding(second, "INSERT INTO app.t (id, at) VALUES (2, ?)"));
         MigrationScript adjacent = script("CREATE TABLE app.t (id INTEGER, at TIMESTAMP);\n" + first + between + second + "\n");
-        try (Connection connection = database.getConnection()) {
-            assertEquals(1, migrator.run(connection, TARGET, List.of(adjacent), _ -> bindings));
-        }
+
+        assertEquals(1, runBinding(adjacent, bindings, _ -> { }));
+
         assertEquals(List.of("1/1 SUCCEEDED"), attempts());
         assertEquals(List.of("1 2026-06-01 10:00:00", "2 2026-06-01 10:00:00"), texts("SELECT id || ' ' || FORMATDATETIME(at, 'yyyy-MM-dd HH:mm:ss') FROM app.t ORDER BY id"));
+    }
+
+    // TODO-CASE an attempt run in parts goes on after the last finished statement of any part
+    @Test
+    void aScriptRunInPartsGoesOnAfterItsLastFinishedStatement() throws SQLException {
+        String written = "INSERT INTO app.t (id, at) VALUES (1, CURRENT_TIMESTAMP);";
+        List<Binding> bindings = List.of(new Binding(written, "INSERT INTO app.t (id, at) VALUES (1, ?)"));
+        MigrationScript parts = script("CREATE TABLE app.t (id INTEGER, at TIMESTAMP);\n" + written + "\nCREATE TABLE app.b (id INTEGER);\n");
+        Before stop = failingOnceAt("CREATE TABLE app.b");
+        assertThrows(MigrationException.class, () -> runBinding(parts, bindings, stop));
+
+        assertEquals(1, runBinding(parts, bindings, _ -> { }));
+
+        assertEquals(List.of("1/1 FAILED", "1/2 SUCCEEDED"), attempts());
+        assertEquals(List.of("1"), texts("SELECT id FROM app.t"));
+        assertEquals(List.of("b", "t"), madeTables().stream().sorted().toList());
+    }
+
+    // TODO-CASE a runner that waits for the run lock longer than the database waits is a concurrent runner and leaves no row
+    @Test
+    void aRunLockHeldByAnotherRunnerIsNotWaitedForForEver() throws SQLException {
+        Migrators.on(other).prepare(TARGET);
+        try (Connection holder = database.getConnection(); Connection connection = database.getConnection(); Connection second = database.getConnection()) {
+            holder.setAutoCommit(false);
+            try (Statement statement = holder.createStatement()) {
+                statement.executeUpdate("UPDATE app.history_lock SET runs = runs + 1 WHERE id = 1");
+            }
+            SingleConnectionDataSource impatient = new SingleConnectionDataSource(second, true);
+            JdbcClient.create(impatient).sql("SET LOCK_TIMEOUT 100").update();
+            HistoryMigrator waiting = Migrators.over(Migrators.sharing(connection, impatient), Migrators.OPTIONS);
+
+            MigrationException refused = assertThrows(MigrationException.class, () -> waiting.migrate(TARGET, List.of(SCRIPT)));
+
+            assertEquals(MigrationCode.CONCURRENT_RUNNER, refused.code(), refused.getMessage());
+            holder.rollback();
+        }
+        assertEquals(List.of(), attempts());
+        assertEquals(List.of(), madeTables());
+    }
+
+    // TODO-CASE where DDL commits at once a data source that gives only one connection is refused before anything is applied
+    @Test
+    void aDataSourceWithOneConnectionCannotHoldTheRunLock() throws SQLException {
+        try (Connection connection = database.getConnection()) {
+            HistoryMigrator single = Migrators.over(new SingleConnectionDataSource(connection, true), Migrators.OPTIONS);
+            assertThrows(IllegalStateException.class, () -> single.migrate(TARGET, List.of(SCRIPT)));
+        }
+        assertEquals(List.of(), attempts());
+        assertEquals(List.of(), madeTables());
+    }
+
+    // TODO-CASE where DDL is part of the transaction a last statement of several lines without its semicolon is run as it is
+    @Test
+    void anUnterminatedStatementOfSeveralLinesAppliesWhereDdlIsTransactional() throws SQLException {
+        assertEquals(1, runAsPostgres(List.of(script(
+                "CREATE TABLE app.tc (id INTEGER PRIMARY KEY);\nINSERT INTO app.tc (id)\nVALUES (1)\n-- trailing comment without semicolon"))));
+        assertEquals(List.of("1"), texts("SELECT id FROM app.tc"));
     }
 
     @Test
@@ -355,49 +448,32 @@ class HistoryMigratorTest {
         assertEquals(List.of("1"), texts("SELECT id FROM app.tc"));
     }
 
+    /** A body may run its own statements instead of the script's. A number that another runner took is judged by what its row says. */
     @Test
-    void customScriptExecutorAndClaimCheckHooksWorkAsContracted() throws SQLException {
-        AtomicBoolean ranCustom = new AtomicBoolean();
-        try (Connection conn = database.getConnection()) {
-            int applied = migrator.run(conn, TARGET, List.of(SCRIPT), _ -> List.of(), (_, _, _) -> { },
-                    (_, _, _, run) -> {
-                        ranCustom.set(true);
-                        run.statements("CREATE TABLE app.custom_tbl (id INTEGER);");
-                        return true;
-                    });
+    void aBodyRunsItsOwnStatementsAndAnotherRunnersRowDecidesWhoAppliedTheNumber() throws SQLException {
+        try (Connection connection = database.getConnection()) {
+            DataSource own = Migrators.sharing(connection);
+            int applied = Migrators.over(own, Migrators.OPTIONS).migrate(TARGET, List.of(SCRIPT),
+                    (_, script) -> script.unit(() -> JdbcClient.create(own).sql("CREATE TABLE app.custom_tbl (id INTEGER)").update())).size();
             assertEquals(1, applied);
         }
-        assertTrue(ranCustom.get());
         assertEquals(List.of("custom_tbl"), madeTables());
 
-        // ClaimCheck returning true confirms winning completion; returning false fails.
-        MigrationScript v2 = new MigrationScript(2, "V2__second.sql", "CREATE TABLE app.v2 (id INTEGER);".getBytes(StandardCharsets.UTF_8),
-                Digests.sha256Hex("CREATE TABLE app.v2 (id INTEGER);"), "");
-        AtomicBoolean raceTriggered = new AtomicBoolean();
-        try (Connection conn = database.getConnection()) {
-            Connection watchedConn = watched(Connection.class, conn, sql -> {
-                if (sql.startsWith("INSERT INTO app.history") && raceTriggered.compareAndSet(false, true)) {
-                    onOther.sql("INSERT INTO app.history (version, attempt, script, digest, applied_at, outcome) VALUES (2, 1, 'V2__second.sql', ?, TIMESTAMP '2026-06-01 10:00:00', 'FAILED')")
-                            .param(v2.digest()).update();
-                }
-            });
-            int applied = migrator.run(watchedConn, TARGET, List.of(SCRIPT, v2), _ -> List.of(), (_, _, _) -> { },
-                    (_, _, _, _) -> false, (_, _, _, _) -> Optional.of(true));
-            assertEquals(0, applied);
-        }
+        MigrationScript v2 = MigrationScript.of(2, "V2__second.sql", "CREATE TABLE app.v2 (id INTEGER);");
+        // The other runner failed on the number.
+        assertEquals(MigrationCode.FAILED, assertThrows(MigrationException.class, () -> run(List.of(SCRIPT, v2), insertedBeforeTheClaim(1, v2, "FAILED"))).code());
+        // The other runner applied it.
+        assertEquals(0, run(List.of(SCRIPT, v2), insertedBeforeTheClaim(2, v2, "SUCCEEDED")));
+    }
 
-        // ClaimCheck returning false stops the run.
-        AtomicBoolean raceAgain = new AtomicBoolean();
-        try (Connection conn = database.getConnection()) {
-            Connection watchedConn = watched(Connection.class, conn, sql -> {
-                if (sql.startsWith("INSERT INTO app.history") && raceAgain.compareAndSet(false, true)) {
-                    onOther.sql("INSERT INTO app.history (version, attempt, script, digest, applied_at, outcome) VALUES (2, 2, 'V2__second.sql', ?, TIMESTAMP '2026-06-01 10:00:00', 'SUCCEEDED')")
-                            .param(v2.digest()).update();
-                }
-            });
-            assertEquals(MigrationCode.FAILED, assertThrows(MigrationException.class, () -> migrator.run(watchedConn, TARGET, List.of(SCRIPT, v2),
-                    _ -> List.of(), (_, _, _) -> { }, (_, _, _, _) -> false, (_, _, _, _) -> Optional.of(false))).code());
-        }
+    private Before insertedBeforeTheClaim(int attempt, MigrationScript script, String outcome) {
+        AtomicBoolean done = new AtomicBoolean();
+        return sql -> {
+            if (sql.startsWith("INSERT INTO app.history (") && done.compareAndSet(false, true)) {
+                onOther.sql("INSERT INTO app.history (version, attempt, script, digest, applied_at, outcome) VALUES (2, ?, ?, ?, TIMESTAMP '2026-06-01 10:00:00', ?)")
+                        .params(attempt, script.file(), script.digest(), outcome).update();
+            }
+        };
     }
 
     @Test
@@ -416,10 +492,10 @@ class HistoryMigratorTest {
         when(emptyRs.next()).thenReturn(false);
 
         assertEquals(MigrationCode.FAILED, assertThrows(MigrationException.class,
-                () -> migrator.run(oracleConn, TARGET, List.of(SCRIPT))).code());
+                () -> Migrators.on(oracleConn).migrate(TARGET, List.of(SCRIPT))).code());
         verify(oracleConn).rollback();
 
-        // 2. create() suppresses rollback and exists-check SQLExceptions onto original SQLException.
+        // 2. The failure of a create keeps those of the rollback and of the check whether the object is there.
         Connection createConn = mock(Connection.class);
         DatabaseMetaData createMeta = mock(DatabaseMetaData.class);
         Statement createStmt = mock(Statement.class);
@@ -437,12 +513,12 @@ class HistoryMigratorTest {
         when(createStmt.execute(anyString())).thenThrow(ddlFailure);
         doThrow(rollbackFailure).when(createConn).rollback();
 
-        SQLException thrown = assertThrows(SQLException.class, () -> migrator.run(createConn, TARGET, List.of(SCRIPT)));
+        Throwable thrown = assertThrows(MigrationException.class, () -> Migrators.on(createConn).migrate(TARGET, List.of(SCRIPT))).getCause();
         assertSame(ddlFailure, thrown);
         assertEquals(2, thrown.getSuppressed().length);
         assertSame(rollbackFailure, thrown.getSuppressed()[0]);
 
-        // 3. RuntimeException from ScriptExecutor triggers rollback.
+        // 3. A RuntimeException of the body rolls the attempt back.
         AtomicInteger rollbacks = new AtomicInteger();
         try (Connection real = database.getConnection()) {
             Connection counted = (Connection) Proxy.newProxyInstance(Connection.class.getClassLoader(), new Class<?>[] {Connection.class}, (_, method, args) -> {
@@ -451,10 +527,9 @@ class HistoryMigratorTest {
                 }
                 return invoke(real, method, args);
             });
-            assertThrows(IllegalStateException.class, () -> migrator.run(counted, TARGET, List.of(SCRIPT),
-                    _ -> List.of(), (_, _, _) -> { }, (_, _, _, _) -> {
-                        throw new IllegalStateException("boom");
-                    }));
+            assertThrows(IllegalStateException.class, () -> Migrators.on(counted).migrate(TARGET, List.of(SCRIPT), (_, _) -> {
+                throw new IllegalStateException("boom");
+            }));
         }
         assertTrue(rollbacks.get() >= 1);
     }
@@ -491,7 +566,7 @@ class HistoryMigratorTest {
                 }
                 return invoke(real, method, args);
             });
-            assertEquals(1, migrator.run(postgresView, TARGET, List.of(alterScript)));
+            assertEquals(1, Migrators.on(postgresView).migrate(TARGET, List.of(alterScript)).size());
         }
         assertEquals(0, getColumnsCalls.get());
         assertEquals(0, getPrimaryKeysCalls.get());
@@ -547,7 +622,7 @@ class HistoryMigratorTest {
                 return invoke(real, method, args);
             });
             MigrationTarget mariaTarget = new MigrationTarget("app", "history_m", "db/maria");
-            assertEquals(1, migrator.run(mariaView, mariaTarget, List.of(mariaScript)));
+            assertEquals(1, Migrators.on(mariaView).migrate(mariaTarget, List.of(mariaScript)).size());
         }
         assertEquals(0, mariaColumnsCalls.get());
         assertEquals(0, mariaPkCalls.get());
@@ -579,9 +654,8 @@ class HistoryMigratorTest {
         assertEquals(List.of(), madeTables());
     }
 
-    @Test
-    void customSqlTargetAndOverridesPropagateToTranslatorAndAlterMetadata() throws SQLException {
-        // Custom 8th SqlTarget bypasses DatabaseProduct.ofProductName entirely and applies shared overrides.
+    // Custom 8th SqlTarget bypasses DatabaseProduct.ofProductName entirely and applies shared overrides.
+    private static SqlTarget customTarget() {
         DdlSyntax recordingDdl = new DdlSyntax() {
             @Override
             public boolean ddlCommitsImmediately() {
@@ -615,7 +689,7 @@ class HistoryMigratorTest {
                 return DatabaseProduct.H2.ddl().addColumns(table, columns);
             }
         };
-        SqlTarget customTarget = new SqlTarget() {
+        return new SqlTarget() {
             @Override
             public SqlDialect dialect() {
                 return DatabaseProduct.H2.dialect();
@@ -631,8 +705,12 @@ class HistoryMigratorTest {
                 return recordingDdl;
             }
         };
+    }
+
+    @Test
+    void customSqlTargetAndOverridesPropagateToTranslatorAndAlterMetadata() throws SQLException {
+        SqlTarget customTarget = customTarget();
         ColumnTypeOverrides overrides = new ColumnTypeOverrides(Map.of("varchar", "CHARACTER VARYING(64)"), Map.of());
-        HistoryMigrator customMigrator = new HistoryMigrator(Clock.fixed(Instant.parse("2026-06-01T10:00:00Z"), ZoneOffset.UTC), "Custom", overrides);
         MigrationScript customScript = MigrationScript.of(1, "V1__custom.sql",
                 "CREATE TABLE app.custom_override (id ${bigint} PRIMARY KEY, note ${varchar(12)});\n"
                         + "ALTER TABLE app.custom_override ALTER COLUMN note SET NOT NULL;");
@@ -646,9 +724,11 @@ class HistoryMigratorTest {
                 }
                 return invoke(real, method, args);
             });
-            assertEquals(1, customMigrator.run(unknownProduct, customTarget, new MigrationTarget("app", "custom_history", "db/custom"),
-                    List.of(customScript), _ -> List.of(), (effectiveTarget, _, _) ->
-                            sawConfiguredTarget.set("CHARACTER VARYING(64)".equals(effectiveTarget.columnTypes().varcharType(12)))));
+            HistoryMigrator custom = Migrators.on(unknownProduct, Migrators.OPTIONS.withColumnTypes(overrides).withTarget(customTarget));
+            assertEquals(1, custom.migrate(new MigrationTarget("app", "custom_history", "db/custom"), List.of(customScript), (attempt, script) -> {
+                sawConfiguredTarget.set("CHARACTER VARYING(64)".equals(attempt.dialect().columnTypes().varcharType(12)));
+                script.run();
+            }).size());
         }
         assertTrue(sawConfiguredTarget.get());
         assertEquals(List.of(64), onOther.sql(

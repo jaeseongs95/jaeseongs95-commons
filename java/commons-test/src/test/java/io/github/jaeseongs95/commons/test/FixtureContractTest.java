@@ -29,18 +29,26 @@ import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.io.TempDir;
 import org.opentest4j.TestAbortedException;
 
+import io.github.jaeseongs95.commons.securefiles.PinnedDirectory;
+import io.github.jaeseongs95.commons.files.OwnerOnly;
+import io.github.jaeseongs95.commons.files.AccessPolicy;
+import io.github.jaeseongs95.commons.files.AtomicFiles;
 import io.github.jaeseongs95.commons.base.SecretValue;
 import io.github.jaeseongs95.commons.crypto.LocalPrivateStorage;
 import io.github.jaeseongs95.commons.crypto.SecretStorageException;
 import io.github.jaeseongs95.commons.crypto.SecretStorageFailure;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /** The promises of the small fixtures other tests stand on: names, access given and taken away, the storage stand-in and the child processes. */
 @Timeout(120)
+@VeridgerKind("UNIT")
 class FixtureContractTest {
     @TempDir
     Path work;
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0788")
     void aRelativePathIsJoinedWithSlashesAndARootedOneIsRefused() {
         assertEquals("a/b/c", PathNames.slashed(Path.of("a", "b", "c")));
         assertEquals("a", PathNames.slashed(Path.of("a")));
@@ -50,6 +58,7 @@ class FixtureContractTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0789")
     void aBackslashThatDoesNotSeparateNamesStaysALetterOfTheName() {
         Assumptions.assumeFalse(FileSystemFeatures.backslashSeparates(), "a backslash separates names on this file system");
 
@@ -57,16 +66,18 @@ class FixtureContractTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0790")
     void aNameTheJvmCannotMakeEndsTheTestAsAnAssumptionThatNamesIt() {
-        FileNames.assumeMakeable("plain.txt");
+        MakeableNames.assumeMakeable("plain.txt");
 
-        TestAbortedException aborted = assertThrows(TestAbortedException.class, () -> FileNames.assumeMakeable("nul\u0000name"));
+        TestAbortedException aborted = assertThrows(TestAbortedException.class, () -> MakeableNames.assumeMakeable("nul\u0000name"));
 
         assertTrue(aborted.getMessage().contains("cannot make a file name"), aborted.getMessage());
         assertThrows(InvalidPathException.class, () -> Path.of("nul\u0000name"), "control: the JDK refuses the name");
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0791")
     void aFileWhoseReadRightIsTakenCannotBeReadUntilTheDenialIsClosed() throws Exception {
         Path file = Files.writeString(work.resolve("denied.txt"), "text");
 
@@ -78,6 +89,7 @@ class FixtureContractTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0792")
     void aFolderWhoseListingRightIsTakenCannotBeListedUntilTheDenialIsClosed() throws Exception {
         Path folder = Files.createDirectory(work.resolve("denied"));
         assertTrue(AccessDenials.listable(folder));
@@ -90,25 +102,28 @@ class FixtureContractTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0793")
     void onlyAPathGivenToAnotherAccountIsOpenToOthers() throws Exception {
         Path file = work.resolve("private.txt");
-        new LocalPrivateStorage(".probe-").createFile(file);
+        new LocalPrivateStorage(new OwnerOnly(AccessPolicy.ownedBy(OwnerOnly.ownerOfNewFiles(file, ".probe-"), AccessPolicy.OwnerCheck.ONE_OF_OWNERS), OwnerOnly.AdministratorEntries.KEEP_EXISTING), LocalPrivateStorage.ReadCheck.NONE, 1024, PinnedDirectory::fileKey).writeSecret(file, new byte[] {1}, AtomicFiles.Existing.NOTHING);
         assertFalse(ForeignAccess.isOpenToOthers(file), "control: a file made private to its owner");
 
-        ForeignAccess.grant(file);
+        ForeignAccess.grantRead(file);
 
         assertTrue(ForeignAccess.isOpenToOthers(file));
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0794")
     void theStorageStandInKeepsTheContractOfTheStorageAndRecordsTheCalls() throws Exception {
         TestPrivateStorage storage = new TestPrivateStorage();
         Path folder = work.resolve("a").resolve("b");
         Path file = folder.resolve("secret");
 
         storage.createFolder(folder);
-        storage.createFile(file);
-        assertThrows(FileAlreadyExistsException.class, () -> storage.createFile(file));
+        storage.writeSecret(file, new byte[] {1}, AtomicFiles.Existing.NOTHING);
+        assertThrows(FileAlreadyExistsException.class, () -> storage.writeSecret(file, new byte[] {2}, AtomicFiles.Existing.NOTHING));
+        Files.write(file, new byte[0]);
         SecretStorageException empty = assertThrows(SecretStorageException.class, () -> storage.readSecret(file));
         assertEquals(SecretStorageFailure.PRIVATE_STORAGE_EMPTY, empty.failure());
         assertEquals(file.toString(), empty.path());
@@ -120,19 +135,18 @@ class FixtureContractTest {
         assertEquals(SecretStorageFailure.PRIVATE_STORAGE_NOT_PLAIN, assertThrows(SecretStorageException.class, () -> storage.requireSafeFolder(file)).failure());
         assertThrows(NoSuchFileException.class, () -> storage.readSecret(folder.resolve("missing")));
 
-        Path draft = storage.createDraft(file);
-        assertEquals(folder, draft.getParent());
-        assertNotEquals(file, draft);
-        assertEquals(0, Files.size(draft));
-        assertEquals("value", Files.readString(file));
+        try (var entries = Files.list(folder)) {
+            assertEquals(List.of(file), entries.toList(), "no draft is left");
+        }
 
         List<String> calls = storage.calls();
-        assertEquals(List.of("createFolder " + folder, "createFile " + file, "createFile " + file, "readSecret " + file), calls.subList(0, 4));
-        assertEquals("createDraft " + file, calls.getLast());
+        assertEquals(List.of("createFolder " + folder, "writeSecret " + file, "writeSecret " + file, "readSecret " + file), calls.subList(0, 4));
+        assertEquals("readSecret " + folder.resolve("missing"), calls.getLast());
         assertThrows(UnsupportedOperationException.class, () -> calls.add("x"));
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0795")
     void accessDenialClosesOnCheckFailureAndChainsSuppressedCleanupErrors() {
         AtomicBoolean closedOnAbort = new AtomicBoolean();
         assertThrows(TestAbortedException.class, () -> AccessDenials.verifyDenied(() -> closedOnAbort.set(true), () -> true, "still readable"));
@@ -151,6 +165,7 @@ class FixtureContractTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0796")
     void theJavaLauncherIsToldByTheFileNameOfItsCommand() {
         Path bin = work.resolve("bin");
         assertTrue(ChildJvm.isJavaProgramName(bin.resolve("java").toString()));
@@ -169,6 +184,7 @@ class FixtureContractTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0797")
     void theClassPathOfTheChildIsTheOneGiven() throws Exception {
         ChildJvm.Result result = ChildJvm.running(WaitingJvm.class).classpath(work.toString()).run();
 
@@ -177,6 +193,7 @@ class FixtureContractTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0798")
     void theWaitingChildStandsUntilItsInputIsClosedAndThenEndsWell() throws Exception {
         Process child = ChildJvm.running(WaitingJvm.class).workingDirectory(work).start();
         try {

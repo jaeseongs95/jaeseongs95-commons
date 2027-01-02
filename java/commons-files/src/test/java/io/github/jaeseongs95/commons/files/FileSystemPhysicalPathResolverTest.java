@@ -16,9 +16,12 @@ import java.util.Locale;
 import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 import io.github.jaeseongs95.commons.test.LinkFixtures;
 
+@VeridgerKind("SEC")
 class FileSystemPhysicalPathResolverTest {
     @TempDir
     Path work;
@@ -41,12 +44,14 @@ class FileSystemPhysicalPathResolverTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-SEC-0146")
     void aPathThatIsNotAbsoluteIsRefused() {
         assertThrows(PhysicalPathResolutionException.class, () -> resolver.resolveCanonicalKey(Path.of("relative", "x")));
         assertThrows(PhysicalPathResolutionException.class, () -> resolver.resolveCanonicalKey(null));
     }
 
     @Test
+    @VeridgerCase("CF-TC-SEC-0147")
     void theKeyIsTheRealPathWrittenWithSlashesAndFoldedWhenTheFileSystemFoldsCase() throws IOException {
         Path folder = Files.createDirectories(work.resolve("Src").resolve("Main"));
         Path file = Files.createFile(folder.resolve("App.java"));
@@ -57,6 +62,7 @@ class FileSystemPhysicalPathResolverTest {
 
     /** The nearest folder that exists is a link: the file that will be made lies where it leads. */
     @Test
+    @VeridgerCase("CF-TC-SEC-0148")
     void aPathThatDoesNotExistYetIsKeyedThroughItsNearestExistingFolder() throws IOException {
         Path folder = Files.createDirectories(work.resolve("Src"));
         Path alias = work.resolve("alias");
@@ -66,6 +72,7 @@ class FileSystemPhysicalPathResolverTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-SEC-0149")
     void aLinkAndItsTargetHaveTheSameKey() throws IOException {
         Path real = Files.createDirectories(work.resolve("real"));
         Path alias = work.resolve("alias");
@@ -75,6 +82,7 @@ class FileSystemPhysicalPathResolverTest {
 
     /** What is written through a link whose target is missing lands at the target: the key is the target's, as a write through it lands. */
     @Test
+    @VeridgerCase("CF-TC-SEC-0150")
     void aDanglingLinkIsFollowedToWhereItLeads() throws IOException {
         Path dangling = LinkFixtures.symbolicLink(work.resolve("dangling"), work.resolve("nowhere"));
         assertEquals(expectedKey(work.toRealPath().resolve("nowhere").resolve("x.txt")), resolver.resolveCanonicalKey(dangling.toAbsolutePath().resolve("x.txt")));
@@ -82,6 +90,7 @@ class FileSystemPhysicalPathResolverTest {
 
     /** A {@code ..} after a link climbs from where the link leads, on every operating system: the text {@code alias/..} is not erased before the link is followed. */
     @Test
+    @VeridgerCase("CF-TC-SEC-0151")
     void aStepUpAfterALinkClimbsFromWhereTheLinkLeads() throws IOException {
         Path deep = Files.createDirectories(work.resolve("elsewhere").resolve("deep"));
         Path alias = work.resolve("alias");
@@ -95,6 +104,7 @@ class FileSystemPhysicalPathResolverTest {
      * lower-case fold would join them.
      */
     @Test
+    @VeridgerCase("CF-TC-SEC-0152")
     void theCaseFoldJoinsTheCasesOfALetterAndKeepsTheKelvinSignApartFromK() throws IOException {
         Assumptions.assumeTrue(foldsCase(), "the test folder's file system keeps cases apart");
         assertEquals(resolver.resolveCanonicalKey(work.toAbsolutePath().resolve("K.txt")), resolver.resolveCanonicalKey(work.toAbsolutePath().resolve("k.txt")));
@@ -103,6 +113,7 @@ class FileSystemPhysicalPathResolverTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-SEC-0153")
     void aRootIsKeyedWithOneSlashAndNoBackslash() throws IOException {
         Path root = work.toAbsolutePath().getRoot();
         assertEquals(expectedKey(root), resolver.resolveCanonicalKey(root));

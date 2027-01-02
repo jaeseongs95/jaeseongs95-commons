@@ -3,6 +3,7 @@
 
 package io.github.jaeseongs95.commons.server;
 
+import static io.github.jaeseongs95.commons.server.Nulls.nullValue;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
@@ -12,34 +13,34 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.Serial;
 import java.lang.reflect.Proxy;
-import java.math.BigInteger;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.security.SecureRandom;
 import java.time.Clock;
-import java.time.DateTimeException;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Base64;
+import java.util.HashSet;
 import java.util.HexFormat;
 import java.util.List;
-import java.util.concurrent.atomic.AtomicReference;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
+import java.util.Set;
+import java.util.function.LongSupplier;
+import java.util.function.Predicate;
 
 import com.nimbusds.jose.jwk.JWKSet;
 import com.nimbusds.jose.jwk.source.ImmutableJWKSet;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.oauth2.jose.jws.SignatureAlgorithm;
 import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.security.oauth2.jwt.JwtTypeValidator;
 
 import io.github.jaeseongs95.commons.base.SecretValue;
+import io.github.jaeseongs95.commons.test.MutableClock;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import jakarta.validation.ConstraintValidatorContext;
@@ -70,12 +71,13 @@ class EntrancePartsTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-SEC-0123")
     void aChallengeCarriesTheHashOfItsNonceAndItsEndInWholeSeconds() throws NoSuchAlgorithmException {
         Hands clock = new Hands();
         Challenges challenges = new Challenges(clock, Duration.ofMinutes(2));
 
         String text = challenges.issue("token");
-        Challenges.Challenge challenge = challenges.read(text, "token").orElseThrow();
+        Challenges.Challenge challenge = challenges.consume(text, "token", _ -> true).orElseThrow();
 
         byte[] nonce = Arrays.copyOf(Base64.getUrlDecoder().decode(text), 16);
         assertEquals(HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(nonce)), challenge.nonceHash());
@@ -83,48 +85,74 @@ class EntrancePartsTest {
         assertNotEquals(text, challenges.issue("token"), "each challenge has a nonce of its own");
 
         clock.now = Instant.parse("2026-01-01T00:01:59.999Z");
-        assertTrue(challenges.read(text, "token").isPresent());
+        assertTrue(challenges.consume(text, "token", _ -> true).isPresent());
         clock.now = challenge.expiresAt();
-        assertTrue(challenges.read(text, "token").isEmpty(), "the end itself is past the challenge");
-    }
-
-    private static <T> T nullValue() {
-        return new AtomicReference<T>().get();
+        assertTrue(challenges.consume(text, "token", _ -> true).isEmpty(), "the end itself is past the challenge");
     }
 
     @Test
+    @VeridgerCase("CF-TC-SEC-0124")
     void challengesRejectsNullAndNegativeArguments() {
         Hands clock = new Hands();
         assertThrows(NullPointerException.class, () -> new Challenges(nullValue(), Duration.ofSeconds(1)));
         assertThrows(NullPointerException.class, () -> new Challenges(clock, nullValue()));
         assertThrows(IllegalArgumentException.class, () -> new Challenges(clock, Duration.ofMillis(-1)));
+        assertThrows(IllegalArgumentException.class, () -> new Challenges(clock, Duration.ofMillis(999)), "a life that whole seconds cannot keep");
 
         Challenges challenges = new Challenges(clock, Duration.ofMinutes(1));
         assertThrows(NullPointerException.class, () -> challenges.issue(nullValue()));
-        assertThrows(NullPointerException.class, () -> challenges.read(nullValue(), "purpose"));
-        assertThrows(NullPointerException.class, () -> challenges.read("abc", nullValue()));
+        assertThrows(NullPointerException.class, () -> challenges.consume(nullValue(), "purpose", _ -> true));
+        assertThrows(NullPointerException.class, () -> challenges.consume("abc", nullValue(), _ -> true));
+    }
+
+    // TODO-CASE A challenge is used once: the record of first uses is asked only for a valid one, and one already recorded is refused.
+    @Test
+    void aChallengeIsConsumedOnce() {
+        Challenges challenges = new Challenges(new Hands(), Duration.ofMinutes(2));
+        String text = challenges.issue("token");
+        Set<String> used = new HashSet<>();
+        List<String> asked = new ArrayList<>();
+        Predicate<Challenges.Challenge> firstUse = challenge -> {
+            asked.add(challenge.nonceHash());
+            return used.add(challenge.nonceHash());
+        };
+
+        assertTrue(challenges.consume(text, "enroll", firstUse).isEmpty());
+        assertTrue(asked.isEmpty(), "what is not valid is not spent");
+        assertTrue(challenges.consume(text, "token", firstUse).isPresent());
+        assertTrue(challenges.consume(text, "token", firstUse).isEmpty());
+        assertEquals(2, asked.size());
     }
 
     @Test
+    @VeridgerCase("CF-TC-SEC-0125")
     void aTextThatIsNotAnUnchangedChallengeIsNone() {
         Challenges challenges = new Challenges(new Hands(), Duration.ofMinutes(2));
         String text = challenges.issue("token");
         byte[] sealed = Base64.getUrlDecoder().decode(text);
         Base64.Encoder encoder = Base64.getUrlEncoder().withoutPadding();
 
-        assertTrue(challenges.read("not base64 !*", "token").isEmpty());
-        assertTrue(challenges.read("", "token").isEmpty());
-        assertTrue(challenges.read(encoder.encodeToString(Arrays.copyOf(sealed, sealed.length - 1)), "token").isEmpty());
-        assertTrue(challenges.read(encoder.encodeToString(Arrays.copyOf(sealed, sealed.length + 1)), "token").isEmpty());
+        assertTrue(challenges.consume("not base64 !*", "token", _ -> true).isEmpty());
+        assertTrue(challenges.consume("", "token", _ -> true).isEmpty());
+        assertTrue(challenges.consume(encoder.encodeToString(Arrays.copyOf(sealed, sealed.length - 1)), "token", _ -> true).isEmpty());
+        assertTrue(challenges.consume(encoder.encodeToString(Arrays.copyOf(sealed, sealed.length + 1)), "token", _ -> true).isEmpty());
         byte[] later = sealed.clone();
         later[23]++; // the last byte of the end time: a caller that gives itself more time
-        assertTrue(challenges.read(encoder.encodeToString(later), "token").isEmpty());
+        assertTrue(challenges.consume(encoder.encodeToString(later), "token", _ -> true).isEmpty());
+
+        // The same bytes in another text: padding, and other spare bits in the last character (56 bytes are 75 characters, the last one with two spare bits).
+        String alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+        String spare = text.substring(0, text.length() - 1) + alphabet.charAt(alphabet.indexOf(text.charAt(text.length() - 1)) ^ 1);
+        assertTrue(challenges.consume(text + "=", "token", _ -> true).isEmpty());
+        assertTrue(challenges.consume(spare, "token", _ -> true).isEmpty());
+        assertTrue(challenges.consume("A".repeat(100_000), "token", _ -> true).isEmpty());
     }
 
     @Test
+    @VeridgerCase("CF-TC-SEC-0126")
     void aWindowOfAttemptsEndsAndTellingWhetherItIsUsedUpDoesNotCount() {
-        Hands clock = new Hands();
-        AttemptLimiter limiter = new AttemptLimiter(clock, 2, Duration.ofMinutes(1), 100);
+        MutableClock time = new MutableClock(START);
+        AttemptLimiter limiter = new AttemptLimiter(time.ticker(), 2, Duration.ofMinutes(1), 100);
 
         assertFalse(limiter.isExhausted("a"));
         assertTrue(limiter.tryAcquire("a"));
@@ -134,7 +162,7 @@ class EntrancePartsTest {
         assertTrue(limiter.isExhausted("a"));
         assertFalse(limiter.tryAcquire("a"));
 
-        clock.now = START.plus(Duration.ofMinutes(1));
+        time.advance(Duration.ofMinutes(1));
         assertFalse(limiter.isExhausted("a"));
         assertTrue(limiter.tryAcquire("a"));
         assertTrue(limiter.tryAcquire("a"));
@@ -142,10 +170,11 @@ class EntrancePartsTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-SEC-0127")
     void aFullLimiterRefusesANewKeyUntilAWindowEndsAndStillCountsTheKeysItHas() {
-        Hands clock = new Hands();
+        MutableClock time = new MutableClock(START);
         int maxKeys = 5;
-        AttemptLimiter limiter = new AttemptLimiter(clock, 2, Duration.ofMinutes(1), maxKeys);
+        AttemptLimiter limiter = new AttemptLimiter(time.ticker(), 2, Duration.ofMinutes(1), maxKeys);
         for (int key = 0; key < maxKeys; key++) {
             assertTrue(limiter.tryAcquire("key-" + key));
         }
@@ -153,61 +182,61 @@ class EntrancePartsTest {
         assertFalse(limiter.tryAcquire("one-too-many"));
         assertTrue(limiter.tryAcquire("key-0"), "a key that has a window keeps it");
 
-        clock.now = START.plus(Duration.ofMinutes(1));
+        time.advance(Duration.ofMinutes(1));
         assertTrue(limiter.tryAcquire("one-too-many"), "ended windows make room");
-    }
-
-    private static int trackedKeys(AttemptLimiter limiter) {
-        return limiter.trackedKeys();
+        for (int key = 1; key < maxKeys; key++) {
+            assertTrue(limiter.tryAcquire("new-" + key));
+        }
+        assertFalse(limiter.tryAcquire("one-too-many-again"), "the bound holds again once the table is refilled");
     }
 
     @Test
     @VeridgerCase("CF-TC-SEC-0017")
     void saturatedLimiterEvictsInInsertionOrderAndRejectsUnknownKeyFloodInConstantTime() {
-        Hands clock = new Hands();
-        AttemptLimiter ordered = new AttemptLimiter(clock, 2, Duration.ofSeconds(10), 2);
+        MutableClock time = new MutableClock(START);
+        AttemptLimiter ordered = new AttemptLimiter(time.ticker(), 2, Duration.ofSeconds(10), 2);
         assertTrue(ordered.tryAcquire("first"));
-        clock.now = START.plusSeconds(5);
+        time.advance(Duration.ofSeconds(5));
         assertTrue(ordered.tryAcquire("second"));
         // "first" expires at +10s and resets at +11s (new end +21s); "second" (end +15s) must now be at the head.
-        clock.now = START.plusSeconds(11);
+        time.advance(Duration.ofSeconds(6));
         assertTrue(ordered.tryAcquire("first"));
         assertFalse(ordered.tryAcquire("third"));
-        clock.now = START.plusSeconds(16);
+        time.advance(Duration.ofSeconds(5));
         assertTrue(ordered.tryAcquire("third"), "second expired at +15s and must be evicted at the head");
         assertFalse(ordered.isExhausted("first"));
 
-        // Backward wall-clock jump (NTP step) must keep expiration ordering monotonic so head eviction never stalls.
-        Hands backward = new Hands();
-        AttemptLimiter ntpSafe = new AttemptLimiter(backward, 1, Duration.ofSeconds(10), 2);
+        // A step of the system time changes nothing: the windows run on the monotonic time, also at a moment within them.
+        MutableClock stepped = new MutableClock(START);
+        AttemptLimiter ntpSafe = new AttemptLimiter(stepped.ticker(), 1, Duration.ofSeconds(10), 2);
         assertTrue(ntpSafe.tryAcquire("k1"));
-        backward.now = START.minusSeconds(5);
+        stepped.jumpWallClock(Duration.ofSeconds(-5));
         assertTrue(ntpSafe.tryAcquire("k2"));
-        backward.now = START.plusSeconds(6);
-        assertTrue(ntpSafe.isExhausted("k2"), "k2 window must be anchored to clamped high-water START, not stepped-back START-5s");
-        assertFalse(ntpSafe.tryAcquire("k2"), "k2 must still be rate-limited at START+6s");
-        assertFalse(ntpSafe.tryAcquire("k3"), "neither k1 nor k2 has expired at START+6s");
-        backward.now = START.plusSeconds(10);
+        stepped.advance(Duration.ofSeconds(6));
+        stepped.jumpWallClock(Duration.ofHours(1));
+        assertTrue(ntpSafe.isExhausted("k2"));
+        assertFalse(ntpSafe.tryAcquire("k2"), "k2 must still be rate-limited after 6s");
+        assertFalse(ntpSafe.tryAcquire("k3"), "neither k1 nor k2 has expired after 6s");
+        stepped.advance(Duration.ofSeconds(4));
         assertFalse(ntpSafe.isExhausted("k1"));
         assertFalse(ntpSafe.isExhausted("k2"));
-        assertTrue(ntpSafe.tryAcquire("k3"), "head must expire at clamped high-water + window despite prior backward clock step");
+        assertTrue(ntpSafe.tryAcquire("k3"), "the head expires a window after it began, whatever the system time did");
 
         // Boundary check for maxKeys == 1.
-        Hands singleClock = new Hands();
-        AttemptLimiter single = new AttemptLimiter(singleClock, 1, Duration.ofSeconds(10), 1);
+        MutableClock singleTime = new MutableClock(START);
+        AttemptLimiter single = new AttemptLimiter(singleTime.ticker(), 1, Duration.ofSeconds(10), 1);
         assertTrue(single.tryAcquire("only-1"));
         assertTrue(single.isExhausted("only-1"));
         assertFalse(single.tryAcquire("only-2"));
-        assertEquals(1, trackedKeys(single));
-        singleClock.now = START.plusSeconds(10);
+        singleTime.advance(Duration.ofSeconds(10));
         assertTrue(single.tryAcquire("only-2"));
         assertFalse(single.isExhausted("only-1"));
         assertFalse(single.tryAcquire("only-1"));
         assertTrue(single.isExhausted("only-2"));
-        assertEquals(1, trackedKeys(single));
 
         int saturatedKeys = 20_000;
-        AttemptLimiter saturated = new AttemptLimiter(clock, 1, Duration.ofMinutes(5), saturatedKeys);
+        MutableClock full = new MutableClock(START);
+        AttemptLimiter saturated = new AttemptLimiter(full.ticker(), 1, Duration.ofMinutes(5), saturatedKeys);
         for (int i = 0; i < saturatedKeys; i++) {
             assertTrue(saturated.tryAcquire("active-" + i));
         }
@@ -217,52 +246,32 @@ class EntrancePartsTest {
             }
         }, "saturated flood rejection must be O(1)");
 
-        // Mass expiry of all saturated keys must evict in O(1) per call (one head entry per admitted key), not sweep the full table at once.
-        clock.now = clock.now.plus(Duration.ofMinutes(6));
-        assertTrue(saturated.tryAcquire("after-mass-expiry-0"));
-        assertTrue(saturated.isExhausted("after-mass-expiry-0"));
-        assertFalse(saturated.tryAcquire("after-mass-expiry-0"));
-        assertEquals(saturatedKeys, trackedKeys(saturated),
-                "mass expiry must evict at most one expired head per admitted key, not sweep the entire table");
-
-        for (int i = 1; i <= 5; i++) {
+        // Mass expiry of all saturated keys: each new key evicts one expired head, and the bound holds again once the table is refilled.
+        full.advance(Duration.ofMinutes(6));
+        for (int i = 0; i <= 5; i++) {
             String key = "after-mass-expiry-" + i;
             assertTrue(saturated.tryAcquire(key));
             assertTrue(saturated.isExhausted(key));
             assertFalse(saturated.tryAcquire(key));
-            assertEquals(saturatedKeys, trackedKeys(saturated));
         }
         for (String expiredKey : List.of("active-10", "active-100")) {
             assertTrue(saturated.tryAcquire(expiredKey));
             assertTrue(saturated.isExhausted(expiredKey));
             assertFalse(saturated.tryAcquire(expiredKey));
-            assertEquals(saturatedKeys, trackedKeys(saturated));
         }
-
-        // Extreme Instant/Duration overflow must leave tracked state untouched (strong exception safety).
-        Hands overflowClock = new Hands();
-        AttemptLimiter overflowSafe = new AttemptLimiter(overflowClock, 1, Duration.ofDays(3650), 1);
-        assertTrue(overflowSafe.tryAcquire("keep"));
-        assertEquals(1, trackedKeys(overflowSafe));
-        overflowClock.now = Instant.MAX.minusSeconds(1);
-        assertThrows(DateTimeException.class, () -> overflowSafe.tryAcquire("keep"));
-        assertEquals(1, trackedKeys(overflowSafe), "overflow while resetting an existing key must leave tracked entries untouched");
-        assertThrows(DateTimeException.class, () -> overflowSafe.tryAcquire("other"));
-        assertEquals(1, trackedKeys(overflowSafe), "overflow while admitting a new key must not evict the existing head");
-
-        assertThrows(NullPointerException.class, () -> LoopbackBinding.check(nullValue(), "in test"));
-        assertThrows(NullPointerException.class, () -> LoopbackBinding.check(new org.springframework.mock.env.MockEnvironment(), nullValue()));
     }
 
     @Test
+    @VeridgerCase("CF-TC-SEC-0128")
     void attemptLimiterRejectsInvalidArguments() {
-        Hands clock = new Hands();
+        LongSupplier clock = () -> 0L;
         assertThrows(NullPointerException.class, () -> new AttemptLimiter(nullValue(), 1, Duration.ofSeconds(1), 1));
         assertThrows(NullPointerException.class, () -> new AttemptLimiter(clock, 1, nullValue(), 1));
         assertThrows(IllegalArgumentException.class, () -> new AttemptLimiter(clock, 0, Duration.ofSeconds(1), 1));
         assertThrows(IllegalArgumentException.class, () -> new AttemptLimiter(clock, 1, Duration.ZERO, 1));
         assertThrows(IllegalArgumentException.class, () -> new AttemptLimiter(clock, 1, Duration.ofSeconds(-1), 1));
         assertThrows(IllegalArgumentException.class, () -> new AttemptLimiter(clock, 1, Duration.ofSeconds(1), 0));
+        assertThrows(IllegalArgumentException.class, () -> new AttemptLimiter(clock, 1, Duration.ofSeconds(Long.MAX_VALUE), 1), "a window too long to count in nanoseconds");
 
         AttemptLimiter limiter = new AttemptLimiter(clock, 1, Duration.ofSeconds(1), 1);
         assertThrows(NullPointerException.class, () -> limiter.isExhausted(nullValue()));
@@ -270,6 +279,7 @@ class EntrancePartsTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-SEC-0129")
     void aCspNonceIsEighteenBytesOfTheGivenGeneratorInStandardBase64() {
         assertThrows(NullPointerException.class, () -> new CspNonce(nullValue()));
         SecureRandom counting = new SecureRandom() {
@@ -294,6 +304,7 @@ class EntrancePartsTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-SEC-0130")
     void securityHeadersExposeStandardBrowserHeaderNames() {
         assertEquals("Content-Security-Policy", SecurityHeaders.CONTENT_SECURITY_POLICY);
         assertEquals("Referrer-Policy", SecurityHeaders.REFERRER_POLICY);
@@ -302,36 +313,7 @@ class EntrancePartsTest {
     }
 
     @Test
-    void releaseVersionsAreOrderedByTheirNumbers() {
-        assertTrue(StableVersion.parse("1.10.0").compareTo(StableVersion.parse("1.9.9")) > 0);
-        assertTrue(StableVersion.parse("2.0.0").compareTo(StableVersion.parse("1.99.99")) > 0);
-        assertTrue(StableVersion.parse("1.2.3").compareTo(StableVersion.parse("1.2.4")) < 0);
-        assertEquals(0, StableVersion.parse("1.2.3").compareTo(StableVersion.parse("1.2.3")));
-        assertTrue(StableVersion.parse("99999999999999999999.0.0").compareTo(StableVersion.parse("9.0.0")) > 0);
-        assertEquals("99999999999999999999.0.10", StableVersion.parse("99999999999999999999.0.10").toString());
-        Matcher parts = Pattern.compile("v(\\d+)-(\\d+)-(\\d+)").matcher("v3-2-1");
-        assertTrue(parts.matches());
-        assertEquals(StableVersion.parse("3.2.1"), StableVersion.of(parts));
-
-        BigInteger zero = BigInteger.ZERO;
-        BigInteger neg = BigInteger.valueOf(-1);
-        assertThrows(NullPointerException.class, () -> new StableVersion(nullValue(), zero, zero));
-        assertThrows(NullPointerException.class, () -> new StableVersion(zero, nullValue(), zero));
-        assertThrows(NullPointerException.class, () -> new StableVersion(zero, zero, nullValue()));
-        assertThrows(IllegalArgumentException.class, () -> new StableVersion(neg, zero, zero));
-        assertThrows(IllegalArgumentException.class, () -> new StableVersion(zero, neg, zero));
-        assertThrows(IllegalArgumentException.class, () -> new StableVersion(zero, zero, neg));
-    }
-
-    @ParameterizedTest
-    @ValueSource(strings = {"", "1", "1.2", "1.2.3.4", "01.2.3", "1.02.3", "1.2.03", "v1.2.3", "1.2.3-rc.1", "1.2.3+build", " 1.2.3", "1.2.3\n", "-1.2.3"})
-    void anyOtherTextIsNoReleaseVersion(String text) {
-        assertFalse(StableVersion.accepts(text));
-        assertTrue(StableVersion.tryParse(text).isEmpty());
-        assertThrows(IllegalArgumentException.class, () -> StableVersion.parse(text));
-    }
-
-    @Test
+    @VeridgerCase("CF-TC-SEC-0131")
     void aSecretTextHasACharacterAndNoControlCharacter() {
         SecretTextValidator validator = new SecretTextValidator();
         ConstraintValidatorContext context = (ConstraintValidatorContext) Proxy.newProxyInstance(
@@ -352,17 +334,19 @@ class EntrancePartsTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-SEC-0132")
     void accessTokensValidatesArgumentsAndRejectsMissingBlankOrNonStringClaims() {
         ImmutableJWKSet<com.nimbusds.jose.proc.SecurityContext> emptyKeys = new ImmutableJWKSet<>(new JWKSet());
         Clock clock = Clock.fixed(START, ZoneOffset.UTC);
 
-        assertThrows(NullPointerException.class, () -> AccessTokens.decoder(nullValue(), SignatureAlgorithm.ES256, "iss", "aud", clock));
-        assertThrows(NullPointerException.class, () -> AccessTokens.decoder(emptyKeys, nullValue(), "iss", "aud", clock));
-        assertThrows(NullPointerException.class, () -> AccessTokens.decoder(emptyKeys, SignatureAlgorithm.ES256, nullValue(), "aud", clock));
-        assertThrows(NullPointerException.class, () -> AccessTokens.decoder(emptyKeys, SignatureAlgorithm.ES256, "iss", nullValue(), clock));
-        assertThrows(NullPointerException.class, () -> AccessTokens.decoder(emptyKeys, SignatureAlgorithm.ES256, "iss", "aud", nullValue()));
-        assertThrows(IllegalArgumentException.class, () -> AccessTokens.decoder(emptyKeys, SignatureAlgorithm.ES256, "   ", "aud", clock));
-        assertThrows(IllegalArgumentException.class, () -> AccessTokens.decoder(emptyKeys, SignatureAlgorithm.ES256, "iss", "   ", clock));
+        assertThrows(NullPointerException.class, () -> AccessTokens.decoder(nullValue(), SignatureAlgorithm.ES256, JwtTypeValidator.jwt(), "iss", "aud", clock));
+        assertThrows(NullPointerException.class, () -> AccessTokens.decoder(emptyKeys, nullValue(), JwtTypeValidator.jwt(), "iss", "aud", clock));
+        assertThrows(NullPointerException.class, () -> AccessTokens.decoder(emptyKeys, SignatureAlgorithm.ES256, nullValue(), "iss", "aud", clock));
+        assertThrows(NullPointerException.class, () -> AccessTokens.decoder(emptyKeys, SignatureAlgorithm.ES256, JwtTypeValidator.jwt(), nullValue(), "aud", clock));
+        assertThrows(NullPointerException.class, () -> AccessTokens.decoder(emptyKeys, SignatureAlgorithm.ES256, JwtTypeValidator.jwt(), "iss", nullValue(), clock));
+        assertThrows(NullPointerException.class, () -> AccessTokens.decoder(emptyKeys, SignatureAlgorithm.ES256, JwtTypeValidator.jwt(), "iss", "aud", nullValue()));
+        assertThrows(IllegalArgumentException.class, () -> AccessTokens.decoder(emptyKeys, SignatureAlgorithm.ES256, JwtTypeValidator.jwt(), "   ", "aud", clock));
+        assertThrows(IllegalArgumentException.class, () -> AccessTokens.decoder(emptyKeys, SignatureAlgorithm.ES256, JwtTypeValidator.jwt(), "iss", "   ", clock));
 
         assertThrows(NullPointerException.class, () -> AccessTokens.authentication(nullValue()));
         assertThrows(NullPointerException.class, () -> AccessTokens.authentication(nullValue(), (_, _) -> true, (a, b) -> a + b));

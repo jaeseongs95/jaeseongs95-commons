@@ -3,20 +3,28 @@
 
 package io.github.jaeseongs95.commons.spring;
 
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 
 import java.security.SecureRandom;
+import java.util.Objects;
 import java.util.UUID;
 
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.NoUniqueBeanDefinitionException;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Import;
+import org.springframework.core.NestedExceptionUtils;
 import org.springframework.util.IdGenerator;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
+@VeridgerKind("UNIT")
 class RandomConfigurationTest {
     private static final SecureRandom IMPORTED_RANDOM = new SecureRandom();
     private static final UUID IMPORTED_UUID = UUID.fromString("00000000-0000-0000-0000-000000000002");
@@ -113,6 +121,49 @@ class RandomConfigurationTest {
                         org.springframework.beans.factory.NoUniqueBeanDefinitionException.class,
                         () -> context.getBean(SecureRandom.class)));
     }
+    static final class NeedsRandom {
+        private final SecureRandom random;
+
+        NeedsRandom(SecureRandom random) {
+            this.random = random;
+        }
+    }
+
+    @Configuration(proxyBeanMethods = false)
+    static class ModuleWithItsOwnRandomConfig {
+        @Bean
+        SecureRandom secureRandom() {
+            return IMPORTED_RANDOM;
+        }
+
+        @Bean
+        IdGenerator idGenerator() {
+            return IMPORTED_GENERATOR;
+        }
+    }
+
+    @Test
+    @VeridgerCase("CF-TC-UNIT-0496")
+    void aSourceUnderTheUsualNameIsTheSourceOfTheContext() {
+        new ApplicationContextRunner()
+                .withUserConfiguration(RandomConfiguration.class, ModuleWithItsOwnRandomConfig.class)
+                .withBean(NeedsRandom.class)
+                .run(context -> {
+                    assertNull(context.getStartupFailure());
+                    assertSame(IMPORTED_RANDOM, context.getBean(NeedsRandom.class).random);
+                    assertSame(IMPORTED_GENERATOR, context.getBean(IdGenerator.class));
+                });
+    }
+
+    @Test
+    @VeridgerCase("CF-TC-UNIT-0497")
+    void twoSourcesOfTheApplicationStopAnInjectionByType() {
+        new ApplicationContextRunner()
+                .withUserConfiguration(RandomConfiguration.class, TwoCustomRandomsConfig.class)
+                .withBean(NeedsRandom.class)
+                .run(context -> assertInstanceOf(NoUniqueBeanDefinitionException.class, NestedExceptionUtils.getMostSpecificCause(Objects.requireNonNull(context.getStartupFailure()))));
+    }
+
     @Test
     void registersSecureRandomAndIdGeneratorBeans() {
         new ApplicationContextRunner()

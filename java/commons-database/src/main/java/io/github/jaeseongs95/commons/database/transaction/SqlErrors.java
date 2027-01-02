@@ -71,7 +71,7 @@ public final class SqlErrors {
                     spring = known;
                 }
                 SQLExceptionTranslator translator = known;
-                DataAccessException translated = dataIntegrityViolation(task, failure).orElseGet(() -> translator.translate(task, sql, failure));
+                DataAccessException translated = productFailure(task, failure).orElseGet(() -> translator.translate(task, sql, failure));
                 // A failure Spring cannot class is a failed statement, not a database that is out of reach.
                 return map(translated == null ? new UncategorizedSQLException(task, sql, failure) : translated, false);
             }
@@ -115,7 +115,7 @@ public final class SqlErrors {
         STORE_TIMEOUT("The statement or the transaction ran past its time limit."),
         STORE_RESOURCE_EXHAUSTED("The database has no room or memory left."),
         INVALID_INPUT("A value the database cannot store."),
-        STORE_RESULT_UNKNOWN("The connection was lost while committing; the result is unknown."),
+        STORE_RESULT_UNKNOWN("The commit failed without saying whether it took effect; the result is unknown."),
         STORE_UNREACHABLE("The database cannot be reached."),
         STORE_FAILURE("The database statement failed.");
 
@@ -158,13 +158,15 @@ public final class SqlErrors {
     }
 
     /**
-     * What a failure of COMMIT itself is: a connection lost there leaves the result unknown, every other reason stays.
+     * What a failure of COMMIT itself is. A connection lost there, a time limit that ran out there and a failure that cannot be classed do not say whether the database had
+     * already committed, so the result is unknown. Every other reason (a conflict, a unique key, a full disk) says that nothing was written, and stays.
      *
      * @param failure the exception thrown during commit
-     * @return a {@link DatabaseFailure#STORE_RESULT_UNKNOWN} exception when the connection was lost, otherwise {@code failure}
+     * @return a {@link DatabaseFailure#STORE_RESULT_UNKNOWN} exception when the outcome is not known, otherwise {@code failure}
      */
     public static DatabaseException ofCommit(DatabaseException failure) {
-        if (failure.code() != DatabaseFailure.STORE_UNREACHABLE) {
+        DatabaseFailure code = failure.code();
+        if (code != DatabaseFailure.STORE_UNREACHABLE && code != DatabaseFailure.STORE_TIMEOUT && code != DatabaseFailure.STORE_FAILURE) {
             return failure;
         }
         return new DatabaseException(DatabaseFailure.STORE_RESULT_UNKNOWN, failure.sqlState(), Effect.UNKNOWN, Reason.STORE_RESULT_UNKNOWN.message, failure.getCause());
@@ -196,21 +198,29 @@ public final class SqlErrors {
      * @return the mapped {@link DatabaseException}
      */
     public static DatabaseException map(SQLException failure, boolean commitStarted) {
-        DataAccessException translated = dataIntegrityViolation(CONNECTION_TASK, failure).orElseGet(() -> STANDARD.translate(CONNECTION_TASK, null, failure));
+        DataAccessException translated = productFailure(CONNECTION_TASK, failure).orElseGet(() -> STANDARD.translate(CONNECTION_TASK, null, failure));
         return map(translated == null ? new UncategorizedSQLException(CONNECTION_TASK, null, failure) : translated, commitStarted);
     }
 
     /**
-     * Product-specific integrity violations that neither Spring's default error-code table nor the standard SQL state classes recognize as data integrity violations:
-     * Oracle's ORA-12899 (value too large for column, SQL state 72000) and MySQL 8.0.16+'s ER_CHECK_CONSTRAINT_VIOLATED (error 3819, SQL state HY000).
+     * Product-specific failures that neither Spring's default error-code table nor the standard SQL state classes recognize. Data integrity violations:
+     * Oracle's ORA-12899 (value too large for column, SQL state 72000) and MySQL 8.0.16+'s ER_CHECK_CONSTRAINT_VIOLATED (error 3819, SQL state HY000). A conflict with another
+     * transaction: ER_CHECKREAD (error 1020, SQL state HY000), which MariaDB gives when {@code innodb_snapshot_isolation} is on and a row changed after the transaction's
+     * snapshot.
      */
-    private static Optional<DataAccessException> dataIntegrityViolation(String task, SQLException failure) {
+    private static Optional<DataAccessException> productFailure(String task, SQLException failure) {
         if ("72000".equals(failure.getSQLState()) && failure.getErrorCode() == ORACLE_VALUE_TOO_LARGE
                 || "HY000".equals(failure.getSQLState()) && failure.getErrorCode() == MYSQL_CHECK_VIOLATION) {
             return Optional.of(new DataIntegrityViolationException(task + ": " + failure.getMessage(), failure));
         }
+        if ("HY000".equals(failure.getSQLState()) && failure.getErrorCode() == RECORD_CHANGED_SINCE_READ) {
+            return Optional.of(new ConcurrencyFailureException(task + ": " + failure.getMessage(), failure));
+        }
         return Optional.empty();
     }
+
+    /** ER_CHECKREAD (<a href="https://mariadb.com/kb/en/innodb-system-variables/#innodb_snapshot_isolation">innodb_snapshot_isolation</a>). */
+    private static final int RECORD_CHANGED_SINCE_READ = 1020;
 
     /** ORA-12899: value too large for column (<a href="https://docs.oracle.com/en/error-help/db/ora-12899/">ORA-12899</a>). */
     private static final int ORACLE_VALUE_TOO_LARGE = 12899;

@@ -1,0 +1,99 @@
+# The README badges of a SonarQube analysis (python/src/commons_repo/sonar_badges.py). Python 3.11 or later must be on the path.
+#   uses: jaeseongs95/jaeseongs95-commons/.github/actions/sonar-badges@<40 hex digits of a commit>
+# command: mask-host     needs host-url; call it before a step whose errors may name the server
+#          release-task  needs host-url, token, read-token, project, allowed-ref, merged-commit; gives task-id and revision
+#          publish       needs host-url, token, read-token, project, allowed-ref, task-id, revision, branch, badge-dir,
+#                        github-token and working-directory (a checkout of that branch); readme-file is optional
+# From its secrets the caller gives host-url, token and read-token (a token of a user with the Browse permission of the
+# project), and as github-token a token with contents: write.
+name: SonarQube badges
+description: Commits the badges of the analysis of a merged release to a branch
+inputs:
+  command:
+    description: mask-host, release-task or publish
+    required: true
+  host-url:
+    description: Address of the server
+    required: true
+  token:
+    description: Token of the analysis
+    default: ""
+  read-token:
+    description: Token that reads the measures and the badges
+    default: ""
+  project:
+    description: SonarQube project key
+    default: ""
+  allowed-ref:
+    description: The only ref whose runs may publish, such as refs/heads/main
+    default: ""
+  merged-commit:
+    description: The commit that the push merged; empty when it was no merge
+    default: ""
+  task-id:
+    description: Compute Engine task of the analysis
+    default: ""
+  revision:
+    description: Commit of the analysis
+    default: ""
+  branch:
+    description: Branch that receives the badges
+    default: ""
+  badge-dir:
+    description: Folder of the badge files, relative to the root of the repository
+    default: ""
+  readme-file:
+    description: JSON file that names the README files which show the badges
+    default: ""
+  github-token:
+    description: Token that commits the badges
+    default: ""
+  working-directory:
+    description: Folder of the checkout of the badge branch
+    default: .
+outputs:
+  task-id:
+    description: Task of the release analysis of the merged commit; empty when there is none
+    value: ${{ steps.run.outputs.task-id }}
+  revision:
+    description: The merged commit, when it has a release analysis
+    value: ${{ steps.run.outputs.revision }}
+runs:
+  using: composite
+  steps:
+    - id: run
+      shell: bash
+      working-directory: ${{ inputs.working-directory }}
+      env:
+        ACTION_PATH: ${{ github.action_path }}
+        COMMAND: ${{ inputs.command }}
+        SONAR_HOST_URL: ${{ inputs.host-url }}
+        SONAR_TOKEN: ${{ inputs.token }}
+        SONAR_BADGE_READ_TOKEN: ${{ inputs.read-token }}
+        PROJECT: ${{ inputs.project }}
+        ALLOWED_REF: ${{ inputs.allowed-ref }}
+        MERGED_COMMIT: ${{ inputs.merged-commit }}
+        SONAR_CE_TASK_ID: ${{ inputs.task-id }}
+        RELEASE_SHA: ${{ inputs.revision }}
+        BRANCH: ${{ inputs.branch }}
+        BADGE_DIR: ${{ inputs.badge-dir }}
+        README_FILE: ${{ inputs.readme-file }}
+        GH_TOKEN: ${{ inputs.github-token }}
+      run: |
+        set -euo pipefail
+        badges() { bash "$ACTION_PATH/../../../python/run.sh" sonar_badges "$@"; }
+        case "$COMMAND" in
+          mask-host) badges mask-host ;;
+          release-task) badges release-task "--project=$PROJECT" "--allowed-ref=$ALLOWED_REF" "$MERGED_COMMIT" ;;
+          publish)
+            readme=()
+            if [[ -n "$README_FILE" ]]; then readme+=("--readme-file=$README_FILE"); fi
+            base="$(git rev-parse HEAD)"
+            BADGE_BASE_SHA="$base" badges publish "--project=$PROJECT" "--allowed-ref=$ALLOWED_REF" "--branch=$BRANCH" \
+              "--badge-dir=$BADGE_DIR" ${readme[@]+"${readme[@]}"}
+            ;;
+          *)
+            echo "::error::command must be mask-host, release-task or publish."
+            exit 1
+            ;;
+        esac

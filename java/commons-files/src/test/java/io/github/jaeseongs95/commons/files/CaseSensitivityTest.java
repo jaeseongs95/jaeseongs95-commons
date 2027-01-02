@@ -27,10 +27,13 @@ import java.util.stream.Stream;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 import io.github.jaeseongs95.commons.files.CaseSensitivity.Verdict;
 import io.github.jaeseongs95.commons.test.LinkFixtures;
 
+@VeridgerKind("UNIT")
 class CaseSensitivityTest {
     private static final String PREFIX = ".case-probe-test-";
 
@@ -48,6 +51,7 @@ class CaseSensitivityTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0610")
     void theFolderIsProbedAndTheAnswerIsTheFileSystemsOwn() throws IOException {
         Verdict expected = oracle(work);
         assertEquals(expected, new CaseSensitivity(PREFIX).probe(work));
@@ -55,6 +59,7 @@ class CaseSensitivityTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0611")
     void aFolderWithEntriesIsProbedByTheirNamesWithoutWritingAnything() throws IOException {
         Verdict expected = oracle(work);
         Files.createDirectory(work.resolve("Alpha"));
@@ -65,6 +70,7 @@ class CaseSensitivityTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0612")
     void anEmptyFolderIsAskedItselfAndIsLeftEmpty() throws IOException {
         Path empty = Files.createDirectory(work.resolve("empty"));
 
@@ -77,6 +83,7 @@ class CaseSensitivityTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0613")
     void theProbeFileLeavesTheTimeOfTheFoldersLastChangeAsItWas() throws IOException {
         Path folder = Files.createDirectory(work.resolve("untouched"));
         Files.setLastModifiedTime(folder, FileTime.from(Instant.parse("2020-01-02T03:04:05Z")));
@@ -88,6 +95,7 @@ class CaseSensitivityTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0614")
     void theProbeFileIsMadeInTheFolderAnswersLikeTheFileSystemAndIsDeleted() throws IOException {
         Path folder = Files.createDirectory(work.resolve("probed"));
         assertEquals(oracle(work), CaseSensitivity.probeByProbeFile(folder, PREFIX));
@@ -97,6 +105,7 @@ class CaseSensitivityTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0615")
     void aLocationThatIsAFileOrDoesNotExistYetIsProbedThroughTheNearestExistingFolder() throws IOException {
         Path file = Files.createFile(work.resolve("some.txt"));
         Verdict expected = oracle(work);
@@ -107,6 +116,7 @@ class CaseSensitivityTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0616")
     void theNearestExistingFolderIsTheFolderItselfOrTheFirstFolderAboveAFileOrANameThatIsNotThere() throws IOException {
         Path folder = Files.createDirectories(work.resolve("a").resolve("b"));
         Path file = Files.createFile(folder.resolve("c.txt"));
@@ -120,6 +130,7 @@ class CaseSensitivityTest {
 
     /** A link to a folder is followed, as {@code Files.isDirectory} follows it; a link to a folder that is not there is no folder. A junction where Windows refuses a symbolic link. */
     @Test
+    @VeridgerCase("CF-TC-UNIT-0617")
     void aLinkToAFolderIsFollowedAndALinkToNothingIsNotAFolder() throws IOException {
         Path target = Files.createDirectories(work.resolve("target"));
         Path linked = work.resolve("linked");
@@ -131,6 +142,7 @@ class CaseSensitivityTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0618")
     void onAnotherFileSystemTheNearestExistingFolderIsFoundThroughItsOwnProvider() throws IOException {
         Path zip = work.resolve("walk.zip");
         try (FileSystem fileSystem = FileSystems.newFileSystem(URI.create("jar:" + zip.toUri()), Map.of("create", "true"))) {
@@ -144,6 +156,7 @@ class CaseSensitivityTest {
 
     /** Two entries that differ by case only are there: the name in the other case exists, and it is another folder. */
     @Test
+    @VeridgerCase("CF-TC-UNIT-0619")
     void aFileSystemThatHoldsBothCasesOfANameIsFoundToKeepCase() throws IOException {
         try (FileSystem fileSystem = FileSystems.newFileSystem(URI.create("jar:" + work.resolve("case.zip").toUri()), Map.of("create", "true"))) {
             Files.createDirectories(fileSystem.getPath("/123/alpha"));
@@ -155,6 +168,7 @@ class CaseSensitivityTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0620")
     void whenNoNameHasALetterTheProbeFileAnswersAndIsDeleted() throws IOException {
         Path zip = work.resolve("digits.zip");
         try (FileSystem fileSystem = FileSystems.newFileSystem(URI.create("jar:" + zip.toUri()), Map.of("create", "true"))) {
@@ -168,6 +182,7 @@ class CaseSensitivityTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0621")
     void whenTheProbeCannotTellTheAnswerIsUnknownAndTheStrictSideIsTaken() throws IOException {
         Path zip = work.resolve("readonly.zip");
         try (FileSystem writable = FileSystems.newFileSystem(URI.create("jar:" + zip.toUri()), Map.of("create", "true"))) {
@@ -183,6 +198,7 @@ class CaseSensitivityTest {
 
     /** Two folders of one volume may have two rules, so the answer of one is never given for the other. */
     @Test
+    @VeridgerCase("CF-TC-UNIT-0622")
     void aDefiniteAnswerIsRememberedForItsFolderOnlyAndAnUnknownOneIsNot() throws IOException {
         Path first = Files.createDirectory(work.resolve("first"));
         Path second = Files.createDirectory(work.resolve("second"));
@@ -202,6 +218,7 @@ class CaseSensitivityTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0623")
     void aFolderThatWasAnsweredIsNotProbedAgain() throws IOException {
         Path folder = Files.createDirectory(work.resolve("first"));
         AtomicInteger probed = new AtomicInteger();
@@ -219,6 +236,7 @@ class CaseSensitivityTest {
 
     /** A name is keyed as NTFS compares names: the two cases of a letter are one key, written in lower case, and the Kelvin sign stays apart from the letter k. */
     @Test
+    @VeridgerCase("CF-TC-UNIT-0624")
     void theFoldKeysTheCasesOfALetterAsOneInLowerCaseAndKeepsTheKelvinSignApart() {
         assertEquals("k.txt", CaseSensitivity.folded("K.txt"));
         assertEquals("k.txt", CaseSensitivity.folded("k.txt"));
@@ -230,6 +248,7 @@ class CaseSensitivityTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0625")
     void sameVolumeFailsClosedWhenFileStoresAreUnavailable() throws IOException {
         Path first = mock(Path.class);
         Path second = mock(Path.class);
@@ -243,5 +262,41 @@ class CaseSensitivityTest {
         assertFalse(CaseSensitivity.sameVolume(first, second));
         assertFalse(CaseSensitivity.sameVolume(first, work));
         assertFalse(CaseSensitivity.sameVolume(work, second));
+    }
+
+    @Test
+    @VeridgerCase("CF-TC-UNIT-0227")
+    void aFolderMadeAgainIsAskedAgain() throws IOException {
+        try (java.nio.file.FileSystem files = com.google.common.jimfs.Jimfs.newFileSystem(com.google.common.jimfs.Configuration.unix())) {
+            Path folder = Files.createDirectory(files.getPath("/folder"));
+            java.util.concurrent.atomic.AtomicInteger asked = new java.util.concurrent.atomic.AtomicInteger();
+            CaseSensitivity probe = new CaseSensitivity(_ -> asked.incrementAndGet() == 1 ? CaseSensitivity.Verdict.SENSITIVE : CaseSensitivity.Verdict.INSENSITIVE);
+
+            assertEquals(CaseSensitivity.Verdict.SENSITIVE, probe.probe(folder));
+            assertEquals(CaseSensitivity.Verdict.SENSITIVE, probe.probe(folder));
+            Files.delete(folder);
+            Files.createDirectory(folder);
+
+            assertEquals(CaseSensitivity.Verdict.INSENSITIVE, probe.probe(folder));
+        }
+    }
+
+    // TODO-CASE A folder with another identity of the given keys is asked again, whatever its creation time, and one with the same identity is not.
+    @Test
+    void theGivenKeysTellAFolderMadeAnewFromTheOneThatWasAsked() {
+        AtomicInteger asked = new AtomicInteger();
+        AtomicInteger identity = new AtomicInteger(1);
+        CaseSensitivity probe = new CaseSensitivity(_ -> {
+            asked.incrementAndGet();
+            return Verdict.SENSITIVE;
+        }, (_, _) -> identity.get());
+
+        probe.probe(work);
+        probe.probe(work);
+        assertEquals(1, asked.get());
+        identity.set(2);
+        probe.probe(work);
+
+        assertEquals(2, asked.get());
     }
 }

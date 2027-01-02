@@ -3,11 +3,13 @@
 
 package io.github.jaeseongs95.commons.base;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Objects;
 
 /**
- * Truncates text to a maximum UTF-16 {@code char} length without splitting surrogate pairs, so bounded values remain valid text for storage columns,
- * logs and JSON documents.
+ * Truncates text to a maximum UTF-16 {@code char} length, or parts it into pieces of at most that length, without splitting surrogate pairs, so the values remain valid text
+ * for storage columns, logs and JSON documents.
  */
 public final class BoundedText {
     private BoundedText() {
@@ -48,6 +50,44 @@ public final class BoundedText {
         int from = text.length() - max;
         boolean splits = Character.isLowSurrogate(text.charAt(from)) && Character.isHighSurrogate(text.charAt(from - 1));
         return text.substring(splits ? from + 1 : from);
+    }
+
+    /**
+     * The whole text in parts of at most {@code max} {@code char} units, which joined give the text again: for a text that a receiver takes in pieces. A part ends with a
+     * line where it can, and a surrogate pair is never split.
+     *
+     * @param text the text
+     * @param max the most {@code char} units of a part, at least 2 so that a pair fits
+     * @return the parts, none for the empty text
+     * @throws NullPointerException when {@code text} is {@code null}
+     * @throws IllegalArgumentException when {@code max} is less than 2
+     */
+    public static List<String> parts(String text, int max) {
+        Objects.requireNonNull(text, "text");
+        if (max < 2) {
+            throw new IllegalArgumentException("max must be at least 2: " + max);
+        }
+        List<String> parts = new ArrayList<>();
+        int start = 0;
+        while (start < text.length()) {
+            int end = endOfPart(text, start, max);
+            parts.add(text.substring(start, end));
+            start = end;
+        }
+        return List.copyOf(parts);
+    }
+
+    private static int endOfPart(String text, int start, int max) {
+        if (text.length() - start <= max) {
+            return text.length();
+        }
+        int most = start + max;
+        int line = text.lastIndexOf('\n', most - 1);
+        if (line >= start) {
+            return line + 1;
+        }
+        boolean splits = Character.isHighSurrogate(text.charAt(most - 1)) && Character.isLowSurrogate(text.charAt(most));
+        return splits ? most - 1 : most;
     }
 
     private static boolean fitsDirectly(String text, int max) {

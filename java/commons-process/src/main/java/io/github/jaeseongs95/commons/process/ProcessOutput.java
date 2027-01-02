@@ -3,19 +3,16 @@
 
 package io.github.jaeseongs95.commons.process;
 
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.time.Duration;
 import java.util.Arrays;
 import java.util.Objects;
-import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.TimeUnit;
-import java.util.concurrent.locks.LockSupport;
+import java.util.concurrent.ThreadFactory;
 import java.util.function.UnaryOperator;
 
 import org.jspecify.annotations.Nullable;
-
-import io.github.jaeseongs95.commons.base.SafeFailure;
 
 /**
  * The stdout and stderr of a command, read from its pipes: one virtual thread per stream reads every byte of it. Each byte goes to the stream's {@link LogFile} (up to the file's
@@ -23,26 +20,13 @@ import io.github.jaeseongs95.commons.base.SafeFailure;
  * writes more is never stopped for it and never blocked on a full pipe: the reader goes on reading, and what the file cannot take is dropped from the file and marked.
  * The pipes of a started process are meant to be read here only, never by a caller that would wait on them without an end.
  *
- * <p>A pipe has an end of stream only when every process that has it open has closed it, and a process the command started and detached from it can hold it open for as long as
- * it lives, writing nothing. A read of such a pipe does not return, and nothing wakes it: the JDK does not interrupt a reader that is blocked in a read of a pipe when the stream
- * is closed from another thread (on Linux the read goes on holding the pipe). The reader would stay parked for as long as the detached process lives, with its end of the pipe
- * open. On Linux it would also hold the monitor of the stream that the JDK's process reaper thread needs when the command ends, so that thread would stay blocked too: one
- * leaked pair of readers, one blocked reaper thread and two open pipe ends for every such run.
- *
- * <p>So a reader never makes a read that can wait: it reads only what {@link InputStream#available()} says is in the pipe now, and parks briefly (5 ms) when there
- * is nothing. {@link #finish(UnaryOperator)} then ends the readers by saying so, in two steps: it lets them take what is in the pipes at that point and end at the first moment there is
- * nothing more (the bytes of a command that ended were written before it ended, so they are in the pipe). When a process that still writes keeps them from finding the pipe
- * empty it releases them after the grace it was given. A reader that ends closes its stream (a process that still writes to it gets a broken pipe from the operating system) and its
- * log file. {@link #finish(UnaryOperator)} returns after both readers ended: when it returns, no thread of this object is left, and both pipes and both files are closed, whatever the processes
- * the command left running do. What such a process writes in the grace is read like the rest.
+ * <p>A reader never makes a read that can wait (see {@code PipeReader}), so a process that the command started and left holding the pipes does not keep a thread or a pipe. {@link #finish(UnaryOperator)}
+ * ends the readers in two steps: it lets them take what is in the pipes at that point and end at the first moment there is nothing more, and when a process that still writes keeps
+ * them from finding the pipe empty it releases them after the grace it was given. A reader that ends closes its stream (a process that still writes to it gets a broken pipe from
+ * the operating system) and its log file. {@link #finish(UnaryOperator)} returns after both readers ended, whatever the processes the command left running do. A read that fails
+ * stops its stream early and is told in {@link Kept#readFailure()}.
  */
 public final class ProcessOutput {
-    private static final System.Logger LOG = System.getLogger(ProcessOutput.class.getName());
-    private static final int READ_SIZE = 8192;
-    /** How long a reader parks when the pipe has nothing in it. Parking is a virtual thread waiting; it holds no resource, and {@link #finish(UnaryOperator)} wakes the reader. */
-    static final long POLL_MILLIS = 5;
-    private static final long POLL_NANOS = TimeUnit.MILLISECONDS.toNanos(POLL_MILLIS);
-
     /**
      * What was kept in memory of one stream.
      *
@@ -50,8 +34,9 @@ public final class ProcessOutput {
      * @param tail the last bytes that did not fit in {@code head}; empty when everything fit in {@code head}
      * @param total how many bytes were read from the pipe
      * @param logTruncated whether the stream's log file did not take all of them
+     * @param readFailure the failure that ended the reading before the end of the output, or {@code null}: what was kept is then not the whole output
      */
-    public record Kept(byte[] head, byte[] tail, long total, boolean logTruncated) {
+    public record Kept(byte[] head, byte[] tail, long total, boolean logTruncated, @Nullable IOException readFailure) {
         /**
          * Validates and defensively copies the kept byte arrays.
          *
@@ -89,18 +74,19 @@ public final class ProcessOutput {
         }
 
         @Override public boolean equals(@Nullable Object other) {
-            return other instanceof Kept(var thatHead, var thatTail, var thatTotal, var thatLogTruncated) && Arrays.equals(head, thatHead) && Arrays.equals(tail, thatTail)
-                    && total == thatTotal && logTruncated == thatLogTruncated;
+            return other instanceof Kept(var thatHead, var thatTail, var thatTotal, var thatLogTruncated, var thatReadFailure) && Arrays.equals(head, thatHead) && Arrays.equals(tail, thatTail)
+                    && total == thatTotal && logTruncated == thatLogTruncated && Objects.equals(readFailure, thatReadFailure);
         }
         @Override public int hashCode() {
             int result = Arrays.hashCode(head);
             result = 31 * result + Arrays.hashCode(tail);
             result = 31 * result + Long.hashCode(total);
+            result = 31 * result + Objects.hashCode(readFailure);
             return 31 * result + Boolean.hashCode(logTruncated);
         }
         @Override public String toString() {
             return "Kept[headLength=" + head.length + ", tailLength=" + tail.length
-                    + ", total=" + total + ", logTruncated=" + logTruncated + "]";
+                    + ", total=" + total + ", logTruncated=" + logTruncated + ", readFailed=" + (readFailure != null) + "]";
         }
 
         /**
@@ -113,16 +99,6 @@ public final class ProcessOutput {
         }
     }
 
-    /** What {@link #finish(UnaryOperator)} has asked of a reader so far; each step includes the one before. */
-    private enum Phase {
-        /** The command runs: the reader takes what comes and waits when there is nothing. */
-        READING,
-        /** The command has ended: the reader takes what is in the pipe and ends when it finds nothing more. */
-        DRAINING,
-        /** The grace is over: the reader ends without taking more. */
-        RELEASED
-    }
-
     private final Pump stdout;
     private final Pump stderr;
     private final Duration drainGrace;
@@ -133,6 +109,12 @@ public final class ProcessOutput {
      * after it releases the readers. The files are the readers' from now on: they close them.
      */
     ProcessOutput(InputStream stdout, InputStream stderr, Duration drainGrace, LogFile stdoutLog, LogFile stderrLog, int headBytes, int tailBytes) {
+        this(Thread.ofVirtual().factory(), stdout, stderr, drainGrace, stdoutLog, stderrLog, headBytes, tailBytes);
+    }
+
+    /** As the other constructor, with the threads that read. A reader that cannot be started closes both streams and both files before the failure is thrown. */
+    ProcessOutput(ThreadFactory readers, InputStream stdout, InputStream stderr, Duration drainGrace, LogFile stdoutLog, LogFile stderrLog, int headBytes, int tailBytes) {
+        Objects.requireNonNull(readers, "readers");
         Objects.requireNonNull(stdout, "stdout");
         Objects.requireNonNull(stderr, "stderr");
         Objects.requireNonNull(drainGrace, "drainGrace");
@@ -147,11 +129,42 @@ public final class ProcessOutput {
         if (tailBytes < 0) {
             throw new IllegalArgumentException("Tail byte limit is not negative: " + tailBytes);
         }
-        this.stdout = new Pump(stdout, stdoutLog, headBytes, tailBytes);
-        this.stderr = new Pump(stderr, stderrLog, headBytes, tailBytes);
         this.drainGrace = drainGrace;
-        this.stdout.start();
-        this.stderr.start();
+        boolean started = false;
+        Pump first = null;
+        Pump second = null;
+        try {
+            first = new Pump(readers, stdout, stdoutLog, headBytes, tailBytes);
+            second = new Pump(readers, stderr, stderrLog, headBytes, tailBytes);
+            first.reader.start();
+            second.reader.start();
+            started = true;
+        } finally {
+            if (!started) {
+                abandon(first, stdout, stdoutLog, drainGrace);
+                abandon(second, stderr, stderrLog, drainGrace);
+            }
+        }
+        this.stdout = first;
+        this.stderr = second;
+    }
+
+    private static void abandon(@Nullable Pump pump, InputStream source, LogFile file, Duration wait) {
+        if (pump != null) {
+            pump.reader.release();
+            pump.reader.discardUnstarted();
+            PipeReader.await(wait, pump.reader);
+            return;
+        }
+        try (file) {
+            source.close();
+        } catch (IOException notClosed) {
+            log().log(System.Logger.Level.DEBUG, "An output of a command could not be closed ({0})", notClosed.getClass().getSimpleName());
+        }
+    }
+
+    private static System.Logger log() {
+        return System.getLogger(ProcessOutput.class.getName());
     }
 
     /**
@@ -161,8 +174,9 @@ public final class ProcessOutput {
      * @param drainGrace maximum time {@link #finish(UnaryOperator)} waits before and after releasing readers; must not be negative
      * @param stdoutLog log file for standard output; closed by this object when reading ends
      * @param stderrLog log file for standard error; closed by this object when reading ends
-     * @param headBytes maximum leading bytes kept in memory per stream; must not be negative
-     * @param tailBytes maximum trailing bytes kept in memory per stream; must not be negative
+     * @param headBytes maximum leading bytes kept in memory per stream; must not be negative; {@link Integer#MAX_VALUE} is no limit
+     * @param tailBytes maximum trailing bytes kept in memory per stream; must not be negative; {@link Integer#MAX_VALUE} is no limit. What is in neither part is counted by
+     *     {@link Kept#omitted()}
      * @return a running reader pair bound to {@code process}
      * @throws NullPointerException when any argument is null
      * @throws IllegalArgumentException when {@code drainGrace}, {@code headBytes}, or {@code tailBytes} is negative
@@ -189,18 +203,18 @@ public final class ProcessOutput {
         }
         finished = true;
         try {
-            stdout.advance(Phase.DRAINING);
-            stderr.advance(Phase.DRAINING);
+            stdout.reader.drain();
+            stderr.reader.drain();
             awaitEnd(Objects.requireNonNull(cap.apply(drainGrace), "cap returned null"));
         } finally {
-            stdout.advance(Phase.RELEASED);
-            stderr.advance(Phase.RELEASED);
+            stdout.reader.release();
+            stderr.reader.release();
         }
         Duration waitedAfterRelease = Objects.requireNonNull(cap.apply(drainGrace), "cap returned null");
         awaitEnd(waitedAfterRelease);
-        if (!stdout.ended.isDone() || !stderr.ended.isDone()) {
+        if (!stdout.reader.ended().isDone() || !stderr.reader.ended().isDone()) {
             // the time that was waited, which a stopping caller may have cut short of the grace
-            LOG.log(System.Logger.Level.WARNING, "A reader of the output of a command did not end within {0} after it was released.", waitedAfterRelease);
+            log().log(System.Logger.Level.WARNING, "A reader of the output of a command did not end within {0} after it was released.", waitedAfterRelease);
         }
         return this;
     }
@@ -209,7 +223,7 @@ public final class ProcessOutput {
         if (grace.isZero() || grace.isNegative()) {
             return;
         }
-        CompletableFuture.allOf(stdout.ended, stderr.ended).completeOnTimeout(null, TimeUnit.NANOSECONDS.convert(grace), TimeUnit.NANOSECONDS).join();
+        PipeReader.await(grace, stdout.reader, stderr.reader);
     }
 
     /**
@@ -230,87 +244,37 @@ public final class ProcessOutput {
         return stderr.kept();
     }
 
-    private static final class Pump implements Runnable {
-        private final InputStream source;
+    private static final class Pump {
         private final LogFile log;
         private final int tailBytes;
-        /** Completes when the reader has left the stream and closed it (at the request of {@link #finish(UnaryOperator)}, or on an error, or at the end of the stream). */
-        private final CompletableFuture<@Nullable Void> ended = new CompletableFuture<>();
-        private final Thread reader;
-        private volatile Phase phase = Phase.READING;
-        private final byte[] head;
-        private int headLength;
-        /** The last bytes after the head, a ring of {@code tailBytes}; made when the first byte past the head is read. */
-        private byte @Nullable [] ring;
+        private final PipeReader reader;
+        private final int headBytes;
+        /** The first bytes; it grows with what is read, so a large limit takes no memory of its own. */
+        private final ByteArrayOutputStream head = new ByteArrayOutputStream();
+        /** The last bytes after the head: grows with what is read up to {@code tailBytes}, and is a ring of that size from then on. */
+        private byte[] ring = new byte[0];
         private int ringLength;
         /** Where the next byte goes in the ring. */
         private int ringPosition;
         private long total;
 
-        Pump(InputStream source, LogFile log, int headBytes, int tailBytes) {
-            this.source = source;
+        Pump(ThreadFactory readers, InputStream source, LogFile log, int headBytes, int tailBytes) {
             this.log = log;
-            this.head = new byte[headBytes];
+            this.headBytes = headBytes;
             this.tailBytes = tailBytes;
-            this.reader = Thread.ofVirtual().name("run-output").unstarted(this);
+            this.reader = new PipeReader(readers, "run-output", source, this::accept, log::close);
         }
 
-        void start() {
-            reader.start();
-        }
-
-        /** Moves the reader to {@code to} (never back) and wakes it. */
-        void advance(Phase to) {
-            if (to.compareTo(phase) > 0) {
-                phase = to;
-            }
-            LockSupport.unpark(reader);
-        }
-
-        @Override
-        public void run() {
-            byte[] buffer = new byte[READ_SIZE];
-            // Close source before log so a slow log file close never delays breaking the child pipe.
-            try (log; InputStream in = source) {
-                boolean more = true;
-                while (more) {
-                    // The phase is read before the pipe is looked at: when the reader was told that the command ended, what the command wrote is in the pipe by now.
-                    Phase seen = phase;
-                    if (seen == Phase.RELEASED) {
-                        break;
-                    }
-                    int ready = in.available();
-                    if (ready > 0) {
-                        int read = in.read(buffer, 0, Math.min(ready, buffer.length));
-                        more = read >= 0 && accept(buffer, read);
-                    } else if (seen == Phase.READING) {
-                        LockSupport.parkNanos(POLL_NANOS);
-                    } else {
-                        more = false;
-                    }
-                }
-            } catch (IOException unreadable) {
-                LOG.log(System.Logger.Level.DEBUG, "The output of a command run stopped being read.", SafeFailure.capture(unreadable));
-            } finally {
-                ended.complete(null);
-            }
-        }
-
-        /** Keeps the bytes in memory and in the file; false once the stream was released. */
-        private boolean accept(byte[] data, int length) {
-            if (phase == Phase.RELEASED) {
-                return false;
-            }
+        /** Keeps the bytes in memory and in the file. */
+        private void accept(byte[] data, int length) {
             log.write(data, length);
             record(data, length);
-            return true;
         }
 
         private synchronized void record(byte[] data, int length) {
             total += length;
-            int intoHead = Math.min(head.length - headLength, length);
-            System.arraycopy(data, 0, head, headLength, intoHead);
-            headLength += intoHead;
+            int intoHead = Math.min(headBytes - head.size(), length);
+            head.write(data, 0, intoHead);
             if (length > intoHead) {
                 keepTail(data, intoHead, length - intoHead);
             }
@@ -321,8 +285,11 @@ public final class ProcessOutput {
             if (tailBytes == 0) {
                 return;
             }
-            if (ring == null) {
-                ring = new byte[tailBytes];
+            int needed = (int) Math.min((long) ringLength + length, tailBytes);
+            if (needed > ring.length) {
+                // not yet a full ring: the bytes are in order from the start, and the next one goes behind them
+                ring = Arrays.copyOf(ring, Math.clamp(2L * ring.length, needed, tailBytes));
+                ringPosition = ringLength;
             }
             int capacity = ring.length;
             if (length >= capacity) {
@@ -341,7 +308,7 @@ public final class ProcessOutput {
 
         synchronized Kept kept() {
             byte[] tail;
-            if (ring == null || ringLength == 0) {
+            if (ringLength == 0) {
                 tail = new byte[0];
             } else if (ringLength < ring.length) {
                 tail = Arrays.copyOf(ring, ringLength);
@@ -351,7 +318,7 @@ public final class ProcessOutput {
                 System.arraycopy(ring, ringPosition, tail, 0, older);
                 System.arraycopy(ring, 0, tail, older, ringPosition);
             }
-            return new Kept(Arrays.copyOf(head, headLength), tail, total, log.truncated());
+            return new Kept(head.toByteArray(), tail, total, log.truncated(), reader.failure());
         }
     }
 }

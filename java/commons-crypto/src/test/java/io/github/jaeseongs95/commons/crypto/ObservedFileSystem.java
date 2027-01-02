@@ -9,7 +9,11 @@ import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Proxy;
 import java.net.URI;
 import java.nio.ByteBuffer;
+import java.nio.MappedByteBuffer;
 import java.nio.channels.FileChannel;
+import java.nio.channels.FileLock;
+import java.nio.channels.ReadableByteChannel;
+import java.nio.channels.WritableByteChannel;
 import java.nio.channels.SeekableByteChannel;
 import java.nio.file.AccessMode;
 import java.nio.file.CopyOption;
@@ -41,7 +45,8 @@ import java.util.concurrent.CopyOnWriteArrayList;
 
 import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
-import org.jspecify.annotations.NonNull;
+
+import org.jspecify.annotations.Nullable;
 
 /**
  * A file system with moments a test can use, over a real one: production code runs against the files of that one, and nothing changes but what a test asks for.
@@ -57,6 +62,7 @@ public final class ObservedFileSystem {
     private final Wrapper wrapper = new Wrapper();
     private final Provider provider = new Provider();
     private final List<Observation> observations = new CopyOnWriteArrayList<>();
+    private final List<String> durability = new CopyOnWriteArrayList<>();
     private volatile boolean hardLinks = true;
 
     public ObservedFileSystem(FileSystem real) {
@@ -72,22 +78,34 @@ public final class ObservedFileSystem {
         return List.copyOf(observations);
     }
 
+    /**
+     * What was forced to the device and what was named, in order: {@code force <size>} for a file, {@code force folder <name>} for a folder and {@code name <name>} for the name a
+     * link or a move gave.
+     */
+    List<String> durability() {
+        return List.copyOf(durability);
+    }
+
     public Path wrap(Path path) {
-        return path == null ? null : (Path) Proxy.newProxyInstance(Path.class.getClassLoader(), new Class<?>[] {Path.class}, new PathHandler(path));
+        return (Path) Proxy.newProxyInstance(Path.class.getClassLoader(), new Class<?>[] {Path.class}, new PathHandler(path));
     }
 
     private static Path unwrap(Path path) {
-        if (path != null && Proxy.isProxyClass(path.getClass()) && Proxy.getInvocationHandler(path) instanceof PathHandler handler) {
+        if (Proxy.isProxyClass(path.getClass()) && Proxy.getInvocationHandler(path) instanceof PathHandler handler) {
             return handler.real;
         }
         return path;
     }
 
+    /** Whether the file system of a file has POSIX permissions; where it has none {@link Files#getFileAttributeView} gives null. */
+    private static boolean posix(Path file) {
+        return unwrap(file).getFileSystem().supportedFileAttributeViews().contains("posix");
+    }
+
     /** Whether exactly the file's owner, and nobody else, has an allow entry on it. */
     static boolean ownerOnly(Path file) throws IOException {
-        PosixFileAttributeView posix = Files.getFileAttributeView(file, PosixFileAttributeView.class);
-        if (posix != null) {
-            return posix.readAttributes().permissions().equals(PosixFilePermissions.fromString("rw-------"));
+        if (posix(file)) {
+            return Files.getFileAttributeView(file, PosixFileAttributeView.class).readAttributes().permissions().equals(PosixFilePermissions.fromString("rw-------"));
         }
         // The access list names the owner that the file system gives to a file this process creates beside it.
         UserPrincipal owner = io.github.jaeseongs95.commons.files.OwnerOnly.ownerOfNewFiles(unwrap(file), ".test-owner-");
@@ -96,9 +114,8 @@ public final class ObservedFileSystem {
     }
 
     static String describeAccess(Path file) throws IOException {
-        PosixFileAttributeView posix = Files.getFileAttributeView(file, PosixFileAttributeView.class);
-        if (posix != null) {
-            return PosixFilePermissions.toString(posix.readAttributes().permissions());
+        if (posix(file)) {
+            return PosixFilePermissions.toString(Files.getFileAttributeView(file, PosixFileAttributeView.class).readAttributes().permissions());
         }
         List<String> principals = new ArrayList<>();
         for (AclEntry entry : Files.getFileAttributeView(file, AclFileAttributeView.class).getAcl()) {
@@ -116,11 +133,12 @@ public final class ObservedFileSystem {
         final Path real;
 
         @Override
-        public Object invoke(Object proxy, java.lang.reflect.Method method, Object[] arguments) throws Throwable {
+        public Object invoke(Object proxy, java.lang.reflect.Method method, Object @Nullable [] arguments) throws Throwable {
             if (method.getName().equals("getFileSystem") && method.getParameterCount() == 0) {
                 return wrapper;
             }
-            if (method.getName().equals("equals") && method.getParameterCount() == 1) {
+            // the arguments are null only for a method without parameters
+            if (arguments != null && method.getName().equals("equals") && method.getParameterCount() == 1) {
                 return arguments[0] instanceof Path other && real.equals(unwrap(other));
             }
             Object[] plain = arguments == null ? null : arguments.clone();
@@ -182,7 +200,7 @@ public final class ObservedFileSystem {
         }
 
         @Override
-        public @NonNull Path getPath(@NonNull String first, String @NonNull ... more) {
+        public Path getPath(String first, String... more) {
             return wrap(real.getPath(first, more));
         }
 
@@ -223,7 +241,7 @@ public final class ObservedFileSystem {
         }
 
         @Override
-        public @NonNull Path getPath(@NonNull URI uri) {
+        public Path getPath(URI uri) {
             return wrap(delegate().getPath(uri));
         }
 
@@ -285,14 +303,116 @@ public final class ObservedFileSystem {
             return new ObservedChannel(file, delegate().newByteChannel(file, options, attributes));
         }
 
+        /** A file channel of the delegate that notes who may read the file before each write to it, and each time it is forced to the device. */
+        @RequiredArgsConstructor(access = AccessLevel.PACKAGE)
+        private final class ObservedFileChannel extends FileChannel {
+            private final Path file;
+            private final FileChannel channel;
+
+            private void beforeWrite(ByteBuffer source) throws IOException {
+                if (source.hasRemaining()) {
+                    observations.add(observe(file));
+                }
+            }
+
+            @Override
+            public int read(ByteBuffer destination) throws IOException {
+                return channel.read(destination);
+            }
+
+            @Override
+            public long read(ByteBuffer[] destinations, int offset, int length) throws IOException {
+                return channel.read(destinations, offset, length);
+            }
+
+            @Override
+            public int read(ByteBuffer destination, long position) throws IOException {
+                return channel.read(destination, position);
+            }
+
+            @Override
+            public int write(ByteBuffer source) throws IOException {
+                beforeWrite(source);
+                return channel.write(source);
+            }
+
+            @Override
+            public long write(ByteBuffer[] sources, int offset, int length) throws IOException {
+                for (int i = offset; i < offset + length; i++) {
+                    beforeWrite(sources[i]);
+                }
+                return channel.write(sources, offset, length);
+            }
+
+            @Override
+            public int write(ByteBuffer source, long position) throws IOException {
+                beforeWrite(source);
+                return channel.write(source, position);
+            }
+
+            @Override
+            public long position() throws IOException {
+                return channel.position();
+            }
+
+            @Override
+            public FileChannel position(long newPosition) throws IOException {
+                channel.position(newPosition);
+                return this;
+            }
+
+            @Override
+            public long size() throws IOException {
+                return channel.size();
+            }
+
+            @Override
+            public FileChannel truncate(long size) throws IOException {
+                channel.truncate(size);
+                return this;
+            }
+
+            @Override
+            public void force(boolean metaData) throws IOException {
+                channel.force(metaData);
+                durability.add(Files.isDirectory(file) ? "force folder " + file.getFileName() : "force " + channel.size());
+            }
+
+            @Override
+            public long transferTo(long position, long count, WritableByteChannel target) throws IOException {
+                return channel.transferTo(position, count, target);
+            }
+
+            @Override
+            public long transferFrom(ReadableByteChannel source, long position, long count) {
+                throw new UnsupportedOperationException("A transfer into a file would escape the observation.");
+            }
+
+            @Override
+            public MappedByteBuffer map(MapMode mode, long position, long size) {
+                throw new UnsupportedOperationException("A mapped file would escape the observation.");
+            }
+
+            @Override
+            public FileLock lock(long position, long size, boolean shared) throws IOException {
+                return channel.lock(position, size, shared);
+            }
+
+            @Override
+            public FileLock tryLock(long position, long size, boolean shared) throws IOException {
+                return channel.tryLock(position, size, shared);
+            }
+
+            @Override
+            protected void implCloseChannel() throws IOException {
+                channel.close();
+            }
+        }
+
         @Override
         public FileChannel newFileChannel(Path path, Set<? extends OpenOption> options, FileAttribute<?>... attributes) throws IOException {
             Path file = unwrap(path);
-            // The one file channel of a publication is the lock file that gives writers their turns where there are no hard links (AtomicFiles); no key byte goes into it.
-            if (!file.getFileName().toString().endsWith(".lock")) {
-                throw new UnsupportedOperationException("The sealer writes through newByteChannel; a file channel would escape the observation.");
-            }
-            return delegate().newFileChannel(file, options, attributes);
+            return new ObservedFileChannel(file, delegate().newFileChannel(file, options, attributes));
         }
 
         /** The entries of a folder of the delegate, each in the wrapping of this file system; closing it closes the delegate's stream. */
@@ -301,7 +421,7 @@ public final class ObservedFileSystem {
             private final DirectoryStream<Path> entries;
 
             @Override
-            public java.util.@NonNull Iterator<Path> iterator() {
+            public java.util.Iterator<Path> iterator() {
                 java.util.Iterator<Path> inner = entries.iterator();
                 return new java.util.Iterator<>() {
                     @Override
@@ -345,6 +465,7 @@ public final class ObservedFileSystem {
         @Override
         public void move(Path source, Path target, CopyOption... options) throws IOException {
             delegate().move(unwrap(source), unwrap(target), options);
+            durability.add("name " + unwrap(target).getFileName());
         }
 
         @Override
@@ -353,6 +474,7 @@ public final class ObservedFileSystem {
                 throw new UnsupportedOperationException("This file system has no hard links.");
             }
             delegate().createLink(unwrap(link), unwrap(existing));
+            durability.add("name " + unwrap(link).getFileName());
         }
 
         @Override

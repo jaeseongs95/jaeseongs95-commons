@@ -14,6 +14,7 @@ import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Role;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.transaction.annotation.EnableTransactionManagement;
+import org.springframework.transaction.annotation.RollbackOn;
 
 /**
  * Default Spring transaction configuration over the application's primary {@link DataSource}:
@@ -22,18 +23,30 @@ import org.springframework.transaction.annotation.EnableTransactionManagement;
  * delegating to {@link DatabaseTransactionSupport}. An application may optionally register an
  * {@link AdvisedPackages} bean; when absent, the error-translation advisor is a no-op.
  *
+ * <p>A transaction is rolled back on every exception, checked ones too ({@code rollbackOn = ALL_EXCEPTIONS}): a method that fails leaves nothing behind.
+ *
+ * <p>A {@code @Transactional} method that no proxy would intercept fails the start of the application, naming it.
+ *
  * <p>Proxy mode note: {@code @EnableTransactionManagement} leaves Spring's default proxy mode
  * intact (no forced {@code proxyTargetClass = true}). In plain Spring without class-based proxying,
  * beans implementing an interface are wrapped with a JDK dynamic proxy, so non-public methods on
  * an interface-implementing {@code @Service} class are not intercepted by transaction or
  * error-translation advice. Applications that need advice on package-private or protected methods
- * of such beans must enable class-based proxying explicitly.
+ * of such beans must enable class-based proxying explicitly. Spring Boot's AOP auto-configuration does so by default ({@code spring.aop.proxy-target-class}); without it,
+ * register a {@code BeanDefinitionRegistryPostProcessor} that calls {@code AopConfigUtils.forceAutoProxyCreatorToUseClassProxying(registry)}. A second
+ * {@code @EnableTransactionManagement} on the application's side is not the way: which of the two attribute sets applies is not defined.
  */
 @Configuration(proxyBeanMethods = false)
-@EnableTransactionManagement
+@EnableTransactionManagement(rollbackOn = RollbackOn.ALL_EXCEPTIONS)
 public class DatabaseTransactionConfiguration {
     /** Creates the transaction configuration. */
     public DatabaseTransactionConfiguration() {
+    }
+
+    /** Static, so that it is made before the beans it looks at. */
+    @Bean
+    static TransactionalVisibilityCheck transactionalVisibilityCheck() {
+        return new TransactionalVisibilityCheck();
     }
 
     /**

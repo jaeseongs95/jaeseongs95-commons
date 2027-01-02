@@ -12,12 +12,15 @@ import java.time.Instant;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
  * Whether a stored start token is the birth a watch bound. A program that restarts reads the start time of a process from another JVM, and the platform gives that time to a
  * precision of up to a second (and Linux adds it to a boot time the system clock can move), so the same process may be read a second apart; a process id taken by a later
  * process is later by more than that. The end of a process that is no child of the watcher is {@link ProcessWatchNotAChildTest}'s.
  */
+@VeridgerKind("UNIT")
 class ProcessWatchSameBirthTest {
     private Process process;
 
@@ -43,6 +46,7 @@ class ProcessWatchSameBirthTest {
 
     /** Two reads of one start time may differ by the clock's grain; the bind allows them two seconds, inclusive, and so does this. */
     @Test
+    @VeridgerCase("CF-TC-UNIT-0897")
     void aTokenWithinTwoSecondsIsTheSameBirthAndAnyOtherIsNot() throws Exception {
         try (ProcessWatch watch = watchOfALiveProcess()) {
             for (long millis : new long[] {0, 2_000, -2_000}) {

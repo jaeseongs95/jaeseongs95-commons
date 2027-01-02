@@ -16,11 +16,16 @@ import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
+import java.util.UUID;
 
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.support.StaticListableBeanFactory;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 import io.github.jaeseongs95.commons.crypto.SecretSealException;
 import io.github.jaeseongs95.commons.crypto.SecretSealFailure;
@@ -40,10 +45,12 @@ import io.github.jaeseongs95.commons.test.database.TestSealer;
  * e9  a bound null            a null bound component is refused when a value is sealed (the value would be bound to nothing)
  * </pre>
  */
+@VeridgerKind("SEC")
 class EncryptedRecordsTest {
     private static final LocalDateTime AT = LocalDateTime.of(2026, 1, 1, 0, 0);
 
-    record Credential(String id, String fingerprint, @Encrypted(scope = "test.credential", name = "id", bind = "fingerprint") String token, LocalDateTime createdAt) {
+    record Credential(@Nullable String id, @Nullable String fingerprint, @Encrypted(scope = "test.credential", name = "id", bind = "fingerprint") @Nullable String token,
+            LocalDateTime createdAt) {
     }
 
     record Renamed(String id, @Encrypted(scope = "test.renamed", name = "id", column = "sealed") String secret) {
@@ -70,6 +77,42 @@ class EncryptedRecordsTest {
     record BlankScope(String id, @Encrypted(scope = " ", name = "id") String value) {
     }
 
+    enum Region {
+        NORTH {
+            @Override
+            public String toString() {
+                return "up";
+            }
+        }
+    }
+
+    record Owner(UUID value) {
+    }
+
+    record Owned(Owner owner, Region region, long version, @Encrypted(scope = "test.owned", name = "owner", bind = {"region", "version"}) String secret) {
+    }
+
+    record Plainly(UUID owner, String region, long version, @Encrypted(scope = "test.owned", name = "owner", bind = {"region", "version"}) String secret) {
+    }
+
+    record BoundToTime(String id, LocalDateTime createdAt, @Encrypted(scope = "test.bad", name = "id", bind = "createdAt") String value) {
+    }
+
+    record NamedByList(List<String> id, @Encrypted(scope = "test.bad", name = "id") String value) {
+    }
+
+    record Pair(String left, String right) {
+    }
+
+    record BoundToTwoFields(String id, Pair pair, @Encrypted(scope = "test.bad", name = "id", bind = "pair") String value) {
+    }
+
+    record TwoOfOneColumn(String id, @Encrypted(scope = "test.bad", name = "id", column = "ID") String value) {
+    }
+
+    record TwoPlainOfOneColumn(String userId, String user_id) {
+    }
+
     private static EncryptedRecords withSealer() {
         StaticListableBeanFactory beans = new StaticListableBeanFactory();
         beans.addBean("sealer", new TestSealer());
@@ -81,14 +124,15 @@ class EncryptedRecordsTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-SEC-0173")
     void e1TheColumnOfAnEncryptedComponentHoldsNoPlainText() {
         EncryptedRecords records = withSealer();
-        Map<String, Object> columns = records.columns(new Credential("a", "fp1", "sk-plain-secret", AT));
+        Map<String, @Nullable Object> columns = records.columns(new Credential("a", "fp1", "sk-plain-secret", AT));
         assertEquals(List.of("id", "fingerprint", "token", "created_at"), new ArrayList<>(columns.keySet()));
         assertEquals("a", columns.get("id"));
         assertEquals("fp1", columns.get("fingerprint"));
         assertEquals(AT, columns.get("created_at"));
-        String sealed = (String) columns.get("token");
+        String sealed = (String) Objects.requireNonNull(columns.get("token"));
         assertNotEquals("sk-plain-secret", sealed);
         assertFalse(sealed.contains("sk-plain-secret"));
         assertEquals(List.of("id", "sealed"), new ArrayList<>(records.columns(new Renamed("a", "secret")).keySet()), "the declared column is the name written");
@@ -96,18 +140,20 @@ class EncryptedRecordsTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-SEC-0174")
     void e2ASealedValueReadsBackAsTheOriginal() {
         EncryptedRecords records = withSealer();
         LocalDateTime later = AT.plusDays(1);
         Credential original = new Credential("a", "fp1", "sk-plain-secret", later);
-        String sealed = (String) records.columns(original).get("token");
+        String sealed = (String) Objects.requireNonNull(records.columns(original).get("token"));
         assertEquals(original, records.open(new Credential("a", "fp1", sealed, later), Credential.class));
     }
 
     @Test
+    @VeridgerCase("CF-TC-SEC-0175")
     void e3AValueMovedToAnotherRowOrBoundValueDoesNotOpen() {
         EncryptedRecords records = withSealer();
-        String sealed = (String) records.columns(new Credential("a", "fp1", "sk-plain-secret", AT)).get("token");
+        String sealed = (String) Objects.requireNonNull(records.columns(new Credential("a", "fp1", "sk-plain-secret", AT)).get("token"));
         assertEquals(SecretSealFailure.SECRET_UNREADABLE, assertThrows(SecretSealException.class, () -> records.open(new Credential("b", "fp1", sealed, AT), Credential.class)).failure(), "another name");
         assertEquals(SecretSealFailure.SECRET_UNREADABLE, assertThrows(SecretSealException.class, () -> records.open(new Credential("a", "fp2", sealed, AT), Credential.class)).failure(), "another bound value");
         assertEquals(SecretSealFailure.SECRET_UNREADABLE, assertThrows(SecretSealException.class, () -> records.open(new Credential("a", "fp1", "not-a-sealed-value", AT), Credential.class)).failure(), "malformed stored value");
@@ -117,6 +163,7 @@ class EncryptedRecordsTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-SEC-0176")
     void e5ANullStaysNullAndARecordWithNothingEncryptedIsReturnedAsItIs() {
         EncryptedRecords records = withSealer();
         assertNull(records.columns(new Credential("a", "fp1", null, AT)).get("token"));
@@ -130,6 +177,7 @@ class EncryptedRecordsTest {
     }
 
     @ParameterizedTest
+    @VeridgerCase("CF-TC-SEC-0177")
     @ValueSource(classes = {NotText.class, NoName.class, BoundToSealed.class, BoundToMissing.class, BoundToScope.class, BlankScope.class})
     void e6AWrongDeclarationFailsAndNamesItsRecord(Class<?> wrong) {
         EncryptedRecords records = withSealer();
@@ -138,6 +186,7 @@ class EncryptedRecordsTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-SEC-0178")
     void e6TheFailureNamesTheComponentAndARightDeclarationPasses() {
         EncryptedRecords records = withSealer();
         assertTrue(assertThrows(IllegalStateException.class, () -> records.check(NotText.class)).getMessage().contains("NotText.count"));
@@ -146,7 +195,39 @@ class EncryptedRecordsTest {
         records.check(String.class);
     }
 
+    // TODO-CASE a value bound to an enum and to a record of one component is bound to the constant's name and the component's text, not to their toString
     @Test
+    void anEnumAndAWrapperAreBoundByTheirOwnText() {
+        EncryptedRecords records = withSealer();
+        UUID id = new UUID(1, 2);
+        String sealed = (String) Objects.requireNonNull(records.columns(new Owned(new Owner(id), Region.NORTH, 7, "sk-plain-secret")).get("secret"));
+
+        Plainly opened = records.open(new Plainly(id, "NORTH", 7, sealed), Plainly.class);
+
+        assertNotNull(opened);
+        assertEquals("sk-plain-secret", opened.secret());
+    }
+
+    // TODO-CASE a binding to a component whose text is not fixed is refused when the record is checked, with the record named
+    @ParameterizedTest
+    @ValueSource(classes = {BoundToTime.class, NamedByList.class, BoundToTwoFields.class})
+    void aBoundComponentWithoutAFixedTextIsRefused(Class<?> wrong) {
+        EncryptedRecords records = withSealer();
+        IllegalStateException refused = assertThrows(IllegalStateException.class, () -> records.check(wrong));
+        assertTrue(refused.getMessage().contains(wrong.getName()), refused.getMessage());
+    }
+
+    // TODO-CASE two components written to one column are refused, so that neither silently replaces the other
+    @ParameterizedTest
+    @ValueSource(classes = {TwoOfOneColumn.class, TwoPlainOfOneColumn.class})
+    void twoComponentsOfOneColumnAreRefused(Class<?> wrong) {
+        EncryptedRecords records = withSealer();
+        IllegalStateException refused = assertThrows(IllegalStateException.class, () -> records.check(wrong));
+        assertTrue(refused.getMessage().contains("column"), refused.getMessage());
+    }
+
+    @Test
+    @VeridgerCase("CF-TC-SEC-0179")
     void e8WithoutASealerNothingIsWrittenOrRead() {
         EncryptedRecords records = withoutSealer();
         IllegalStateException written = assertThrows(IllegalStateException.class, () -> records.columns(new Credential("a", "fp1", "sk-plain-secret", AT)));
@@ -159,6 +240,7 @@ class EncryptedRecordsTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-SEC-0180")
     void e9ANullBoundComponentIsRefusedWhenAValueIsSealed() {
         EncryptedRecords records = withSealer();
         assertThrows(IllegalArgumentException.class, () -> records.columns(new Credential(null, "fp1", "x", AT)));

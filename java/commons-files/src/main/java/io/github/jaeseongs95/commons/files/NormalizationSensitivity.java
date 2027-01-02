@@ -32,12 +32,12 @@ import org.jspecify.annotations.Nullable;
  * "does not distinguish", the conservative default when checking whether two names might collide. A definite answer is remembered for the folder, so a folder is probed once, not once per call.
  */
 public final class NormalizationSensitivity {
-    private static final System.Logger LOG = System.getLogger(NormalizationSensitivity.class.getName());
     /** A letter that is one character in NFC and two in NFD: {@code é} (U+00E9) against {@code e} and U+0301. */
     private static final String PROBE_LETTER = "é";
 
-    private final Map<Path, Verdict> remembered = new ConcurrentHashMap<>();
+    private final Map<CaseSensitivity.FolderKey, Verdict> remembered = new ConcurrentHashMap<>();
     private final Function<Path, Verdict> folderProbe;
+    private final PathGuards.@Nullable FileKeys folderKeys;
 
     /**
      * A probe with a memory of its own. A program keeps one instance for its whole run, so that each folder is asked once.
@@ -47,13 +47,29 @@ public final class NormalizationSensitivity {
      * @throws IllegalArgumentException when {@code probeFilePrefix} is shorter than 3 characters or contains {@code /}, {@code \}, {@code ..}, or NUL
      */
     public NormalizationSensitivity(String probeFilePrefix) {
-        String prefix = OwnerOnly.validateProbePrefix(probeFilePrefix);
+        String prefix = ProbeFiles.validatePrefix(probeFilePrefix);
         this.folderProbe = folder -> probeFolder(folder, prefix);
+        this.folderKeys = null;
+    }
+
+    /**
+     * As {@link #NormalizationSensitivity(String)}, telling a folder from one made anew under its name by {@code folderKeys}, for a file system that gives no file key.
+     *
+     * @param probeFilePrefix the start of the name of the probe file, as for {@link #NormalizationSensitivity(String)}
+     * @param folderKeys the identity of a folder; where it answers {@code null} the folder is told apart as without it
+     * @throws NullPointerException when an argument is {@code null}
+     * @throws IllegalArgumentException when the prefix is not usable
+     */
+    public NormalizationSensitivity(String probeFilePrefix, PathGuards.FileKeys folderKeys) {
+        String prefix = ProbeFiles.validatePrefix(probeFilePrefix);
+        this.folderProbe = folder -> probeFolder(folder, prefix);
+        this.folderKeys = Objects.requireNonNull(folderKeys, "folderKeys");
     }
 
     /** For the tests: what one folder's file system is asked with is given. */
     NormalizationSensitivity(Function<Path, Verdict> folderProbe) {
         this.folderProbe = Objects.requireNonNull(folderProbe, "folderProbe");
+        this.folderKeys = null;
     }
 
     /**
@@ -64,7 +80,7 @@ public final class NormalizationSensitivity {
      * @return the normalization-sensitivity {@link Verdict}
      */
     public Verdict probe(Path location) {
-        return CaseSensitivity.probeRemembered(location, remembered, folderProbe);
+        return CaseSensitivity.probeRemembered(location, remembered, folderProbe, folderKeys);
     }
 
     /**
@@ -113,7 +129,7 @@ public final class NormalizationSensitivity {
 
     /** Package-private for the tests: the part of the probe that asks the entries of the folder and writes nothing. */
     static Verdict probeByExistingNames(Path folder) {
-        return CaseSensitivity.askEntries(folder, NormalizationSensitivity::askAboutName, LOG);
+        return CaseSensitivity.askEntries(folder, NormalizationSensitivity::askAboutName, log());
     }
 
     private static Verdict probeByNamesAbove(Path folder) {
@@ -143,7 +159,7 @@ public final class NormalizationSensitivity {
             }
             return CaseSensitivity.compare(existing, sibling);
         } catch (InvalidPathException | IOException | SecurityException failed) {
-            LOG.log(System.Logger.Level.DEBUG, "A normalization probe failed ({0})", failed.getClass().getSimpleName());
+            log().log(System.Logger.Level.DEBUG, "A normalization probe failed ({0})", failed.getClass().getSimpleName());
             return Verdict.UNKNOWN;
         }
     }
@@ -153,26 +169,26 @@ public final class NormalizationSensitivity {
      * keeps both answers for the second spelling that there is no such name, one that reads them as one answers with the file it just made.
      */
     static Verdict probeByProbeFile(Path folder, String probeFilePrefix) {
-        FileTime changed = CaseSensitivity.modifiedTime(folder);
+        FileTime changed = ProbeFiles.modifiedTime(folder);
         Path created;
         try {
             created = Files.createTempFile(folder, probeFilePrefix, PROBE_LETTER);
         } catch (InvalidPathException | IOException | SecurityException | UnsupportedOperationException cannotWrite) {
-            LOG.log(System.Logger.Level.DEBUG, "Cannot create a normalization probe file ({0})", cannotWrite.getClass().getSimpleName());
+            log().log(System.Logger.Level.DEBUG, "Cannot create a normalization probe file ({0})", cannotWrite.getClass().getSimpleName());
             return Verdict.UNKNOWN;
         }
         try {
             return CaseSensitivity.compare(created, folder.resolve(Normalizer.normalize(created.getFileName().toString(), Normalizer.Form.NFD)));
         } catch (InvalidPathException | IOException | SecurityException failed) {
-            LOG.log(System.Logger.Level.DEBUG, "A normalization probe file failed ({0})", failed.getClass().getSimpleName());
+            log().log(System.Logger.Level.DEBUG, "A normalization probe file failed ({0})", failed.getClass().getSimpleName());
             return Verdict.UNKNOWN;
         } finally {
             try {
                 Files.deleteIfExists(created);
             } catch (IOException | SecurityException notDeleted) {
-                LOG.log(System.Logger.Level.WARNING, "A normalization probe file stays ({0})", notDeleted.getClass().getSimpleName());
+                log().log(System.Logger.Level.WARNING, "A normalization probe file stays ({0})", notDeleted.getClass().getSimpleName());
             }
-            CaseSensitivity.restoreModifiedTime(folder, changed);
+            ProbeFiles.restoreModifiedTime(folder, changed);
         }
     }
 
@@ -187,5 +203,9 @@ public final class NormalizationSensitivity {
             return null;
         }
         return name.equals(composed) ? decomposed : composed;
+    }
+
+    private static System.Logger log() {
+        return System.getLogger(NormalizationSensitivity.class.getName());
     }
 }

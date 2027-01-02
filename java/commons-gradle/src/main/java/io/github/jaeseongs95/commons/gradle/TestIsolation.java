@@ -23,11 +23,12 @@ import java.util.ArrayList;
 import java.util.EnumSet;
 import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.regex.Pattern;
 import javax.inject.Inject;
+
+import io.github.jaeseongs95.commons.files.FileNames;
 import org.gradle.api.Action;
 import org.gradle.api.GradleException;
 import org.gradle.api.Project;
@@ -88,9 +89,10 @@ final class TestIsolation {
     /**
      * Isolates the JVM a task starts.
      *
-     * @param ownerOnlyTemporary whether the temporary folder must be private to its owner: a product may take a secret only from such a place, and tests make their secrets there
+     * @param ownerOnly whether the temporary folder and the home must be private to their owner: a product may take a secret only from such a place and may refuse a home that others can change,
+     *         and tests make their secrets there
      */
-    static <T extends Task & JavaForkOptions> void isolate(Project project, T task, Provider<Boolean> ownerOnlyTemporary) {
+    static <T extends Task & JavaForkOptions> void isolate(Project project, T task, Provider<Boolean> ownerOnly) {
         String name = task.getName();
         File root = root(project);
         File home = new File(root, name + "/home");
@@ -100,8 +102,14 @@ final class TestIsolation {
         ConsumerSettings settings = new ConsumerSettings(project.getProviders());
         Pattern hostSession = hostSessionVariables(settings.environmentPrefix());
         task.getEnvironment().keySet().removeIf(variable -> hostSession.matcher(variable).matches());
+        WithheldEnvironment.remove(project, task);
         List.of("HOME", "USERPROFILE").forEach(variable -> state(task, variable, home.getAbsolutePath()));
         List<File> folders = new ArrayList<>(List.of(home, temporary));
+        // A profile of Windows always has this folder, and a program that asks the system for it gets no answer when it is missing: Chrome then takes every profile folder for the default one and
+        // refuses to be debugged.
+        if (task.getEnvironment().keySet().stream().anyMatch("LOCALAPPDATA"::equalsIgnoreCase)) {
+            folders.add(new File(home, "AppData/Local"));
+        }
         File taskRoot = new File(root, name);
         for (String entry : settings.list("test.isolation.folders", List.of())) {
             String[] pair = pair(settings.name("test.isolation.folders"), entry, ':');
@@ -124,7 +132,7 @@ final class TestIsolation {
         }
         systemProperties(project, name).forEach(task::systemProperty);
         FileSystemOperations fileSystem = project.getObjects().newInstance(InjectedFileSystem.class).getFileSystem();
-        task.doFirst("prepareIsolatedFolders", new PrepareFolders(fileSystem, project.getProjectDir(), root, taskRoot, List.copyOf(folders), temporary, ownerOnlyTemporary));
+        task.doFirst("prepareIsolatedFolders", new PrepareFolders(fileSystem, project.getProjectDir(), root, taskRoot, List.copyOf(folders), home, temporary, ownerOnly));
     }
 
     private static String[] pair(String property, String entry, char separator) {
@@ -134,15 +142,6 @@ final class TestIsolation {
         }
         return new String[] {entry.substring(0, at), entry.substring(at + 1)};
     }
-
-    /** Reserved DOS/Windows device names rejected OS-neutrally in isolated folder segments, aligned with {@code FileNames}. */
-    private static final Set<String> RESERVED_DEVICE_NAMES = Set.of(
-            "CON", "PRN", "AUX", "NUL",
-            "CONIN$", "CONOUT$",
-            "COM0", "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8", "COM9",
-            "COM¹", "COM²", "COM³",
-            "LPT0", "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9",
-            "LPT¹", "LPT²", "LPT³");
 
     /** Resolves a configured isolated folder strictly beneath {@code taskRoot}, refusing blank, absolute, drive-qualified, reserved device name, or escaping paths. */
     static File resolveIsolatedFolder(String property, File taskRoot, String relative) {
@@ -165,10 +164,8 @@ final class TestIsolation {
             if (segmentName.isEmpty()) {
                 continue;
             }
-            String trimmed = segmentName.stripTrailing();
-            int dot = trimmed.indexOf('.');
-            String baseName = dot >= 0 ? trimmed.substring(0, dot).stripTrailing() : trimmed;
-            if (RESERVED_DEVICE_NAMES.contains(baseName.toUpperCase(Locale.ROOT))) {
+            // The one list of device names is that of the files module, whose sources build-logic compiles along.
+            if (FileNames.isReservedSegment(segmentName)) {
                 throw new GradleException(property + " folder contains a reserved device name: '" + relative + "'");
             }
         }
@@ -196,8 +193,8 @@ final class TestIsolation {
      * under .git/objects. The action holds this service and local files, no project object, which the configuration cache could not store
      * (<a href="https://docs.gradle.org/current/userguide/configuration_cache_requirements.html">configuration cache requirements</a>).
      */
-    private record PrepareFolders(FileSystemOperations fileSystem, File projectDir, File root, File taskRoot, List<File> folders, File temporary,
-            Provider<Boolean> ownerOnlyTemporary) implements Action<Task> {
+    private record PrepareFolders(FileSystemOperations fileSystem, File projectDir, File root, File taskRoot, List<File> folders, File home, File temporary,
+            Provider<Boolean> ownerOnly) implements Action<Task> {
         @Override
         public void execute(Task task) {
             Path projectDirPath = projectDir.toPath().toAbsolutePath().normalize();
@@ -211,7 +208,8 @@ final class TestIsolation {
                     Files.createDirectories(folder.toPath());
                 }
                 requireSafeHierarchy(projectDirPath, rootPath, taskRootPath, folders);
-                if (ownerOnlyTemporary.get()) {
+                if (ownerOnly.get()) {
+                    makeOwnerOnly(home.toPath());
                     makeOwnerOnly(temporary.toPath());
                 }
             } catch (IOException failure) {
@@ -294,7 +292,7 @@ final class TestIsolation {
     private static void makeOwnerOnly(Path folder) throws IOException {
         BasicFileAttributes attrs = Files.readAttributes(folder, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS);
         if (!attrs.isDirectory() || attrs.isSymbolicLink() || attrs.isOther()) {
-            throw new FileSystemException(folder.toString(), null, "isolated temporary folder must be a plain directory");
+            throw new FileSystemException(folder.toString(), null, "an isolated folder must be a plain directory");
         }
         if (Files.getFileStore(folder).supportsFileAttributeView("posix")) {
             Set<PosixFilePermission> ownerOnly = PosixFilePermissions.fromString("rwx------");

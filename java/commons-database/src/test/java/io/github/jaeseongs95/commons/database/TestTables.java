@@ -25,7 +25,6 @@ import org.springframework.jdbc.datasource.SingleConnectionDataSource;
 import io.github.jaeseongs95.commons.database.syntax.DdlSyntax;
 import io.github.jaeseongs95.commons.database.transaction.SqlErrors;
 import io.github.jaeseongs95.commons.migration.SchemaMetadata;
-import io.github.jaeseongs95.commons.test.database.TestDatabase;
 
 /** What the database tests of this module share: the schema their tables are made in, how they are dropped, and how their shape is read from the driver. */
 final class TestTables {
@@ -37,14 +36,20 @@ final class TestTables {
 
     /** A client of one connection, whose failures are the store's ({@link SqlErrors#translator}). */
     static JdbcClient jdbc(Connection connection) {
-        JdbcTemplate template = new JdbcTemplate(new SingleConnectionDataSource(connection, true));
-        template.setExceptionTranslator(SqlErrors.translator(TestDatabase.pool()));
+        SingleConnectionDataSource single = new SingleConnectionDataSource(connection, true);
+        JdbcTemplate template = new JdbcTemplate(single);
+        template.setExceptionTranslator(SqlErrors.translator(single));
         return JdbcClient.create(template);
+    }
+
+    /** The product of the server {@code connection} is on. */
+    static DatabaseProduct product(Connection connection) throws SQLException {
+        return DatabaseProduct.ofProductName(connection.getMetaData().getDatabaseProductName());
     }
 
     /** Makes the schema where a statement makes one and it is not there yet. */
     static void ensureSchema(Connection connection) throws SQLException {
-        DdlSyntax ddl = TestDatabase.product().ddl();
+        DdlSyntax ddl = product(connection).ddl();
         Optional<String> create = ddl.createSchema(SCHEMA);
         if (create.isEmpty()) {
             return;
@@ -66,7 +71,7 @@ final class TestTables {
         }
         try (Statement statement = connection.createStatement()) {
             // PURGE: Oracle would keep a dropped table, and the names of its constraints, in the recycle bin.
-            statement.execute("DROP TABLE " + SCHEMA + "." + table + (TestDatabase.product() == DatabaseProduct.ORACLE ? " PURGE" : ""));
+            statement.execute("DROP TABLE " + SCHEMA + "." + table + (product(connection) == DatabaseProduct.ORACLE ? " PURGE" : ""));
         }
     }
 

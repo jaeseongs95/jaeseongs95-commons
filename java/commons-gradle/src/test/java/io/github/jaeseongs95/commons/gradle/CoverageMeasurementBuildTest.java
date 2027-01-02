@@ -100,16 +100,19 @@ class CoverageMeasurementBuildTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-CLI-0037")
     void theAgentIsOffInABuildThatReadsNoCoverage() throws IOException {
         assertFalse(agentOfB(":b:test"));
     }
 
     @Test
+    @VeridgerCase("CF-TC-CLI-0038")
     void aReportOfAnyModuleTurnsTheAgentOn() throws IOException {
         assertTrue(agentOfB(":b:test", ":a:jacocoTestReport"));
     }
 
     @Test
+    @VeridgerCase("CF-TC-CLI-0039")
     void theChoiceIsTheSameWithoutIsolatedProjects() throws IOException {
         assertFalse(agentOfB(false, ":b:test"));
         assertTrue(agentOfB(false, ":b:test", ":a:jacocoTestReport"));
@@ -117,11 +120,13 @@ class CoverageMeasurementBuildTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-CLI-0040")
     void theAgentIsOnWhenItIsStated() throws IOException {
         assertTrue(agentOfB(":b:test", "-Pcommons.coverage=true"));
     }
 
     @Test
+    @VeridgerCase("CF-TC-CLI-0041")
     void explicitCoverageModulesAndExclusionsWorkInHeterogeneousBuilds() throws IOException {
         assertTrue(agentOfB(":b:test", ":a:jacocoTestReport", "-Pcommons.coverage.modules=:a,:b"));
         assertTrue(agentOfB(":b:test", ":a:jacocoTestReport", "-Pcommons.coverage.modules=:a,:b,:plain", "-Pcommons.coverage.excludedModules=:plain"));

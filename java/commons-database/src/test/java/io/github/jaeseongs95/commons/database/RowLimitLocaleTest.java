@@ -18,12 +18,16 @@ import org.springframework.data.relational.core.sql.Select;
 import org.springframework.data.relational.core.sql.StatementBuilder;
 import org.springframework.data.relational.core.sql.Table;
 import org.springframework.data.relational.core.sql.render.SqlRenderer;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 import io.github.jaeseongs95.commons.database.syntax.SqlDialect;
 
 /** Cases: the row limit of every dialect, alone and in a derived query, is written with the digits 0 to 9 in locales that write numbers in others. */
+@VeridgerKind("UNIT")
 class RowLimitLocaleTest {
     @ParameterizedTest
+    @VeridgerCase("CF-TC-UNIT-0780")
     @ValueSource(strings = {"ar-EG", "hi-IN-u-nu-deva", "th-TH-u-nu-thai"})
     @ResourceLock(Resources.LOCALE)
     void writesTheDigitsZeroToNineWhateverTheDefaultLocale(String tag) {

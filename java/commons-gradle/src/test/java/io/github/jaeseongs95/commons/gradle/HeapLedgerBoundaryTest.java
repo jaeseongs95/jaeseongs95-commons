@@ -12,11 +12,14 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import info.solidsoft.gradle.pitest.PitestTask;
 import java.io.File;
 import java.io.UncheckedIOException;
+import java.nio.file.FileSystems;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
 import java.util.stream.Stream;
+
+import io.github.jaeseongs95.commons.test.FaultFileSystem;
 import org.gradle.api.Project;
 import org.gradle.testfixtures.ProjectBuilder;
 import org.junit.jupiter.api.Test;
@@ -24,7 +27,10 @@ import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
+@VeridgerKind("UNIT")
 class HeapLedgerBoundaryTest {
     @TempDir Path folder;
 
@@ -33,6 +39,7 @@ class HeapLedgerBoundaryTest {
     }
 
     @ParameterizedTest
+    @VeridgerCase("CF-TC-UNIT-0942")
     @CsvSource({"0, 1", "20, 19", "20, 101", "101, 101"})
     void aClaimThatCanNeverBeMetIsRefusedAsThatAndNotWaitedFor(long daemon, long maximum) {
         IllegalStateException refused = assertThrows(IllegalStateException.class, () -> ledger().registerBuild("build", daemon, maximum).close());
@@ -41,6 +48,7 @@ class HeapLedgerBoundaryTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0943")
     void anAllocationOutsideTheClaimIsRefusedAsThatAndNotWaitedFor() throws Exception {
         try (var build = ledger().registerBuild("valid", 20, 50)) {
             for (long mib : List.of(0L, 31L)) {
@@ -55,6 +63,7 @@ class HeapLedgerBoundaryTest {
 
     /** What a holder has is not known from its broken file: nothing is given out as if it had nothing. */
     @Test
+    @VeridgerCase("CF-TC-UNIT-0944")
     void aBrokenReservationOfALiveHolderAdmitsNobody() throws Exception {
         try (var holder = ledger().registerBuild("holder", 10, 10)) {
             assertNotNull(holder);
@@ -70,7 +79,22 @@ class HeapLedgerBoundaryTest {
         }
     }
 
+    // TODO-CASE a reservation whose file could not be written in full leaves nothing behind that holds up the next one of the same process
     @Test
+    void aFileThatCouldNotBeWrittenDoesNotHoldUpTheNextReservation() throws Exception {
+        // The channel of a new file opens, which makes the file, and then fails to write to it.
+        FaultFileSystem full = new FaultFileSystem(FileSystems.getDefault()).failingCloses().failingWrites();
+        HeapLedger failing = new HeapLedger(full.wrap(folder), 100, Duration.ofMillis(20), Duration.ofMillis(1), _ -> { });
+
+        assertThrows(UncheckedIOException.class, () -> failing.registerBuild("first", 10, 10).close());
+
+        try (var next = ledger().registerBuild("next", 10, 10)) {
+            assertNotNull(next);
+        }
+    }
+
+    @Test
+    @VeridgerCase("CF-TC-UNIT-0945")
     void malformedTicketFailsClosedAndIsNotRemoved() throws Exception {
         Path invalid = folder.resolve("invalid.waiting");
         Files.writeString(invalid, "unknown");
@@ -80,6 +104,7 @@ class HeapLedgerBoundaryTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0946")
     void nonNumericReservationFileThrowsCheckedIoWrappedInUncheckedIo() throws Exception {
         try (var holder = ledger().registerBuild("holder", 10, 10)) {
             assertNotNull(holder);
@@ -95,6 +120,7 @@ class HeapLedgerBoundaryTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0947")
     void constructorValidatesLimitAndDurations() {
         assertThrows(IllegalArgumentException.class, () -> new HeapLedger(folder, 0, Duration.ofSeconds(1), Duration.ofMillis(1), _ -> { }));
         assertThrows(IllegalArgumentException.class, () -> new HeapLedger(folder, -10, Duration.ofSeconds(1), Duration.ofMillis(1), _ -> { }));
@@ -104,12 +130,14 @@ class HeapLedgerBoundaryTest {
     }
 
     @ParameterizedTest
+    @VeridgerCase("CF-TC-UNIT-0948")
     @ValueSource(strings = {"", "   ", "bad\towner", "bad\nowner", "bad\rowner"})
     void blankOrControlCharacterOwnersAreRefused(String owner) {
         assertThrows(IllegalArgumentException.class, () -> ledger().registerBuild(owner, 10, 10).close());
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0949")
     void veryLargeMaxWaitDoesNotOverflow() throws Exception {
         HeapLedger hugeWait = new HeapLedger(folder, 100, Duration.ofDays(200_000), Duration.ofMillis(1), _ -> { });
         try (var reservation = hugeWait.registerBuild("build", 10, 10)) {
@@ -118,6 +146,7 @@ class HeapLedgerBoundaryTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0950")
     void ownerNameUsesRootDirNameAndSanitizesControlCharacters() {
         assertEquals("my-project", HeapLedgerPlugin.ownerName(new File("my-project")));
         assertEquals("a_b_c", HeapLedgerPlugin.ownerName(new File("a\tb\nc")));
@@ -127,6 +156,7 @@ class HeapLedgerBoundaryTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0951")
     void pitestClaimIncludesMainJvmAndAllMinionThreadsWithChildren() throws Exception {
         Project project = ProjectBuilder.builder().withProjectDir(Files.createDirectory(folder.resolve("pit-project")).toFile()).build();
         PitestTask pitest = project.getTasks().register("pitest", PitestTask.class).get();
@@ -139,11 +169,14 @@ class HeapLedgerBoundaryTest {
                 project.provider(() -> "512m"),
                 384L);
 
+        HeapLedgerPlugin.claim(pitest, PitestWiring.claim(sizes));
+
         // main 512 + 2 * (minion 256 + max(2*128, 384)) = 512 + 2 * (256 + 384) = 1792
         assertEquals(1792L, HeapLedgerPlugin.claimMiB(pitest, sizes));
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0952")
     void heapReservationServiceCloseReleasesAllReservationsAndRejectsReuse() throws Exception {
         Project project = ProjectBuilder.builder().withProjectDir(Files.createDirectory(folder.resolve("svc-project")).toFile()).build();
         Path ledgerDir = Files.createDirectory(folder.resolve("svc-ledger"));

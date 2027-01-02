@@ -6,10 +6,10 @@ package io.github.jaeseongs95.commons.server;
 import java.net.InetAddress;
 import java.util.Objects;
 
+import org.jspecify.annotations.Nullable;
+
 import org.springframework.beans.factory.InitializingBean;
-import org.springframework.boot.actuate.autoconfigure.web.server.ManagementPortType;
 import org.springframework.boot.context.event.ApplicationEnvironmentPreparedEvent;
-import org.springframework.boot.context.properties.bind.BindResult;
 import org.springframework.boot.context.properties.bind.Binder;
 import org.springframework.context.ApplicationListener;
 import org.springframework.core.Ordered;
@@ -17,8 +17,9 @@ import org.springframework.core.env.Environment;
 
 /**
  * A server that listens on loopback only: it does not verify calling OS users and relies on loopback binding to restrict access to processes on this machine.
- * Every listener the application opens is checked, not only the main one: {@code server.address}, and the actuator's {@code management.server.address}, which Boot applies when
- * {@code management.server.port} opens a listener of its own (the actuator endpoints, {@code shutdown} among them, are served there and not by the main server). An unset address
+ * Two settings are checked: {@code server.address}, and the actuator's {@code management.server.address}, which Boot applies when
+ * {@code management.server.port} opens a listener of its own (the actuator endpoints, {@code shutdown} among them, are served there and not by the main server). Other connectors,
+ * other servers and addresses that code sets are not seen; {@link LoopbackListener} sets the address of the main server itself. An unset address
  * binds every interface and is refused like any other; a management port that is the main one, or negative (management over HTTP disabled), opens no listener of its own, so
  * only an address that is set must be loopback there.
  *
@@ -85,12 +86,31 @@ public final class LoopbackBinding implements InitializingBean {
     public static void check(Environment environment, String scope) {
         Objects.requireNonNull(environment, "environment");
         Objects.requireNonNull(scope, "scope");
-        Binder binder = Binder.get(environment);
-        requireLoopback("server.address", scope, binder.bind("server.address", InetAddress.class).map(InetAddress::isLoopbackAddress).orElse(false));
-        BindResult<InetAddress> management = binder.bind("management.server.address", InetAddress.class);
-        if (management.isBound() || ManagementPortType.get(environment) == ManagementPortType.DIFFERENT) {
-            requireLoopback("management.server.address", scope, management.map(InetAddress::isLoopbackAddress).orElse(false));
+        InetAddress server = bind(environment, "server.address");
+        requireLoopback("server.address", scope, server != null && server.isLoopbackAddress());
+        InetAddress management = managementAddress(environment);
+        if (management != null || opensItsOwnListener(environment)) {
+            requireLoopback("management.server.address", scope, management != null && management.isLoopbackAddress());
         }
+    }
+
+    /** {@code management.server.address}, or null when it is not set. */
+    static @Nullable InetAddress managementAddress(Environment environment) {
+        return bind(environment, "management.server.address");
+    }
+
+    private static @Nullable InetAddress bind(Environment environment, String name) {
+        return Binder.get(environment).bind(name, InetAddress.class).orElse(null);
+    }
+
+    /**
+     * Whether {@code management.server.port} opens a listener of its own, as Boot decides it: a port that is set, not negative, and not the server's ({@code server.port}, 8080 when unset).
+     * A management port of 0 asks for a free port, another one than the server gets. The one place this is decided.
+     */
+    static boolean opensItsOwnListener(Environment environment) {
+        Integer management = environment.getProperty("management.server.port", Integer.class);
+        return management != null && management >= 0
+                && (management == 0 || management.intValue() != environment.getProperty("server.port", Integer.class, 8080).intValue());
     }
 
     /** An address that is not set binds every interface, and is refused like any address that is not loopback. */

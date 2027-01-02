@@ -10,11 +10,15 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
 import java.time.Clock;
+import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Map;
 
+import org.springframework.core.io.support.PathMatchingResourcePatternResolver;
+import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.springframework.jdbc.datasource.SingleConnectionDataSource;
 
+import io.github.jaeseongs95.commons.base.Timestamps;
 import io.github.jaeseongs95.commons.database.ConnectedDialect;
 import io.github.jaeseongs95.commons.database.DatabaseProduct;
 import io.github.jaeseongs95.commons.database.query.CommonSql;
@@ -22,6 +26,7 @@ import io.github.jaeseongs95.commons.database.query.CompiledQuery;
 import io.github.jaeseongs95.commons.database.syntax.ColumnTypeOverrides;
 import io.github.jaeseongs95.commons.database.syntax.DdlSyntax;
 import io.github.jaeseongs95.commons.migration.HistoryMigrator;
+import io.github.jaeseongs95.commons.migration.MigrationOptions;
 import io.github.jaeseongs95.commons.migration.MigrationScript;
 import io.github.jaeseongs95.commons.migration.MigrationTarget;
 import io.github.jaeseongs95.commons.migration.SchemaMetadata;
@@ -30,10 +35,14 @@ import io.github.jaeseongs95.commons.migration.ScriptTranslator;
 public final class Main {
     public static void main(String[] args) throws SQLException {
         MigrationTarget target = new MigrationTarget("app", "schema_history", "db/main");
-        HistoryMigrator migrator = new HistoryMigrator(Clock.systemUTC(), "the consumer");
         try (Connection connection = DriverManager.getConnection("jdbc:h2:mem:e2e")) {
-            System.out.println("e2e.applied=" + migrator.run(connection, target, MigrationScript.load(target.location())));
-            System.out.println("e2e.applied.again=" + migrator.run(connection, target, MigrationScript.load(target.location())));
+            // H2 commits each DDL statement at once, so the run takes a second connection for its lock; the one above keeps the database open.
+            DriverManagerDataSource dataSource = new DriverManagerDataSource("jdbc:h2:mem:e2e");
+            HistoryMigrator migrator = new HistoryMigrator(dataSource, Clock.systemUTC(),
+                    MigrationOptions.of("the consumer", new Timestamps(ChronoUnit.MICROS)));
+            List<MigrationScript> scripts = MigrationScript.load(new PathMatchingResourcePatternResolver(), target.location());
+            System.out.println("e2e.applied=" + migrator.migrate(target, scripts).size());
+            System.out.println("e2e.applied.again=" + migrator.migrate(target, scripts).size());
             try (Statement statement = connection.createStatement()) {
                 try (ResultSet history = statement.executeQuery("SELECT version, attempt, script, outcome FROM app.schema_history ORDER BY version, attempt")) {
                     while (history.next()) {

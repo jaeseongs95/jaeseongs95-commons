@@ -8,6 +8,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.TimeZone;
 
 import org.junit.jupiter.api.Test;
@@ -41,8 +42,9 @@ class BaseContractTest {
         try {
             TimeZone.setDefault(TimeZone.getTimeZone("Asia/Seoul"));
             Instant instant = Instant.parse("2026-01-02T03:04:05Z");
-            assertEquals("2026-01-02T03:04:05.000Z", Timestamps.format(instant));
-            assertEquals("2026-01-02T03:04:05.000Z", Timestamps.format(Timestamps.toTimestamp(instant)));
+            Timestamps millis = new Timestamps(ChronoUnit.MILLIS);
+            assertEquals("2026-01-02T03:04:05.000Z", millis.format(instant));
+            assertEquals("2026-01-02T03:04:05.000Z", millis.format(millis.toTimestamp(instant)));
         } finally {
             TimeZone.setDefault(before);
         }

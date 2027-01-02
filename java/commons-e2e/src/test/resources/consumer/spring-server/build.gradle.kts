@@ -15,10 +15,12 @@ java {
 
 dependencies {
     implementation(platform("org.springframework.boot:spring-boot-dependencies:${providers.gradleProperty("springBootVersion").get()}"))
+    implementation("io.github.jaeseongs95.commons:commons-crypto:$commonsVersion")
     implementation("io.github.jaeseongs95.commons:commons-spring:$commonsVersion")
+    implementation("io.github.jaeseongs95.commons:commons-spring-database:$commonsVersion")
     implementation("io.github.jaeseongs95.commons:commons-server:$commonsVersion")
     implementation("org.springframework.boot:spring-boot-starter-webmvc")
-    // commons-spring brings Spring's JDBC support, so the application has a data source, as its consumers do.
+    // commons-spring-database brings Spring's JDBC support, so the application has a data source, as its consumers do.
     runtimeOnly("com.h2database:h2")
 }
 

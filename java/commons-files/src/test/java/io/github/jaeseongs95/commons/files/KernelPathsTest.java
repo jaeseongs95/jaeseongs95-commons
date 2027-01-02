@@ -31,6 +31,7 @@ class KernelPathsTest {
     Path temp;
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0641")
     void aPathThroughALinkWhoseTargetIsMissingIsWhereTheLinkLeads() throws IOException {
         Path ws = Files.createDirectories(temp.resolve("ws"));
         Path outside = Files.createDirectories(temp.resolve("outside"));
@@ -47,6 +48,7 @@ class KernelPathsTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0642")
     void aLinkThatLeadsToItselfIsNoKnownPlace() throws IOException {
         Path ws = Files.createDirectories(temp.resolve("ws"));
         // Two folder links that lead to each other: symbolic links, or junctions where the account may make no symbolic link (the JDK reads no target of a junction either).
@@ -59,10 +61,11 @@ class KernelPathsTest {
 
     /** A junction whose folder was removed: the JDK reads no target of a junction, so the place is not known. */
     @Test
+    @VeridgerCase("CF-TC-UNIT-0643")
     void aJunctionWhoseFolderIsGoneIsNoKnownPlace() throws IOException {
         Path ws = Files.createDirectories(temp.resolve("ws"));
         Path gone = Files.createDirectories(temp.resolve("outside").resolve("gone"));
-        LinkFixtures.junction(ws.resolve("j"), gone);
+        LinkFixtures.junctionOrSkip(ws.resolve("j"), gone);
         Files.delete(gone);
         assertTrue(Files.exists(ws.resolve("j"), LinkOption.NOFOLLOW_LINKS) && !Files.exists(ws.resolve("j")), "the junction is there and its folder is not");
         Path key = KernelPaths.physical(ws.resolve("j").resolve("f"));
@@ -83,6 +86,7 @@ class KernelPathsTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0644")
     void aKeyClimbsWhenItHoldsAParentStep() {
         assertTrue(KernelPaths.climbs(Path.of("a", "..", "b")));
         assertFalse(KernelPaths.climbs(Path.of("a", "..b", "b..")));

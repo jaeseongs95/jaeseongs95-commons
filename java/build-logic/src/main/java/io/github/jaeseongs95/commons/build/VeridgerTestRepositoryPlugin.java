@@ -6,6 +6,7 @@ package io.github.jaeseongs95.commons.build;
 import java.net.URI;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Objects;
 
 import org.gradle.api.GradleException;
 import org.gradle.api.Plugin;
@@ -122,15 +123,15 @@ public final class VeridgerTestRepositoryPlugin implements Plugin<Project> {
         if (!(repo instanceof MavenArtifactRepository maven)) {
             return false;
         }
-        URI uri = maven.getUrl();
-        if (uri == null) {
+        // Gradle declares the URL of a repository as never null, but one that was given no URL answers null.
+        String url = Objects.toString(maven.getUrl(), "");
+        if (url.isEmpty()) {
             return false;
         }
         String name = maven.getName();
         if (PACKAGES_REPO_NAME.equals(name) || LOCAL_REPO_NAME.equals(name)) {
             return true;
         }
-        String url = uri.toString();
         if (url.contains(VERIDGER_PACKAGES_HOST)) {
             return true;
         }

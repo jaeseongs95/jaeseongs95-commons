@@ -3,6 +3,7 @@
 
 package io.github.jaeseongs95.commons.server;
 
+import static io.github.jaeseongs95.commons.server.Nulls.nullValue;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -15,22 +16,24 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 import java.util.Set;
-import java.util.function.Predicate;
 
 import jakarta.servlet.ServletException;
 import jakarta.servlet.ServletInputStream;
 import jakarta.servlet.http.HttpServletRequest;
 
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.NullSource;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.http.HttpStatusCode;
 import org.springframework.http.MediaType;
 import org.springframework.mock.web.MockFilterChain;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 
 /** Which bodies pass the filter, which are refused and with what, and what a later reader of an accepted chunked body gets. */
@@ -40,10 +43,14 @@ class BodyGuardFilterTest {
 
     private final List<HttpStatusCode> statuses = new ArrayList<>();
     private final List<BodyGuardFilter.Reason> reasons = new ArrayList<>();
-    private final BodyGuardFilter filter = new BodyGuardFilter(LIMIT, Set.of("/upload"), (_, _, status, reason) -> {
+    private final BodyGuardFilter filter = BodyGuardFilter.of(settings(BodyGuardFilter.ContentTypes.utf8Json(), Set.of("/upload")), (_, _, status, reason, _) -> {
         statuses.add(status);
         reasons.add(reason);
     });
+
+    private static BodyGuardFilter.Settings settings(BodyGuardFilter.ContentTypes types, Set<String> unguarded) {
+        return new BodyGuardFilter.Settings(LIMIT, types, unguarded, 1000);
+    }
 
     private static MockHttpServletRequest post(String uri, String contentType, byte[] body) {
         MockHttpServletRequest request = new MockHttpServletRequest("POST", uri);
@@ -67,26 +74,33 @@ class BodyGuardFilterTest {
     }
 
     /** The request that reached the rest of the chain, or null. */
-    private HttpServletRequest passed(HttpServletRequest request, MockHttpServletResponse response) throws ServletException, IOException {
+    private @Nullable HttpServletRequest passed(HttpServletRequest request, MockHttpServletResponse response) throws ServletException, IOException {
         MockFilterChain chain = new MockFilterChain();
         filter.doFilter(request, response, chain);
         return (HttpServletRequest) chain.getRequest();
     }
 
+    /** What the chain got of a request that is to pass. */
+    private HttpServletRequest forwarded(HttpServletRequest request, MockHttpServletResponse response) throws ServletException, IOException {
+        return Objects.requireNonNull(passed(request, response));
+    }
+
     @ParameterizedTest
-    @NullSource
-    @ValueSource(strings = {"text/plain", "application/xml", "application/json; charset=ISO-8859-1", "not a media type", "application/json; charset=no-such-charset"})
-    void aBodyThatIsNotUtf8JsonIsRefusedAsUnsupportedAndTheConnectionIsClosed(String contentType) throws ServletException, IOException {
+    @VeridgerCase("CF-TC-UNIT-0575")
+    @CsvSource(nullValues = "none", value = {"none, CONTENT_TYPE_NOT_ACCEPTED", "text/plain, CONTENT_TYPE_NOT_ACCEPTED", "application/xml, CONTENT_TYPE_NOT_ACCEPTED",
+            "application/json; charset=ISO-8859-1, CONTENT_TYPE_NOT_ACCEPTED", "not a media type, CONTENT_TYPE_UNREADABLE", "application/json; charset=no-such-charset, CONTENT_TYPE_UNREADABLE"})
+    void aBodyThatIsNotUtf8JsonIsRefusedAsUnsupportedAndTheConnectionIsClosed(String contentType, BodyGuardFilter.Reason reason) throws ServletException, IOException {
         MockHttpServletResponse response = new MockHttpServletResponse();
 
         assertNull(passed(post("/api", contentType, new byte[] {'1'}), response));
 
-        assertEquals(List.of(BodyGuardFilter.Reason.CONTENT_TYPE_NOT_JSON), reasons);
+        assertEquals(List.of(reason), reasons);
         assertEquals(415, statuses.getFirst().value());
         assertEquals("close", response.getHeader("Connection"));
     }
 
     @ParameterizedTest
+    @VeridgerCase("CF-TC-UNIT-0576")
     @ValueSource(strings = {"application/json", "application/json; charset=utf-8", "APPLICATION/JSON;charset=UTF-8"})
     void aUtf8JsonBodyAtTheLimitPassesUnchanged(String contentType) throws ServletException, IOException {
         MockHttpServletRequest request = post("/api", contentType, new byte[LIMIT]);
@@ -96,6 +110,7 @@ class BodyGuardFilterTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0577")
     void aDeclaredLengthOverTheLimitIsRefusedAsTooLarge() throws ServletException, IOException {
         assertNull(passed(post("/api", "application/json", new byte[LIMIT + 1]), new MockHttpServletResponse()));
 
@@ -104,11 +119,12 @@ class BodyGuardFilterTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0578")
     void aRequestWithoutABodyNeedsNoContentType() throws ServletException, IOException {
         // The mock declares no length for it, so the filter reads it to see that there is no body.
         MockHttpServletRequest request = new MockHttpServletRequest("GET", "/api");
 
-        HttpServletRequest forwarded = passed(request, new MockHttpServletResponse());
+        HttpServletRequest forwarded = forwarded(request, new MockHttpServletResponse());
 
         assertEquals(0, forwarded.getContentLengthLong());
         assertEquals(-1, forwarded.getInputStream().read());
@@ -116,6 +132,7 @@ class BodyGuardFilterTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0579")
     void onlyTheExactUnguardedPathSkipsTheCheck() throws ServletException, IOException {
         MockHttpServletRequest upload = post("/upload", "text/plain", new byte[LIMIT + 1]);
 
@@ -126,10 +143,11 @@ class BodyGuardFilterTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0580")
     void anAcceptedChunkedBodyIsReadOnceAndGivenOnWithItsLength() throws ServletException, IOException {
         byte[] body = "\"한\"".getBytes(StandardCharsets.UTF_8);
 
-        HttpServletRequest forwarded = passed(chunked(body), new MockHttpServletResponse());
+        HttpServletRequest forwarded = forwarded(chunked(body), new MockHttpServletResponse());
 
         assertEquals(body.length, forwarded.getContentLength());
         assertEquals(body.length, forwarded.getContentLengthLong());
@@ -146,7 +164,7 @@ class BodyGuardFilterTest {
         assertSame(stream, forwarded.getInputStream(), "getInputStream() returns the same single instance");
 
         // Separate chunked request verified via getReader() advances to EOF and forbids getInputStream().
-        HttpServletRequest readerForwarded = passed(chunked(body), new MockHttpServletResponse());
+        HttpServletRequest readerForwarded = forwarded(chunked(body), new MockHttpServletResponse());
         var reader = readerForwarded.getReader();
         assertSame(reader, readerForwarded.getReader(), "getReader() returns the same single instance");
         assertThrows(IllegalStateException.class, readerForwarded::getInputStream, "getInputStream() after getReader() must throw IllegalStateException");
@@ -156,35 +174,34 @@ class BodyGuardFilterTest {
         // Invalid or blank character encoding throws checked UnsupportedEncodingException per Servlet 6.1.
         MockHttpServletRequest badEncoding = chunked(body);
         badEncoding.setCharacterEncoding("no-such-charset");
-        HttpServletRequest badEncodingForwarded = passed(badEncoding, new MockHttpServletResponse());
+        HttpServletRequest badEncodingForwarded = forwarded(badEncoding, new MockHttpServletResponse());
         assertThrows(java.io.UnsupportedEncodingException.class, badEncodingForwarded::getReader);
 
         MockHttpServletRequest blankEncoding = chunked(body);
         blankEncoding.setCharacterEncoding("   ");
-        HttpServletRequest blankEncodingForwarded = passed(blankEncoding, new MockHttpServletResponse());
+        HttpServletRequest blankEncodingForwarded = forwarded(blankEncoding, new MockHttpServletResponse());
         assertThrows(java.io.UnsupportedEncodingException.class, blankEncodingForwarded::getReader);
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0581")
     void aChunkedBodyOfExactlyTheLimitPasses() throws ServletException, IOException {
-        HttpServletRequest forwarded = passed(chunked(new byte[LIMIT]), new MockHttpServletResponse());
+        HttpServletRequest forwarded = forwarded(chunked(new byte[LIMIT]), new MockHttpServletResponse());
 
         assertEquals(LIMIT, forwarded.getContentLengthLong());
         assertTrue(reasons.isEmpty());
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0582")
     void configuredMediaTypeSetAndPredicateControlAcceptedContentTypes() throws ServletException, IOException {
-        assertThrows(IllegalArgumentException.class, () -> new BodyGuardFilter(LIMIT, Set.of(), Set.of(), (_, _, _, _) -> {
-        }));
-        assertThrows(NullPointerException.class, () -> new BodyGuardFilter(LIMIT, Set.of(), BodyGuardFilterTest.<Set<MediaType>>nullValue(), (_, _, _, _) -> {
-        }));
-        assertThrows(NullPointerException.class, () -> new BodyGuardFilter(LIMIT, Set.of(), BodyGuardFilterTest.<Predicate<MediaType>>nullValue(), (_, _, _, _) -> {
-        }));
+        assertThrows(IllegalArgumentException.class, () -> BodyGuardFilter.ContentTypes.of(Set.of()));
+        assertThrows(NullPointerException.class, () -> BodyGuardFilter.ContentTypes.of(nullValue()));
+        assertThrows(NullPointerException.class, () -> BodyGuardFilter.ContentTypes.matching(nullValue()));
 
         List<BodyGuardFilter.Reason> setReasons = new ArrayList<>();
         MediaType latin1Text = new MediaType("text", "plain", StandardCharsets.ISO_8859_1);
-        BodyGuardFilter setFilter = new BodyGuardFilter(LIMIT, Set.of(), Set.of(MediaType.APPLICATION_JSON, latin1Text), (_, _, _, reason) -> setReasons.add(reason));
+        BodyGuardFilter setFilter = BodyGuardFilter.of(settings(BodyGuardFilter.ContentTypes.of(Set.of(MediaType.APPLICATION_JSON, latin1Text)), Set.of()), (_, _, _, reason, _) -> setReasons.add(reason));
 
         MockFilterChain jsonChain = new MockFilterChain();
         setFilter.doFilter(post("/api", "application/json; charset=UTF-8", new byte[] {'{'}), new MockHttpServletResponse(), jsonChain);
@@ -208,8 +225,8 @@ class BodyGuardFilterTest {
         assertEquals(3, setReasons.size());
 
         List<BodyGuardFilter.Reason> predicateReasons = new ArrayList<>();
-        BodyGuardFilter predicateFilter = new BodyGuardFilter(LIMIT, Set.of(), media -> media.getType().equals("application") && media.getSubtype().endsWith("+json"),
-                (_, _, _, reason) -> predicateReasons.add(reason));
+        BodyGuardFilter predicateFilter = BodyGuardFilter.of(settings(BodyGuardFilter.ContentTypes.matching(media -> media.getType().equals("application") && media.getSubtype().endsWith("+json")), Set.of()),
+                (_, _, _, reason, _) -> predicateReasons.add(reason));
 
         MockFilterChain problemJsonChain = new MockFilterChain();
         predicateFilter.doFilter(post("/api", "application/problem+json", new byte[] {'{'}), new MockHttpServletResponse(), problemJsonChain);
@@ -218,7 +235,7 @@ class BodyGuardFilterTest {
         MockFilterChain plainJsonChain = new MockFilterChain();
         predicateFilter.doFilter(post("/api", "application/json", new byte[] {'{'}), new MockHttpServletResponse(), plainJsonChain);
         assertNull(plainJsonChain.getRequest());
-        assertEquals(List.of(BodyGuardFilter.Reason.CONTENT_TYPE_NOT_JSON), predicateReasons);
+        assertEquals(List.of(BodyGuardFilter.Reason.CONTENT_TYPE_NOT_ACCEPTED), predicateReasons);
 
         // An unreadable charset inside the default predicate is still treated as a refusal, not an exception.
         MockFilterChain badCharsetChain = new MockFilterChain();
@@ -245,14 +262,11 @@ class BodyGuardFilterTest {
         assertEquals("ISO-8859-1", bufferedLatin1.getCharacterEncoding());
 
         // Caller predicate bug (IllegalArgumentException) must propagate rather than being disguised as HTTP 415.
-        BodyGuardFilter throwingPredicate = new BodyGuardFilter(LIMIT, Set.of(), _ -> {
+        BodyGuardFilter throwingPredicate = BodyGuardFilter.of(settings(BodyGuardFilter.ContentTypes.matching(_ -> {
             throw new IllegalArgumentException("predicate bug");
-        }, (_, _, _, _) -> {});
+        }), Set.of()), (_, _, _, _, _) -> {
+        });
         assertThrows(IllegalArgumentException.class, () -> throwingPredicate.doFilter(
                 post("/api", "application/json", new byte[] {'{'}), new MockHttpServletResponse(), new MockFilterChain()));
-    }
-
-    private static <T> T nullValue() {
-        return new java.util.concurrent.atomic.AtomicReference<T>().get();
     }
 }

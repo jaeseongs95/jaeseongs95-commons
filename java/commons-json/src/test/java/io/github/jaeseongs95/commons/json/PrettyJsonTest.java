@@ -3,6 +3,7 @@
 
 package io.github.jaeseongs95.commons.json;
 
+import static io.github.jaeseongs95.commons.json.Nulls.nullValue;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
@@ -14,6 +15,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
@@ -23,17 +25,15 @@ import tools.jackson.databind.json.JsonMapper;
 class PrettyJsonTest {
     private static final String EXPECTED = "{\n  \"a\": 1,\n  \"b\": [\n    true,\n    null\n  ],\n  \"c\": {},\n  \"d\": []\n}\n";
 
-    private static <T> T nullValue() {
-        return new java.util.concurrent.atomic.AtomicReference<T>().get();
-    }
-
     @Test
+    @VeridgerCase("CF-TC-UNIT-0527")
     void aDocumentHasTheCommittedForm() {
         assertEquals(EXPECTED, PrettyJson.text(Json.MAPPER.readTree("{\"a\":1,\"b\":[true,null],\"c\":{},\"d\":[]}")));
         assertThrows(NullPointerException.class, () -> PrettyJson.text(nullValue()));
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0528")
     void customMapperOverloadFormatsWithCommittedPrinter() {
         JsonNode node = Json.MAPPER.readTree("{\"a\":1,\"b\":[true,null],\"c\":{},\"d\":[]}");
         JsonMapper custom = JsonMapper.builder().build();
@@ -43,6 +43,7 @@ class PrettyJsonTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0529")
     void repeatedAndConcurrentCallsShareTheWriterCleanly() throws Exception {
         JsonNode node = Json.MAPPER.readTree("{\"a\":1,\"b\":[true,null],\"c\":{},\"d\":[]}");
         for (int i = 0; i < 10; i++) {

@@ -5,6 +5,7 @@ package io.github.jaeseongs95.commons.database.h2;
 
 import java.util.Optional;
 
+import org.checkerframework.checker.tainting.qual.Untainted;
 import org.springframework.data.jdbc.core.dialect.JdbcH2Dialect;
 import org.springframework.data.relational.core.dialect.LimitClause;
 
@@ -34,7 +35,7 @@ public class H2Dialect extends JdbcH2Dialect implements SqlDialect {
     }
 
     @Override
-    public String encodingProbe() {
+    public @Untainted String encodingProbe() {
         return "SELECT CHAR_LENGTH(CAST(? AS VARCHAR(40))), CAST(? AS VARCHAR(40))";
     }
 
@@ -44,7 +45,30 @@ public class H2Dialect extends JdbcH2Dialect implements SqlDialect {
     }
 
     @Override
-    public Optional<String> databaseTimeProbe() {
-        return Optional.of("SELECT LOCALTIMESTAMP");
+    public String databaseTimeProbe() {
+        return "SELECT LOCALTIMESTAMP";
+    }
+
+    // https://h2database.com/html/functions.html#session_id
+    @Override
+    public @Untainted String sessionIdQuery() {
+        return "SELECT SESSION_ID()";
+    }
+
+    // https://h2database.com/html/systemtables.html : INFORMATION_SCHEMA.SESSIONS.BLOCKER_ID
+    @Override
+    public @Untainted String blockedSessionsQuery(@Untainted long holder) {
+        return "SELECT SESSION_ID FROM INFORMATION_SCHEMA.SESSIONS WHERE BLOCKER_ID = " + holder;
+    }
+
+    // https://h2database.com/html/commands.html#set_collation : a literal compares with the collation of the database; SET IGNORECASE makes new text columns VARCHAR_IGNORECASE.
+    @Override
+    public Optional<@Untainted String> inexactDefaultCollationQuery() {
+        return Optional.of("SELECT COUNT(*) FROM (VALUES (1)) AS one WHERE 'name' = 'NAME' OR 'name' = 'náme' OR EXISTS (SELECT 1 FROM INFORMATION_SCHEMA.SETTINGS WHERE SETTING_NAME = 'IGNORECASE' AND SETTING_VALUE IN ('1', 'TRUE'))");
+    }
+
+    @Override
+    public Optional<@Untainted String> inexactColumnsQuery() {
+        return Optional.of("SELECT TABLE_NAME || '.' || COLUMN_NAME FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = CURRENT_SCHEMA AND DATA_TYPE = 'VARCHAR_IGNORECASE' ORDER BY 1");
     }
 }

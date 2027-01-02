@@ -86,6 +86,7 @@ class SortedWalkTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-SEC-0158")
     void theEntriesOfAFolderAreVisitedByTheCodeUnitsOfTheirNamesFoldersAmongThem() throws IOException {
         tree();
         Recording walk = new Recording(work);
@@ -95,6 +96,7 @@ class SortedWalkTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-SEC-0159")
     void aFileIsWalkedAsItself() throws IOException {
         Path file = Files.writeString(work.resolve("only.txt"), "x");
         Recording walk = new Recording(file);
@@ -103,6 +105,7 @@ class SortedWalkTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-SEC-0160")
     void aStartThatIsNotThereIsOneFailure() throws IOException {
         Path gone = work.resolve("gone");
         Recording walk = new Recording(gone);
@@ -111,6 +114,7 @@ class SortedWalkTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-SEC-0161")
     void skipSubtreeLeavesAFolderWithoutItsPostVisitAndTheRestGoesOn() throws IOException {
         tree();
         List<String> events = new ArrayList<>();
@@ -140,6 +144,7 @@ class SortedWalkTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-SEC-0162")
     void skipSiblingsLeavesTheRestOfTheFolderAndTerminateEndsTheWalk() throws IOException {
         tree();
         List<String> skipped = new ArrayList<>();
@@ -196,14 +201,15 @@ class SortedWalkTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-SEC-0163")
     void junctionsToExternalAndCyclicTargetsAreVisitedAsFilesAndNeverDescended() throws IOException {
         Path root = Files.createDirectory(work.resolve("jroot"));
         Path external = Files.createDirectory(work.resolve("jext"));
         Files.writeString(external.resolve("secret.txt"), "outside", StandardCharsets.UTF_8);
         Files.writeString(root.resolve("a.txt"), "a", StandardCharsets.UTF_8);
 
-        Path extJunction = LinkFixtures.junction(root.resolve("ext-j"), external);
-        Path cycleJunction = LinkFixtures.junction(root.resolve("loop-j"), root);
+        Path extJunction = LinkFixtures.junctionOrSkip(root.resolve("ext-j"), external);
+        Path cycleJunction = LinkFixtures.junctionOrSkip(root.resolve("loop-j"), root);
         try {
             Recording walk = new Recording(root);
             SortedWalk.walk(root, walk);
@@ -215,6 +221,7 @@ class SortedWalkTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-SEC-0164")
     void symbolicLinksToExternalAndCyclicFoldersAreVisitedAsFilesAndNeverDescended() throws IOException {
         Path root = Files.createDirectory(work.resolve("sroot"));
         Path external = Files.createDirectory(work.resolve("sext"));

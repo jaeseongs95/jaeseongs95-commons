@@ -38,6 +38,7 @@ class TestIsolationTest {
     Path folder;
 
     @Test
+    @VeridgerCase("CF-TC-CLI-0057")
     void theSessionIsNotSeenAndTheFoldersOfTheTaskAreEmptiedAndPrivateBeforeItRuns() throws IOException {
         Project project = ProjectBuilder.builder().withProjectDir(folder.toFile()).build();
         JavaExec task = project.getTasks().register("probe", JavaExec.class).get();
@@ -75,6 +76,25 @@ class TestIsolationTest {
         }
     }
 
+    // TODO-CASE a suite with a private temporary folder has a home that is private to its owner too
+    @Test
+    void theHomeIsPrivateWithTheTemporaryFolder() throws IOException {
+        Project project = ProjectBuilder.builder().withProjectDir(folder.toFile()).build();
+        JavaExec task = project.getTasks().register("probe", JavaExec.class).get();
+        TestIsolation.isolate(project, task, project.getProviders().provider(() -> true));
+
+        task.getActions().getFirst().execute(task);
+
+        Path home = Path.of((String) task.getEnvironment().get("HOME"));
+        if (Files.getFileStore(home).supportsFileAttributeView("posix")) {
+            assertEquals(PosixFilePermissions.fromString("rwx------"), Files.getPosixFilePermissions(home));
+        } else {
+            var access = Files.getFileAttributeView(home, AclFileAttributeView.class).getAcl();
+            assertEquals(1, access.size(), access.toString());
+            assertEquals(Files.getOwner(home), access.getFirst().principal());
+        }
+    }
+
     @ParameterizedTest
     @VeridgerCase("CF-TC-CLI-0002")
     @ValueSource(strings = {
@@ -86,7 +106,17 @@ class TestIsolationTest {
         assertThrows(GradleException.class, () -> TestIsolation.resolveIsolatedFolder("commons.test.isolation.folders", taskRoot, relative));
     }
 
+    // TODO-CASE An isolated folder is refused for every name the files module reserves for a device, CLOCK$ included, also behind a dot or a space.
+    @ParameterizedTest
+    @ValueSource(strings = {"CLOCK$", "clock$.log", "nested/CLOCK$ ", "sub\\Clock$"})
+    void isolatedFoldersRejectTheDeviceNamesOfTheFilesModule(String relative) {
+        File taskRoot = folder.resolve("isolated/probe").toFile();
+        GradleException refused = assertThrows(GradleException.class, () -> TestIsolation.resolveIsolatedFolder("commons.test.isolation.folders", taskRoot, relative));
+        assertTrue(refused.getMessage().contains("reserved device name"), refused.getMessage());
+    }
+
     @Test
+    @VeridgerCase("CF-TC-CLI-0058")
     void isolatedFoldersAcceptSafeRelativePathsUnderTaskRoot() {
         File taskRoot = folder.resolve("isolated/probe").toFile();
         File resolved = TestIsolation.resolveIsolatedFolder("commons.test.isolation.folders", taskRoot, "nested/state");

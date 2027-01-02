@@ -91,7 +91,7 @@ public final class Db2Ddl implements DdlSyntax {
         if (DdlSyntax.hasNotNull(changed.definition())) {
             return List.of();
         }
-        List<Column> columns = currentColumns.stream().map(each -> each.equals(changed) ? new Column(each.name(), each.definition() + " NOT NULL", each.type()) : each).toList();
+        List<Column> columns = currentColumns.stream().map(each -> each.equals(changed) ? new Column(each.name(), each.definition() + " NOT NULL", each.type(), each.trailing()) : each).toList();
         return rebuild(table, columns, currentIndexes);
     }
 
@@ -234,7 +234,7 @@ public final class Db2Ddl implements DdlSyntax {
     }
 
     @Override
-    public Optional<@Untainted String> identityRestart(@Untainted String table, @Untainted String column, long next) {
+    public Optional<@Untainted String> identityRestart(@Untainted String table, @Untainted String column, @Untainted long next) {
         return Optional.of(new StringJoiner(" ").add("ALTER TABLE").add(table).add("ALTER COLUMN").add(column).add("RESTART WITH").add(Long.toString(next)).toString());
     }
 }

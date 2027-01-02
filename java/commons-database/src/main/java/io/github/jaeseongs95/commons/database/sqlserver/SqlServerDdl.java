@@ -190,7 +190,7 @@ public final class SqlServerDdl implements DdlSyntax {
     }
 
     @Override
-    public Optional<@Untainted String> identityRestart(@Untainted String table, @Untainted String column, long next) {
+    public Optional<@Untainted String> identityRestart(@Untainted String table, @Untainted String column, @Untainted long next) {
         return Optional.empty();
     }
 
@@ -207,5 +207,27 @@ public final class SqlServerDdl implements DdlSyntax {
     @Override
     public @Untainted String emptyText(@Untainted String expression) {
         return "DATALENGTH(" + expression + ") = 0";
+    }
+
+    // https://learn.microsoft.com/en-us/sql/t-sql/statements/create-database-transact-sql
+    @Override
+    public Optional<@Untainted String> databaseDefaultsQuery() {
+        return Optional.of("SELECT CAST(NULL AS nvarchar(1)), CONVERT(nvarchar(128), DATABASEPROPERTYEX(DB_NAME(), 'Collation'))");
+    }
+
+    @Override
+    public Optional<@Untainted String> createDatabase(@Untainted String name, @Untainted String characterSet, @Untainted String collation) {
+        return Optional.of("CREATE DATABASE " + name + " COLLATE " + collation);
+    }
+
+    // https://learn.microsoft.com/en-us/sql/relational-databases/databases/set-a-database-to-single-user-mode
+    @Override
+    public List<@Untainted String> dropDatabase(@Untainted String name) {
+        return List.of("ALTER DATABASE " + name + " SET SINGLE_USER WITH ROLLBACK IMMEDIATE", "DROP DATABASE " + name);
+    }
+
+    @Override
+    public Optional<@Untainted String> databaseNamesQuery() {
+        return Optional.of("SELECT name FROM sys.databases");
     }
 }

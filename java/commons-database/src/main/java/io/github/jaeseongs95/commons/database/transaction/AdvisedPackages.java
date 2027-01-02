@@ -3,7 +3,10 @@
 
 package io.github.jaeseongs95.commons.database.transaction;
 
+import java.util.ArrayList;
 import java.util.List;
+
+import org.jspecify.annotations.Nullable;
 
 /**
  * Class-name prefix configuration identifying the beans around whose methods a repository failure is
@@ -31,15 +34,17 @@ public record AdvisedPackages(List<String> repositoryPackages, List<String> serv
         servicePackages = copyValidated(servicePackages, "servicePackages");
     }
 
-    private static List<String> copyValidated(List<String> prefixes, String name) {
+    private static List<String> copyValidated(@Nullable List<? extends @Nullable String> prefixes, String name) {
         if (prefixes == null) {
             throw new IllegalArgumentException(name + " must not be null.");
         }
+        List<String> copy = new ArrayList<>(prefixes.size());
         for (String prefix : prefixes) {
             if (prefix == null || prefix.isBlank()) {
                 throw new IllegalArgumentException(name + " must not contain null or blank prefixes.");
             }
+            copy.add(prefix);
         }
-        return List.copyOf(prefixes);
+        return List.copyOf(copy);
     }
 }

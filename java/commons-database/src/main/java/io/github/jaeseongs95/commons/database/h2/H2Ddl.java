@@ -27,6 +27,11 @@ public final class H2Ddl implements DdlSyntax {
     }
 
     @Override
+    public boolean dollarQuotes() {
+        return true;
+    }
+
+    @Override
     public List<@Untainted String> addColumns(@Untainted String table, List<Column> columns) {
         if (columns.size() == 1) {
             return DdlSyntax.super.addColumns(table, columns);
@@ -52,7 +57,13 @@ public final class H2Ddl implements DdlSyntax {
     }
 
     @Override
-    public Optional<@Untainted String> identityRestart(@Untainted String table, @Untainted String column, long next) {
+    public Optional<@Untainted String> identityRestart(@Untainted String table, @Untainted String column, @Untainted long next) {
         return Optional.of("ALTER TABLE " + table + " ALTER COLUMN " + column + " RESTART WITH " + next);
+    }
+
+    // https://h2database.com/html/commands.html#shutdown
+    @Override
+    public Optional<@Untainted String> closeMemoryDatabase() {
+        return Optional.of("SHUTDOWN");
     }
 }

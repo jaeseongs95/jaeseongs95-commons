@@ -100,6 +100,7 @@ class CommonSqlConformanceTest {
     }
 
     @ParameterizedTest
+    @VeridgerCase("CF-TC-UNIT-0870")
     @EnumSource
     void compilesNullsOrderingAndForUpdatePerProductCapability(DatabaseProduct product) {
         CompiledQuery nullsQuery = CommonSql.compile(product, "SELECT id, note FROM t ORDER BY note ASC NULLS FIRST, id DESC NULLS LAST");
@@ -125,6 +126,7 @@ class CommonSqlConformanceTest {
     }
 
     @ParameterizedTest
+    @VeridgerCase("CF-TC-UNIT-0871")
     @EnumSource
     void tracksExactBindOrderForPositionAndPaginationAcrossAllSevenProducts(DatabaseProduct product) {
         String dummy = expectedDummy(product);
@@ -180,6 +182,7 @@ class CommonSqlConformanceTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0872")
     void compilesAgainstCustomEighthSqlTargetWithoutDatabaseProductCoupling() {
         CompiledQuery scalar = CommonSql.compile(CUSTOM_TARGET, "SELECT 1, TRUE, FALSE, NULL");
         assertEquals("SELECT 1, Y_FLAG, N_FLAG, NULL FROM SYNTH_DUAL", scalar.sql());
@@ -261,6 +264,7 @@ class CommonSqlConformanceTest {
     }
 
     @ParameterizedTest
+    @VeridgerCase("CF-TC-UNIT-0873")
     @EnumSource
     void compilesPortableScalarFunctionsPredicatesAndCasts(DatabaseProduct product) {
         String dummy = expectedDummy(product);
@@ -350,6 +354,7 @@ class CommonSqlConformanceTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0874")
     void compilesAdditionalLexerParserAndEmitterGrammarForms() {
         assertEquals("SELECT 3.14", CommonSql.compile(DatabaseProduct.H2, "SELECT 3.14").sql());
         assertEquals("SELECT 'it''s'", CommonSql.compile(DatabaseProduct.H2, "SELECT 'it''s'").sql());
@@ -397,6 +402,7 @@ class CommonSqlConformanceTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0875")
     void bindsRepeatedAndNullParametersAndRejectsMissingOrExtraKeysWithoutEchoingNames() {
         CompiledQuery query = CommonSql.compile(DatabaseProduct.H2, "SELECT id FROM t WHERE a = :id OR b = :id OR c = :note");
         assertEquals(List.of("id", "id", "note"), query.bindOrder());
@@ -422,6 +428,7 @@ class CommonSqlConformanceTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0876")
     void connectedDialectDelegatesCompileToTargetProduct() {
         JdbcDataSource ds = new JdbcDataSource();
         ds.setURL("jdbc:h2:mem:commons_sql_connected_" + java.util.UUID.randomUUID());
@@ -464,6 +471,7 @@ class CommonSqlConformanceTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0877")
     void validatesIsoTimestampIncludingLeapDayAndRejectsYearZeroAndInvalidDates() {
         assertEquals("0001-01-01 00:00:00", SqlDialect.validateIsoTimestamp("0001-01-01 00:00:00"));
         assertEquals("9999-12-31 23:59:59.999", SqlDialect.validateIsoTimestamp("9999-12-31 23:59:59.999"));
@@ -521,6 +529,16 @@ class CommonSqlConformanceTest {
 
     @NullMarked
     private static final class CustomEighthDialect implements SqlDialect {
+        @Override
+        public String sessionIdQuery() {
+            return "SELECT 1";
+        }
+
+        @Override
+        public String blockedSessionsQuery(long holder) {
+            return "SELECT 1";
+        }
+
         @Override
         public LimitClause limit() {
             return new LimitClause() {
@@ -638,8 +656,8 @@ class CommonSqlConformanceTest {
         }
 
         @Override
-        public Optional<String> databaseTimeProbe() {
-            return Optional.empty();
+        public String databaseTimeProbe() {
+            return "SELECT LOCALTIMESTAMP";
         }
     }
 

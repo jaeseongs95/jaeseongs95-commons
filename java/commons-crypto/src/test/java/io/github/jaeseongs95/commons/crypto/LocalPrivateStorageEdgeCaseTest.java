@@ -5,7 +5,6 @@ package io.github.jaeseongs95.commons.crypto;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -43,6 +42,7 @@ import java.nio.file.attribute.UserPrincipalLookupService;
 import java.nio.file.spi.FileSystemProvider;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -50,15 +50,22 @@ import java.util.Set;
 
 import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
-import org.jspecify.annotations.NonNull;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 
 import com.google.common.jimfs.Configuration;
 import com.google.common.jimfs.Jimfs;
 
-class LocalPrivateStorageEdgeCaseTest {
-    private static final String PROBE = ".test-owner-";
+import io.github.jaeseongs95.commons.securefiles.PinnedDirectory;
+import io.github.jaeseongs95.commons.files.AccessPolicy;
+import io.github.jaeseongs95.commons.files.AtomicFiles;
+import io.github.jaeseongs95.commons.files.Exposure;
+import io.github.jaeseongs95.commons.files.OwnerOnly;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
+@VeridgerKind("SEC")
+class LocalPrivateStorageEdgeCaseTest {
     private static FileSystem posixFs() {
         return Jimfs.newFileSystem(Configuration.unix().toBuilder()
                 .setAttributeViews("basic", "owner", "posix")
@@ -71,56 +78,42 @@ class LocalPrivateStorageEdgeCaseTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-SEC-0204")
     void posixCreateFolderFileAndSecretWalksExistingParentsAndSetsPrivateModes() throws Exception {
         try (FileSystem fs = posixFs()) {
-            LocalPrivateStorage storage = new LocalPrivateStorage(PROBE);
             Path deep = fs.getPath("/work/a/b/c");
+            LocalPrivateStorage storage = TestStorages.trusting(deep);
             storage.createFolder(deep);
             assertEquals("rwx------", PosixFilePermissions.toString(Files.getPosixFilePermissions(deep)));
             assertEquals("rwx------", PosixFilePermissions.toString(Files.getPosixFilePermissions(deep.getParent())));
 
             Path file = deep.resolve("secret.bin");
-            storage.createFile(file);
+            storage.writeSecret(file, "token-value".getBytes(StandardCharsets.UTF_8), AtomicFiles.Existing.NOTHING);
             assertEquals("rw-------", PosixFilePermissions.toString(Files.getPosixFilePermissions(file)));
-            Files.writeString(file, "token-value", StandardCharsets.UTF_8);
             assertArrayEquals("token-value".getBytes(StandardCharsets.UTF_8), storage.readSecret(file).revealBytes());
         }
     }
 
     @Test
+    @VeridgerCase("CF-TC-SEC-0205")
     void unsupportedFileStoreRefusesCreation() throws Exception {
         try (FileSystem fs = Jimfs.newFileSystem(Configuration.unix())) {
-            LocalPrivateStorage storage = new LocalPrivateStorage(PROBE);
+            LocalPrivateStorage storage = new LocalPrivateStorage(new OwnerOnly(new AccessPolicy(Set.of(), Set.of(), Set.of(), AccessPolicy.OwnerCheck.ONE_OF_OWNERS), OwnerOnly.AdministratorEntries.KEEP_EXISTING),
+                    LocalPrivateStorage.ReadCheck.NONE, TestStorages.MAX_BYTES, PinnedDirectory::fileKey);
             Path dir = fs.getPath("/only-basic/sub");
             SecretStorageException dirError = assertThrows(SecretStorageException.class, () -> storage.createFolder(dir));
             assertEquals(SecretStorageFailure.PRIVATE_STORAGE_UNSUPPORTED, dirError.failure());
             assertEquals(dir.toString(), dirError.path());
 
             Path file = fs.getPath("/only-basic-file");
-            SecretStorageException fileError = assertThrows(SecretStorageException.class, () -> storage.createFile(file));
+            SecretStorageException fileError = assertThrows(SecretStorageException.class, () -> storage.writeSecret(file, new byte[] {1}, AtomicFiles.Existing.NOTHING));
             assertEquals(SecretStorageFailure.PRIVATE_STORAGE_UNSUPPORTED, fileError.failure());
-        }
-    }
-
-    /** The owner of a new file is learnt in the nearest folder that exists; here the root itself is no folder. */
-    @Test
-    void whereTheOwnerOfANewFileCannotBeLearntNothingIsMade() throws Exception {
-        try (FileSystem base = windowsFs()) {
-            Path file = base.getPath("C:\\new-file");
-            SimulatedAclFs files = new SimulatedAclFs(base) {
-                @Override
-                BasicFileAttributes onReadAttributes(Path path, BasicFileAttributes attrs) {
-                    return path.getParent() == null ? asNoDirectory(attrs) : attrs;
-                }
-            };
-            SecretStorageException refused = assertThrows(SecretStorageException.class, () -> new LocalPrivateStorage(PROBE).createFile(files.wrap(file)));
-            assertEquals(SecretStorageFailure.PRIVATE_STORAGE_USER_UNKNOWN, refused.failure());
-            assertFalse(Files.exists(file));
         }
     }
 
     /** The access is part of the creating call, for every folder on the way too: one entry, for the owner that the file system gives to a new file (not the owner of the folder above). */
     @Test
+    @VeridgerCase("CF-TC-SEC-0206")
     void whereThereIsAnAccessListWhatIsCreatedNamesItsOwnerAndNobodyElse() throws Exception {
         try (FileSystem base = windowsFs()) {
             Path root = Files.createDirectory(base.getPath("C:\\acl-work"));
@@ -137,11 +130,14 @@ class LocalPrivateStorageEdgeCaseTest {
             Path nested = root.resolve("nested");
             Path deep = nested.resolve("sub");
             Path secret = deep.resolve("key.bin");
-            LocalPrivateStorage storage = new LocalPrivateStorage(PROBE);
+            LocalPrivateStorage storage = TestStorages.trusting(deep);
             storage.createFolder(files.wrap(deep));
-            storage.createFile(files.wrap(secret));
+            storage.writeSecret(files.wrap(secret), new byte[] {1}, AtomicFiles.Existing.PLAIN_FILE);
 
-            assertEquals(Set.of(nested, deep, secret), accessGiven.keySet());
+            // the folders, and the one file that was written beside the secret and then took its name
+            assertEquals(3, accessGiven.size(), accessGiven.toString());
+            assertTrue(accessGiven.keySet().containsAll(Set.of(nested, deep)), accessGiven.toString());
+            assertTrue(accessGiven.keySet().stream().anyMatch(path -> deep.equals(path.getParent())), accessGiven.toString());
             assertNotEquals(Files.getOwner(root), creator);
             for (Map.Entry<Path, Object> given : accessGiven.entrySet()) {
                 AclEntry only = assertInstanceOf(AclEntry.class, assertInstanceOf(List.class, given.getValue()).getFirst(), given.toString());
@@ -153,54 +149,85 @@ class LocalPrivateStorageEdgeCaseTest {
         }
     }
 
+    /** The accounts of an installed secret: the installing account owns it, and two services and the system read it. */
+    private record Installed(UserPrincipal owner, UserPrincipal first, UserPrincipal second, UserPrincipal system, Path file) {
+    }
+
+    private static Installed installed(FileSystem base) throws IOException {
+        Path file = Files.createDirectory(base.getPath("C:\\installed")).resolve("key");
+        Files.writeString(file, "installed-secret\n");
+        var accounts = base.getUserPrincipalLookupService();
+        return new Installed(Files.getOwner(file), accounts.lookupPrincipalByName("service-one"), accounts.lookupPrincipalByName("service-two"),
+                accounts.lookupPrincipalByName("system"), file);
+    }
+
+    private static AclEntry allow(UserPrincipal principal, Set<AclEntryPermission> rights) {
+        return AclEntry.newBuilder().setType(AclEntryType.ALLOW).setPrincipal(principal).setPermissions(rights).build();
+    }
+
+    private static List<AclEntry> installedEntries(Installed installed) {
+        return List.of(allow(installed.owner(), EnumSet.allOf(AclEntryPermission.class)), allow(installed.first(), AccessPolicy.READ_FILE),
+                allow(installed.second(), AccessPolicy.READ_FILE), allow(installed.system(), AccessPolicy.READ_FILE));
+    }
+
+    private static LocalPrivateStorage refusing(Set<UserPrincipal> owners, Installed installed) {
+        AccessPolicy policy = new AccessPolicy(owners, Set.of(installed.first(), installed.second(), installed.system()), Set.of(), AccessPolicy.OwnerCheck.ONE_OF_OWNERS);
+        return new LocalPrivateStorage(new OwnerOnly(policy, OwnerOnly.AdministratorEntries.KEEP_EXISTING), LocalPrivateStorage.ReadCheck.REFUSE, TestStorages.MAX_BYTES, PinnedDirectory::fileKey);
+    }
+
+    private static SimulatedAclFs withAcl(FileSystem base, List<AclEntry> entries, List<List<AclEntry>> written) {
+        return new SimulatedAclFs(base) {
+            @Override
+            List<AclEntry> onGetAcl(Path path, UserPrincipal owner) {
+                return path.endsWith("key") ? entries : super.onGetAcl(path, owner);
+            }
+
+            @Override
+            void onSetAcl(List<AclEntry> acl) {
+                written.add(acl);
+            }
+        };
+    }
+
     @Test
-    void aclOwnerResolutionIsCachedPerFileSystem() throws Exception {
-        try (FileSystem firstBase = windowsFs(); FileSystem secondBase = windowsFs()) {
-            Path firstRoot = Files.createDirectory(firstBase.getPath("C:\\fs1"));
-            Path secondRoot = Files.createDirectory(secondBase.getPath("C:\\fs2"));
-            UserPrincipal alice = firstBase.getUserPrincipalLookupService().lookupPrincipalByName("alice");
-            UserPrincipal bob = secondBase.getUserPrincipalLookupService().lookupPrincipalByName("bob");
+    @VeridgerCase("CF-TC-SEC-0058")
+    void theReadersOfThePolicyKeepTheirEntriesThroughARead() throws Exception {
+        try (FileSystem base = windowsFs()) {
+            Installed installed = installed(base);
+            List<List<AclEntry>> written = new ArrayList<>();
+            List<AclEntry> entries = installedEntries(installed);
+            Path file = withAcl(base, entries, written).wrap(installed.file());
 
-            Map<Path, List<?>> firstAccess = new HashMap<>();
-            Map<Path, List<?>> secondAccess = new HashMap<>();
-            SimulatedAclFs firstFs = new SimulatedAclFs(firstBase) {
-                @Override
-                void onCreate(Path path, boolean directory, FileAttribute<?>[] attrs) throws IOException {
-                    Arrays.stream(attrs).filter(attribute -> attribute.name().equals("acl:acl"))
-                            .forEach(attribute -> firstAccess.put(path, (List<?>) attribute.value()));
-                    super.onCreate(path, directory, attrs);
-                    Files.setOwner(path, alice);
-                }
-            };
-            SimulatedAclFs secondFs = new SimulatedAclFs(secondBase) {
-                @Override
-                void onCreate(Path path, boolean directory, FileAttribute<?>[] attrs) throws IOException {
-                    Arrays.stream(attrs).filter(attribute -> attribute.name().equals("acl:acl"))
-                            .forEach(attribute -> secondAccess.put(path, (List<?>) attribute.value()));
-                    super.onCreate(path, directory, attrs);
-                    Files.setOwner(path, bob);
-                }
-            };
+            byte[] read = refusing(Set.of(installed.owner()), installed).readSecret(file).revealBytes();
 
-            LocalPrivateStorage shared = new LocalPrivateStorage(PROBE);
-            Path firstFile = firstRoot.resolve("first.key");
-            Path secondFile = secondRoot.resolve("second.key");
-            shared.createFile(firstFs.wrap(firstFile));
-            shared.createFile(secondFs.wrap(secondFile));
-
-            AclEntry firstEntry = assertInstanceOf(AclEntry.class, firstAccess.get(firstFile).getFirst());
-            AclEntry secondEntry = assertInstanceOf(AclEntry.class, secondAccess.get(secondFile).getFirst());
-            assertEquals(alice, firstEntry.principal());
-            assertEquals(bob, secondEntry.principal());
-            assertNotEquals(firstEntry.principal(), secondEntry.principal());
+            assertArrayEquals("installed-secret\n".getBytes(StandardCharsets.UTF_8), read);
+            assertEquals(List.of(), written, "reading writes no access list");
+            assertEquals(entries, Files.getFileAttributeView(file, AclFileAttributeView.class).getAcl());
         }
     }
 
-    private static BasicFileAttributes asNoDirectory(BasicFileAttributes delegate) {
-        return (BasicFileAttributes) Proxy.newProxyInstance(
-                BasicFileAttributes.class.getClassLoader(),
-                new Class<?>[] {BasicFileAttributes.class},
-                (_, m, a) -> m.getName().equals("isDirectory") ? false : m.invoke(delegate, a));
+    @Test
+    @VeridgerCase("CF-TC-SEC-0059")
+    void moreThanAReadAndAnotherOwnerAreRefusedWithTheirOwnReasons() throws Exception {
+        try (FileSystem base = windowsFs()) {
+            Installed installed = installed(base);
+            List<List<AclEntry>> written = new ArrayList<>();
+            List<AclEntry> entries = new ArrayList<>(installedEntries(installed));
+            Set<AclEntryPermission> readAndWrite = EnumSet.copyOf(AccessPolicy.READ_FILE);
+            readAndWrite.add(AclEntryPermission.WRITE_DATA);
+            entries.set(1, allow(installed.first(), readAndWrite));
+            Path file = withAcl(base, entries, written).wrap(installed.file());
+            LocalPrivateStorage storage = refusing(Set.of(installed.owner()), installed);
+            LocalPrivateStorage otherOwner = refusing(Set.of(installed.system()), installed);
+
+            SecretStorageException exposed = assertThrows(SecretStorageException.class, () -> storage.readSecret(file));
+            SecretStorageException notOwned = assertThrows(SecretStorageException.class, () -> otherOwner.readSecret(file));
+
+            assertEquals(SecretStorageFailure.PRIVATE_STORAGE_EXPOSED, exposed.failure());
+            assertEquals(List.of(new Exposure.Principal("service-one", Set.of(AclEntryPermission.WRITE_DATA))), exposed.exposures());
+            assertEquals(SecretStorageFailure.PRIVATE_STORAGE_NOT_OWNED, notOwned.failure());
+            assertEquals(List.of(), written);
+        }
     }
 
     private static class SimulatedFs {
@@ -214,22 +241,18 @@ class LocalPrivateStorageEdgeCaseTest {
         }
 
         Path wrap(Path path) {
-            return path == null ? null : (Path) Proxy.newProxyInstance(
+            return (Path) Proxy.newProxyInstance(
                     Path.class.getClassLoader(),
                     new Class<?>[] {Path.class},
                     new PathHandler(path));
         }
 
         static Path unwrap(Path path) {
-            if (path != null && Proxy.isProxyClass(path.getClass())
+            if (Proxy.isProxyClass(path.getClass())
                     && Proxy.getInvocationHandler(path) instanceof PathHandler handler) {
                 return handler.real;
             }
             return path;
-        }
-
-        BasicFileAttributes wrapBasic(Path path, BasicFileAttributes attrs) {
-            return attrs;
         }
 
         <V extends FileAttributeView> V onGetView(Path path, Class<V> type, V view) {
@@ -267,7 +290,7 @@ class LocalPrivateStorageEdgeCaseTest {
                 return stores;
             }
             @Override public Set<String> supportedFileAttributeViews() { return delegate.supportedFileAttributeViews(); }
-            @Override public @NonNull Path getPath(@NonNull String first, String @NonNull ... more) { return wrap(delegate.getPath(first, more)); }
+            @Override public Path getPath(String first, String... more) { return wrap(delegate.getPath(first, more)); }
             @Override public PathMatcher getPathMatcher(String syntaxAndPattern) { return delegate.getPathMatcher(syntaxAndPattern); }
             @Override public UserPrincipalLookupService getUserPrincipalLookupService() { return delegate.getUserPrincipalLookupService(); }
             @Override public WatchService newWatchService() throws IOException { return delegate.newWatchService(); }
@@ -278,11 +301,12 @@ class LocalPrivateStorageEdgeCaseTest {
             final Path real;
 
             @Override
-            public Object invoke(Object proxy, Method method, Object[] args) throws Throwable {
+            public Object invoke(Object proxy, Method method, Object @Nullable [] args) throws Throwable {
                 if (method.getName().equals("getFileSystem") && method.getParameterCount() == 0) {
                     return wrapper;
                 }
-                if (method.getName().equals("equals") && method.getParameterCount() == 1) {
+                // the arguments are null only for a method without parameters
+                if (args != null && method.getName().equals("equals") && method.getParameterCount() == 1) {
                     return args[0] instanceof Path other && real.equals(unwrap(other));
                 }
                 Object[] plain = args == null ? null : args.clone();
@@ -319,7 +343,7 @@ class LocalPrivateStorageEdgeCaseTest {
             }
 
             @Override
-            public @NonNull Path getPath(@NonNull URI uri) {
+            public Path getPath(URI uri) {
                 return wrap(delegate.provider().getPath(uri));
             }
 
@@ -335,13 +359,18 @@ class LocalPrivateStorageEdgeCaseTest {
                 return delegate.provider().newByteChannel(target, options, attrs);
             }
 
+            @Override
+            public java.nio.channels.FileChannel newFileChannel(Path path, Set<? extends OpenOption> options, FileAttribute<?>... attrs) throws IOException {
+                return delegate.provider().newFileChannel(unwrap(path), options, attrs);
+            }
+
             /** The entries of a folder of the delegate, each in the wrapping of this file system; closing it closes the delegate's stream. */
             @RequiredArgsConstructor(access = AccessLevel.PACKAGE)
             private final class WrappedEntries implements DirectoryStream<Path> {
                 private final DirectoryStream<Path> entries;
 
                 @Override
-                public java.util.@NonNull Iterator<Path> iterator() {
+                public java.util.Iterator<Path> iterator() {
                     java.util.Iterator<Path> inner = entries.iterator();
                     return new java.util.Iterator<>() {
                         @Override
@@ -415,12 +444,7 @@ class LocalPrivateStorageEdgeCaseTest {
 
             @Override
             public <A extends BasicFileAttributes> A readAttributes(Path path, Class<A> type, LinkOption... options) throws IOException {
-                Path real = unwrap(path);
-                A attrs = delegate.provider().readAttributes(real, type, options);
-                if (type == BasicFileAttributes.class) {
-                    return type.cast(wrapBasic(real, attrs));
-                }
-                return attrs;
+                return delegate.provider().readAttributes(unwrap(path), type, options);
             }
 
             @Override
@@ -438,15 +462,6 @@ class LocalPrivateStorageEdgeCaseTest {
     private static class SimulatedAclFs extends SimulatedFs {
         SimulatedAclFs(FileSystem delegate) {
             super(delegate);
-        }
-
-        @Override
-        BasicFileAttributes wrapBasic(Path path, BasicFileAttributes attrs) {
-            return onReadAttributes(path, attrs);
-        }
-
-        BasicFileAttributes onReadAttributes(Path path, BasicFileAttributes attrs) {
-            return attrs;
         }
 
         @Override
@@ -484,6 +499,17 @@ class LocalPrivateStorageEdgeCaseTest {
             super.onCreate(path, directory, withoutAcl);
         }
 
+        List<AclEntry> onGetAcl(Path path, UserPrincipal owner) {
+            return List.of(AclEntry.newBuilder()
+                    .setType(AclEntryType.ALLOW)
+                    .setPrincipal(owner)
+                    .setPermissions(AclEntryPermission.READ_DATA, AclEntryPermission.WRITE_DATA)
+                    .build());
+        }
+
+        void onSetAcl(List<AclEntry> acl) {
+        }
+
         @Override
         <V extends FileAttributeView> V onGetView(Path path, Class<V> type, V view) {
             if (type == AclFileAttributeView.class) {
@@ -498,14 +524,8 @@ class LocalPrivateStorageEdgeCaseTest {
                     @Override public String name() { return "acl"; }
                     @Override public UserPrincipal getOwner() { return finalOwner; }
                     @Override public void setOwner(UserPrincipal owner) { }
-                    @Override public List<AclEntry> getAcl() {
-                        return List.of(AclEntry.newBuilder()
-                                .setType(AclEntryType.ALLOW)
-                                .setPrincipal(finalOwner)
-                                .setPermissions(AclEntryPermission.READ_DATA, AclEntryPermission.WRITE_DATA)
-                                .build());
-                    }
-                    @Override public void setAcl(List<AclEntry> acl) { }
+                    @Override public List<AclEntry> getAcl() { return onGetAcl(path, finalOwner); }
+                    @Override public void setAcl(List<AclEntry> acl) { onSetAcl(acl); }
                 });
             }
             return super.onGetView(path, type, view);

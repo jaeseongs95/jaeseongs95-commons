@@ -19,8 +19,11 @@ import java.util.Iterator;
 
 import org.jspecify.annotations.NullMarked;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /** A folder that opens and then cannot be read on: the failure comes out of the iteration, not out of the opening, and the probe answers that it does not know. */
+@VeridgerKind("UNIT")
 class CaseSensitivityUnreadableFolderTest {
     /** The entries of a folder whose first read fails. */
     @NullMarked
@@ -46,6 +49,7 @@ class CaseSensitivityUnreadableFolderTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0626")
     void aFolderThatFailsWhileItIsReadGivesNoAnswer() throws IOException {
         Path folder = mock(Path.class);
         FileSystem system = mock(FileSystem.class);

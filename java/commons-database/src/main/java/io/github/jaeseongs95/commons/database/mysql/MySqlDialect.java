@@ -3,6 +3,7 @@
 
 package io.github.jaeseongs95.commons.database.mysql;
 
+import java.util.Map;
 import java.util.Optional;
 
 import org.checkerframework.checker.tainting.qual.Untainted;
@@ -94,7 +95,7 @@ public class MySqlDialect extends JdbcMySqlDialect implements SqlDialect {
     }
 
     @Override
-    public @Untainted String castVarcharType(int length) {
+    public @Untainted String castVarcharType(@Untainted int length) {
         if (length < 1) {
             throw new IllegalArgumentException("length must be at least 1.");
         }
@@ -117,7 +118,7 @@ public class MySqlDialect extends JdbcMySqlDialect implements SqlDialect {
     }
 
     @Override
-    public String encodingProbe() {
+    public @Untainted String encodingProbe() {
         return "SELECT CHAR_LENGTH(CAST(? AS CHAR(40))), CAST(? AS CHAR(40))";
     }
 
@@ -127,14 +128,79 @@ public class MySqlDialect extends JdbcMySqlDialect implements SqlDialect {
     }
 
     @Override
-    public Optional<String> databaseTimeProbe() {
-        return Optional.of("SELECT LOCALTIMESTAMP");
+    public String databaseTimeProbe() {
+        return "SELECT LOCALTIMESTAMP";
+    }
+
+    /** The drivers' default takes a database for a catalog, and then {@code setSchema} does nothing. */
+    @Override
+    public boolean setsSessionSchema() {
+        return false;
+    }
+
+    /** ER_TRUNCATED_WRONG_VALUE_FOR_FIELD (1366), a character the column cannot hold, has SQLSTATE HY000 on MySQL. */
+    @Override
+    public boolean refusesText(String sqlState, int errorCode) {
+        return SqlDialect.super.refusesText(sqlState, errorCode) || errorCode == 1366;
     }
 
     @Override
-    public Optional<String> schemaCharsetProbe() {
+    public Optional<@Untainted String> schemaCharsetProbe() {
         return Optional.of("SELECT DEFAULT_CHARACTER_SET_NAME, @@character_set_server, "
                 + "CASE WHEN LOWER(DEFAULT_CHARACTER_SET_NAME) = 'utf8mb4' AND LOWER(@@character_set_server) = 'utf8mb4' THEN 1 ELSE 0 END "
                 + "FROM information_schema.SCHEMATA WHERE SCHEMA_NAME = DATABASE()");
+    }
+
+    // Off by default, stated so. The first puts the statement with its values into the message of an exception, the second the server's InnoDB status, which quotes rows.
+    @Override
+    public Map<String, String> driverProperties() {
+        return Map.of("dumpQueriesOnException", "false", "includeInnodbStatusInDeadlockExceptions", "false");
+    }
+
+    @Override
+    public @Untainted String sessionIdQuery() {
+        return "SELECT CONNECTION_ID()";
+    }
+
+    // https://dev.mysql.com/doc/refman/8.4/en/locking-functions.html : a lock name is server-wide and at most 64 characters. MariaDB refuses a negative timeout, so the wait
+    // without an end is a year.
+    @Override
+    public Optional<@Untainted String> sessionLockQuery(@Untainted long key) {
+        return Optional.of("SELECT GET_LOCK('session-lock:" + Long.toHexString(key) + "', 31536000)");
+    }
+
+    // https://dev.mysql.com/doc/refman/8.4/en/performance-schema-data-lock-waits-table.html
+    // The holder is found by its transaction, not by BLOCKING_THREAD_ID: a row an INSERT holds by an implicit lock gets its lock structure from the waiter that converts it,
+    // so that column names the waiter itself. The holder's own locks of the transaction (its table lock) carry its thread.
+    @Override
+    public @Untainted String blockedSessionsQuery(@Untainted long holder) {
+        return "SELECT DISTINCT r.processlist_id FROM performance_schema.data_lock_waits w "
+                + "JOIN performance_schema.threads r ON r.thread_id = w.requesting_thread_id "
+                + "JOIN performance_schema.data_locks l ON l.engine_transaction_id = w.blocking_engine_transaction_id "
+                + "AND l.lock_type = 'TABLE' "
+                + "JOIN performance_schema.threads b ON b.thread_id = l.thread_id "
+                + "WHERE b.processlist_id = " + holder + " AND r.thread_id <> b.thread_id" + namedLockWaiters(holder);
+    }
+
+    @Override
+    public Optional<@Untainted String> trySessionLockQuery(@Untainted long key) {
+        return Optional.of("SELECT GET_LOCK('session-lock:" + Long.toHexString(key) + "', 0)");
+    }
+
+    /** The sessions that wait for a lock of a name that the holder has: found by the name in the statement of {@link #sessionLockQuery}, which alone shows it. */
+    private static @Untainted String namedLockWaiters(@Untainted long holder) {
+        return " UNION SELECT id FROM information_schema.processlist WHERE state = 'User lock' AND info LIKE 'SELECT GET!_LOCK(%' ESCAPE '!'"
+                + " AND IS_USED_LOCK(SUBSTRING_INDEX(SUBSTRING_INDEX(info, '''', 2), '''', -1)) = " + holder;
+    }
+
+    // https://dev.mysql.com/doc/refman/8.4/en/charset-collation-names.html : _ci ignores case, _ai ignores accents.
+    @Override
+    public Optional<@Untainted String> inexactDefaultCollationQuery() {
+        return Optional.of("SELECT COUNT(*) FROM information_schema.schemata WHERE schema_name = DATABASE() AND (default_collation_name LIKE '%!_ci' ESCAPE '!' OR default_collation_name LIKE '%!_ai%' ESCAPE '!')");
+    }
+
+    @Override
+    public Optional<@Untainted String> inexactColumnsQuery() {
+        return Optional.of("SELECT CONCAT(table_name, '.', column_name) FROM information_schema.columns WHERE table_schema = DATABASE() AND (collation_name LIKE '%!_ci' ESCAPE '!' OR collation_name LIKE '%!_ai%' ESCAPE '!') ORDER BY 1");
     }
 }

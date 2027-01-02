@@ -216,7 +216,8 @@ class CommonSqlSecurityTest {
             "SELECT CAST(LOWER(x) AS TIMESTAMP) FROM t",
             "SELECT CAST(CAST(x AS VARCHAR(20)) AS TIMESTAMP) FROM t",
             "SELECT TIMESTAMP '0000-01-01 00:00:00' FROM t",
-            "SELECT TIMESTAMP '0000-02-29 00:00:00.000' FROM t");
+            "SELECT TIMESTAMP '0000-02-29 00:00:00.000' FROM t",
+            "SELECT :secParam FROM t; SELECT 1");
 
     @Test
     @VeridgerCase("CF-TC-SEC-0021")
@@ -286,6 +287,7 @@ class CommonSqlSecurityTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-SEC-0280")
     void rejectsNonPortableReservedIdentifiersFromLessAggregatesAndStaticAggregateCasts() {
         List<String> disallowed = List.of(
                 "SELECT YEAR FROM t",

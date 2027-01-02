@@ -9,10 +9,9 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Objects;
 import java.util.concurrent.TimeUnit;
-
-import org.junit.jupiter.api.Assumptions;
 
 /**
  * The one place a test runs the {@code git} program to lay out a repository, so that what it makes does not depend on the machine's own git settings and a stuck git does not hold
@@ -20,8 +19,9 @@ import org.junit.jupiter.api.Assumptions;
  *
  * <p>The user's and the system's configuration are kept out: {@code GIT_CONFIG_GLOBAL} is {@code /dev/null}, the value git documents for reading no
  * such file (git itself reads the name, on Windows too), {@code GIT_CONFIG_NOSYSTEM} leaves the system file unread; the author, signing, the first branch's name and
- * line endings are given on the command, the author's name by the one who makes this object. Messages are in English ({@code LC_ALL=C}); the output is read as UTF-8, git's own encoding of paths and messages. A machine without
- * git ends the test with an assumption that says so.
+ * line endings are given on the command, the author's name by the one who makes this object. No {@code GIT_*} variable of the caller reaches git: {@code GIT_DIR}, {@code GIT_WORK_TREE}
+ * and {@code GIT_INDEX_FILE}, which a git hook sets, would make the commands work on that repository instead of the given folder. Messages are in English ({@code LC_ALL=C}); the output is
+ * read as UTF-8, git's own encoding of paths and messages. A machine without git fails the test.
  */
 public final class GitFixtures {
     private static final long GIT_SECONDS = 60;
@@ -54,14 +54,14 @@ public final class GitFixtures {
                     "-c", "tag.gpgsign=false", "-c", "init.defaultBranch=main", "-c", "core.autocrlf=false", "-C", folder.toString()));
             command.addAll(List.of(arguments));
             ProcessBuilder builder = new ProcessBuilder(command).redirectErrorStream(true).redirectOutput(printed.toFile());
-            builder.environment().put("GIT_CONFIG_GLOBAL", "/dev/null");
-            builder.environment().put("GIT_CONFIG_NOSYSTEM", "1");
-            builder.environment().put("LC_ALL", "C");
+            builder.environment().keySet().removeIf(name -> name.toUpperCase(Locale.ROOT).startsWith("GIT_"));
+            ChildEnvironment.put(builder.environment(), "GIT_CONFIG_GLOBAL", "/dev/null");
+            ChildEnvironment.put(builder.environment(), "GIT_CONFIG_NOSYSTEM", "1");
+            ChildEnvironment.put(builder.environment(), "LC_ALL", "C");
             try {
                 process = builder.start();
             } catch (IOException noGit) {
-                Assumptions.abort("this machine has no git program to lay out a repository: " + noGit.getMessage());
-                throw noGit;
+                throw new AssertionError("this machine has no git program to lay out a repository: " + noGit.getMessage(), noGit);
             }
             process.getOutputStream().close();
             if (!process.waitFor(GIT_SECONDS, TimeUnit.SECONDS)) {

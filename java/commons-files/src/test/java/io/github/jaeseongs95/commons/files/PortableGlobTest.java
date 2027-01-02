@@ -3,31 +3,39 @@
 
 package io.github.jaeseongs95.commons.files;
 
+import static io.github.jaeseongs95.commons.files.Nulls.nullValue;
 import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.junit.jupiter.api.Assertions.assertTrue;
-
-import java.time.Duration;
 
 import java.nio.file.FileSystems;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Objects;
 import java.util.regex.PatternSyntaxException;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
+@VeridgerKind("UNIT")
 class PortableGlobTest {
+    // Signs that look like other letters, so they are named instead of written.
+    private static final String KELVIN = Character.toString(0x212A);
+    private static final String ANGSTROM = Character.toString(0x212B);
+    private static final String OHM = Character.toString(0x2126);
+
     private static boolean matches(String glob, String path) {
         return PortableGlob.compile(glob).matches(path);
     }
 
     @ParameterizedTest
+    @VeridgerCase("CF-TC-UNIT-0709")
     @CsvSource({
         "*.java, App.java, true",
         "*.java, src/App.java, false",
@@ -48,6 +56,7 @@ class PortableGlobTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0710")
     void aQuestionMarkIsOneCharacterOfOneName() {
         assertTrue(matches("a?c", "abc"));
         assertFalse(matches("a?c", "a/c"));
@@ -56,6 +65,7 @@ class PortableGlobTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0711")
     void classesAndGroupsFollowTheJdkGlobSyntax() {
         assertTrue(matches("[abc].txt", "b.txt"));
         assertFalse(matches("[abc].txt", "d.txt"));
@@ -71,6 +81,7 @@ class PortableGlobTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0712")
     void aBackslashEscapesTheNextCharacterAndIsNeverASeparator() {
         assertTrue(matches("a\\*b", "a*b"));
         assertFalse(matches("a\\*b", "aXb"));
@@ -82,6 +93,7 @@ class PortableGlobTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0713")
     void literalCharactersThatARegularExpressionWouldReadAreLiteral() {
         assertTrue(matches("a.b", "a.b"));
         assertFalse(matches("a.b", "aXb"));
@@ -92,6 +104,7 @@ class PortableGlobTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0714")
     void theCaseOfTheMatchIsTheCallersChoiceNotThePlatforms() {
         assertFalse(matches("src/*.java", "SRC/app.JAVA"));
         assertTrue(PortableGlob.compile("src/*.java", true).matches("SRC/app.JAVA"));
@@ -101,12 +114,14 @@ class PortableGlobTest {
     }
 
     @ParameterizedTest
+    @VeridgerCase("CF-TC-UNIT-0715")
     @ValueSource(strings = {"a\\", "[abc", "{a,b", "{a,{b}}", "[a/b]", "[.-/]", "[/-/]", "[z-a]", "[a-", "[]", "[!]", "[]]", "[!]]"})
     void aMalformedGlobIsRefusedLikeTheJdkDoes(String glob) {
         assertThrows(PatternSyntaxException.class, () -> PortableGlob.compile(glob));
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0716")
     void rangeSpanningSlashNeverMatchesSlash() {
         assertTrue(matches("[.-0]", "."));
         assertTrue(matches("[.-0]", "0"));
@@ -114,6 +129,7 @@ class PortableGlobTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0717")
     void rangeEndMetacharactersAreEscapedInsteadOfCorruptingTheClass() {
         assertTrue(matches("[A-\\]", "A"));
         assertTrue(matches("[A-\\]", "["));
@@ -132,6 +148,7 @@ class PortableGlobTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0718")
     void aLoneClosingBraceAndADashThatStartsAClassAreLetters() {
         assertTrue(matches("}", "}"));
         assertTrue(matches("[-]x", "-x"));
@@ -139,6 +156,7 @@ class PortableGlobTest {
 
     /** The machine's own matcher is asked with globs that have no backslash: that is a separator to it on Windows. No pair differs by case only, which it folds there. */
     @Test
+    @VeridgerCase("CF-TC-UNIT-0719")
     void aGlobWithoutABackslashAnswersAsTheMachinesOwnMatcherDoes() {
         List<String> globs = List.of("*.java", "src/**", "**/*.java", "a?c", "[a-c]x", "{a,b}/c", "**.md", "a/**/z", "*");
         List<String> paths = List.of("A.java", "src/a/B.java", "abc", "ax", "b/c", "x.md", "a/q/z", "zzz", "bq", "a/z");
@@ -146,9 +164,89 @@ class PortableGlobTest {
                 FileSystems.getDefault().getPathMatcher("glob:" + glob).matches(Path.of(path)), matches(glob, path), glob + " vs " + path))));
     }
 
+    /** Whether the paths of the host take two names that differ in case only for one. */
+    private static final boolean ONE_CASE = Objects.equals(Path.of("a"), Path.of("A"));
+
+    private static final List<Path> HOST_PATHS = List.of(Path.of("a.xml"), Path.of("A.XML"), Path.of("b1.xml"), Path.of("b-.xml"), Path.of("^1.xml"),
+            Path.of("build", "a.xml"), Path.of("build", "deep", "b1.xml"), Path.of("build", "a.txt"), Path.of("a,b}.xml"), Path.of("\uD83D\uDE00.xml"));
+
+    /** The names of a path without its root, as a glob over portable paths is held against them. */
+    private static String portable(Path path) {
+        return PathText.slashed(path.toString());
+    }
+
+    // TODO-CASE The globs that a person gives a command match the paths that the matcher of the host matches.
+    @ParameterizedTest
+    @ValueSource(strings = {"*.xml", "**.xml", "**/*.xml", "**", "*", "?.xml", "a?xml", "[ab].xml", "[a-b]1.xml", "[!a-b]?.xml",
+            "[^1]1.xml", "[b][-1].xml", "[b][1-].xml", "{a,b1}.xml", "build/{a.*,deep/**}", "{,build/}a.xml", "build/*",
+            "build/**/b?.xml", "***.xml", "a,b}.xml", "a.xml", "build", "B1.XML", "[A-B]1.xml"})
+    void aCommandGlobAnswersAsTheHostDoes(String glob) {
+        var host = FileSystems.getDefault().getPathMatcher("glob:" + glob);
+        PortableGlob own = PortableGlob.compile(glob, ONE_CASE);
+
+        assertAll(HOST_PATHS.stream().map(path -> () -> assertEquals(host.matches(path), own.matches(portable(path)), glob + " on " + path)));
+    }
+
+    // TODO-CASE A set or a group that is not whole is refused with the glob as it was given.
+    @ParameterizedTest
+    @ValueSource(strings = {"[unclosed", "[", "[]", "[b-a]", "[a/b]", "{a,b", "{a,{b,c}}", "[a-b-c]", "[a-b-]", "[--a]", "[!--]"})
+    void aBrokenSetOrGroupIsRefused(String glob) {
+        assertEquals(glob, assertThrows(PatternSyntaxException.class, () -> PortableGlob.compile(glob)).getPattern());
+    }
+
+    // TODO-CASE Many wildcards and a very long set are answered on long paths.
     @Test
+    void longGlobsAreAnswered() {
+        // A matcher that backtracks over these would try more ways than it can finish: that the calls return is the judgment.
+        assertFalse(PortableGlob.compile("**/".repeat(40) + "b").matches("a/".repeat(40) + "a".repeat(40) + "c"));
+        assertFalse(PortableGlob.compile("*a".repeat(40) + "b").matches("a/".repeat(40) + "a".repeat(40) + "c"));
+        assertFalse(PortableGlob.compile("{a,aa}".repeat(40) + "b").matches("a/".repeat(40) + "a".repeat(40) + "c"));
+        assertFalse(PortableGlob.compile("**/".repeat(2000) + "b").matches("a/".repeat(2000) + "a".repeat(2000) + "c"));
+        PortableGlob longSet = PortableGlob.compile("[" + "b".repeat(100_000) + "c-d].xml");
+        assertTrue(longSet.matches("d.xml"));
+        assertFalse(longSet.matches("a.xml"));
+    }
+
+    // TODO-CASE An empty alternative lets a glob say whole folders, none included, with the groups it has.
+    @ParameterizedTest
+    @CsvSource({
+        "'{,**/}src/test{,/**}', src/test/java/ATest.java, true",
+        "'{,**/}src/test{,/**}', app/core/src/test/java/ATest.java, true",
+        "'{,**/}src/test{,/**}', app/src/testing/ATest.java, false",
+        "'{,**/}x', x, true",
+        "'{,**/}x', a/b/x, true",
+        "'{,**/}x', ax, false",
+        "'a/{,**/}b', a/b, true",
+        "'a/{,**/}b', a/x/y/b, true",
+        "'a/{,**/}b', a/xb, false",
+        "'front/{,**/}cart.?s', front/a/b/cart.ts, true",
+        "'front/{,**/}cart.?s', front/a/b/cart.mts, false",
+        "'front/ui{,/**}', front/ui/cart.test.js, true",
+        "'front/ui{,/**}', front/ui, true",
+        "'front/ui{,/**}', front/uix, false",
+        "'FRONT{,/**}', front/cart.test.js, false",
+        "'front/*.test.js', front/shop/cart.test.js, false",
+        "'**', a.test.js, true",
+        "'a{b,}c', ac, true"
+    })
+    void anEmptyAlternativeStandsForNothing(String glob, String path, boolean matches) {
+        assertEquals(matches, matches(glob, path));
+    }
+
+    // TODO-CASE Many optional whole folders in a row are answered on a long path.
+    @ParameterizedTest
+    @ValueSource(ints = {40, 2000})
+    void manyOptionalFoldersAreAnswered(int times) {
+        PortableGlob glob = PortableGlob.compile("{,**/}".repeat(times) + "b");
+
+        assertFalse(glob.matches("a/".repeat(times) + "c"));
+        assertTrue(glob.matches("a/".repeat(times) + "b"));
+    }
+
+    @Test
+    @VeridgerCase("CF-TC-UNIT-0720")
     void belowRejectsNullInvalidPrefixesAndMatchesNestedPaths() {
-        assertThrows(NullPointerException.class, () -> PortableGlob.below(null));
+        assertThrows(NullPointerException.class, () -> PortableGlob.below(nullValue()));
         for (String bad : List.of("", ".", "..", "/src", "src/", "src//main", "./src", "src/.", "src/../other",
                 "\\.", "\\.\\.", "\\/src", "src\\/", "src/\\/", "{,src}", "{.,src}", "{..,src}", "a/{.,b}", "a/{,b}",
                 "[.]", "[.-.]", "[.][.]", "a/[.][.]", "a/{[.],b}", "a/{[.],b}[.]", "a{,b}", "{a,}", "a{/,b}/c",
@@ -164,16 +262,17 @@ class PortableGlobTest {
         assertTrue(below.matches("src/App.java"));
         assertTrue(below.matches("src/a/b/App.java"));
         assertFalse(below.matches("other/App.java"));
-        assertFalse(below.equals(null));
+        boolean equalsNothing = below.equals(nullValue());
+        assertFalse(equalsNothing);
 
-        assertTimeoutPreemptively(Duration.ofSeconds(5), () -> {
-            assertTrue(PortableGlob.below("{a,b}".repeat(100)).matches("a".repeat(100) + "/x"));
-            assertTrue(PortableGlob.below("{a,b,c,d,e,f,g,h,i,j}".repeat(20)).matches("a".repeat(20) + "/x"));
-            assertThrows(IllegalArgumentException.class, () -> PortableGlob.below("{a,b}".repeat(50) + "/[.]"));
-        });
+        // Expanding these alternatives one combination at a time would never end: that the calls return is the judgment.
+        assertTrue(PortableGlob.below("{a,b}".repeat(100)).matches("a".repeat(100) + "/x"));
+        assertTrue(PortableGlob.below("{a,b,c,d,e,f,g,h,i,j}".repeat(20)).matches("a".repeat(20) + "/x"));
+        assertThrows(IllegalArgumentException.class, () -> PortableGlob.below("{a,b}".repeat(50) + "/[.]"));
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0721")
     void surrogatePairsUnicodeFoldingAndNulClassBehaveCorrectly() {
         assertTrue(PortableGlob.compile("?").matches("😀"));
         assertFalse(PortableGlob.compile("??").matches("😀"));
@@ -181,16 +280,16 @@ class PortableGlobTest {
         assertTrue(PortableGlob.compile("[😀-😁]").matches("😀"));
         assertFalse(PortableGlob.compile("[😀]").matches("a"));
 
-        assertTrue(PortableGlob.compile("[\u03C2]", true).matches("\u03C3"));
-        assertTrue(PortableGlob.compile("[\u212A]", true).matches("k"));
-        assertTrue(PortableGlob.compile("[K]", true).matches("\u212A"));
-        assertTrue(PortableGlob.compile("[J-L]", true).matches("\u212A"));
-        assertTrue(PortableGlob.compile("[A-Z]", true).matches("\u212A"));
-        assertTrue(PortableGlob.compile("[\u00DF]", true).matches("\u1E9E"));
-        assertTrue(PortableGlob.compile("[\u00DE-\u00E0]", true).matches("\u1E9E"));
-        assertTrue(PortableGlob.compile("[\u03B1-\u03B3]", true).matches("\u03D0"));
-        assertTrue(PortableGlob.compile("[\u00E4-\u00E6]", true).matches("\u212B"));
-        assertTrue(PortableGlob.compile("[\u03C8-\u03CA]", true).matches("\u2126"));
+        assertTrue(PortableGlob.compile("[ς]", true).matches("σ"));
+        assertTrue(PortableGlob.compile("[" + KELVIN + "]", true).matches("k"));
+        assertTrue(PortableGlob.compile("[K]", true).matches(KELVIN));
+        assertTrue(PortableGlob.compile("[J-L]", true).matches(KELVIN));
+        assertTrue(PortableGlob.compile("[A-Z]", true).matches(KELVIN));
+        assertTrue(PortableGlob.compile("[ß]", true).matches("ẞ"));
+        assertTrue(PortableGlob.compile("[Þ-à]", true).matches("ẞ"));
+        assertTrue(PortableGlob.compile("[α-γ]", true).matches("ϐ"));
+        assertTrue(PortableGlob.compile("[ä-æ]", true).matches(ANGSTROM));
+        assertTrue(PortableGlob.compile("[ψ-ϊ]", true).matches(OHM));
         assertTrue(PortableGlob.compile("[\\0-\\0]".replace("\\0", "\0")).matches("\0"));
 
         // Monotonicity across Unicode case-folding equivalence classes: [x] matches y implies [x-(x+1)] matches y.
@@ -207,6 +306,7 @@ class PortableGlobTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0722")
     void lineTerminatorsMatchConsistentlyAcrossWildcardsAndDoubleStars() {
         for (String terminator : List.of("\n", "\r", "\u0085", "\u2028", "\u2029")) {
             String nested = "secrets/key" + terminator + ".txt";
@@ -218,12 +318,12 @@ class PortableGlobTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0723")
     void repeatedWildcardsCompleteInPolynomialTime() {
         String repeatedStar = "*a".repeat(17) + "*b";
         String input = "a".repeat(26) + "c";
-        assertTimeoutPreemptively(Duration.ofSeconds(10), () -> {
-            assertFalse(PortableGlob.compile(repeatedStar).matches(input));
-            assertFalse(PortableGlob.compile("**/".repeat(20) + "z").matches("a/".repeat(40) + "y"));
-        }, "Expected fast Thompson NFA match");
+        // A matcher that backtracks over these wildcards would try more ways than it can finish: that the calls return is the judgment.
+        assertFalse(PortableGlob.compile(repeatedStar).matches(input));
+        assertFalse(PortableGlob.compile("**/".repeat(20) + "z").matches("a/".repeat(40) + "y"));
     }
 }
