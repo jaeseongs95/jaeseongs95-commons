@@ -5,7 +5,7 @@ package io.github.jaeseongs95.commons.database.syntax;
 
 import java.util.regex.Pattern;
 
-/** The two checks of {@link SqlDialect#applyLimit}. */
+/** The checks of {@link SqlDialect#applyLimit} and {@link SqlDialect#anyRowsLimit}. */
 final class RowLimitShape {
     private static final Pattern PARAMETER = Pattern.compile("\\?|:[A-Za-z][A-Za-z0-9_]*|[1-9][0-9]{0,8}");
     private static final Pattern ORDER_BY = Pattern.compile("\\bORDER\\s+BY\\b", Pattern.CASE_INSENSITIVE);
@@ -20,9 +20,14 @@ final class RowLimitShape {
     }
 
     static void requireOrdered(String sql) {
-        if (!ORDER_BY.matcher(outermost(sql)).find()) {
+        if (!ordered(sql)) {
             throw new IllegalArgumentException("A limited query must order its rows (ORDER BY).");
         }
+    }
+
+    /** Whether the query orders its rows itself. */
+    static boolean ordered(String sql) {
+        return ORDER_BY.matcher(outermost(sql)).find();
     }
 
     /** The text without what is inside parentheses, quotes and comments: an ORDER BY there is not the query's own. */
@@ -45,6 +50,8 @@ final class RowLimitShape {
                 depth++;
             } else if (next == ')') {
                 depth--;
+                // What follows a closing parenthesis is a word of its own: IN(1)ORDER BY.
+                text.append(' ');
             } else if (depth == 0) {
                 text.append(next);
             }

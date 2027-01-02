@@ -4,7 +4,6 @@
 package io.github.jaeseongs95.commons.database;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -13,6 +12,13 @@ import java.sql.Connection;
 import java.sql.SQLException;
 import java.util.List;
 import java.util.concurrent.Callable;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.function.Supplier;
 import java.util.function.UnaryOperator;
 
 import org.junit.jupiter.api.AfterEach;
@@ -32,7 +38,7 @@ import java.time.Duration;
 import io.github.jaeseongs95.commons.test.database.DatabaseTest;
 import io.github.jaeseongs95.commons.test.database.Overlap;
 
-/** Two {@link SqlMerge} upserts of one new key at once: the database keeps one row, and the second call either updates it or is told the key is taken. */
+/** Two {@link SqlMerge} writes of one new key at once: the database keeps one row, and the second call waits for the first and answers by how the first one ended. */
 @DatabaseTest
 @VeridgerKind("INT")
 class ConcurrentUpsertDatabaseTest {
@@ -67,27 +73,61 @@ class ConcurrentUpsertDatabaseTest {
     }
 
     private int upsert(String content) {
-        return merge("same", content).upsert(lease.owner(), UnaryOperator.identity());
+        return merge("same", content).upsert(template(), UnaryOperator.identity());
     }
 
-    @Test
-    @VeridgerCase("CF-TC-INT-0075")
-    void twoFirstWritesOfOneKeyLeaveOneRow() throws Exception {
-        DatabaseTransactionManager manager = new DatabaseTransactionManager(lease.owner());
+    private boolean insertIfAbsent(SqlMerge merge) {
+        return merge.insertIfAbsent(template(), UnaryOperator.identity());
+    }
+
+    private JdbcTemplate template() {
         JdbcTemplate template = TestSql.template(lease.owner());
         template.setExceptionTranslator(SqlErrors.translator(lease.owner()));
-        JdbcClient jdbc = JdbcClient.create(template);
+        return template;
+    }
 
-        Overlap<Integer, Integer> outcome = Overlap.of(lease.lockWaits(), manager, lease.owner(), LIMIT, () -> upsert("first"),
-                () -> new TransactionTemplate(manager).execute(_ -> upsert("second")));
+    // TODO-CASE a second first write of one key that waits for a transaction that rolls back inserts its own row, by upsert and by insert-if-absent
+    @Test
+    void theSecondOfTwoFirstWritesInsertsWhenTheFirstRollsBack() throws Exception {
+        Integer upserted = afterRollbackOf(() -> upsert("first"), () -> upsert("second"));
+        assertEquals(1, upserted);
+        assertEquals(List.of("second"), client().sql("SELECT content FROM " + QUALIFIED).query(String.class).list());
 
-        assertEquals(1, outcome.first());
-        String kept = "second";
-        if (outcome.failure() != null) {
-            assertEquals(DatabaseFailure.STORE_UNIQUE_VIOLATION, assertInstanceOf(DatabaseException.class, outcome.failure()).code());
-            kept = "first";
+        client().sql("DELETE FROM " + QUALIFIED).update();
+        Boolean inserted = afterRollbackOf(() -> insertIfAbsent(merge("same", "first")), () -> insertIfAbsent(merge("same", "third")));
+        assertEquals(Boolean.TRUE, inserted);
+        assertEquals(List.of("third"), client().sql("SELECT content FROM " + QUALIFIED).query(String.class).list());
+    }
+
+    /** Runs {@code first} in a transaction that stays open until {@code second}, in its own transaction, waits for it, then rolls it back. */
+    private <T> T afterRollbackOf(Runnable first, Supplier<T> second) throws Exception {
+        DatabaseTransactionManager manager = new DatabaseTransactionManager(lease.owner());
+        CompletableFuture<Long> holder = new CompletableFuture<>();
+        CountDownLatch release = new CountDownLatch(1);
+        try (ExecutorService threads = Executors.newFixedThreadPool(2)) {
+            Future<?> rolledBack = threads.submit(() -> new TransactionTemplate(manager).executeWithoutResult(status -> {
+                try {
+                    long backend = lease.lockWaits().backendOfThisTransaction(lease.owner());
+                    first.run();
+                    status.setRollbackOnly();
+                    holder.complete(backend);
+                    assertTrue(release.await(LIMIT.toSeconds(), TimeUnit.SECONDS));
+                } catch (SQLException | InterruptedException failed) {
+                    holder.completeExceptionally(failed);
+                    throw new IllegalStateException(failed);
+                }
+            }));
+            Future<T> waiter;
+            try {
+                long backend = holder.get(LIMIT.toSeconds(), TimeUnit.SECONDS);
+                waiter = threads.submit(() -> new TransactionTemplate(manager).execute(_ -> second.get()));
+                lease.lockWaits().awaitBlockedBy(backend, 1, LIMIT);
+            } finally {
+                release.countDown();
+            }
+            rolledBack.get(LIMIT.toSeconds(), TimeUnit.SECONDS);
+            return waiter.get(LIMIT.toSeconds(), TimeUnit.SECONDS);
         }
-        assertEquals(List.of(kept), jdbc.sql("SELECT content FROM " + QUALIFIED).query(String.class).list());
     }
 
     private JdbcClient client() {
@@ -121,8 +161,7 @@ class ConcurrentUpsertDatabaseTest {
     @Test
     @VeridgerCase("CF-TC-INT-0015")
     void theSecondOfTwoInsertsIfAbsentLeavesTheRowOfTheFirst() throws Exception {
-        Overlap<Boolean, Boolean> outcome = overlap(() -> merge("same", "first").insertIfAbsent(lease.owner(), UnaryOperator.identity()),
-                () -> merge("same", "second").insertIfAbsent(lease.owner(), UnaryOperator.identity()));
+        Overlap<Boolean, Boolean> outcome = overlap(() -> insertIfAbsent(merge("same", "first")), () -> insertIfAbsent(merge("same", "second")));
 
         assertNull(outcome.failure());
         assertTrue(outcome.first());
@@ -137,14 +176,14 @@ class ConcurrentUpsertDatabaseTest {
             TestTables.execute(connection, "CREATE UNIQUE INDEX " + TABLE + "_content ON " + QUALIFIED + " (content)");
         }
         TransactionTemplate transaction = new TransactionTemplate(new DatabaseTransactionManager(lease.owner()));
-        transaction.executeWithoutResult(_ -> merge("a", "taken").upsert(lease.owner(), UnaryOperator.identity()));
+        transaction.executeWithoutResult(_ -> merge("a", "taken").upsert(template(), UnaryOperator.identity()));
 
         for (boolean upsert : new boolean[] {true, false}) {
             DatabaseException refused = assertThrows(DatabaseException.class, () -> transaction.executeWithoutResult(_ -> {
                 if (upsert) {
-                    merge("b", "taken").upsert(lease.owner(), UnaryOperator.identity());
+                    merge("b", "taken").upsert(template(), UnaryOperator.identity());
                 } else {
-                    merge("b", "taken").insertIfAbsent(lease.owner(), UnaryOperator.identity());
+                    insertIfAbsent(merge("b", "taken"));
                 }
             }));
             assertEquals(DatabaseFailure.STORE_UNIQUE_VIOLATION, refused.code());

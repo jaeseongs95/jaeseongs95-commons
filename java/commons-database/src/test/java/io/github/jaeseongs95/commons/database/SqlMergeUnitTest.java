@@ -6,12 +6,25 @@ package io.github.jaeseongs95.commons.database;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
+import java.sql.Connection;
+import java.sql.SQLException;
+import java.sql.Statement;
 import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.UnaryOperator;
+import java.util.stream.IntStream;
 
+import javax.sql.DataSource;
+
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.datasource.DataSourceTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 
@@ -40,14 +53,12 @@ class SqlMergeUnitTest {
     @VeridgerCase("CF-TC-UNIT-0804")
     void requiresKeysAndUpdateValueColumns() {
         SqlMerge noKeys = SqlMerge.into(DatabaseProduct.H2, "app.t").set("v", 1);
-        assertThrows(IllegalStateException.class, noKeys::existsSql);
         assertThrows(IllegalStateException.class, noKeys::insertSql);
         assertThrows(IllegalStateException.class, noKeys::insertParams);
         assertThrows(IllegalStateException.class, noKeys::updateSql);
         assertThrows(IllegalStateException.class, noKeys::updateParams);
 
         SqlMerge keyOnly = SqlMerge.into(DatabaseProduct.H2, "app.t").key("id", 1);
-        assertEquals("SELECT COUNT(*) FROM app.t WHERE id = ?", keyOnly.existsSql());
         assertEquals("INSERT INTO app.t (id) VALUES (?)", keyOnly.insertSql());
         assertArrayEquals(new Object[] {1}, keyOnly.insertParams());
         assertThrows(IllegalStateException.class, keyOnly::updateSql);
@@ -79,6 +90,40 @@ class SqlMergeUnitTest {
                 assertEquals(Optional.empty(), product.dialect().insertOnConflict("t", columns, List.of("id"), List.of(), List.of()), product.name());
             }
         }
+    }
+
+    // TODO-CASE a batch insert of rows that differ in table or columns is refused before anything is sent, and no rows are no work
+    @Test
+    void aBatchTakesRowsOfOneShapeOnly() {
+        JdbcTemplate template = new JdbcTemplate();
+        SqlMerge first = SqlMerge.into(DatabaseProduct.POSTGRESQL, "app.t").key("id", 1).set("v", 1);
+        for (SqlMerge other : List.of(SqlMerge.into(DatabaseProduct.POSTGRESQL, "app.u").key("id", 1).set("v", 1),
+                SqlMerge.into(DatabaseProduct.POSTGRESQL, "app.t").key("id", 1).set("w", 1),
+                SqlMerge.into(DatabaseProduct.POSTGRESQL, "app.t").key("id", 1).insertOnly("v", 1),
+                SqlMerge.into(DatabaseProduct.H2, "app.t").key("id", 1).set("v", 1))) {
+            assertThrows(IllegalArgumentException.class, () -> SqlMerge.insertAllIfAbsent(template, List.of(first, other), UnaryOperator.identity()));
+        }
+        assertEquals(List.of(), SqlMerge.insertAllIfAbsent(template, List.of(), UnaryOperator.identity()));
+    }
+
+    // TODO-CASE a driver that gives no row count for a batch leaves that row's outcome unknown
+    @Test
+    void aRowWithoutACountIsUnknown() throws SQLException {
+        DataSource dataSource = mock(DataSource.class);
+        Connection connection = mock(Connection.class);
+        when(dataSource.getConnection()).thenReturn(connection);
+        JdbcTemplate template = new JdbcTemplate(dataSource) {
+            @Override
+            public int[] batchUpdate(String sql, List<? extends @Nullable Object[]> batchArgs) {
+                return new int[] {1, 0, Statement.SUCCESS_NO_INFO};
+            }
+        };
+        List<SqlMerge> rows = IntStream.range(0, 3).mapToObj(id -> SqlMerge.into(DatabaseProduct.POSTGRESQL, "app.t").key("id", id)).toList();
+
+        List<SqlMerge.RowOutcome> outcomes = new TransactionTemplate(new DataSourceTransactionManager(dataSource))
+                .execute(_ -> SqlMerge.insertAllIfAbsent(template, rows, UnaryOperator.identity()));
+
+        assertEquals(List.of(SqlMerge.RowOutcome.WRITTEN, SqlMerge.RowOutcome.SKIPPED, SqlMerge.RowOutcome.UNKNOWN), outcomes);
     }
 
     @Test

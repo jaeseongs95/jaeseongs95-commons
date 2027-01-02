@@ -215,9 +215,17 @@ class DdlSyntaxTest {
 
     @ParameterizedTest
     @VeridgerCase("CF-TC-UNIT-0736")
-    @EnumSource(names = {"H2", "POSTGRESQL", "MYSQL"})
+    @EnumSource(names = {"H2", "MYSQL"})
     void listsChecksFromTheInformationSchema(DatabaseProduct product) {
         assertEquals(INFORMATION_SCHEMA_CHECKS, product.ddl().checksQuery("app"));
+    }
+
+    // TODO-CASE PostgreSQL lists checks from pg_constraint, where a constraint has its table, not by a join on the constraint name
+    @Test
+    void listsChecksByTableOnPostgres() {
+        assertEquals("SELECT c.relname, con.conname, SUBSTRING(pg_get_constraintdef(con.oid) FROM 7) FROM pg_constraint con "
+                + "JOIN pg_class c ON c.oid = con.conrelid JOIN pg_namespace n ON n.oid = c.relnamespace "
+                + "WHERE n.nspname = 'app' AND con.contype = 'c' ORDER BY c.relname, con.conname", DatabaseProduct.POSTGRESQL.ddl().checksQuery("app"));
     }
 
     @Test
@@ -346,6 +354,15 @@ class DdlSyntaxTest {
         assertFalse(DdlSyntax.hasNotNull("VARCHAR(10) NOT 'x' NULL"));
         assertTrue(DdlSyntax.hasNotNull("VARCHAR(10) DEFAULT 'NOT NULL' NOT NULL"));
         assertTrue(DdlSyntax.hasNotNull("VARCHAR(10) not\t null"));
+        // A condition that says IS NOT NULL, and anything inside parentheses or a quoted name, says nothing about the column.
+        assertFalse(DdlSyntax.hasNotNull("INTEGER CHECK (a IS NOT NULL OR b IS NOT NULL)"));
+        assertFalse(DdlSyntax.hasNotNull("INTEGER CHECK (a IS NOT NULL)"));
+        assertFalse(DdlSyntax.hasNotNull("INTEGER GENERATED ALWAYS AS (CASE WHEN f(a) IS NOT NULL THEN 1 END)"));
+        assertFalse(DdlSyntax.hasNotNull("VARCHAR(10) DEFAULT (')' || 'NOT NULL')"));
+        assertFalse(DdlSyntax.hasNotNull("INTEGER CONSTRAINT \"NOT NULL\" UNIQUE"));
+        assertFalse(DdlSyntax.hasNotNull("BOOLEAN DEFAULT x IS NOT NULL"));
+        assertTrue(DdlSyntax.hasNotNull("INTEGER CHECK (a IS NOT NULL) NOT NULL"));
+        assertTrue(DdlSyntax.hasNotNull("INTEGER DEFAULT (1) NOT NULL CHECK (a > 0)"));
     }
 
     @ParameterizedTest

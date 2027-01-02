@@ -191,7 +191,7 @@ public class ConnectedDialect implements RowLocks, SqlTarget {
      * @return the assembled SQL statement
      */
     public @Untainted String limitedSubquery(@Untainted String prefix, @Untainted String select, @Untainted String suffix) {
-        return prefix + select + " " + rowLimit("?") + suffix;
+        return prefix + dialect().anyRowsLimit(select, "?") + suffix;
     }
 
     @Override

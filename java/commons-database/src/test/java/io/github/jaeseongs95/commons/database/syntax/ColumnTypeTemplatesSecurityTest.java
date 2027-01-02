@@ -99,6 +99,13 @@ class ColumnTypeTemplatesSecurityTest {
             assertFalse(ex.getMessage().contains("EXTRA_MODIFIER"), ex.getMessage());
         }
 
+        // A length type takes one argument, and a scale no larger than its precision.
+        for (String[] wrong : new String[][] {{"varchar", "VARCHAR(10, 2)"}, {"char", "CHAR({length}, 1)"}, {"nvarchar", "NVARCHAR(10, 10)"}, {"decimal", "DECIMAL(2, 10)"},
+                {"decimal", "NUMERIC(10, 11)"}}) {
+            assertThrows(IllegalArgumentException.class, () -> ColumnTypeTemplates.validate(wrong[0], wrong[1]), wrong[1]);
+        }
+        assertEquals("DECIMAL(10, 10)", ColumnTypeTemplates.validate("decimal", "DECIMAL(10, 10)"));
+
         // Duplicate normalized keys rejected.
         assertThrows(
                 IllegalArgumentException.class,

@@ -21,7 +21,7 @@ public enum DatabaseFailure {
     STORE_RESOURCE_EXHAUSTED,
     /** A value or constraint violation prevented the database from storing the input. */
     INVALID_INPUT,
-    /** The connection was lost while committing, leaving the transaction outcome unknown. */
+    /** The commit failed without saying whether it took effect: a lost connection, a time limit or an unclassed failure. */
     STORE_RESULT_UNKNOWN,
     /** The database could not be reached or the connection was lost before commit. */
     STORE_UNREACHABLE,

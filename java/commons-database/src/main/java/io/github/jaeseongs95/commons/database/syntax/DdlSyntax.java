@@ -355,37 +355,53 @@ public interface DdlSyntax {
     }
 
     /**
-     * Whether a column definition already contains an unquoted {@code NOT NULL} constraint, ignoring single-quoted SQL string literals (with {@code ''} escapes).
+     * Whether a column definition already contains the constraint {@code NOT NULL}: the two words outside quotes and parentheses, and not as part of {@code IS NOT NULL}
+     * (the condition of a {@code CHECK} or of a generated value says nothing about the column).
      *
      * @param definition the SQL column definition text
-     * @return {@code true} if an unquoted {@code NOT NULL} clause is present
+     * @return {@code true} if the column is declared {@code NOT NULL}
      */
     static boolean hasNotNull(String definition) {
+        return containsNotNullConstraint(outsideQuotesAndParentheses(definition));
+    }
+
+    /** The definition without the text inside parentheses; a quoted literal or name is left as an empty pair of its quotes. */
+    private static CharSequence outsideQuotesAndParentheses(String definition) {
         StringBuilder outside = new StringBuilder(definition.length());
-        boolean inLiteral = false;
+        int depth = 0;
+        char closing = 0;
         for (int i = 0; i < definition.length(); i++) {
             char c = definition.charAt(i);
-            if (inLiteral) {
-                if (c == '\'') {
-                    if (i + 1 < definition.length() && definition.charAt(i + 1) == '\'') {
+            if (closing != 0) {
+                if (c == closing) {
+                    if (i + 1 < definition.length() && definition.charAt(i + 1) == closing) {
                         i++;
                     } else {
-                        inLiteral = false;
+                        closing = 0;
                     }
                 }
-            } else if (c == '\'') {
-                inLiteral = true;
-                outside.append("''");
-            } else {
+            } else if (c == '\'' || c == '"' || c == '`') {
+                closing = c;
+                if (depth == 0) {
+                    outside.append(c).append(c);
+                }
+            } else if (c == '(') {
+                depth++;
+                outside.append(' ');
+            } else if (c == ')') {
+                depth--;
+                outside.append(' ');
+            } else if (depth == 0) {
                 outside.append(c);
             }
         }
-        return containsNotNullTokenPair(outside);
+        return outside;
     }
 
-    private static boolean containsNotNullTokenPair(CharSequence text) {
+    private static boolean containsNotNullConstraint(CharSequence text) {
         int len = text.length();
         int i = 0;
+        boolean afterIs = false;
         while (i < len) {
             if (!isWordChar(text.charAt(i))) {
                 i++;
@@ -395,7 +411,7 @@ public interface DdlSyntax {
             while (i < len && isWordChar(text.charAt(i))) {
                 i++;
             }
-            if (i - wordStart == 3 && regionEqualsIgnoreCase(text, wordStart, "NOT")) {
+            if (!afterIs && i - wordStart == 3 && regionEqualsIgnoreCase(text, wordStart, "NOT")) {
                 int j = i;
                 while (j < len && Character.isWhitespace(text.charAt(j))) {
                     j++;
@@ -410,6 +426,7 @@ public interface DdlSyntax {
                     }
                 }
             }
+            afterIs = i - wordStart == 2 && regionEqualsIgnoreCase(text, wordStart, "IS");
         }
         return false;
     }

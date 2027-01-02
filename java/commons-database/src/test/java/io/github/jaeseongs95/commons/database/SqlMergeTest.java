@@ -21,6 +21,8 @@ import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.dao.DataAccessException;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 import org.springframework.jdbc.datasource.SingleConnectionDataSource;
@@ -50,14 +52,15 @@ class SqlMergeTest {
     private DatabaseProduct product;
     private JdbcClient jdbc;
     private DataSource dataSource;
+    private JdbcTemplate template;
     private TransactionTemplate transaction;
 
     private int upsert(SqlMerge merge, UnaryOperator<@Nullable Object[]> bind) {
-        return Objects.requireNonNull(transaction.execute(_ -> merge.upsert(dataSource, bind)));
+        return Objects.requireNonNull(transaction.execute(_ -> merge.upsert(template, bind)));
     }
 
     private boolean insertIfAbsent(SqlMerge merge) {
-        return Objects.requireNonNull(transaction.execute(_ -> merge.insertIfAbsent(dataSource, UnaryOperator.identity())));
+        return Objects.requireNonNull(transaction.execute(_ -> merge.insertIfAbsent(template, UnaryOperator.identity())));
     }
 
     @BeforeEach
@@ -74,6 +77,7 @@ class SqlMergeTest {
         connection.setAutoCommit(false);
         dataSource = new SingleConnectionDataSource(connection, true);
         transaction = new TransactionTemplate(new DataSourceTransactionManager(dataSource));
+        template = new JdbcTemplate(dataSource);
         upsert(merge(OTHER), UnaryOperator.identity());
     }
 
@@ -142,11 +146,50 @@ class SqlMergeTest {
         assertEquals(List.of(OTHER), rows());
     }
 
+    // TODO-CASE a batch insert answers each row in order, skips taken keys, and the transaction reads and writes on after a skip
+    @Test
+    void aBatchInsertAnswersEachRowAndTheTransactionGoesOnAfterASkip() {
+        Row added = new Row("added", "a".repeat(64), "added", FIRST);
+        Row again = new Row("added", "b".repeat(64), "again", FIRST);
+        Row taken = new Row("other", "c".repeat(64), "taken", FIRST);
+        Row last = new Row("zz", "d".repeat(64), "last", FIRST);
+
+        List<Row> seen = transaction.execute(_ -> {
+            assertEquals(List.of(SqlMerge.RowOutcome.SKIPPED, SqlMerge.RowOutcome.WRITTEN, SqlMerge.RowOutcome.SKIPPED),
+                    SqlMerge.insertAllIfAbsent(template, List.of(merge(taken), merge(added), merge(again)), UnaryOperator.identity()));
+            assertFalse(merge(taken).insertIfAbsent(template, UnaryOperator.identity()));
+            assertTrue(merge(last).insertIfAbsent(template, UnaryOperator.identity()), "a write after the skip, in the same transaction");
+            return rows();
+        });
+
+        assertEquals(List.of(added, OTHER, last), seen);
+        assertEquals(List.of(added, OTHER, last), rows());
+    }
+
+    // TODO-CASE a write fails with what the exception translator of the caller's template makes of the failure
+    @Test
+    void aFailureIsTranslatedByTheTranslatorOfTheCallersTemplate() {
+        template.setExceptionTranslator((_, _, failure) -> new Translated(failure));
+        SqlMerge withoutTime = key("a").set("request_digest", "a");
+
+        assertThrows(Translated.class, () -> upsert(withoutTime, UnaryOperator.identity()));
+        assertThrows(Translated.class, () -> insertIfAbsent(withoutTime));
+    }
+
+    private static final class Translated extends DataAccessException {
+        private static final long serialVersionUID = 1L;
+
+        Translated(Throwable cause) {
+            super("translated by the caller", cause);
+        }
+    }
+
     @Test
     @VeridgerCase("CF-TC-INT-0017")
     void aWriteOutsideATransactionIsRefused() {
-        assertThrows(IllegalStateException.class, () -> merge(row("a", "first", FIRST)).upsert(dataSource, UnaryOperator.identity()));
-        assertThrows(IllegalStateException.class, () -> merge(row("a", "first", FIRST)).insertIfAbsent(dataSource, UnaryOperator.identity()));
+        assertThrows(IllegalStateException.class, () -> merge(row("a", "first", FIRST)).upsert(template, UnaryOperator.identity()));
+        assertThrows(IllegalStateException.class, () -> merge(row("a", "first", FIRST)).insertIfAbsent(template, UnaryOperator.identity()));
+        assertThrows(IllegalStateException.class, () -> SqlMerge.insertAllIfAbsent(template, List.of(merge(row("a", "first", FIRST))), UnaryOperator.identity()));
         assertEquals(List.of(OTHER), rows());
     }
 

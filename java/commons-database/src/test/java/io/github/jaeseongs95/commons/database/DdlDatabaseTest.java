@@ -12,9 +12,11 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
+import java.util.Optional;
 
 import org.checkerframework.checker.tainting.qual.Untainted;
 import org.junit.jupiter.api.AfterEach;
@@ -187,6 +189,63 @@ class DdlDatabaseTest {
 
         assertEquals(List.of(TABLE), found);
         TestTables.assertRefused(DatabaseFailure.INVALID_INPUT, () -> jdbc.sql("INSERT INTO " + QUALIFIED + " (amount) VALUES (0)").update());
+    }
+
+    // TODO-CASE checks of the same name on two tables are each listed once, with their own table and condition
+    @Test
+    void checksOfOneNameOnTwoTablesAreListedWithTheirOwnTableAndCondition(DatabaseLease database) throws SQLException {
+        // PostgreSQL and MariaDB name a check within its table; the others within the schema.
+        boolean perTable = database.product() == DatabaseProduct.POSTGRESQL || database.product() == DatabaseProduct.MARIADB;
+        String second = TABLE + "_second";
+        String firstName = "ddl_change_ck";
+        String secondName = perTable ? firstName : "ddl_change_second_ck";
+        TestTables.drop(connection, second);
+        jdbc.sql("CREATE TABLE " + QUALIFIED + " (amount INTEGER NOT NULL, CONSTRAINT " + firstName + " CHECK (amount > 111))").update();
+        jdbc.sql("CREATE TABLE " + TestTables.SCHEMA + "." + second + " (amount INTEGER NOT NULL, CONSTRAINT " + secondName + " CHECK (amount > 222))").update();
+        try {
+            List<String> found = new ArrayList<>();
+            try (Statement statement = connection.createStatement(); ResultSet rows = statement.executeQuery(ddl.checksQuery(TestTables.SCHEMA))) {
+                while (rows.next()) {
+                    String table = rows.getString(1).toLowerCase(Locale.ROOT);
+                    String constraint = rows.getString(2).toLowerCase(Locale.ROOT);
+                    String condition = rows.getString(3);
+                    if (constraint.equals(firstName) || constraint.equals(secondName)) {
+                        found.add(table + " " + (condition.contains("111") ? "111" : condition.contains("222") ? "222" : condition));
+                    }
+                }
+            }
+            Collections.sort(found);
+            assertEquals(List.of(TABLE + " 111", second + " 222"), found);
+        } finally {
+            TestTables.drop(connection, second);
+        }
+    }
+
+    // TODO-CASE an expression default with quotes and backslashes, read from the catalog where a column change needs it, is the same default after the change
+    @Test
+    void anExpressionDefaultReadFromTheCatalogStaysTheSameDefault(DatabaseLease database) throws SQLException {
+        Optional<String> query = ddl.columnDefaultsQuery(TestTables.SCHEMA, TABLE);
+        if (query.isEmpty()) {
+            assertFalse(database.product() == DatabaseProduct.MYSQL || database.product() == DatabaseProduct.MARIADB, "these two products read defaults from their catalog");
+            return;
+        }
+        String type = types.varcharType(64);
+        jdbc.sql("CREATE TABLE " + QUALIFIED + " (id INTEGER NOT NULL, note " + type + " DEFAULT (CONCAT('it''s ', 'a\\\\b', ' \"q\" ', '\\n')))").update();
+        String text = null;
+        try (Statement statement = connection.createStatement(); ResultSet rows = statement.executeQuery(query.get())) {
+            while (rows.next()) {
+                if (rows.getString(1).equalsIgnoreCase("note")) {
+                    text = rows.getString(2);
+                }
+            }
+        }
+        jdbc.sql("INSERT INTO " + QUALIFIED + " (id) VALUES (1)").update();
+
+        run(ddl.setNotNull(QUALIFIED, "note", List.of(new DdlSyntax.Column("note", type + " DEFAULT " + Objects.requireNonNull(text), type)), List.of()));
+        jdbc.sql("INSERT INTO " + QUALIFIED + " (id) VALUES (2)").update();
+
+        List<String> notes = jdbc.sql("SELECT note FROM " + QUALIFIED + " ORDER BY id").query(String.class).list();
+        assertEquals(List.of("it's a\\b \"q\" \n", "it's a\\b \"q\" \n"), notes);
     }
 
     /** {@link DdlSyntax#ddlCommitsImmediately} says what a rollback after a DDL statement leaves behind. */

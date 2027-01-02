@@ -16,6 +16,7 @@ import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -71,6 +72,42 @@ class EncryptedRecordsTest {
     }
 
     record BlankScope(String id, @Encrypted(scope = " ", name = "id") String value) {
+    }
+
+    enum Region {
+        NORTH {
+            @Override
+            public String toString() {
+                return "up";
+            }
+        }
+    }
+
+    record Owner(UUID value) {
+    }
+
+    record Owned(Owner owner, Region region, long version, @Encrypted(scope = "test.owned", name = "owner", bind = {"region", "version"}) String secret) {
+    }
+
+    record Plainly(UUID owner, String region, long version, @Encrypted(scope = "test.owned", name = "owner", bind = {"region", "version"}) String secret) {
+    }
+
+    record BoundToTime(String id, LocalDateTime createdAt, @Encrypted(scope = "test.bad", name = "id", bind = "createdAt") String value) {
+    }
+
+    record NamedByList(List<String> id, @Encrypted(scope = "test.bad", name = "id") String value) {
+    }
+
+    record Pair(String left, String right) {
+    }
+
+    record BoundToTwoFields(String id, Pair pair, @Encrypted(scope = "test.bad", name = "id", bind = "pair") String value) {
+    }
+
+    record TwoOfOneColumn(String id, @Encrypted(scope = "test.bad", name = "id", column = "ID") String value) {
+    }
+
+    record TwoPlainOfOneColumn(String userId, String user_id) {
     }
 
     private static EncryptedRecords withSealer() {
@@ -153,6 +190,37 @@ class EncryptedRecordsTest {
         records.check(Credential.class);
         records.check(Plain.class);
         records.check(String.class);
+    }
+
+    // TODO-CASE a value bound to an enum and to a record of one component is bound to the constant's name and the component's text, not to their toString
+    @Test
+    void anEnumAndAWrapperAreBoundByTheirOwnText() {
+        EncryptedRecords records = withSealer();
+        UUID id = new UUID(1, 2);
+        String sealed = (String) records.columns(new Owned(new Owner(id), Region.NORTH, 7, "sk-plain-secret")).get("secret");
+
+        Plainly opened = records.open(new Plainly(id, "NORTH", 7, sealed), Plainly.class);
+
+        assertNotNull(opened);
+        assertEquals("sk-plain-secret", opened.secret());
+    }
+
+    // TODO-CASE a binding to a component whose text is not fixed is refused when the record is checked, with the record named
+    @ParameterizedTest
+    @ValueSource(classes = {BoundToTime.class, NamedByList.class, BoundToTwoFields.class})
+    void aBoundComponentWithoutAFixedTextIsRefused(Class<?> wrong) {
+        EncryptedRecords records = withSealer();
+        IllegalStateException refused = assertThrows(IllegalStateException.class, () -> records.check(wrong));
+        assertTrue(refused.getMessage().contains(wrong.getName()), refused.getMessage());
+    }
+
+    // TODO-CASE two components written to one column are refused, so that neither silently replaces the other
+    @ParameterizedTest
+    @ValueSource(classes = {TwoOfOneColumn.class, TwoPlainOfOneColumn.class})
+    void twoComponentsOfOneColumnAreRefused(Class<?> wrong) {
+        EncryptedRecords records = withSealer();
+        IllegalStateException refused = assertThrows(IllegalStateException.class, () -> records.check(wrong));
+        assertTrue(refused.getMessage().contains("column"), refused.getMessage());
     }
 
     @Test
