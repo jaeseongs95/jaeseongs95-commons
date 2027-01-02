@@ -3,11 +3,10 @@
 import { Menu as Base } from "@base-ui/react/menu";
 import { Check, Ellipsis } from "lucide-react";
 import type { ReactElement, ReactNode } from "react";
-import { useKit } from "@/devices/kit";
 import { t } from "../core/i18n.js";
-import { Button, ButtonLink } from "./button";
-import { cx } from "./cx";
-import { Link } from "@/ui/link";
+import { Button, ButtonLink } from "./button.js";
+import { cx } from "./cx.js";
+import { Link, useUi } from "./provider.js";
 
 /** One thing that can be done: a place to go or something to run. */
 export interface Action {
@@ -43,7 +42,7 @@ export function Menu({
   header?: ReactNode;
   narrow?: boolean;
 }) {
-  const { touch } = useKit();
+  const { touch } = useUi();
   const shown = actions.filter((action): action is Action => !!action);
   if (shown.length === 0) return null;
   // a menu of one thing hides it behind a click: it stands as its own button, unless it destroys something

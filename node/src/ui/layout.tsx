@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright (C) 2027 Jaeseong Song
 import { ChevronRight } from "lucide-react";
-import { shouldIntercept } from "@inertiajs/core";
-import { type ReactNode, useState } from "react";
+import { type MouseEvent, type ReactNode, useState } from "react";
 import { t } from "../core/i18n.js";
-import { cx } from "./cx";
-import { Link } from "@/ui/link";
+import { Button } from "./button.js";
+import { cx } from "./cx.js";
+import { Link } from "./provider.js";
 
 /** A part of a page with its name. Parts are told apart by space and one line, not by a box in a box. */
 export const Section = ({
@@ -68,6 +68,11 @@ export const Empty = ({ title, children, action }: { title: string; children?: R
   </div>
 );
 
+/** A list that is narrowed in the browser and has nothing left: it says so, with the way back to all of it. */
+export const NoMatch = ({ onReset }: { onReset: () => void }) => (
+  <Empty title={t("common.noMatch")} action={<Button onClick={onReset}>{t("common.resetFilters")}</Button>} />
+);
+
 export interface Tab {
   label: string;
   href: string;
@@ -78,6 +83,10 @@ export interface Tab {
   /** Shows the tab with what the page already has; its address stays a link, which also opens it in a new window. */
   onShow?: () => void;
 }
+
+/** A press of the main button without a key that asks the browser for a new window, a tab or a download. */
+const isPlainPress = (event: MouseEvent<HTMLAnchorElement>) =>
+  !(event.defaultPrevented || event.button !== 0 || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey);
 
 /** The pages of one subject, as a row that goes on to a second line on a narrow screen, so that every page is in sight. */
 export function Tabs({ label, tabs, className }: { label: string; tabs: Tab[]; className?: string }) {
@@ -107,7 +116,7 @@ export function Tabs({ label, tabs, className }: { label: string; tabs: Tab[]; c
             className={look}
             onClick={(event) => {
               // a press that asks for a new window or a download is left to the browser
-              if (!shouldIntercept(event)) return;
+              if (!isPlainPress(event)) return;
               event.preventDefault();
               onShow();
             }}

@@ -3,7 +3,7 @@
 // The actions of a dialog stand under its content, outside of what scrolls: stuck over it, they covered the controls below them.
 import { type ComponentProps, createContext, useContext } from "react";
 import { createPortal } from "react-dom";
-import { cx } from "./cx";
+import { cx } from "./cx.js";
 
 /** Where a row of actions goes: the foot of the dialog around it (`null` until that is there), or `false` for where it is written. */
 export const FooterPlace = createContext<HTMLElement | null | false>(false);

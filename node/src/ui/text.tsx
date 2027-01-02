@@ -2,13 +2,12 @@
 // Copyright (C) 2027 Jaeseong Song
 import { Check, Copy } from "lucide-react";
 import { Fragment, type ReactNode, useEffect, useRef, useState } from "react";
-import { useKit } from "@/devices/kit";
 import { fullTime, shortTime } from "../core/format.js";
 import { t } from "../core/i18n.js";
 import { isHttp } from "../core/links.js";
-import { Button } from "./button";
-import { cx } from "./cx";
-import { Link } from "@/ui/link";
+import { Button } from "./button.js";
+import { cx } from "./cx.js";
+import { Link, useUi } from "./provider.js";
 
 /** A time of the server in the time zone of the browser; `full` with the time of day. */
 export function Time({ at, full, className }: { at: string | null | undefined; full?: boolean; className?: string }) {
@@ -27,6 +26,24 @@ export const None = () => (
     <span className="sr-only">{t("ui.none")}</span>
   </span>
 );
+
+/** A title is cut where there is no room for the whole of it, a character of two units counting as one; what shows the cut title gives the way to the whole. */
+export const shortTitle = (title: string, length: number): string => {
+  const characters = [...title];
+  return characters.length > length ? `${characters.slice(0, length).join("")}…` : title;
+};
+
+/** A plain text whose line breaks count, in which only `inline code` is set apart. */
+export const InlineCode = ({ text }: { text: string }) =>
+  text.split(/`([^`\n]+)`/).map((part, index) =>
+    index % 2 ? (
+      <Code key={index} className="rounded-sm bg-sunken px-1">
+        {part}
+      </Code>
+    ) : (
+      part
+    ),
+  );
 
 export const Code = ({ children, className }: { children: ReactNode; className?: string }) => (
   <code className={cx("font-mono text-[0.92em]", className)}>{children}</code>
@@ -119,7 +136,7 @@ export const CopyText = ({ text, name, label, className }: { text: string; name?
 
 /** The look of a link inside a text or a cell: the place to press is larger than its words and moves nothing around it. */
 export function useLinkLook(): string {
-  const { touch } = useKit();
+  const { touch } = useUi();
   return cx("text-accent underline-offset-3 hover:underline", touch ? "-mx-2.5 px-2.5 py-4" : "py-1.5");
 }
 

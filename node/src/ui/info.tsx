@@ -3,8 +3,8 @@
 import { Info } from "lucide-react";
 import { type ReactNode, useState } from "react";
 import { t } from "../core/i18n.js";
-import { Button } from "@/ui/button";
-import { Dialog } from "@/ui/dialog";
+import { Button } from "./button.js";
+import { Dialog } from "./dialog.js";
 
 /** The properties of a test case or a run behind a button that stands with the states of the page, not on a line of its own. */
 export function InfoButton({ children }: { children: ReactNode }) {

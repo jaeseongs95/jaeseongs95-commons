@@ -8,15 +8,15 @@ import remarkBreaks from "remark-breaks";
 import remarkGfm from "remark-gfm";
 import { t } from "../core/i18n.js";
 import { isHttp } from "../core/links.js";
-import { cx } from "./cx";
-import { useScrollStop } from "./scrolls";
+import { cx } from "./cx.js";
+import { useScrollStop } from "./scrolls.js";
 
 /** A longer text is shown as it is written: drawing it would hold up the browser. */
 const MAX_LENGTH = 65_536;
 /** A short row of a table is filled up to all columns, so a small text could ask for millions of cells. */
 const MAX_CELLS = 2_000;
 
-/** What no field of the ledger may hold; a text can still spell it as an entity. */
+/** Characters that show nothing or break a line in no visible way; a text can still spell one as an entity. */
 const DISALLOWED = /(?![\n\t])[\p{Cc}\p{Cf}\p{Cs}\p{Cn}\p{Co}\p{Zl}\p{Zp}]/gu;
 /** Spaces and fillers, which show nothing by themselves. */
 const BLANK = /(?:[\s\u3164\u115f\u1160\uffa0\u2800]|\u034f)+/g;
@@ -98,7 +98,7 @@ function settle(under = 2) {
   };
 }
 
-/** A page of the console: one slash, and nothing that a reader would not see in the address. */
+/** A page of this application: one slash, and nothing that a reader would not see in the address. */
 function isPage(address: string): boolean {
   try {
     const read = decodeURI(address);
@@ -110,11 +110,19 @@ function isPage(address: string): boolean {
 }
 
 /** The first line of such a text, without its marks: for a row of a list. */
-export const MarkdownLine = memo(({ text }: { text: string }) => (
-  <ReactMarkdown remarkPlugins={[[remarkGfm, { singleTilde: false }]]} rehypePlugins={[settle]} allowedElements={[]} unwrapDisallowed>
-    {text.trim().split("\n", 1)[0]!.slice(0, 1_000)}
-  </ReactMarkdown>
-));
+export const MarkdownLine = memo(({ text }: { text: string }) => {
+  const whole = text.trim();
+  const line = whole.split("\n", 1)[0]!.slice(0, 1_000);
+  return (
+    <>
+      <ReactMarkdown remarkPlugins={[[remarkGfm, { singleTilde: false }]]} rehypePlugins={[settle]} allowedElements={[]} unwrapDisallowed>
+        {line}
+      </ReactMarkdown>
+      {/* what is left out is said; whoever shows the line gives the way to the whole text, such as the page of the row */}
+      {line.length < whole.length && " …"}
+    </>
+  );
+});
 
 /** A long line scrolls inside its block, also with the keyboard. */
 function CodeBlock({ children }: { children?: ReactNode }) {

@@ -5,7 +5,7 @@ import { screen, waitFor, within } from "@testing-library/react";
 import { veridgerKind } from "@jaeseongs95/veridger-test-adapter/veridger-sdk.js";
 import { expect, test, vi } from "vitest";
 import { t } from "../src/core/i18n.js";
-import { keepFocus } from "@/ui/dialog-state";
+import { keepFocus } from "../src/ui/dialog-state.js";
 import { dialog, openPage } from "./page";
 
 veridgerKind("UNIT");

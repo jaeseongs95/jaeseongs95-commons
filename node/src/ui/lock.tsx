@@ -2,7 +2,7 @@
 // Copyright (C) 2027 Jaeseong Song
 import type { ComponentProps } from "react";
 import { usePageState } from "../core/page-state.js";
-import { cx } from "./cx";
+import { cx } from "./cx.js";
 
 /**
  * Holds what writes while its page is old. While the page is being checked it takes no input and keeps its look, which changes

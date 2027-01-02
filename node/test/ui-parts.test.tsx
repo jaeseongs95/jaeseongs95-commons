@@ -4,10 +4,14 @@
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { veridgerKind } from "@jaeseongs95/veridger-test-adapter/veridger-sdk.js";
-import { afterEach, expect, test } from "vitest";
-import { Parts } from "@/ui/parts";
+import { afterEach, beforeEach, expect, test } from "vitest";
+import { partInAddress, Parts } from "../src/ui/parts.js";
+import { t } from "../src/core/i18n.js";
+import { texts } from "./texts.js";
 
 veridgerKind("UNIT");
+
+beforeEach(() => texts("en"));
 
 afterEach(() => window.history.replaceState(null, "", "/"));
 
@@ -79,3 +83,37 @@ test("a field that the browser refuses in a closed tab opens that tab", async ()
   expect(screen.getByRole("textbox", { name: "Session ID" })).toBeTruthy();
 });
 
+
+// TODO-CASE the address is offered to a router only while the tabs that keep their choice in it are on the screen
+test("the address is offered to a router only while the tabs that keep their choice in it are on the screen", async () => {
+  const user = userEvent.setup({ delay: null });
+  const parts = [
+    { key: "first", title: "First", content: <p>one</p> },
+    { key: "second", title: "Second", content: <p>two</p> },
+  ];
+  const view = render(<Parts inside parts={parts} />);
+  window.history.replaceState(null, "", "#elsewhere");
+  expect(partInAddress()).toBe("");
+  view.unmount();
+
+  const outer = render(<Parts parts={parts} />);
+  await user.click(screen.getByRole("tab", { name: "Second" }));
+  expect(partInAddress()).toBe("#second");
+  outer.unmount();
+  expect(partInAddress()).toBe("");
+});
+
+// TODO-CASE an address whose part cannot be decoded still opens the page, and the row of tabs has a name
+test("an address whose part cannot be decoded still opens the page, and the row of tabs has a name", () => {
+  window.history.replaceState(null, "", "/#%");
+  render(
+    <Parts
+      parts={[
+        { key: "one", title: "One", content: <p>first</p> },
+        { key: "two", title: "Two", content: <p>second</p> },
+      ]}
+    />,
+  );
+  expect(screen.getByText("first")).toBeTruthy();
+  expect(screen.getByRole("tablist", { name: t("ui.parts") })).toBeTruthy();
+});

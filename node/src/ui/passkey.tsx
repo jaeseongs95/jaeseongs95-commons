@@ -4,9 +4,9 @@ import { KeyRound } from "lucide-react";
 import { useState } from "react";
 import { t } from "../core/i18n.js";
 import { passkeyErrorKey, passkeysSupported } from "../core/passkey.js";
-import { Button, type Look } from "./button";
-import { Lock } from "./lock";
-import { Notice } from "./status";
+import { Button, type Look } from "./button.js";
+import { Lock } from "./lock.js";
+import { Notice } from "./status.js";
 
 /** Runs a passkey ceremony and tells why it did not end. */
 export function PasskeyButton({
