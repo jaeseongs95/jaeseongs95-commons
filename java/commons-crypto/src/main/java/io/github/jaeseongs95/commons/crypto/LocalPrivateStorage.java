@@ -152,7 +152,7 @@ public final class LocalPrivateStorage implements PrivateStorage {
             requireSafeFolder(Objects.requireNonNull(target.getParent(), "folder"));
         }
         try {
-            AtomicFiles.write(target, content, protection, existing, AtomicFiles.Durability.FORCED);
+            AtomicFiles.write(target, content, protection, existing, AtomicFiles.Durability.FORCED, AtomicFiles.Retry.NONE);
         } catch (ExposedPathException exposed) {
             throw refusal(file, exposed);
         }

@@ -6,6 +6,7 @@ package io.github.jaeseongs95.commons.files;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
 import java.nio.file.FileSystemException;
@@ -75,7 +76,7 @@ class FilesLinkTest {
     void theModesRefuseALink(@TempDir Path temp) throws IOException {
         Path target = openFolder(temp);
         Path link = link(temp, target);
-        assertRefusedAndTargetUnchanged(target, () -> FileModes.makeReadOnly(link), () -> FileModes.makeWritable(link));
+        assertRefusedAndTargetUnchanged(target, () -> FileModes.makeReadOnly(link), () -> FileModes.makeWritable(link), () -> FileModes.makePrivate(link));
         if (kindOf(target) == FileKind.POSIX) {
             Set<PosixFilePermission> privateMode = PosixFilePermissions.fromString(FileModes.PRIVATE);
             Path dangling = Files.createSymbolicLink(temp.resolve("dangling"), temp.resolve("missing"));
@@ -106,8 +107,13 @@ class FilesLinkTest {
                     () -> PosixAccess.give(link, FileModes.PRIVATE_DIRECTORY, null, null), () -> PosixAccess.restore(link, before));
         } else {
             PosixAccess.State anything = new PosixAccess.State(Files.getOwner(target), () -> "group", Set.of());
-            assertThrows(IOException.class, () -> PosixAccess.give(link, FileModes.PRIVATE_DIRECTORY, null, null));
-            assertThrows(IOException.class, () -> PosixAccess.restore(link, anything));
+            Object untouched = protectionOf(target);
+            // Without permission bits the refusal is that of the volume, before the link is looked at; the target stays either way.
+            for (Executable change : new Executable[] {() -> PosixAccess.give(link, FileModes.PRIVATE_DIRECTORY, null, null), () -> PosixAccess.restore(link, anything)}) {
+                IOException refused = assertThrows(IOException.class, change);
+                assertTrue(refused.getMessage().contains("no POSIX permissions"), refused.getMessage());
+            }
+            assertEquals(untouched, protectionOf(target));
         }
     }
 }

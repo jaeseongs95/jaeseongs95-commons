@@ -5,7 +5,7 @@ plugins {
     id("io.github.jaeseongs95.commons.library")
 }
 
-description = "Operating-system-neutral file handling: atomic publication, owner-only files, portable paths, case and normalization probes, locks and sorted walks."
+description = "Operating-system-neutral file handling: atomic publication, owner-only files, removal that follows no link, portable paths and globs, case and normalization probes, locks, sorted walks and checksum lists."
 
 dependencies {
     testImplementation(project(":commons-test"))

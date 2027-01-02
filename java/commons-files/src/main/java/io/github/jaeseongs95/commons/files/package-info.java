@@ -3,7 +3,8 @@
 
 /**
  * File handling that behaves the same on every operating system: atomic publication of whole files, files and folders private to their owner ({@code AccessPolicy},
- * {@code PathProtection}), checks and removal that follow no link, permission bits, portable paths, the case and Unicode normalization rules of a folder, file locks and sorted walks.
+ * {@code PathProtection}), checks and removal that follow no link, permission bits, portable paths and globs, the case and Unicode normalization rules of a folder, file locks,
+ * sorted walks, checksum lists of released files and the placing of the files that a report names.
  * Where systems differ, the file system is asked; the name of the operating system is never read.
  */
 @NullMarked

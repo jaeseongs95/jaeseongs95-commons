@@ -48,6 +48,18 @@ class FileKindTest {
         }
     }
 
+    // TODO-CASE A volume with fewer views than its file system is judged by the volume, not by the file system.
+    @Test
+    void aVolumeOverridesItsFileSystem() throws IOException {
+        InMemoryFileSystem files = new InMemoryFileSystem(InMemoryFileSystem.ACL).withStoreViews(Set.of("basic", "dos"));
+        Path target = existing(files, "/fat32").resolve("secrets");
+
+        assertTrue(files.supportedFileAttributeViews().contains("acl"));
+        assertEquals(Optional.empty(), FileKind.of(target));
+        assertTrue(FileKind.hasDosView(target));
+        assertEquals(0, FileModes.creation(target, FileModes.PRIVATE).length);
+    }
+
     @Test
     @VeridgerCase("CF-TC-UNIT-0229")
     void theKindOfAPathOfTheHost(@TempDir Path temp) throws IOException {
