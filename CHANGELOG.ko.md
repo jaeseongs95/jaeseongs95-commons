@@ -13,7 +13,7 @@
 - Java 모듈 15개. 발행하는 모듈은 26개입니다.
   - `commons-secure-files`: 소유자 전용 파일과 폴더, 고정한 폴더, 접근 목록, 비공개 임시 폴더, `OwnFiles`, `FileLanding`, `PrivateRecordFolder`, `AclSnapshot`, `AclAccess.keepOutInherited`.
   - `commons-http`: 교환 하나의 기한과 무응답 제한, 상한이 있는 내려받기, 주소를 고정한 GET, 공개 주소 확인, `CallerNetwork`, `GitHubLatestRelease`(이 타입에만 Jackson이 필요). `PinnedHttpGet`에는 직접 선언한 `httpclient5`가 필요합니다.
-  - `commons-spring-database`: 데이터베이스가 필요한 Spring·Spring Data 부분(전에는 `commons-spring`에 있었음), `AggregateUpdates`, `ValueConverters`, `ValidatingBeforeConvert`, `UsedKeys`를 비롯해 애플리케이션이 이름을 주는 표에 대한 조건 문장(`store`), 멱등 호출과 배경 호출(`work`).
+  - `commons-spring-database`: 데이터베이스가 필요한 Spring·Spring Data 부분(전에는 `commons-spring`에 있었음), `AggregateUpdates`(`update`, 그리고 판 번호가 없어도 고칠 행이 없으면 실패하는 `updateExisting`), `ValueConverters`, `ValidatingBeforeConvert`, `UsedKeys`를 비롯해 애플리케이션이 이름을 주는 표에 대한 조건 문장(`store`), 멱등 호출과 배경 호출(`work`).
   - `commons-test-database`: 시험마다 자기 데이터베이스를 주는 데이터베이스 시험 지원, H2 임대, `HeldTransaction`, `HeldWork`, `DefaultTestDatabaseProfile`, `@EnabledOnDatabase`, `@DisabledOnDatabase`.
   - `commons-test-browser`: 시험에서 쓰는 헤드리스 Chrome, Chromium, Edge, Firefox와 모든 화면과 창에 대한 쪽 검사(`audit`).
   - `commons-test-rules`: ArchUnit 규칙과 소스 규칙. 스크립트, 문서, 워크플로, SQL 파일, Gradle wrapper도 봅니다. 검사할 것이 없는 규칙은 실패합니다.
@@ -32,7 +32,7 @@
 - `commons-files`: `AccessPolicy`, `PathProtection`, `Exposure`, `FileKind`, `PathGuards`, `FolderRemoval`, `FileModes`, `PosixAccess`, 시간 제한이 있는 `FileLocks.lock`, `AtomicFiles.write`, `Retry.whileDenied`, 쓰는 중인 파일의 복사, 보호를 지키는 복사, 폴더 이동, `ChecksumManifest`, `ReportSources`, `JarManifests`, `PathForms`, `PlainFile`, `Reconciler`.
 - `commons-crypto`: `Ed25519`, `Ed25519Jws`, `SshSignatureVerifier`, `KeyFiles`, `LocalPrivateStorage.writeSecret`과 `repair`.
 - `commons-process`: `ToolRunner`, `ShellWords`, `WindowsPrograms`, `WindowsCommandLine`, `ProcStat`, `ProcessAccount`, `Environment.removingPrefixes`, `ProcessIdentity.of`와 `running`, `ProgramLocator.onPath`·`allOnPath`·`currentJava`.
-- `commons-database`: H2 메모리 데이터베이스, `InLists`, `TableLocks`, `IdentifierCollation`, keyset 쪽 나누기, `LIKE` 패턴과 낱말 검색, `ReadProbes`, `ConnectionSettings`(스키마 설정은 MySQL, MariaDB, SQL Server에서 거절), `UrlCheck`, SHA-256으로 고정하는 드라이버, `SqlMerge.increment`와 `insertAllIfAbsent`, `AllowList`, `ConstantParameters`, `SqlClauses`, `BatchCounts`, `SqlDialect.anyRowsLimit`와 `statisticsRefresh`.
+- `commons-database`: H2 메모리 데이터베이스, `InLists`, `TableLocks`, `IdentifierCollation`, keyset 쪽 나누기(`KeysetOrder`, `created_at DESC, id ASC`처럼 id의 방향을 시각과 따로 줄 수 있음), `LIKE` 패턴과 낱말 검색(`KeywordSearch.condition`, 값 없이 조건의 글만 주는 `sql`), `ReadProbes`, `ConnectionSettings`(스키마 설정은 MySQL, MariaDB, SQL Server에서 거절), `UrlCheck`, SHA-256으로 고정하는 드라이버, `SqlMerge.increment`와 `insertAllIfAbsent`, `AllowList`, `ConstantParameters`, `SqlClauses`, `BatchCounts`, `SqlDialect.anyRowsLimit`와 `statisticsRefresh`.
 - `commons-migration`: `HistoryMigrator.prepare`, `readHistory`, `verify`, 받아들인 다이제스트, 타입이 있는 이력, 시도마다 실행하는 `AttemptBody`, `UpgradeFloor`, `ScriptCatalog`, `GrantScript`.
 - `commons-spring`: 읽을 수 있는 기동 실패를 알려 주는 설정 파일 로더(애플리케이션이 등록), 비밀 옵션 이름, 지원 중단 설정 경고, 입력받는 계정, 격리한 환경, 그리고 `web`과 `web.inertia`의 브라우저 화면 서버 쪽. Spring Web MVC와 servlet API는 선택 의존 그대로입니다.
 - `commons-server`: CSRF 규칙(`csrf`), OAuth 2와 OpenID Connect 부품(`oauth2`), 재인증(`reauth`), 패스키 relying party 설정(`webauthn`), `DelayBudget`, `DelayedSignInFilter`, `SuccessLimiter`, `LoopbackListener`, `SealedTickets` 등.

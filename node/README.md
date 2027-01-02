@@ -41,6 +41,24 @@ React, Inertia, Base UI, Tailwind CSS and the other libraries that the parts use
 | `./styles/theme.css`, `./styles/base.css`, `./styles/console.css` | Color tokens, base rules, rules of the devices |
 | `./messages/en.json`, `./messages/ko.json` | The texts of the parts |
 
+The libraries of `./testing` and `./vite` are optional peer dependencies, which an application installs when it uses the entry: `vite` for `./vite`; `vitest`, `@testing-library/react` and `@testing-library/user-event` for `./testing`. The ranges are in `peerDependencies` of the package.
+
+### Tests of an application
+
+jsdom lacks parts of a browser that the screen parts use. A setup file of Vitest fills them and cleans up after each test:
+
+```ts
+// test/setup.ts
+import { prepareDom } from "@jaeseongs95/commons-web/testing";
+
+prepareDom();
+```
+
+```ts
+// vitest.config.ts
+export default defineConfig({ test: { environment: "jsdom", setupFiles: ["test/setup.ts"] } });
+```
+
 ```css
 @import "@jaeseongs95/commons-web/styles/theme.css";
 @import "@jaeseongs95/commons-web/styles/base.css";
