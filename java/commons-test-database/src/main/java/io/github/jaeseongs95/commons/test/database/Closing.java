@@ -5,6 +5,8 @@ package io.github.jaeseongs95.commons.test.database;
 
 import java.util.List;
 
+import org.jspecify.annotations.Nullable;
+
 /** The end of what holds several resources. */
 final class Closing {
     private Closing() {
@@ -32,7 +34,7 @@ final class Closing {
         }
     }
 
-    private static Throwable joined(@org.jspecify.annotations.Nullable Throwable first, Throwable next) {
+    private static Throwable joined(@Nullable Throwable first, Throwable next) {
         if (first == null) {
             return next;
         }

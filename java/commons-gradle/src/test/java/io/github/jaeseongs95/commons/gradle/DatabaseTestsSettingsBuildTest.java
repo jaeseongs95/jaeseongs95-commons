@@ -25,6 +25,7 @@ import org.veridger.adapter.junit5.VeridgerKind;
  * Case                        Input                                   databaseTest is given
  * the default                 none                                    the default URL and account of lane 2
  * another lane account        default.laneUser                        that account
+ * a connection limit          test.database.connections               the limit, and still the default database
  * lane 1 named alone          the settings of lane 1                  lane 1
  * lane 2 named                the settings of lanes 1 and 2           lane 2
  * another product             -Pproduct.test.dbms                     also dbmsMigrationTest, with the product's server; no task of the separate tag
@@ -163,6 +164,22 @@ class DatabaseTestsSettingsBuildTest {
                 "-Pproduct.test.database.lane2.url=jdbc:two");
 
         assertTrue(result.getOutput().contains("missing -Pproduct.test.database.lane2.user, -Pproduct.test.database.lane2.passwordFile"), result.getOutput());
+    }
+
+    // TODO-CASE the limit of the connections of a test JVM reaches every database task as the system property of its name
+    @Test
+    void theLimitOfTheConnectionsReachesEveryDatabaseTask() {
+        assertFalse(shown(":store:show").contains("product.test.database.connections="));
+
+        String output = shown(":store:show", "-Pproduct.test.database.connections=7");
+
+        assertTrue(output.contains("databaseTest product.test.database.connections=7;"), output);
+        assertTrue(output.contains("exampleTest product.test.database.connections=7;"), output);
+        assertTrue(output.contains("databaseTest product.test.database.user=first_l2;"), "the limit alone names no database: " + output);
+
+        String other = shown(":store:show", "-Pproduct.test.database.connections=7", "-Pproduct.test.dbms=mariadb");
+
+        assertTrue(other.contains("dbmsMigrationTest product.test.database.connections=7;"), other);
     }
 
     // TODO-CASE The parallelism of the database tasks is a positive number from properties, one fork unless stated.

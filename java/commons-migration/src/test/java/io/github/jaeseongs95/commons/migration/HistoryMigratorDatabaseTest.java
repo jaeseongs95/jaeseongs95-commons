@@ -11,7 +11,6 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.nio.charset.StandardCharsets;
 import java.sql.Connection;
 import java.sql.SQLException;
-import java.sql.Statement;
 import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.List;
@@ -34,9 +33,9 @@ import org.springframework.jdbc.datasource.SingleConnectionDataSource;
 
 import io.github.jaeseongs95.commons.base.Digests;
 import io.github.jaeseongs95.commons.database.DatabaseProduct;
+import io.github.jaeseongs95.commons.test.database.DatabaseLease;
 import io.github.jaeseongs95.commons.test.database.DatabaseTest;
-import io.github.jaeseongs95.commons.test.database.LockWaits;
-import io.github.jaeseongs95.commons.test.database.TestDatabase;
+import io.github.jaeseongs95.commons.test.database.TestSql;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 
@@ -47,40 +46,22 @@ class HistoryMigratorDatabaseTest {
     private static final String SCHEMA = "commons_test";
     /** Only a failure reaches it. */
     private static final Duration LIMIT = Duration.ofSeconds(120);
-    private static final List<@Untainted String> TABLES = List.of("mig_full", "mig_full_history", "mig_full_history_progress", "mig_number", "mig_number_history",
-            "mig_number_history_progress", "mig_resume", "mig_resume_late", "mig_resume_history", "mig_resume_history_progress", "mig_twice", "mig_twice_history",
-            "mig_twice_history_progress", "mig_types_nn", "mig_types_nn_history", "mig_types_nn_history_progress", "mig_ident_nn", "mig_ident_nn_history",
-            "mig_ident_nn_history_progress", "mig_nbe", "mig_nbe_history", "mig_nbe_history_progress", "mig_old", "mig_old_history", "mig_old_history_progress");
-
+    private DatabaseLease lease;
+    /** Commits each statement: the test's own statements and reads. */
     private Connection connection;
     private JdbcClient jdbc;
 
     @BeforeEach
-    void connect() throws SQLException {
-        connection = TestDatabase.connect();
-        dropTables();
+    void connect(DatabaseLease database) throws SQLException {
+        lease = database;
+        connection = TestSql.connect(database.owner());
         jdbc = JdbcClient.create(new SingleConnectionDataSource(connection, true));
     }
 
     @AfterEach
     void close() throws SQLException {
-        if (connection == null) {
-            return;
-        }
-        try (Connection _ = connection) {
-            dropTables();
-        }
-    }
-
-    private void dropTables() throws SQLException {
-        SchemaMetadata schema = new SchemaMetadata(connection, SCHEMA);
-        String purge = TestDatabase.product() == DatabaseProduct.ORACLE ? " PURGE" : "";
-        for (@Untainted String table : TABLES) {
-            if (schema.hasTable(table)) {
-                try (Statement statement = connection.createStatement()) {
-                    statement.execute("DROP TABLE " + SCHEMA + "." + table + purge);
-                }
-            }
+        if (connection != null) {
+            connection.close();
         }
     }
 
@@ -93,9 +74,9 @@ class HistoryMigratorDatabaseTest {
         return new MigrationScript(version, "V" + version + "__change.sql", bytes, Digests.sha256Hex(bytes), "");
     }
 
-    /** One run on a connection of its own, as a start-up of an application is. */
+    /** One run on a connection of its own, as a start-up of an application is: one of the product's pool, which commits nothing by itself. */
     private int run(MigrationTarget target, List<MigrationScript> scripts) throws SQLException {
-        try (Connection own = TestDatabase.connect()) {
+        try (Connection own = lease.owner().getConnection()) {
             return Migrators.on(own).migrate(target, scripts).size();
         }
     }
@@ -226,8 +207,10 @@ class HistoryMigratorDatabaseTest {
                 """));
         CountDownLatch claimed = new CountDownLatch(1);
         CountDownLatch mayGoOn = new CountDownLatch(1);
-        try (ExecutorService pool = Executors.newFixedThreadPool(2); Connection first = TestDatabase.connect()) {
-            long holder = LockWaits.backendOf(first);
+        try (ExecutorService pool = Executors.newFixedThreadPool(2); Connection first = lease.owner().getConnection()) {
+            long holder = lease.lockWaits().backendOf(first);
+            // The question for the id began a transaction; the runner begins its own.
+            first.rollback();
             Future<Integer> firstRun = pool.submit(() -> Migrators.on(first).migrate(target, scripts, (_, script) -> {
                 claimed.countDown();
                 try {
@@ -242,7 +225,7 @@ class HistoryMigratorDatabaseTest {
             try {
                 assertTrue(claimed.await(LIMIT.toSeconds(), TimeUnit.SECONDS), "the first runner did not claim the script");
                 secondRun = pool.submit(() -> run(target, scripts));
-                LockWaits.awaitWaiterBlockedBy(holder, LIMIT, "the second runner did not come to wait for the first");
+                lease.lockWaits().awaitBlockedBy(holder, 1, LIMIT);
                 assertFalse(secondRun.isDone());
             } finally {
                 mayGoOn.countDown();
@@ -252,7 +235,7 @@ class HistoryMigratorDatabaseTest {
             try {
                 assertEquals(0, secondRun.get(LIMIT.toSeconds(), TimeUnit.SECONDS));
             } catch (ExecutionException stopped) {
-                assertTrue(TestDatabase.product().ddl().ddlCommitsImmediately(), () -> "the second runner failed: " + stopped.getCause());
+                assertTrue(lease.product().ddl().ddlCommitsImmediately(), () -> "the second runner failed: " + stopped.getCause());
                 assertEquals(MigrationCode.FAILED, ((MigrationException) stopped.getCause()).code());
             }
         }
@@ -264,7 +247,7 @@ class HistoryMigratorDatabaseTest {
     @VeridgerCase("CF-TC-MIG-0004")
     void setNotNullPreservesPersonTextLongTextAndBinaryColumnTypes() throws SQLException {
         MigrationTarget target = target("mig_types_nn_history");
-        String binaryType = switch (TestDatabase.product()) {
+        String binaryType = switch (lease.product()) {
             case POSTGRESQL -> "BYTEA";
             case ORACLE -> "RAW(16)";
             case DB2 -> "VARCHAR(16) FOR BIT DATA";
@@ -303,7 +286,7 @@ class HistoryMigratorDatabaseTest {
     @Test
     void aHistoryTableThatIsThereIsReadAndGoneOnWithAsItIs() throws SQLException {
         MigrationTarget target = target("mig_old_history");
-        ScriptTranslator translator = new ScriptTranslator(TestDatabase.product());
+        ScriptTranslator translator = new ScriptTranslator(lease.product());
         MigrationScript first = script(1, "CREATE TABLE commons_test.mig_old (amount INTEGER NOT NULL);");
         MigrationScript second = script(2, "INSERT INTO commons_test.mig_old (amount) VALUES (2);");
         String earlier = Digests.sha256Hex("an earlier text");
@@ -316,7 +299,7 @@ class HistoryMigratorDatabaseTest {
                     .params(row[0], earlier, LocalDateTime.of(2026, 5, 1, 10, 0, 0), row[1]).update();
         }
 
-        try (Connection own = TestDatabase.connect()) {
+        try (Connection own = lease.owner().getConnection()) {
             HistoryMigrator old = Migrators.on(own, Migrators.OPTIONS.withAcceptedDigests(List.of(new AcceptedDigest(1, "V1__change.sql", earlier, false))));
             assertEquals(MigrationCode.PENDING, assertThrows(MigrationException.class, () -> old.verify(target, List.of(first, second))).code());
             assertEquals(List.of(second), old.migrate(target, List.of(first, second)));
@@ -350,7 +333,7 @@ class HistoryMigratorDatabaseTest {
 
     @Test
     void mysqlNoBackslashEscapesPreservesLiteralBackslashDefaultDuringSetNotNull() throws SQLException {
-        if (TestDatabase.product() != DatabaseProduct.MYSQL && TestDatabase.product() != DatabaseProduct.MARIADB) {
+        if (lease.product() != DatabaseProduct.MYSQL && lease.product() != DatabaseProduct.MARIADB) {
             return;
         }
         MigrationTarget target = target("mig_nbe_history");
