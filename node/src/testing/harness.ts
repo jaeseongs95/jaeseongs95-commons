@@ -139,7 +139,7 @@ export function pageHarness<App extends object>({ sample, app, start, cookies }:
     for (const [key, value] of Object.entries(options.storage ?? {})) localStorage.setItem(key, value);
     const page = typeof what === "string" ? await sample(what) : what;
     const device = options.device ?? (options.app as { device?: Device } | undefined)?.device ?? "desktop";
-    const info = { ...options.app, device } as Partial<App>;
+    const info: Partial<App> = { ...options.app, ...({ device } as unknown as Partial<App>) };
     const shown = full({ ...page, props: { ...page.props, ...options.props } }, info);
     const sent: Sent[] = [];
     let how: (request: Sent) => Answer | Promise<Answer> = () => ({ page: shown });

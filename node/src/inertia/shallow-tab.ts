@@ -31,10 +31,7 @@ export function useShallowTab(): (tab: ShallowTab) => void {
       preserveState: true,
       preserveScroll: true,
       // what was told once is not told again, as after a visit
-      props: (current) => {
-        const present = current as Record<string, unknown>;
-        return { ...present, ...tab.changes(present), flashKey: null, flashWarningKey: null } as typeof current;
-      },
+      props: (current) => ({ ...current, ...tab.changes(current), flashKey: null, flashWarningKey: null }),
     });
   };
 }

@@ -4,8 +4,11 @@
 import { type ComponentPropsWithRef, type ComponentType, createContext, type ReactNode, useContext, useMemo } from "react";
 import type { RowStore } from "../core/rows.js";
 
-/** What a part gives a link of the application; a link of an application without a router of its own can ignore the last two. */
-export type UiLinkProps = Omit<ComponentPropsWithRef<"a">, "href"> & {
+/**
+ * What a part gives a link of the application; a link of an application without a router of its own can ignore the last two.
+ * The three events left out never come from a link, and a router gives its own callbacks these names.
+ */
+export type UiLinkProps = Omit<ComponentPropsWithRef<"a">, "href" | "onCancel" | "onError" | "onProgress"> & {
   href: string;
   /** Another part of the same page: what is not brought anew stays. */
   preserveState?: boolean;
