@@ -83,7 +83,6 @@ class ToolArgumentsTest {
 
     public static class ExtendedChoiceAdapter {
 
-        @Named("extended_choices")
         public List<@Nullable Object> call(
                 @Nullable NestedListChoice nestedList,
                 @Nullable List<TaggedVariant> variants,
@@ -135,7 +134,6 @@ class ToolArgumentsTest {
 
     public static class SharedKeyAdapter {
 
-        @Named("shared_keys")
         public List<@Nullable Object> call(@Nullable List<SharedKeyOp> ops,
                 @Nullable SharedKeyOp single) {
             return Arrays.asList(ops, single);
@@ -159,7 +157,6 @@ class ToolArgumentsTest {
 
     public static class WireNameAdapter {
 
-        @Named("wire_names")
         public List<@Nullable Object> call(@Nullable RenamedChoices renamed,
                 @Nullable DefaultKeyUnion union) {
             return Arrays.asList(renamed, union);
@@ -168,7 +165,6 @@ class ToolArgumentsTest {
 
     public static class SampleAdapter {
 
-        @Named("sample_bind")
         public List<@Nullable Object> bindArgs(
                 @Required String title,
                 @Nullable Integer count,
@@ -185,22 +181,18 @@ class ToolArgumentsTest {
                     recordsWithChoice, unannotated);
         }
 
-        @Named("sample_optional")
         public String optionalOnly(@Nullable String note) {
             return note == null ? "none" : note;
         }
 
-        @Named("sample_runtime")
         public String failRuntime() {
             throw new IllegalArgumentException("boom runtime");
         }
 
-        @Named("sample_error")
         public String failError() {
             throw new AssertionError("boom error");
         }
 
-        @Named("sample_checked")
         public String failChecked() throws IOException {
             throw new IOException("boom checked");
         }
@@ -208,7 +200,6 @@ class ToolArgumentsTest {
 
     public static class EmptyChoiceAdapter {
 
-        @Named("empty_choice")
         public String emptyChoice(
                 @Choice(from = Color.class, only = "BLUE", exclude = "BLUE")
                 String status) {
@@ -223,13 +214,38 @@ class ToolArgumentsTest {
         }
     }
 
+    private Binding sampleBind() throws NoSuchMethodException {
+        return bind("sample_bind", new SampleAdapter(), sampleBindMethod());
+    }
+
+    private static Method sampleBindMethod() throws NoSuchMethodException {
+        return SampleAdapter.class.getMethod("bindArgs", String.class, Integer.class, List.class, PositiveBox.class, TaggedVariant.class,
+                UntaggedVariant.class, String.class, List.class, NestedChoiceRecord.class, List.class, String.class);
+    }
+
+    private Binding extendedChoices() throws NoSuchMethodException {
+        return bind("extended_choices", new ExtendedChoiceAdapter(),
+                ExtendedChoiceAdapter.class.getMethod("call", NestedListChoice.class, List.class, TaggedVariant.class, FailingAccessorRecord.class));
+    }
+
+    private static Method sharedKeysMethod() throws NoSuchMethodException {
+        return SharedKeyAdapter.class.getMethod("call", List.class, SharedKeyOp.class);
+    }
+
+    private Binding wireNames() throws NoSuchMethodException {
+        return bind("wire_names", new WireNameAdapter(), WireNameAdapter.class.getMethod("call", RenamedChoices.class, DefaultKeyUnion.class));
+    }
+
+    private Binding supertypes() throws NoSuchMethodException {
+        return bind("supertypes", new SupertypeAdapter(), SupertypeAdapter.class.getMethod("call", List.class, Shape.class));
+    }
+
     // TODO-CASE null arguments default to empty map, response options are ignored, and unknown keys are reported sorted
     @Test
     @DisplayName("null arguments default to empty map, response options are ignored, and unknown keys are reported sorted")
-    void nullArgumentsResponseOptionsAndUnknownKeys() {
-        SampleAdapter adapter = new SampleAdapter();
-        Binding optional = find(adapter, "sample_optional");
-        Binding main = find(adapter, "sample_bind");
+    void nullArgumentsResponseOptionsAndUnknownKeys() throws NoSuchMethodException {
+        Binding optional = bind("sample_optional", new SampleAdapter(), SampleAdapter.class.getMethod("optionalOnly", String.class));
+        Binding main = sampleBind();
 
         assertThat(optional.call(null)).isEqualTo("none");
         assertThat(optional.call(Map.of("fields", List.of("a"), "structured_only", true),
@@ -248,8 +264,8 @@ class ToolArgumentsTest {
     // TODO-CASE structured arguments reject JSON strings while scalar String accepts text, and null array elements report indexed REQUIRED
     @Test
     @DisplayName("structured arguments reject JSON strings while scalar String accepts text, and null array elements report indexed REQUIRED")
-    void structuredStringRejectionAndNullArrayElements() {
-        Binding main = find(new SampleAdapter(), "sample_bind");
+    void structuredStringRejectionAndNullArrayElements() throws NoSuchMethodException {
+        Binding main = sampleBind();
 
         assertThat(main.call(Map.of("title", "null"))).isEqualTo(
                 Arrays.asList("null", null, null, null, null, null, null, null, null, null, null));
@@ -280,8 +296,8 @@ class ToolArgumentsTest {
     // TODO-CASE Jackson binding failures map unknown properties, ignored properties, type mismatches, polymorphic type IDs, and instantiation errors
     @Test
     @DisplayName("Jackson binding failures map unknown properties, ignored properties, type mismatches, polymorphic type IDs, and instantiation errors")
-    void jacksonErrorMappingAndNestedPaths() {
-        Binding main = find(new SampleAdapter(), "sample_bind");
+    void jacksonErrorMappingAndNestedPaths() throws NoSuchMethodException {
+        Binding main = sampleBind();
 
         // Unknown property inside nested list item -> PropertyBindingException -> UNKNOWN_ARGUMENT at items[0].extra
         assertThatThrownBy(() -> main.call(Map.of("title", "ok", "items", List.of(Map.of("label", "x", "extra", 1)))))
@@ -352,10 +368,10 @@ class ToolArgumentsTest {
     // TODO-CASE choice validation checks scalar strings, string lists, nested record metadata, and rejects empty @Choice sets
     @Test
     @DisplayName("choice validation checks scalar strings, string lists, nested record metadata, and rejects empty @Choice sets")
-    void choiceValidationAndMetadataCollection() {
-        Binding main = find(new SampleAdapter(), "sample_bind");
+    void choiceValidationAndMetadataCollection() throws NoSuchMethodException {
+        Binding main = sampleBind();
 
-        assertThat(codePaths(SampleAdapter.class, "bindArgs"))
+        assertThat(codePaths(sampleBindMethod()))
                 .containsExactly("recordWithChoice.severity", "recordsWithChoice[].severity");
         assertThat(main.choiceSlots()).extracting(ChoiceSlot::path)
                 .containsExactly("variant{kind=beta}.accent", "color", "colors[]", "recordWithChoice.color",
@@ -392,7 +408,7 @@ class ToolArgumentsTest {
                                 List.of("CYAN"), List.of("RED", "GREEN", "BLUE"))));
 
         // @Choice that filters out every constant throws IllegalStateException at bind time
-        assertThatThrownBy(() -> find(new EmptyChoiceAdapter(), "empty_choice"))
+        assertThatThrownBy(() -> bind("empty_choice", new EmptyChoiceAdapter(), EmptyChoiceAdapter.class.getMethod("emptyChoice", String.class)))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("allows nothing");
     }
@@ -403,17 +419,17 @@ class ToolArgumentsTest {
     void reflectiveInvocationExceptionHandling() throws NoSuchMethodException {
         SampleAdapter adapter = new SampleAdapter();
 
-        Binding runtimeTool = find(adapter, "sample_runtime");
+        Binding runtimeTool = bind("sample_runtime", adapter, SampleAdapter.class.getMethod("failRuntime"));
         assertThatThrownBy(() -> runtimeTool.call(Map.of()))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessage("boom runtime");
 
-        Binding errorTool = find(adapter, "sample_error");
+        Binding errorTool = bind("sample_error", adapter, SampleAdapter.class.getMethod("failError"));
         assertThatThrownBy(() -> errorTool.call(Map.of()))
                 .isInstanceOf(AssertionError.class)
                 .hasMessage("boom error");
 
-        Binding checkedTool = find(adapter, "sample_checked");
+        Binding checkedTool = bind("sample_checked", adapter, SampleAdapter.class.getMethod("failChecked"));
         assertThatThrownBy(() -> checkedTool.call(Map.of()))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("sample_checked")
@@ -432,8 +448,8 @@ class ToolArgumentsTest {
     // TODO-CASE choice validation handles nested @JsonProperty lists, null/empty collections, polymorphic subtypes without the slot, non-record variants, and failing accessors
     @Test
     @DisplayName("choice validation handles nested @JsonProperty lists, null/empty collections, polymorphic subtypes without the slot, non-record variants, and failing accessors")
-    void choiceValidationHandlesNestedListsPolymorphicSubtypesAndAccessorFailures() {
-        Binding extended = find(new ExtendedChoiceAdapter(), "extended_choices");
+    void choiceValidationHandlesNestedListsPolymorphicSubtypesAndAccessorFailures() throws NoSuchMethodException {
+        Binding extended = extendedChoices();
 
         // Empty list, null nested element, VariantA (lacks accent), NonRecordVariant (not a record), and null accent
         Map<String, Object> validMixed = new LinkedHashMap<>();
@@ -494,10 +510,10 @@ class ToolArgumentsTest {
     @Test
     @DisplayName("a key that several variants of a union hold is the place of a code or a choice only in the variant that "
             + "declares it: the slots name the variant, and a value of another variant is never checked against them")
-    void aKeyOfAVariantIsThePlaceOfThatVariantOnly() {
-        Binding shared = find(new SharedKeyAdapter(), "shared_keys");
+    void aKeyOfAVariantIsThePlaceOfThatVariantOnly() throws NoSuchMethodException {
+        Binding shared = bind("shared_keys", new SharedKeyAdapter(), sharedKeysMethod());
 
-        assertThat(codePaths(SharedKeyAdapter.class, "call"))
+        assertThat(codePaths(sharedKeysMethod()))
                 .containsExactly("ops[]{op=coded}.kind", "single{op=coded}.kind");
         assertThat(shared.choiceSlots()).extracting(ChoiceSlot::path)
                 .containsExactly("ops[]{op=chosen}.kind", "single{op=chosen}.kind");
@@ -539,8 +555,8 @@ class ToolArgumentsTest {
     @Test
     @DisplayName("a slot is addressed by the key on the wire: the name of @JsonProperty, the component when it names none, and the "
             + "default type key of a union that names none; an issue names the same key")
-    void slotsUseTheKeysOfTheWire() {
-        Binding binding = find(new WireNameAdapter(), "wire_names");
+    void slotsUseTheKeysOfTheWire() throws NoSuchMethodException {
+        Binding binding = wireNames();
 
         assertThat(binding.choiceSlots()).extracting(ChoiceSlot::path)
                 .containsExactly("renamed.main_color", "renamed.second", "union{@type=only}.color");
@@ -556,14 +572,6 @@ class ToolArgumentsTest {
         assertThatThrownBy(() -> binding.call(Map.of("union", Map.of("color", "RED"))))
                 .isInstanceOfSatisfying(Refused.class, ex -> assertThat(ex.issues()).containsExactly(
                         issue("union.@type", Kind.REQUIRED, List.of(), List.of())));
-    }
-
-    /** The tool name of a method of the test beans. */
-    @Retention(RetentionPolicy.RUNTIME)
-    @Target(ElementType.METHOD)
-    private @interface Named {
-
-        String value();
     }
 
     /** A parameter that a call must carry. */
@@ -616,17 +624,13 @@ class ToolArgumentsTest {
         }
     }
 
-    private Binding find(Object bean, String name) {
-        Method method = Arrays.stream(bean.getClass().getMethods())
-                .filter(candidate -> candidate.isAnnotationPresent(Named.class) && name.equals(candidate.getAnnotation(Named.class).value()))
-                .findFirst().orElseThrow();
+    private Binding bind(String name, Object bean, Method method) {
         List<ToolParameter> parameters = Arrays.stream(method.getParameters())
                 .map(parameter -> ToolParameter.of(parameter, parameter.isAnnotationPresent(Required.class))).toList();
         return new Binding(new ToolArguments(name, bean, method, parameters, bootMapper));
     }
 
-    private static List<String> codePaths(Class<?> bean, String methodName) {
-        Method method = Arrays.stream(bean.getMethods()).filter(candidate -> candidate.getName().equals(methodName)).findFirst().orElseThrow();
+    private static List<String> codePaths(Method method) {
         List<String> paths = new ArrayList<>();
         SlotWalk.walk(method, (_, path, element) -> {
             if (element.getAnnotation(Code.class) != null) {
@@ -677,7 +681,6 @@ class ToolArgumentsTest {
 
     public static class SupertypeAdapter {
 
-        @Named("supertypes")
         public List<@Nullable Object> call(@Nullable List<Change> changes, @Nullable Shape shape) {
             return Arrays.asList(changes, shape);
         }
@@ -685,8 +688,8 @@ class ToolArgumentsTest {
 
     // TODO-CASE a value outside a closed set is refused in a variant whose union is above its direct interfaces
     @Test
-    void checksTheChoicesOfAUnionAboveTheDirectInterfaces() {
-        Binding binding = find(new SupertypeAdapter(), "supertypes");
+    void checksTheChoicesOfAUnionAboveTheDirectInterfaces() throws NoSuchMethodException {
+        Binding binding = supertypes();
 
         assertThatThrownBy(() -> binding.call(Map.of("changes", List.of(Map.of("op", "paint", "color", "PINK")))))
                 .isInstanceOfSatisfying(Refused.class, ex -> assertThat(ex.issues())
@@ -695,15 +698,18 @@ class ToolArgumentsTest {
 
     // TODO-CASE the closed sets of a union that is an abstract class are shown and checked, its inherited fields included
     @Test
-    void checksTheChoicesOfAnAbstractClassUnion() {
-        Binding binding = find(new SupertypeAdapter(), "supertypes");
+    void checksTheChoicesOfAnAbstractClassUnion() throws NoSuchMethodException {
+        Binding binding = supertypes();
 
         assertThat(binding.choiceSlots()).extracting(ChoiceSlot::path)
                 .contains("shape{op=circle}.fill_color", "shape{op=circle}.border");
         assertThatThrownBy(() -> binding.call(Map.of("shape", Map.of("op", "circle", "fill_color", "PINK", "border", "TEAL"))))
                 .isInstanceOfSatisfying(Refused.class, ex -> assertThat(ex.issues()).extracting(Issue::path)
                         .containsExactlyInAnyOrder("shape.fill_color", "shape.border"));
-        List<?> accepted = (List<?>) Objects.requireNonNull(binding.call(Map.of("shape", Map.of("op", "circle", "fill_color", "RED"))));
-        assertThat(accepted.get(1)).isInstanceOfSatisfying(Circle.class, circle -> assertThat(circle.fill).isEqualTo("RED"));
+        List<?> accepted = (List<?>) Objects.requireNonNull(binding.call(Map.of("shape", Map.of("op", "circle", "fill_color", "RED", "border", "GREEN"))));
+        assertThat(accepted.get(1)).isInstanceOfSatisfying(Circle.class, circle -> {
+            assertThat(circle.fill).isEqualTo("RED");
+            assertThat(circle.border).isEqualTo("GREEN");
+        });
     }
 }
