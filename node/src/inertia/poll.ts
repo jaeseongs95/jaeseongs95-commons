@@ -1,26 +1,46 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright (C) 2027 Jaeseong Song
-// While an update is staged or waits for the host, the status is asked again and again. A changed state loads the page anew:
-// another version of the server brings its own scripts and styles.
-import { useEffect, useState } from "react";
-import { ask } from "@/lib/ask";
-import { t } from "../core/i18n.js";
+// While the server works on something, its status is asked again and again. A changed state loads the page anew: another
+// version of the server brings its own scripts and styles.
+import { useEffect, useRef, useState } from "react";
+import { ask } from "./ask.js";
 
 const POLL_MS = 2000;
 const MAX_MS = 15000;
 
-/** The state of the update that an answer holds; an answer that holds none cannot be read. */
+/** What the page shows of the status: the state and the version of the server. */
+export interface PolledStatus {
+  state: string;
+  version: string;
+}
+
+export interface PollWords {
+  /** The server does not answer, as while it starts again. */
+  restarting: string;
+  /** An answer with this HTTP status could not be read. */
+  failed: (status: number) => string;
+}
+
+/** The state that an answer holds (`state`, and `currentVersion` where the server says it); one that holds none cannot be read. */
 async function snapshotOf(answer: Response): Promise<{ state: string; currentVersion?: string }> {
   const snapshot = (await answer.json()) as { state?: string; currentVersion?: string } | null;
-  if (!snapshot?.state) throw new SyntaxError("the answer holds no update state");
+  if (!snapshot?.state) throw new SyntaxError("the answer holds no state");
   return { ...snapshot, state: snapshot.state };
 }
 
-/** What to tell while the status is followed: null as long as the server answers. */
-export function useUpdatePoll(state: string, version: string): string | null {
+/**
+ * Follows `url` while `current` is one of `waitingStates`. Gives what to tell while the status is followed: null as long as the
+ * server answers.
+ */
+export function useStatusPoll(url: string, current: PolledStatus, waitingStates: readonly string[], words: PollWords): string | null {
   const [trouble, setTrouble] = useState<string | null>(null);
+  // the words are made anew with each drawing of the page, which is no reason to start the questions anew
+  const said = useRef(words);
+  said.current = words;
+  const waits = waitingStates.includes(current.state);
+  const { state, version } = current;
   useEffect(() => {
-    if (state !== "STAGING" && state !== "PENDING") return undefined;
+    if (!waits) return undefined;
     const abort = new AbortController();
     let timer = 0;
     let failures = 0;
@@ -33,7 +53,7 @@ export function useUpdatePoll(state: string, version: string): string | null {
       let status = 0;
       let delay = POLL_MS;
       try {
-        const answer = await ask("/updates/status", { cache: "no-store", headers: { Accept: "application/json" }, signal: abort.signal });
+        const answer = await ask(url, { cache: "no-store", headers: { Accept: "application/json" }, signal: abort.signal });
         status = answer.status;
         if (status === 401 || status === 403 || answer.redirected) return location.reload();
         if (answer.ok) {
@@ -44,13 +64,13 @@ export function useUpdatePoll(state: string, version: string): string | null {
           setTrouble(null);
           if (snapshot.state !== state || (snapshot.currentVersion && snapshot.currentVersion !== version)) return location.reload();
         } else {
-          delay = backOff(status >= 500 ? t("updates.poll.restarting") : t("updates.poll.failed", String(status)));
+          delay = backOff(status >= 500 ? said.current.restarting : said.current.failed(status));
         }
       } catch (failure) {
         if (abort.signal.aborted) return undefined;
-        console.error("the state of the update could not be read", failure);
+        console.error("the status could not be read", failure);
         // an answer that is no status comes from a running server; only a lost connection means a restart
-        delay = backOff(failure instanceof SyntaxError ? t("updates.poll.failed", String(status)) : t("updates.poll.restarting"));
+        delay = backOff(failure instanceof SyntaxError ? said.current.failed(status) : said.current.restarting);
       }
       if (!abort.signal.aborted) timer = window.setTimeout(poll, delay);
       return undefined;
@@ -60,6 +80,6 @@ export function useUpdatePoll(state: string, version: string): string | null {
       abort.abort();
       window.clearTimeout(timer);
     };
-  }, [state, version]);
+  }, [url, state, version, waits]);
   return trouble;
 }

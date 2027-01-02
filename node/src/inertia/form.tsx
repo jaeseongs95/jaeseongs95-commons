@@ -3,18 +3,19 @@
 import { AlertDialog } from "@base-ui/react/alert-dialog";
 import { useForm } from "@inertiajs/react";
 import { type ReactNode, type SubmitEvent, createContext, useContext, useEffect, useId, useRef, useState } from "react";
-import { useProps } from "@/lib/app";
 import { t } from "../core/i18n.js";
 import { usePageState } from "../core/page-state.js";
 import { useTrouble } from "../core/trouble.js";
 import type { Refusal } from "../core/types.js";
 import { holdComposingEnter } from "../core/ime.js";
-import { Button, type Look } from "./button";
-import { cx } from "./cx";
-import { DialogFooter } from "./dialog-footer";
-import { DialogForms, type FormState, useDialogForm } from "./dialog-state";
-import { Lock } from "./lock";
-import { claimRefusal, RefusalNotice } from "./refusal";
+import { Button, type Look } from "../ui/button.js";
+import { cx } from "../ui/cx.js";
+import { DialogFooter } from "../ui/dialog-footer.js";
+import { DialogForms, type FormState, useDialogForm } from "../ui/dialog-state.js";
+import { Lock } from "../ui/lock.js";
+import { useProps } from "./props.js";
+import { claimRefusal, RefusalNotice } from "./refusal.js";
+import { current } from "./running.js";
 
 type Data = Record<string, string | number | boolean | string[] | null>;
 
@@ -25,7 +26,8 @@ interface Options<T extends Data> {
   send?: (data: T) => Data;
   /**
    * Fields that the person does not see. They are read when the form is sent, so a page that was shown again gives its new ones,
-   * except those that say which version was seen: they stay as they were when the form was filled, until a write succeeds.
+   * except those that say which version was seen (`seenFields` of the console): they stay as they were when the form was
+   * filled, until a write succeeds.
    */
   hidden?: Data;
   /** The page shows the refusal of another form of it, so this one stays quiet. */
@@ -34,10 +36,7 @@ interface Options<T extends Data> {
   edited?: boolean;
 }
 
-/** Says which state of a record the form was filled from: `version`, `expected…` and `shown…`. */
-const saysWhatWasSeen = (name: string) => name === "version" || name.startsWith("expected") || name.startsWith("shown");
-
-const seenIn = (hidden: Data = {}): Data => Object.fromEntries(Object.entries(hidden).filter(([name]) => saysWhatWasSeen(name)));
+const seenIn = (hidden: Data = {}): Data => Object.fromEntries(Object.entries(hidden).filter(([name]) => current().options.seenFields(name)));
 
 /**
  * A form of a page. It posts to `action` as the browser would, keeps what was typed when the server refuses it, marks the

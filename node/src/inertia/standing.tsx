@@ -4,10 +4,11 @@
 // ended.
 import { t } from "../core/i18n.js";
 import { usePageState } from "../core/page-state.js";
-import { retry } from "@/lib/page-visits";
-import { postOnce } from "@/lib/requests";
-import { Button } from "./button";
-import { Notice } from "./status";
+import { Button } from "../ui/button.js";
+import { Notice } from "../ui/status.js";
+import { retry } from "./page-visits.js";
+import { postOnce } from "./requests.js";
+import { current } from "./running.js";
 
 /** Stays as long as the page could not be checked: it cannot be closed. */
 export function NotChecked() {
@@ -31,7 +32,7 @@ export function NotChecked() {
             <Button look="primary" onClick={retry}>
               {t("navigation.retry")}
             </Button>
-            {signedIn && <Button onClick={() => postOnce("/logout")}>{t("nav.logout")}</Button>}
+            {signedIn && <Button onClick={() => postOnce(current().options.session.signOutPath)}>{t("nav.logout")}</Button>}
           </>
         }
       >

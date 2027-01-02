@@ -6,11 +6,11 @@ import { useEffect, useState } from "react";
 import { X } from "lucide-react";
 import { t } from "../core/i18n.js";
 import { usePageState } from "../core/page-state.js";
-import { isAhead, retry } from "@/lib/page-visits";
+import { isAhead, retry } from "./page-visits.js";
 import { tellTrouble, useTrouble } from "../core/trouble.js";
-import { Button } from "./button";
-import { refusalClaimed } from "./refusal";
-import { Notice } from "./status";
+import { Button } from "../ui/button.js";
+import { Notice } from "../ui/status.js";
+import { refusalClaimed } from "./refusal.js";
 
 /** As long as the bar at the top waits before it shows. */
 const LOADING_MS = 200;

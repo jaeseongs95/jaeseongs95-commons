@@ -5,6 +5,7 @@
 import { router } from "@inertiajs/react";
 import { useSyncExternalStore } from "react";
 import type { Query } from "../core/links.js";
+import { current } from "./running.js";
 
 /** The visit that takes the place of the page and has not ended. */
 let underWay: { id: string; method: string; url: URL } | null = null;
@@ -15,18 +16,29 @@ function tell(next: typeof underWay): void {
   listeners.forEach((listener) => listener());
 }
 
-// a visit that was refused never starts, and one that was cancelled or failed finishes as well as an answered one
-router.on("start", ({ detail: { visit } }) => {
-  if (!visit.async && !visit.prefetch) tell({ id: visit.id, method: visit.method, url: visit.url });
-});
-router.on("finish", ({ detail: { visit } }) => {
-  if (underWay?.id === visit.id) tell(null);
-});
-
 const subscribe = (listener: () => void) => {
   listeners.add(listener);
   return () => listeners.delete(listener);
 };
+
+/** Notes the visit that is on its way; what it returns ends that. Started after the pages, which cancel a replaced visit. */
+export function watchAsked(): () => void {
+  tell(null);
+  // a visit that was refused never starts, and one that was cancelled or failed finishes as well as an answered one; a
+  // replaced one that is cancelled as it starts never finishes
+  const stops = [
+    router.on("start", ({ detail: { visit } }) => {
+      if (!visit.async && !visit.prefetch && !visit.cancelled) tell({ id: visit.id, method: visit.method, url: visit.url });
+    }),
+    router.on("finish", ({ detail: { visit } }) => {
+      if (underWay?.id === visit.id) tell(null);
+    }),
+  ];
+  return () => {
+    stops.forEach((stop) => stop());
+    tell(null);
+  };
+}
 
 /** Draws the component again when what is asked for changes, so that its links follow. */
 export const useAsked = () => useSyncExternalStore(subscribe, () => underWay);
@@ -43,12 +55,9 @@ export function asAsked(path: string, query: Query): Query {
   return asked ? Object.fromEntries(Object.keys(query).map((name) => [name, asked.getAll(name)])) : query;
 }
 
-/** The parameters that say which page of a list is shown. */
-const PLACE = ["cursor", "back", "ccursor", "cback", "auditAfter"];
-
 function withoutPlace(parameters: URLSearchParams): URLSearchParams {
   const rest = new URLSearchParams(parameters);
-  for (const name of PLACE) rest.delete(name);
+  for (const name of current().options.placeParameters) rest.delete(name);
   rest.sort();
   return rest;
 }

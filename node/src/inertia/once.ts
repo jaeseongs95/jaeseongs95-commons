@@ -2,7 +2,7 @@
 // Copyright (C) 2027 Jaeseong Song
 import { router } from "@inertiajs/react";
 import { useEffect, useState } from "react";
-import { useProps } from "./app";
+import { useProps } from "./props.js";
 
 /**
  * A value that the server shows once, such as a new secret. It is taken out of the page at once, because the browser keeps the

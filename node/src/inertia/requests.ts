@@ -3,11 +3,10 @@
 import { http, HttpResponseError, type HttpResponse, type RequestPayload, router, type VisitOptions } from "@inertiajs/core";
 import { mayFetchAhead } from "../core/connection.js";
 import { formEncoded } from "../core/forms.js";
-import { forgetFound } from "./found";
 import { isOld, standing } from "../core/page-state.js";
-import { isAhead, sessionEnded, UNSENT } from "./page-visits";
 import { tellTrouble } from "../core/trouble.js";
-import type { BaseProps } from "../core/types.js";
+import { isAhead, sessionEnded } from "./page-visits.js";
+import { current, type FirstPage, type Shell } from "./running.js";
 
 /** An answer that must not take the place of the page, because what was typed there would be lost. */
 class KeepsPage extends Error {
@@ -15,9 +14,6 @@ class KeepsPage extends Error {
     super(key);
   }
 }
-
-/** Forms after which the sign-in page is the right answer. */
-const ENDS_SESSION = /^\/(logout|sessions\/revoke)/;
 
 /** The sends of buttons that are on their way, by address and fields. */
 const pending = new Set<string>();
@@ -36,7 +32,7 @@ function tellOld(): void {
 export function postOnce(url: string, data: Record<string, string | string[]> = {}, options: VisitOptions = {}): boolean {
   const key = JSON.stringify([url, data]);
   if (pending.has(key)) return false;
-  if (isOld() && url !== "/logout") {
+  if (isOld() && url !== current().options.session.signOutPath) {
     tellOld();
     return false;
   }
@@ -52,13 +48,20 @@ export function postOnce(url: string, data: Record<string, string | string[]> = 
 }
 
 let shown = 0;
+/** What the last answer told every page. */
+let told: Shell | null = null;
+
+/** The token against forged requests of the last answer. */
+export const csrfToken = (): string | null => told?.csrf ?? null;
 
 /** Whether the page before this one belongs to the console. */
 export const cameFromHere = (): boolean => shown > 1 || document.referrer.startsWith(`${location.origin}/`);
 
 /** Sends the forms of the pages as a browser would, with the token against forged requests; what it returns ends that. */
-export function connectRequests(first: { component: string; props: BaseProps }): () => void {
-  let app = first.props.app;
+export function connectRequests(first: Pick<FirstPage, "component" | "props">): () => void {
+  const { shell, session, headers: names, pageNames, onSessionEnd } = current().options;
+  let app = shell(first.props);
+  told = app;
   let open = first.component;
   // the writes on their way: one that ends says nothing about the others
   let writes = 0;
@@ -67,7 +70,7 @@ export function connectRequests(first: { component: string; props: BaseProps }):
   pending.clear();
   tellTrouble(null);
   // opened at the sign-in page: what an earlier sign-in found is not kept for whoever comes next
-  if (first.component === "login") forgetFound();
+  if (first.component === pageNames.signIn) onSessionEnd();
   const keepPage = (answer: HttpResponse) => {
     if (writes > 0 && answer.status >= 500) throw new KeepsPage("navigation.writeFailed");
     if (!answer.headers["x-inertia"]) {
@@ -76,15 +79,15 @@ export function connectRequests(first: { component: string; props: BaseProps }):
       sessionEnded();
       throw new KeepsPage("navigation.sessionExpired");
     }
-    const page = JSON.parse(answer.data) as { component: string; props: BaseProps };
+    const page = JSON.parse(answer.data) as { component: string; props: Record<string, unknown> };
     // also after signing out and ending the present session, which lead here
-    if (page.component === "login") forgetFound();
-    if (page.component === "login" && app.signedIn && open !== "login" && !ENDS_SESSION.test(asked)) {
+    if (page.component === pageNames.signIn) onSessionEnd();
+    if (page.component === pageNames.signIn && app.signedIn && open !== pageNames.signIn && !session.endsWith.test(asked)) {
       sessionEnded();
       throw new KeepsPage("navigation.sessionExpired");
     }
     // the same address shown again is no navigation, but its answer can hold a new token
-    if (page.props.app) app = page.props.app;
+    if (page.props.app) told = app = shell(page.props);
   };
   const failed = (key?: string) => {
     // an old page says by itself that it could not be checked
@@ -100,7 +103,7 @@ export function connectRequests(first: { component: string; props: BaseProps }):
     router.on("before", ({ detail: { visit } }) => {
       // every fetch ahead passes here, whatever asks for it
       if (visit.prefetch) return writes > 0 || !mayFetchAhead() ? false : undefined;
-      if (visit.method !== "get" && visit.url.pathname !== "/logout" && isOld()) {
+      if (visit.method !== "get" && visit.url.pathname !== session.signOutPath && isOld()) {
         tellOld();
         return false;
       }
@@ -129,17 +132,20 @@ export function connectRequests(first: { component: string; props: BaseProps }):
     }),
     http.onRequest((request) => {
       // a fetch ahead sends nothing and ends no session, so it does not stand for what was asked last
-      if (!isAhead({ headers: { ...request.headers } }) && !request.headers?.[UNSENT]) asked = new URL(request.url, location.href).pathname;
+      if (!isAhead({ headers: { ...request.headers } }) && !request.headers?.[names.unsent]) asked = new URL(request.url, location.href).pathname;
       if (request.method.toLowerCase() === "get") return request;
       const headers: Record<string, unknown> = { ...request.headers };
-      if (app.csrf) headers["X-CSRF-TOKEN"] = app.csrf;
+      if (app.csrf) headers[names.csrf] = app.csrf;
       // a refused form shows its page again under the address of the page, not of the form
-      headers["X-Veridger-Page"] = location.pathname + location.search;
+      headers[names.page] = location.pathname + location.search;
       if (request.data instanceof FormData) return { ...request, headers };
       const data = (typeof request.data === "string" ? JSON.parse(request.data) : (request.data ?? {})) as Record<string, unknown>;
       headers["Content-Type"] = "application/x-www-form-urlencoded";
       return { ...request, headers, data: formEncoded(data) };
     }),
   ];
-  return () => stops.forEach((stop) => stop());
+  return () => {
+    stops.forEach((stop) => stop());
+    told = null;
+  };
 }

@@ -8,6 +8,7 @@ import { Button } from "./button.js";
 import { Select } from "./field.js";
 import { Markdown } from "./markdown.js";
 import { TextBox } from "./more.js";
+import { shortTitle } from "./text.js";
 
 /** A marker of an item of a list with its spaces; what follows is indented by their width. */
 const ITEM = /^([-+*]|\d{1,9}[.)])( +|$)/;
@@ -91,7 +92,7 @@ export function pagesOf(text: string, pageLength: number): string[] {
 /** The first heading of a page, for its name in the list of pages; the page below has the whole of it. */
 const headingOf = (page: string) => {
   const heading = /^#{1,6}[ \t]+(\S.*)$/m.exec(page)?.[1];
-  return heading && heading.length > 80 ? `${heading.slice(0, 80)}…` : heading;
+  return heading && shortTitle(heading, 80);
 };
 
 export function GuidelinesReader({

@@ -112,7 +112,8 @@ function isPage(address: string): boolean {
 /** The first line of such a text, without its marks: for a row of a list. */
 export const MarkdownLine = memo(({ text }: { text: string }) => {
   const whole = text.trim();
-  const line = whole.split("\n", 1)[0]!.slice(0, 1_000);
+  // 1,000 characters as code points, so that none of two units is cut apart; they are within twice as many units
+  const line = [...whole.split("\n", 1)[0]!.slice(0, 2_000)].slice(0, 1_000).join("");
   return (
     <>
       <ReactMarkdown remarkPlugins={[[remarkGfm, { singleTilde: false }]]} rehypePlugins={[settle]} allowedElements={[]} unwrapDisallowed>
