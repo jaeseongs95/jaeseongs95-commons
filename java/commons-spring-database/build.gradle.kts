@@ -5,7 +5,7 @@ plugins {
     id("io.github.jaeseongs95.commons.library")
 }
 
-description = "Spring Data JDBC support: UTC timestamp converters, repository fragments that insert or update, converters of value types, validation before a write, guarded writes and column type settings."
+description = "Spring Data JDBC support: UTC timestamp converters, repository fragments that insert or update, converters of value types, validation before a write, guarded writes, column type settings, statements over tables the application names, receipts, background calls and removal of due files."
 
 dependencies {
     api(project(":commons-spring"))

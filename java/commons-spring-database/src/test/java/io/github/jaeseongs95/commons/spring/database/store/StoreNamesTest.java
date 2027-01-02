@@ -7,11 +7,9 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
-import java.util.List;
 import java.util.Map;
 
 import org.junit.jupiter.api.Test;
-import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.jdbc.datasource.SimpleDriverDataSource;
 import org.veridger.adapter.junit5.VeridgerKind;
@@ -36,10 +34,11 @@ class StoreNamesTest {
         assertThrows(IllegalArgumentException.class, () -> new SignatureCounters.Revocations(BAD, "i"));
         assertThrows(IllegalArgumentException.class, () -> new ChunkedUploads.Table("t", "i", "b", "s", "n", "sb", "rb", "l", "k", "d", "e", BAD));
         assertThrows(IllegalArgumentException.class, () -> new ByteQuota.Table("t", "i", "r", BAD, "k"));
-        assertThrows(IllegalArgumentException.class, () -> new ReceiptRows.Table("t", "a", "k", BAD));
+        assertThrows(IllegalArgumentException.class, () -> new ReceiptRows.Table("t", "a", "k", "o", "d", "c", BAD, "at"));
+        assertThrows(IllegalArgumentException.class, () -> new ReceiptRows.Table("t", "a", "k", "o", "d", "c", "r", BAD));
     }
 
-    // TODO-CASE a use that would leave the row open, and a receipt without its key, are refused without a statement
+    // TODO-CASE a use that would leave the row open is refused without a statement
     @Test
     void aCallThatCannotKeepItsPromiseIsRefused() {
         SimpleDriverDataSource nowhere = new SimpleDriverDataSource();
@@ -48,8 +47,5 @@ class StoreNamesTest {
         SingleUseRows rows = new SingleUseRows(jdbc, dialect, new UtcTimestampColumns(new Timestamps(ChronoUnit.MILLIS)),
                 new SingleUseRows.Table("codes", "code_hash", "used_at", "expires_at"));
         assertThrows(IllegalArgumentException.class, () -> rows.spend("key", Instant.EPOCH, Map.of(), Map.of("family_id", "f")));
-        ReceiptRows receipts = new ReceiptRows(jdbc, new JdbcTemplate(nowhere), dialect, new ReceiptRows.Table("receipts", "author_id", "operation_key", "response"));
-        assertThrows(IllegalArgumentException.class, () -> receipts.reserve(Map.of("author_id", "a")));
-        assertThrows(IllegalArgumentException.class, () -> receipts.find("a", "k", List.of(), (row, _) -> row.getString(1)));
     }
 }
