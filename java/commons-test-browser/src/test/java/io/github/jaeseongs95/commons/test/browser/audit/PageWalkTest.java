@@ -40,9 +40,8 @@ class PageWalkTest {
     private static final Window NARROW = new Window(Device.DESKTOP, 400, 800);
 
     /** Reports every shown element that says that it is a defect. */
-    private static final BiConsumer<Opened, List<Finding>> DEFECTS = (opened, found) -> found.addAll(opened.findings("defect",
-            Scripts.texts(opened.browser().evaluate("[...document.querySelectorAll('[data-defect]')]"
-                    + ".filter((one) => one.checkVisibility()).map((one) => one.dataset.defect)"))));
+    private static final BiConsumer<Opened, List<Finding>> DEFECTS =
+            (opened, found) -> found.addAll(opened.findings("defect", shownDefects(opened.browser())));
 
     private static final String SCRIPT = """
             <script>
@@ -84,13 +83,18 @@ class PageWalkTest {
 
     private static final Consumer<DevToolsBrowser> SIGN_IN = browser -> { };
 
+    private static List<String> shownDefects(DevToolsBrowser page) {
+        return Scripts.texts(page.evaluate("[...document.querySelectorAll('[data-defect]')]"
+                + ".filter((one) => one.checkVisibility()).map((one) => one.dataset.defect)"));
+    }
+
     private static Screen screen(Site site, String name, String path) {
         return new Screen(name, SIGN_IN, browser -> browser.open(site.url(path)));
     }
 
-    private static WalkReport walk(WalkRules rules, List<Window> windows, List<Screen> screens, Part part,
-            BiConsumer<Opened, List<Finding>> look) throws InterruptedException {
-        return new PageWalk(rules).walkEveryWindow(windows, screens, part, 2, () -> BROWSER.get().page(1280, 800), look);
+    private static WalkReport walk(WalkRules rules, List<Window> windows, List<Screen> screens, Part part)
+            throws InterruptedException {
+        return new PageWalk(rules).walkEveryWindow(windows, screens, part, 2, () -> BROWSER.get().page(1280, 800), DEFECTS);
     }
 
     // TODO-CASE Every window presses everything anew, also what changes in place, boxes to tick, names alike to the 60th
@@ -99,7 +103,7 @@ class PageWalkTest {
     void everyWindowPressesEveryPart() throws Exception {
         try (Site site = new Site().page("/page", PARTS)) {
             WalkReport report = walk(Site.rules(Map.of("/page", true), null), List.of(WIDE, NARROW),
-                    List.of(screen(site, "parts", "/page")), Part.whole(), DEFECTS);
+                    List.of(screen(site, "parts", "/page")), Part.whole());
 
             List<String> both = List.of("in place", "bulk", "first", "second", "open-menu", "closed-menu", "tab");
             for (Window window : List.of(WIDE, NARROW)) {
@@ -134,7 +138,7 @@ class PageWalkTest {
                 ? SCRIPT + "<main><button onclick=\"defect('a')\">A</button><button>B</button></main>"
                 : SCRIPT + "<main><button onclick=\"defect('a')\">A</button></main>")) {
             WalkReport report = walk(Site.rules(Map.of("/page", true, "/once", true), null), List.of(WIDE),
-                    List.of(screen(site, "press", "/page"), screen(site, "once", "/once")), Part.whole(), DEFECTS);
+                    List.of(screen(site, "press", "/page"), screen(site, "once", "/once")), Part.whole());
 
             assertThat(report.findings().stream().filter(one -> !"defect".equals(one.check()))
                     .map(one -> tuple(one.screen(), one.check())).toList())
@@ -156,8 +160,7 @@ class PageWalkTest {
                         throw new IllegalStateException(reason);
                     }));
 
-            WalkReport report = walk(Site.rules(Map.of("/login", true, "/error", true), null), List.of(WIDE), screens, Part.whole(),
-                    DEFECTS);
+            WalkReport report = walk(Site.rules(Map.of("/login", true, "/error", true), null), List.of(WIDE), screens, Part.whole());
 
             assertThat(report.findings().stream().map(one -> tuple(one.screen(), one.check())).toList()).containsExactly(tuple("ended", "session"),
                     tuple("error", "console"), tuple("unreachable", "walk-failed"));
@@ -173,7 +176,7 @@ class PageWalkTest {
         try (Site site = new Site().page("/a", nav.formatted(""))
                 .page("/b", nav.formatted("<button onclick=\"defect('of b')\">More of b</button>"))) {
             WalkReport report = walk(Site.rules(Map.of("/a", true, "/b", true), "a"), List.of(WIDE, NARROW),
-                    List.of(screen(site, "b", "/b"), screen(site, "a", "/a")), Part.whole(), DEFECTS);
+                    List.of(screen(site, "b", "/b"), screen(site, "a", "/a")), Part.whole());
 
             assertThat(report.findings().stream().map(one -> tuple(one.screen(), one.detail(), one.window())).toList())
                     .containsExactlyInAnyOrder(
@@ -198,7 +201,7 @@ class PageWalkTest {
                 });
 
                 WalkReport report = walk(Site.rules(Map.of(expected.getKey(), true), null), List.of(WIDE), List.of(screen),
-                        Part.whole(), DEFECTS);
+                        Part.whole());
 
                 assertThat(report.findings()).as(expected.getKey()).isEmpty();
                 assertThat(reached).as("reached %s", expected.getKey()).hasValue(expected.getValue());
@@ -213,7 +216,7 @@ class PageWalkTest {
             List<Screen> screens = List.of(screen(site, "one", "/page"), screen(site, "two", "/page"), screen(site, "three", "/page"));
             List<Unit> walked = new ArrayList<>();
             for (int index = 1; index <= 2; index++) {
-                walked.addAll(walk(Site.rules(Map.of("/page", true), null), List.of(WIDE, NARROW), screens, new Part(index, 2), DEFECTS)
+                walked.addAll(walk(Site.rules(Map.of("/page", true), null), List.of(WIDE, NARROW), screens, new Part(index, 2))
                         .walked());
             }
 

@@ -53,9 +53,8 @@ class FirefoxBrowserFailureTest {
         FutureTask<@Nullable Void> run = new FutureTask<>(() -> {
             throw broken;
         });
-        FirefoxBrowser browser = new FirefoxBrowser(run, STUCK);
 
-        assertThatThrownBy(() -> FirefoxBrowser.connected(browser, work.resolve("never-written.json")))
+        assertThatThrownBy(() -> FirefoxBrowser.connected(run, STUCK, work.resolve("never-written.json")).close())
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("did not offer a connection")
                 .hasCause(broken);
@@ -77,9 +76,8 @@ class FirefoxBrowserFailureTest {
                 return null;
             });
             Path offer = Files.writeString(work.resolve("WebDriverBiDiServer.json"), "{\"ws_host\":\"127.0.0.1\",\"ws_port\":" + listening.getLocalPort() + "}");
-            FirefoxBrowser browser = new FirefoxBrowser(run, STUCK);
 
-            assertThatThrownBy(() -> FirefoxBrowser.connected(browser, offer))
+            assertThatThrownBy(() -> FirefoxBrowser.connected(run, STUCK, offer).close())
                     .isInstanceOf(IllegalStateException.class)
                     .hasMessageStartingWith("session.new failed")
                     .satisfies(failure -> assertThat(failure.getSuppressed()).singleElement()

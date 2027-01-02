@@ -97,12 +97,7 @@ public final class PageWalk {
             throw new IllegalArgumentException("nothing to walk: " + windows.size() + " windows, " + screens.size()
                     + " screens, " + atOnce + " at once");
         }
-        Map<String, Screen> byName = new LinkedHashMap<>();
-        for (Screen screen : screens) {
-            if (byName.put(screen.name(), screen) != null) {
-                throw new IllegalArgumentException("two screens are named " + screen.name());
-            }
-        }
+        Map<String, Screen> byName = byName(screens);
         String navigationScreen = rules.navigationScreen();
         if (navigationScreen != null && !byName.containsKey(navigationScreen)) {
             throw new IllegalArgumentException("no screen is named " + navigationScreen);
@@ -127,6 +122,16 @@ public final class PageWalk {
             }
         }
         return run.report();
+    }
+
+    private static Map<String, Screen> byName(List<Screen> screens) {
+        Map<String, Screen> byName = new LinkedHashMap<>();
+        for (Screen screen : screens) {
+            if (byName.put(screen.name(), screen) != null) {
+                throw new IllegalArgumentException("two screens are named " + screen.name());
+            }
+        }
+        return byName;
     }
 
     /** A control as the script of the openers tells it. */

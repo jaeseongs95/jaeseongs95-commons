@@ -479,7 +479,7 @@ class HeadlessBrowserTest {
     @DisplayName("a process of the browser that is still running after it was killed fails the run")
     void aProcessThatDoesNotEndFailsTheRun() {
         ProcessTree tree = ProcessTree.empty();
-        tree.add(new Unkillable(Long.MAX_VALUE));
+        tree.add(new Unkillable());
 
         assertThatThrownBy(() -> HeadlessBrowser.stopTree(tree, Duration.ZERO)).isInstanceOf(IOException.class)
                 .hasMessageContaining("still alive").hasMessageContaining("pid " + Long.MAX_VALUE);
@@ -573,7 +573,12 @@ class HeadlessBrowserTest {
     }
 
     /** A process that no kill ends. */
-    private record Unkillable(long pid) implements ProcessHandle {
+    private record Unkillable() implements ProcessHandle {
+
+        @Override
+        public long pid() {
+            return Long.MAX_VALUE;
+        }
 
         @Override
         public Optional<ProcessHandle> parent() {
@@ -622,7 +627,7 @@ class HeadlessBrowserTest {
 
         @Override
         public int compareTo(ProcessHandle other) {
-            return Long.compare(pid, other.pid());
+            return Long.compare(pid(), other.pid());
         }
     }
 }
