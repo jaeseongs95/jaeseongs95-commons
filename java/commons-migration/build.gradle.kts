@@ -9,7 +9,7 @@ description = "History-based migration of SQL scripts, translated to the dialect
 
 dependencies {
     api(project(":commons-database"))
-    implementation(project(":commons-base"))
+    api(project(":commons-base"))
     implementation("org.slf4j:slf4j-api")
     testImplementation("com.h2database:h2")
     testImplementation("org.mockito:mockito-core")

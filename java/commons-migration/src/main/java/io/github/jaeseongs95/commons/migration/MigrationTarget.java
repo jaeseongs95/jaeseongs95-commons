@@ -20,17 +20,8 @@ public final class MigrationTarget {
     private final @Untainted String table;
     private final String location;
     private final @Untainted String qualified;
-    private final @Untainted String readHistorySql;
-    private final @Untainted String publishSql;
-    private final @Untainted String claimSql;
     /** The statement progress of the scripts, kept only where the database commits a DDL statement at once. */
     private final @Untainted String progressName;
-    private final @Untainted String progressQualified;
-    private final @Untainted String unfinishedSql;
-    private final @Untainted String readProgressSql;
-    private final @Untainted String startProgressSql;
-    private final @Untainted String restartProgressSql;
-    private final @Untainted String moveProgressSql;
 
     /**
      * Declares a migration history target.
@@ -48,16 +39,7 @@ public final class MigrationTarget {
         }
         this.location = location;
         this.qualified = this.schema + "." + this.table;
-        this.readHistorySql = "SELECT version, attempt, script, digest, outcome FROM " + qualified + " ORDER BY version, attempt";
-        this.publishSql = "UPDATE " + qualified + " SET outcome = ? WHERE version = ? AND attempt = ? AND script = ? AND digest = ? AND outcome = ?";
-        this.claimSql = "INSERT INTO " + qualified + " (version, attempt, script, digest, applied_at, outcome) VALUES (?, ?, ?, ?, ?, ?)";
         this.progressName = this.table + "_progress";
-        this.progressQualified = this.schema + "." + progressName;
-        this.unfinishedSql = "SELECT version, digest, done_statements FROM " + progressQualified + " WHERE done_statements > 0";
-        this.readProgressSql = "SELECT done_statements FROM " + progressQualified + " WHERE version = ?";
-        this.startProgressSql = "INSERT INTO " + progressQualified + " (version, attempt, digest, done_statements) VALUES (?, ?, ?, 0)";
-        this.restartProgressSql = "UPDATE " + progressQualified + " SET attempt = ?, digest = ? WHERE version = ?";
-        this.moveProgressSql = "UPDATE " + progressQualified + " SET done_statements = ? WHERE version = ? AND done_statements = ?";
     }
 
     private static @Untainted String requireIdentifier(@Nullable @Untainted String value, String name) {
@@ -101,14 +83,4 @@ public final class MigrationTarget {
      * @return the progress table name
      */
     public @Untainted String progressName() { return progressName; }
-
-    @Untainted String progressQualified() { return progressQualified; }
-    @Untainted String readHistorySql() { return readHistorySql; }
-    @Untainted String publishSql() { return publishSql; }
-    @Untainted String claimSql() { return claimSql; }
-    @Untainted String unfinishedSql() { return unfinishedSql; }
-    @Untainted String readProgressSql() { return readProgressSql; }
-    @Untainted String startProgressSql() { return startProgressSql; }
-    @Untainted String restartProgressSql() { return restartProgressSql; }
-    @Untainted String moveProgressSql() { return moveProgressSql; }
 }

@@ -3,16 +3,17 @@
 
 package io.github.jaeseongs95.commons.migration;
 
+import java.io.FileNotFoundException;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
-import java.util.HashSet;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
-import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -20,6 +21,7 @@ import org.checkerframework.checker.tainting.qual.Untainted;
 import org.jspecify.annotations.Nullable;
 import org.springframework.core.io.Resource;
 import org.springframework.core.io.support.PathMatchingResourcePatternResolver;
+import org.springframework.core.io.support.ResourcePatternResolver;
 
 import io.github.jaeseongs95.commons.base.TextDigests;
 
@@ -86,7 +88,8 @@ public record MigrationScript(long version, String file, byte @Untainted [] byte
         return "MigrationScript[version=" + version + ", file=" + file + ", bytes=<redacted>, digest=" + digest + ", source=" + source + "]";
     }
 
-    private static final Pattern NAME = Pattern.compile("^V(\\d+)__.+\\.sql$");
+    private static final Pattern NAME = Pattern.compile("V([1-9][0-9]{0,8})__[a-z0-9_]+\\.sql");
+    private static final String ALL_ROOTS = "classpath*:";
 
     /**
      * Creates a migration script from in-memory SQL text, computing its normalized UTF-8 SHA-256 digest via {@link TextDigests#sha256Hex(byte[])}.
@@ -140,56 +143,78 @@ public record MigrationScript(long version, String file, byte @Untainted [] byte
         }
     }
 
-    /** The text of the script as the database takes it: its placeholders filled and the phrases the product spells otherwise written its way ({@link ScriptTranslator}). */
-    @Untainted String text(ScriptTranslator translator) {
-        return translator.translate(new String(bytes, StandardCharsets.UTF_8));
+    /**
+     * The text of the script with LF line ends, the text the digest is made of.
+     *
+     * @return the script as UTF-8 text
+     */
+    public @Untainted String sql() {
+        @Untainted String text = new String(bytes, StandardCharsets.UTF_8).replace("\r\n", "\n");
+        return text;
     }
 
     /**
-     * Every script under {@code location} (a folder of the classpath and its subfolders), in number order. A number used twice, overflowing {@code long}, or below 1 is a failure ({@link MigrationCode#FAILED}).
+     * Every script in {@code folder}, a folder of the classpath, in number order. Every file in the folder is a script: one whose name is not {@code V<number>__<name>.sql}
+     * (a number from 1 without a leading zero; lower-case letters, digits and underscores) is refused, not passed over. Folders inside it are not read.
      *
-     * @param location exact classpath directory without wildcards ({@code *}, {@code ?}, {@code {}}, {@code }})
+     * @param resolver finds the resources
+     * @param folder a folder without wildcards: a classpath folder, or a location with a prefix of its own such as {@code classpath:} or {@code file:}
      * @return immutable list of scripts ordered by version ascending
-     * @throws IllegalArgumentException if {@code location} is {@code null}, blank, or contains wildcard characters
-     * @throws MigrationException if duplicate or invalid version numbers are found
+     * @throws IllegalArgumentException if {@code folder} is blank or contains wildcard characters
+     * @throws MigrationException if a file has no script name ({@link MigrationCode#FILE_NAME}), a number is used twice ({@link MigrationCode#DUPLICATE_VERSION}), or the folder
+     *     has no script ({@link MigrationCode#FAILED})
      * @throws UncheckedIOException if reading classpath resources fails
      */
-    public static List<MigrationScript> load(String location) {
-        requireExactClasspathPath(location, "location");
+    public static List<MigrationScript> load(ResourcePatternResolver resolver, String folder) {
+        Objects.requireNonNull(resolver, "resolver");
+        requireExactClasspathPath(folder != null && folder.startsWith(ALL_ROOTS) ? folder.substring(ALL_ROOTS.length()) : folder, "folder");
+        String directory = folder.endsWith("/") ? folder : folder + "/";
+        String location = directory.indexOf(':') >= 0 ? directory : ALL_ROOTS + directory;
         List<MigrationScript> scripts = new ArrayList<>();
-        Set<Long> numbers = new HashSet<>();
+        Map<Long, String> numbers = new HashMap<>();
         try {
-            for (Resource resource : new PathMatchingResourcePatternResolver().getResources("classpath*:" + location + "/**/V*__*.sql")) {
+            for (Resource resource : resolver.getResources(location + "*")) {
                 String file = resource.getFilename();
-                Matcher name = file == null ? null : NAME.matcher(file);
-                if (name == null || !name.matches()) {
+                // A folder inside the folder is not readable, or is an empty entry without an extension in a jar.
+                if (file == null || !resource.isReadable() || resource.contentLength() == 0 && file.indexOf('.') < 0) {
                     continue;
                 }
-                long version = parseVersion(name.group(1), file, location);
-                if (!numbers.add(version)) {
-                    throw new MigrationException(MigrationCode.FAILED, "Two migration scripts have the number " + version + " under " + location + ".");
+                Matcher name = NAME.matcher(file);
+                if (!name.matches()) {
+                    throw new MigrationException(MigrationCode.FILE_NAME, "The file " + file + " under " + folder + " is not named V<number>__<name>.sql.",
+                            null, file, null, null, null);
+                }
+                long version = Long.parseLong(name.group(1));
+                String first = numbers.putIfAbsent(version, file);
+                if (first != null) {
+                    throw MigrationException.of(MigrationCode.DUPLICATE_VERSION, "Two migration scripts have the number " + version + " under " + folder + ": "
+                            + first + " and " + file + ".", version, file);
                 }
                 byte[] bytes = resource.getContentAsByteArray();
                 scripts.add(new MigrationScript(version, file, bytes, TextDigests.sha256Hex(bytes), resource.getURL().toExternalForm()));
             }
+        } catch (FileNotFoundException missing) {
+            throw new MigrationException(MigrationCode.FAILED, "There is no folder of migration scripts " + folder + ".", missing);
         } catch (IOException failure) {
-            throw new UncheckedIOException("The migration scripts under " + location + " cannot be read.", failure);
+            throw new UncheckedIOException("The migration scripts under " + folder + " cannot be read.", failure);
+        }
+        if (scripts.isEmpty()) {
+            throw new MigrationException(MigrationCode.FAILED, "There is no migration script under " + folder + ".");
         }
         scripts.sort(Comparator.comparingLong(MigrationScript::version));
         return List.copyOf(scripts);
     }
 
-    private static long parseVersion(String digits, String file, String location) {
-        long version;
-        try {
-            version = Long.parseLong(digits);
-        } catch (NumberFormatException overflow) {
-            throw new MigrationException(MigrationCode.FAILED, "The migration script " + file + " under " + location + " has an invalid version number.", overflow);
-        }
-        if (version < 1) {
-            throw new MigrationException(MigrationCode.FAILED, "The migration script " + file + " under " + location + " has version " + version + ", which must be at least 1.");
-        }
-        return version;
+    /**
+     * The highest script number in {@code folder}: the schema version the scripts make.
+     *
+     * @param resolver finds the resources
+     * @param folder the folder, as {@link #load} takes it
+     * @return the highest version
+     * @throws MigrationException as {@link #load} does
+     */
+    public static long latestVersion(ResourcePatternResolver resolver, String folder) {
+        return load(resolver, folder).getLast().version();
     }
 
     private static void requireExactClasspathPath(@Nullable String path, String name) {

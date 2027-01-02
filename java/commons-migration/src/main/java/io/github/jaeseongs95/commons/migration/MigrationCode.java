@@ -22,5 +22,17 @@ public enum MigrationCode {
      */
     PARTIAL_CHANGED,
     /** A script failed, another runner failed on the same number, or the runner could not read what it needs from the database. */
-    FAILED
+    FAILED,
+    /** A script is not applied yet (a check that changes nothing). */
+    PENDING,
+    /** The latest attempt of a version is recorded as failed. */
+    RECORDED_FAILED,
+    /** The answer to a commit was lost and the history does not show the success: whether the script was applied is not known. */
+    COMMIT_OUTCOME_UNKNOWN,
+    /** Two scripts have the same number. */
+    DUPLICATE_VERSION,
+    /** A file in the folder of the scripts has no script name. */
+    FILE_NAME,
+    /** Another runner is applying the statements of the same script at the same moment, on a database whose DDL commits at once. */
+    CONCURRENT_RUNNER
 }
