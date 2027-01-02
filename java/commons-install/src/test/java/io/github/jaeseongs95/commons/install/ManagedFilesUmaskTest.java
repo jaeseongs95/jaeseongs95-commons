@@ -47,7 +47,7 @@ class ManagedFilesUmaskTest {
         command.addAll(ChildJvm.running(Probe.class).arguments(tmp.toString()).command());
         ProcessBuilder builder = new ProcessBuilder(command).redirectErrorStream(true).redirectOutput(log.toFile());
 
-        try (ChildProcesses children = new ChildProcesses()) {
+        try (ChildProcesses children = new ChildProcesses(Duration.ofSeconds(30))) {
             Process process = children.start(builder);
             assertThat(process.waitFor(Duration.ofMinutes(2))).as("the probe ended").isTrue();
             assertThat(process.exitValue()).as(Files.readString(log, StandardCharsets.UTF_8)).isZero();
