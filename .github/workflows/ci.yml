@@ -90,6 +90,8 @@ jobs:
             service: mariadb
           - dbms: mysql
             service: mysql
+          # In memory in the JVM of the tests: no server to start.
+          - dbms: h2
     runs-on: ubuntu-latest
     timeout-minutes: 60
     permissions:
@@ -114,6 +116,7 @@ jobs:
         uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
 
       - name: Start the database server
+        if: ${{ matrix.service }}
         env:
           SERVICE: ${{ matrix.service }}
         run: docker compose -f dev/test-db/compose.yaml up -d --wait "$SERVICE"
@@ -138,5 +141,5 @@ jobs:
           overwrite: true
 
       - name: Stop the database server
-        if: ${{ always() }}
+        if: ${{ always() && matrix.service }}
         run: docker compose -f dev/test-db/compose.yaml --profile dbms down -v

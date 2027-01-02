@@ -27,11 +27,13 @@ import org.veridger.adapter.junit5.VeridgerKind;
 
 import io.github.jaeseongs95.commons.base.Timestamps;
 import io.github.jaeseongs95.commons.database.ConnectedDialect;
+import io.github.jaeseongs95.commons.database.DatabaseProduct;
 import io.github.jaeseongs95.commons.database.transaction.DatabaseTransactionManager;
 import io.github.jaeseongs95.commons.database.transaction.SqlErrors;
 import io.github.jaeseongs95.commons.spring.database.UtcTimestampColumns;
 import io.github.jaeseongs95.commons.test.database.DatabaseLease;
 import io.github.jaeseongs95.commons.test.database.DatabaseTest;
+import io.github.jaeseongs95.commons.test.database.DisabledOnDatabase;
 import io.github.jaeseongs95.commons.test.database.Overlap;
 import io.github.jaeseongs95.commons.test.database.TestSql;
 
@@ -39,6 +41,7 @@ import io.github.jaeseongs95.commons.test.database.TestSql;
 @DatabaseTest
 @VeridgerKind("INT")
 class UsedKeysDatabaseTest {
+    private static final String H2_DUPLICATE_KEY = "H2 retries a duplicate of an uncommitted key of a unique index without waiting on its transaction, so the wait cannot be observed";
     private static final Instant NOW = Instant.parse("2026-03-08T02:30:00Z");
     /** Only a failure reaches it. */
     private static final Duration LIMIT = Duration.ofSeconds(120);
@@ -98,6 +101,7 @@ class UsedKeysDatabaseTest {
 
     // TODO-CASE of two transactions that use one key at once the second waits and is refused
     @Test
+    @DisabledOnDatabase(value = DatabaseProduct.H2, reason = H2_DUPLICATE_KEY)
     void ofTwoUsesAtOnceOneIsAccepted() throws Exception {
         DatabaseTransactionManager manager = new DatabaseTransactionManager(lease.owner());
 
