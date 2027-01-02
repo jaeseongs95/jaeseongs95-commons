@@ -5,7 +5,7 @@ import { screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { veridgerKind } from "@jaeseongs95/veridger-test-adapter/veridger-sdk.js";
 import type { ReactNode } from "react";
-import { beforeEach, expect, test } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { createKit } from "../src/console/desktop/kit.js";
 import { FilePreview } from "../src/console/file-preview.js";
 import { FileName, shortFileName, typeName } from "../src/console/files.js";
@@ -13,6 +13,7 @@ import { KitContext } from "../src/console/kit.js";
 import { choicesOf, nameFilter } from "../src/console/list.js";
 import { MasterDetail } from "../src/console/master-detail.js";
 import { useNarrowed, type Narrowing } from "../src/console/narrow.js";
+import { NumberedText } from "../src/console/numbered-text.js";
 import { t } from "../src/core/i18n.js";
 import { sampleFrame } from "./console-site.js";
 import { texts } from "./texts.js";
@@ -24,6 +25,7 @@ const kit = createKit(sampleFrame({ signedOut: 0, devices: [] }));
 const inKit = (node: ReactNode) => show(<KitContext value={kit}>{node}</KitContext>);
 
 beforeEach(() => texts("en"));
+afterEach(() => vi.restoreAllMocks());
 
 const names = (count: number) => Array.from({ length: count }, (_, index) => ({ name: `row ${index + 1}`, size: count - index }));
 type Named = ReturnType<typeof names>[number];
@@ -131,4 +133,17 @@ test("a chosen row takes the place of the list on a narrow screen, with the way 
   expect(screen.getByText("compact list").parentElement!.classList.contains("max-lg:hidden")).toBe(true);
   const part = screen.getByRole("region", { name: "Chosen" });
   expect(within(part).getByRole("link", { name: "To the list" }).getAttribute("href")).toBe("/rows");
+});
+
+// TODO-CASE a log is a stop of the Tab key only where it scrolls
+test("a log is a stop of the Tab key only where it scrolls", () => {
+  const stop = () => {
+    const drawn = inKit(<NumberedText text="one line" label="build.log" />);
+    const tabIndex = screen.getByRole("region", { name: "build.log" }).getAttribute("tabindex");
+    drawn.unmount();
+    return tabIndex;
+  };
+  expect(stop(), "it fits").toBeNull();
+  vi.spyOn(Element.prototype, "scrollWidth", "get").mockReturnValue(900);
+  expect(stop(), "it is wider than its box").toBe("0");
 });
