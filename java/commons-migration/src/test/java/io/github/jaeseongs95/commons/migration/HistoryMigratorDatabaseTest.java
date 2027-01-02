@@ -12,10 +12,8 @@ import java.nio.charset.StandardCharsets;
 import java.sql.Connection;
 import java.sql.SQLException;
 import java.sql.Statement;
-import java.time.Clock;
 import java.time.Duration;
-import java.time.Instant;
-import java.time.ZoneOffset;
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
@@ -52,9 +50,8 @@ class HistoryMigratorDatabaseTest {
     private static final List<@Untainted String> TABLES = List.of("mig_full", "mig_full_history", "mig_full_history_progress", "mig_number", "mig_number_history",
             "mig_number_history_progress", "mig_resume", "mig_resume_late", "mig_resume_history", "mig_resume_history_progress", "mig_twice", "mig_twice_history",
             "mig_twice_history_progress", "mig_types_nn", "mig_types_nn_history", "mig_types_nn_history_progress", "mig_ident_nn", "mig_ident_nn_history",
-            "mig_ident_nn_history_progress", "mig_nbe", "mig_nbe_history", "mig_nbe_history_progress");
+            "mig_ident_nn_history_progress", "mig_nbe", "mig_nbe_history", "mig_nbe_history_progress", "mig_old", "mig_old_history", "mig_old_history_progress");
 
-    private final HistoryMigrator migrator = new HistoryMigrator(Clock.fixed(Instant.parse("2026-06-01T10:00:00Z"), ZoneOffset.UTC), "Example");
     private Connection connection;
     private JdbcClient jdbc;
 
@@ -99,7 +96,7 @@ class HistoryMigratorDatabaseTest {
     /** One run on a connection of its own, as a start-up of an application is. */
     private int run(MigrationTarget target, List<MigrationScript> scripts) throws SQLException {
         try (Connection own = TestDatabase.connect()) {
-            return migrator.run(own, target, scripts);
+            return Migrators.on(own).migrate(target, scripts).size();
         }
     }
 
@@ -231,7 +228,7 @@ class HistoryMigratorDatabaseTest {
         CountDownLatch mayGoOn = new CountDownLatch(1);
         try (ExecutorService pool = Executors.newFixedThreadPool(2); Connection first = TestDatabase.connect()) {
             long holder = LockWaits.backendOf(first);
-            Future<Integer> firstRun = pool.submit(() -> migrator.run(first, target, scripts, _ -> List.of(), (_, _, _) -> { }, (_, _, _, _) -> {
+            Future<Integer> firstRun = pool.submit(() -> Migrators.on(first).migrate(target, scripts, (_, script) -> {
                 claimed.countDown();
                 try {
                     assertTrue(mayGoOn.await(LIMIT.toSeconds(), TimeUnit.SECONDS), "the test did not let the first runner go on");
@@ -239,8 +236,8 @@ class HistoryMigratorDatabaseTest {
                     Thread.currentThread().interrupt();
                     throw new IllegalStateException(interrupted);
                 }
-                return false;
-            }));
+                script.run();
+            }).size());
             Future<Integer> secondRun;
             try {
                 assertTrue(claimed.await(LIMIT.toSeconds(), TimeUnit.SECONDS), "the first runner did not claim the script");
@@ -302,6 +299,33 @@ class HistoryMigratorDatabaseTest {
         assertEquals("가".repeat(20), jdbc.sql("SELECT person_col FROM commons_test.mig_types_nn WHERE id = 1").query(String.class).single());
     }
 
+    // TODO-CASE a history table with an outcome check, a failed row and an accepted earlier digest is checked and migrated as it is
+    @Test
+    void aHistoryTableThatIsThereIsReadAndGoneOnWithAsItIs() throws SQLException {
+        MigrationTarget target = target("mig_old_history");
+        ScriptTranslator translator = new ScriptTranslator(TestDatabase.product());
+        MigrationScript first = script(1, "CREATE TABLE commons_test.mig_old (amount INTEGER NOT NULL);");
+        MigrationScript second = script(2, "INSERT INTO commons_test.mig_old (amount) VALUES (2);");
+        String earlier = Digests.sha256Hex("an earlier text");
+        jdbc.sql(translator.translate("CREATE TABLE commons_test.mig_old (amount INTEGER NOT NULL)")).update();
+        jdbc.sql(translator.translate("CREATE TABLE commons_test.mig_old_history (version BIGINT NOT NULL, attempt INTEGER NOT NULL, script VARCHAR(255) NOT NULL, "
+                + "digest CHAR(64) NOT NULL, applied_at TIMESTAMP NOT NULL, outcome VARCHAR(10) NOT NULL, CONSTRAINT pk_mig_old_history PRIMARY KEY (version, attempt), "
+                + "CONSTRAINT ck_mig_old_history_outcome CHECK (outcome IN ('SUCCEEDED', 'FAILED')))")).update();
+        for (Object[] row : List.of(new Object[] {1, "FAILED"}, new Object[] {2, "SUCCEEDED"})) {
+            jdbc.sql("INSERT INTO commons_test.mig_old_history (version, attempt, script, digest, applied_at, outcome) VALUES (1, ?, 'V1__change.sql', ?, ?, ?)")
+                    .params(row[0], earlier, LocalDateTime.of(2026, 5, 1, 10, 0, 0), row[1]).update();
+        }
+
+        try (Connection own = TestDatabase.connect()) {
+            HistoryMigrator old = Migrators.on(own, Migrators.OPTIONS.withAcceptedDigests(List.of(new AcceptedDigest(1, "V1__change.sql", earlier, false))));
+            assertEquals(MigrationCode.PENDING, assertThrows(MigrationException.class, () -> old.verify(target, List.of(first, second))).code());
+            assertEquals(List.of(second), old.migrate(target, List.of(first, second)));
+            old.verify(target, List.of(first, second));
+        }
+        assertEquals(List.of("1/1 FAILED", "1/2 SUCCEEDED", "2/1 SUCCEEDED"), attempts(target));
+        assertEquals(List.of(2), jdbc.sql("SELECT amount FROM commons_test.mig_old").query(Integer.class).list());
+    }
+
     @Test
     void identityTableSetNotNullPreservesSequenceAndResumesIdempotently() throws SQLException {
         MigrationTarget target = target("mig_ident_nn_history");
@@ -336,7 +360,7 @@ class HistoryMigratorDatabaseTest {
             List<MigrationScript> scripts = List.of(
                     script(1, "CREATE TABLE commons_test.mig_nbe (id ${bigint} NOT NULL PRIMARY KEY, p ${varchar(20)} DEFAULT 'C:\\');"),
                     script(2, "ALTER TABLE commons_test.mig_nbe ALTER COLUMN p SET NOT NULL;"));
-            assertEquals(2, migrator.run(connection, target, scripts));
+            assertEquals(2, Migrators.on(connection).migrate(target, scripts).size());
             jdbc.sql("INSERT INTO commons_test.mig_nbe (id) VALUES (1)").update();
             assertEquals("C:\\", jdbc.sql("SELECT p FROM commons_test.mig_nbe WHERE id = 1").query(String.class).single());
         } finally {

@@ -4,7 +4,6 @@
 package io.github.jaeseongs95.commons.migration;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import java.lang.reflect.InvocationTargetException;
@@ -12,9 +11,6 @@ import java.lang.reflect.Proxy;
 import java.nio.charset.StandardCharsets;
 import java.sql.Connection;
 import java.sql.SQLException;
-import java.time.Clock;
-import java.time.Instant;
-import java.time.ZoneOffset;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -36,7 +32,6 @@ class HistoryRefusalTest {
     private static final MigrationScript FIRST = script(1, "CREATE TABLE app.one (id INTEGER)");
     private static final MigrationScript SECOND = script(2, "CREATE TABLE app.two (id INTEGER)");
 
-    private final HistoryMigrator migrator = new HistoryMigrator(Clock.fixed(Instant.parse("2026-06-01T10:00:00Z"), ZoneOffset.UTC), "Example");
     private EmbeddedDatabase database;
     private Connection other;
     private JdbcClient jdbc;
@@ -61,7 +56,7 @@ class HistoryRefusalTest {
 
     private int run(List<MigrationScript> scripts) throws SQLException {
         try (Connection connection = database.getConnection()) {
-            return migrator.run(connection, TARGET, scripts);
+            return Migrators.on(connection).migrate(TARGET, scripts).size();
         }
     }
 
@@ -118,7 +113,7 @@ class HistoryRefusalTest {
         IllegalStateException refused = new IllegalStateException("not now");
         try (Connection connection = database.getConnection()) {
             assertEquals(refused, assertThrows(IllegalStateException.class,
-                    () -> migrator.run(connection, TARGET, List.of(FIRST), _ -> List.of(), (_, _, _) -> {
+                    () -> Migrators.on(connection).migrate(TARGET, List.of(FIRST), (_, _) -> {
                         throw refused;
                     })));
         }
@@ -126,30 +121,51 @@ class HistoryRefusalTest {
         assertEquals(0, madeTables());
     }
 
-    /** A commit whose answer is lost may have happened: it is said to be unknown, and no failed attempt is written over it. */
+    /** The connection of {@code real}, whose commit does {@code commit} once {@code lost} is set. */
+    private static Connection losing(Connection real, AtomicBoolean lost, boolean commitsFirst) {
+        return (Connection) Proxy.newProxyInstance(Connection.class.getClassLoader(), new Class<?>[] {Connection.class}, (_, method, args) -> {
+            try {
+                if (lost.get() && method.getName().equals("commit")) {
+                    if (commitsFirst) {
+                        real.commit();
+                    }
+                    lost.set(false);
+                    throw new SQLException("the answer was lost", "08006");
+                }
+                return method.invoke(real, args);
+            } catch (InvocationTargetException failure) {
+                throw failure.getCause();
+            }
+        });
+    }
+
+    /** A commit whose answer is lost may have happened: when the history does not show it, it is said to be unknown, and no failed attempt is written over it. */
     @Test
     void aFailedFinalCommitIsAnUnknownOutcomeAndAddsNoRow() throws SQLException {
         AtomicBoolean lost = new AtomicBoolean();
         try (Connection real = database.getConnection()) {
-            Connection failing = (Connection) Proxy.newProxyInstance(Connection.class.getClassLoader(), new Class<?>[] {Connection.class}, (_, method, args) -> {
-                if (lost.get() && method.getName().equals("commit")) {
-                    throw new SQLException("the answer was lost", "08006");
-                }
-                try {
-                    return method.invoke(real, args);
-                } catch (InvocationTargetException failure) {
-                    throw failure.getCause();
-                }
-            });
-            SQLException unknown = assertThrows(SQLException.class,
-                    () -> migrator.run(failing, TARGET, List.of(FIRST), _ -> List.of(), (_, _, _) -> { }, (_, _, _, _) -> {
-                        lost.set(true);
-                        return true;
-                    }));
-            assertInstanceOf(HistoryMigrator.CommitOutcomeUnknown.class, unknown);
-            assertEquals("08006", unknown.getSQLState());
-            real.rollback();
+            // As a pool gives it: the cleanup after the commit does not turn auto-commit on, which would commit what is left.
+            real.setAutoCommit(false);
+            MigrationException unknown = assertThrows(MigrationException.class,
+                    () -> Migrators.on(losing(real, lost, false)).migrate(TARGET, List.of(FIRST), (_, _) -> lost.set(true)));
+            assertEquals(MigrationCode.COMMIT_OUTCOME_UNKNOWN, unknown.code());
         }
         assertEquals(0, attempts());
+    }
+
+    // TODO-CASE a commit that happened but whose answer was lost counts as a success once the history shows it
+    @Test
+    void aCommitWhoseAnswerIsLostCountsWhenTheHistoryShowsIt() throws SQLException {
+        AtomicBoolean lost = new AtomicBoolean();
+        try (Connection real = database.getConnection()) {
+            real.setAutoCommit(false);
+            assertEquals(List.of(FIRST), Migrators.on(losing(real, lost, true)).migrate(TARGET, List.of(FIRST), (_, script) -> {
+                script.run();
+                lost.set(true);
+            }));
+            real.commit();
+        }
+        assertEquals(1, attempts());
+        assertEquals("SUCCEEDED", jdbc.sql("SELECT outcome FROM app.history").query(String.class).single());
     }
 }

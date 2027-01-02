@@ -5,6 +5,7 @@ package io.github.jaeseongs95.commons.migration;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Locale;
 import java.util.Objects;
 import java.util.Optional;
@@ -549,6 +550,40 @@ public final class ScriptTranslator {
         @Untainted String result = done == 0 ? script : spelled.append(script, done, script.length()).toString();
         rejectUnrecognizedPlaceholders(result, done == 0 ? spans : SqlSpans.of(result));
         return result;
+    }
+
+    /**
+     * The caller's own placeholders: {@code ${name}} outside quoted text and comments becomes the value of {@code name}; every other text, a placeholder of another name among
+     * it, stays.
+     */
+    static @Untainted String fill(@Untainted String script, Map<String, @Untainted String> values) {
+        if (values.isEmpty()) {
+            return script;
+        }
+        SqlSpans spans = SqlSpans.of(script);
+        StringBuilder result = new StringBuilder(script.length());
+        int done = 0;
+        for (int at = script.indexOf("${"); at >= 0; at = script.indexOf("${", at + 2)) {
+            if (spans.isInLiteralOrComment(at)) {
+                continue;
+            }
+            int end = script.indexOf('}', at + 2);
+            if (end < 0) {
+                break;
+            }
+            @Untainted String value = values.get(script.substring(at + 2, end));
+            if (value != null) {
+                result.append(script, done, at).append(value);
+                done = end + 1;
+            }
+        }
+        @Untainted String filled = result.append(script.substring(done)).toString();
+        return filled;
+    }
+
+    /** Refuses a placeholder that is left outside quoted text and comments. */
+    static void requireNoPlaceholders(String script) {
+        rejectUnrecognizedPlaceholders(script, SqlSpans.of(script));
     }
 
     private static void rejectUnrecognizedPlaceholders(String script, SqlSpans spans) {

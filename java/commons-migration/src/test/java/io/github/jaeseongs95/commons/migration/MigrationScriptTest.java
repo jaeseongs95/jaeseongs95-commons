@@ -18,6 +18,9 @@ import java.util.List;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.core.io.support.PathMatchingResourcePatternResolver;
 
 import io.github.jaeseongs95.commons.base.Digests;
 
@@ -50,6 +53,10 @@ class MigrationScriptTest {
         }
     }
 
+    private static List<MigrationScript> load(String folder) {
+        return MigrationScript.load(new PathMatchingResourcePatternResolver(), folder);
+    }
+
     /**
      * The digest a script is recorded with is the one of its text. A jar built from a checkout that wrote CRLF line ends therefore records what a jar built from an LF
      * checkout records, and a database migrated by the one is not found changed by the other.
@@ -58,25 +65,61 @@ class MigrationScriptTest {
     void aScriptWrittenWithCrLfHasTheDigestOfTheSameScriptWithLf() throws IOException {
         write("db/lf/V1__demo.sql", SQL);
         write("db/crlf/V1__demo.sql", SQL.replace("\n", "\r\n"));
-        assertEquals(Digests.sha256Hex(SQL), withRoot(() -> MigrationScript.load("db/lf")).getFirst().digest(), "an LF script keeps the digest it always had");
-        assertEquals(Digests.sha256Hex(SQL), withRoot(() -> MigrationScript.load("db/crlf")).getFirst().digest());
+        assertEquals(Digests.sha256Hex(SQL), withRoot(() -> load("db/lf")).getFirst().digest(), "an LF script keeps the digest it always had");
+        assertEquals(Digests.sha256Hex(SQL), withRoot(() -> load("db/crlf")).getFirst().digest());
     }
 
-    /** The order is the one of the numbers, not of the names (10 comes after 2), over the folder and its subfolders; a file that has no number is no script. */
+    /** The order is the one of the numbers, not of the names (10 comes after 2); a folder inside the folder is not read. */
     @Test
     void theScriptsOfALocationAreLoadedInTheOrderOfTheirNumbers() throws IOException {
         write("db/order/V10__last.sql", SQL);
-        write("db/order/modules/V2__second.sql", SQL);
+        write("db/order/V2__second.sql", SQL);
         write("db/order/V1__first.sql", SQL);
-        write("db/order/Vnext__draft.sql", SQL);
-        assertEquals(List.of("V1__first.sql", "V2__second.sql", "V10__last.sql"), withRoot(() -> MigrationScript.load("db/order")).stream().map(MigrationScript::file).toList());
+        write("db/order/modules/V3__inside.sql", SQL);
+        assertEquals(List.of("V1__first.sql", "V2__second.sql", "V10__last.sql"), withRoot(() -> load("db/order")).stream().map(MigrationScript::file).toList());
+        assertEquals(10, withRoot(() -> MigrationScript.latestVersion(new PathMatchingResourcePatternResolver(), "classpath:db/order/")));
+    }
+
+    // TODO-CASE a file in the script folder without a script name is refused by name, not passed over
+    @ParameterizedTest
+    @ValueSource(strings = {"Vnext__draft.sql", "V0__zero.sql", "V01__zero_led.sql", "V9999999999999999999999999__huge.sql", "V2__Upper.sql", "V2_one_line.sql",
+        "V2__second.sql.bak", "notes.txt"})
+    void aFileThatIsNoScriptIsRefusedByItsName(String file) throws IOException {
+        write("db/named/V1__first.sql", SQL);
+        write("db/named/" + file, SQL);
+        MigrationException refused = assertThrows(MigrationException.class, () -> withRoot(() -> load("db/named")));
+        assertEquals(MigrationCode.FILE_NAME, refused.code());
+        assertEquals(file, refused.file().orElseThrow());
+        assertTrue(refused.getMessage().contains(file), refused.getMessage());
+    }
+
+    // TODO-CASE a folder that is not there or holds no script is a failure and not an empty migration
+    @Test
+    void aFolderWithoutAScriptIsAFailure() throws IOException {
+        Files.createDirectories(root.resolve("db/empty"));
+        for (String folder : List.of("db/empty", "db/absent")) {
+            assertEquals(MigrationCode.FAILED, assertThrows(MigrationException.class, () -> withRoot(() -> load(folder))).code());
+        }
+    }
+
+    // TODO-CASE an empty file without an extension is passed over, an empty script is kept, and a folder may be named with its own prefix
+    @Test
+    void anEntryThatIsNoFileIsPassedOver() throws IOException {
+        write("db/entries/V1__first.sql", "SELECT 1;\r\nSELECT 2;\r\n");
+        write("db/entries/V2__empty.sql", "");
+        write("db/entries/README", "");
+        List<MigrationScript> scripts = withRoot(() -> load(root.resolve("db/entries").toUri().toString()));
+        assertEquals(List.of("V1__first.sql", "V2__empty.sql"), scripts.stream().map(MigrationScript::file).toList());
+        assertEquals("SELECT 1;\nSELECT 2;\n", scripts.getFirst().sql());
     }
 
     @Test
     void twoScriptsWithOneNumberAreRefused() throws IOException {
         write("db/twice/V1__first.sql", SQL);
-        write("db/twice/modules/V1__second.sql", SQL);
-        assertEquals(MigrationCode.FAILED, assertThrows(MigrationException.class, () -> withRoot(() -> MigrationScript.load("db/twice"))).code());
+        write("db/twice/V1__second.sql", SQL);
+        MigrationException refused = assertThrows(MigrationException.class, () -> withRoot(() -> load("db/twice")));
+        assertEquals(MigrationCode.DUPLICATE_VERSION, refused.code());
+        assertEquals(1, refused.version().orElseThrow());
     }
 
     /** A script that is treated in a special way is known by the very file it is, not by one that looks like it: the name with its case, and the folder. */
@@ -84,7 +127,7 @@ class MigrationScriptTest {
     void aScriptIsKnownByItsExactFileAndFolder() throws IOException {
         write("db/one/V1__demo.sql", SQL);
         write("db/other/V1__demo.sql", SQL);
-        MigrationScript script = withRoot(() -> MigrationScript.load("db/one")).getFirst();
+        MigrationScript script = withRoot(() -> load("db/one")).getFirst();
         assertTrue(script.hasFileName("V1__demo.sql"));
         assertFalse(script.hasFileName("v1__demo.sql"));
         assertTrue(withRoot(() -> script.loadedFrom("db/one/V1__demo.sql")));
@@ -123,20 +166,16 @@ class MigrationScriptTest {
     }
 
     @Test
-    void rejectsBlankOrWildcardLocationsAndInvalidVersionsWhenLoading() throws IOException {
+    void rejectsBlankOrWildcardLocationsAndInvalidVersionsWhenLoading() {
         MigrationScript script = new MigrationScript(1, "V1__a.sql", SQL.getBytes(StandardCharsets.UTF_8), "d", "s");
-        for (String bad : List.of("", "   ", "db/*", "db/?", "db/{a,b}", "db/a}")) {
-            assertThrows(IllegalArgumentException.class, () -> MigrationScript.load(bad));
-            assertThrows(IllegalArgumentException.class, () -> script.loadedFrom(bad));
+        for (String bad : List.of("", "   ", "db/*", "db/?", "db/{a,b}", "db/a}", "classpath*:", "classpath*:db/*")) {
+            assertThrows(IllegalArgumentException.class, () -> load(bad));
+            if (!bad.startsWith("classpath")) {
+                assertThrows(IllegalArgumentException.class, () -> script.loadedFrom(bad));
+            }
         }
-        assertThrows(IllegalArgumentException.class, () -> MigrationScript.load(nullValue()));
+        assertThrows(IllegalArgumentException.class, () -> load(nullValue()));
         assertThrows(IllegalArgumentException.class, () -> script.loadedFrom(nullValue()));
-
-        write("db/zero/V0__zero.sql", SQL);
-        assertEquals(MigrationCode.FAILED, assertThrows(MigrationException.class, () -> withRoot(() -> MigrationScript.load("db/zero"))).code());
-
-        write("db/overflow/V9999999999999999999999999__huge.sql", SQL);
-        assertEquals(MigrationCode.FAILED, assertThrows(MigrationException.class, () -> withRoot(() -> MigrationScript.load("db/overflow"))).code());
     }
 
     @Test
