@@ -20,12 +20,16 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Base64;
+import java.util.HashSet;
 import java.util.HexFormat;
 import java.util.List;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.LongSupplier;
+import java.util.function.Predicate;
 
 import com.nimbusds.jose.jwk.JWKSet;
 import com.nimbusds.jose.jwk.source.ImmutableJWKSet;
@@ -72,7 +76,7 @@ class EntrancePartsTest {
         Challenges challenges = new Challenges(clock, Duration.ofMinutes(2));
 
         String text = challenges.issue("token");
-        Challenges.Challenge challenge = challenges.read(text, "token").orElseThrow();
+        Challenges.Challenge challenge = challenges.consume(text, "token", _ -> true).orElseThrow();
 
         byte[] nonce = Arrays.copyOf(Base64.getUrlDecoder().decode(text), 16);
         assertEquals(HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(nonce)), challenge.nonceHash());
@@ -80,9 +84,9 @@ class EntrancePartsTest {
         assertNotEquals(text, challenges.issue("token"), "each challenge has a nonce of its own");
 
         clock.now = Instant.parse("2026-01-01T00:01:59.999Z");
-        assertTrue(challenges.read(text, "token").isPresent());
+        assertTrue(challenges.consume(text, "token", _ -> true).isPresent());
         clock.now = challenge.expiresAt();
-        assertTrue(challenges.read(text, "token").isEmpty(), "the end itself is past the challenge");
+        assertTrue(challenges.consume(text, "token", _ -> true).isEmpty(), "the end itself is past the challenge");
     }
 
     private static <T> T nullValue() {
@@ -99,8 +103,24 @@ class EntrancePartsTest {
 
         Challenges challenges = new Challenges(clock, Duration.ofMinutes(1));
         assertThrows(NullPointerException.class, () -> challenges.issue(nullValue()));
-        assertThrows(NullPointerException.class, () -> challenges.read(nullValue(), "purpose"));
-        assertThrows(NullPointerException.class, () -> challenges.read("abc", nullValue()));
+        assertThrows(NullPointerException.class, () -> challenges.consume(nullValue(), "purpose", _ -> true));
+        assertThrows(NullPointerException.class, () -> challenges.consume("abc", nullValue(), _ -> true));
+    }
+
+    // TODO-CASE A challenge is used once: the record of first uses is asked only for a valid one, and one already recorded is refused.
+    @Test
+    void aChallengeIsConsumedOnce() {
+        Challenges challenges = new Challenges(new Hands(), Duration.ofMinutes(2));
+        String text = challenges.issue("token");
+        Set<String> used = new HashSet<>();
+        List<String> asked = new ArrayList<>();
+        Predicate<Challenges.Challenge> firstUse = challenge -> asked.add(challenge.nonceHash()) && used.add(challenge.nonceHash());
+
+        assertTrue(challenges.consume(text, "enroll", firstUse).isEmpty());
+        assertTrue(asked.isEmpty(), "what is not valid is not spent");
+        assertTrue(challenges.consume(text, "token", firstUse).isPresent());
+        assertTrue(challenges.consume(text, "token", firstUse).isEmpty());
+        assertEquals(2, asked.size());
     }
 
     @Test
@@ -110,20 +130,20 @@ class EntrancePartsTest {
         byte[] sealed = Base64.getUrlDecoder().decode(text);
         Base64.Encoder encoder = Base64.getUrlEncoder().withoutPadding();
 
-        assertTrue(challenges.read("not base64 !*", "token").isEmpty());
-        assertTrue(challenges.read("", "token").isEmpty());
-        assertTrue(challenges.read(encoder.encodeToString(Arrays.copyOf(sealed, sealed.length - 1)), "token").isEmpty());
-        assertTrue(challenges.read(encoder.encodeToString(Arrays.copyOf(sealed, sealed.length + 1)), "token").isEmpty());
+        assertTrue(challenges.consume("not base64 !*", "token", _ -> true).isEmpty());
+        assertTrue(challenges.consume("", "token", _ -> true).isEmpty());
+        assertTrue(challenges.consume(encoder.encodeToString(Arrays.copyOf(sealed, sealed.length - 1)), "token", _ -> true).isEmpty());
+        assertTrue(challenges.consume(encoder.encodeToString(Arrays.copyOf(sealed, sealed.length + 1)), "token", _ -> true).isEmpty());
         byte[] later = sealed.clone();
         later[23]++; // the last byte of the end time: a caller that gives itself more time
-        assertTrue(challenges.read(encoder.encodeToString(later), "token").isEmpty());
+        assertTrue(challenges.consume(encoder.encodeToString(later), "token", _ -> true).isEmpty());
 
         // The same bytes in another text: padding, and other spare bits in the last character (56 bytes are 75 characters, the last one with two spare bits).
         String alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
         String spare = text.substring(0, text.length() - 1) + alphabet.charAt(alphabet.indexOf(text.charAt(text.length() - 1)) ^ 1);
-        assertTrue(challenges.read(text + "=", "token").isEmpty());
-        assertTrue(challenges.read(spare, "token").isEmpty());
-        assertTrue(challenges.read("A".repeat(100_000), "token").isEmpty());
+        assertTrue(challenges.consume(text + "=", "token", _ -> true).isEmpty());
+        assertTrue(challenges.consume(spare, "token", _ -> true).isEmpty());
+        assertTrue(challenges.consume("A".repeat(100_000), "token", _ -> true).isEmpty());
     }
 
     @Test

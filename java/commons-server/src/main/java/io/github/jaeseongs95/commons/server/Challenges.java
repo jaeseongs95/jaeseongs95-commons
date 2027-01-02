@@ -14,6 +14,7 @@ import java.util.Arrays;
 import java.util.Base64;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.function.Predicate;
 
 import lombok.extern.slf4j.Slf4j;
 
@@ -21,7 +22,7 @@ import io.github.jaeseongs95.commons.base.Digests;
 
 /**
  * One-time challenges that need no stored state until they are used: a random nonce, the time it ends and the purpose, sealed with a key of this process (HMAC-SHA256). A restart ends every
- * challenge that is open. That a challenge is used once is the caller's to keep: it records {@link Challenge#nonceHash()} and refuses a second record.
+ * challenge that is open. A challenge is used once: {@link #consume} gives it to the caller only when the caller's record of first uses takes it.
  */
 @Slf4j
 public final class Challenges {
@@ -93,16 +94,24 @@ public final class Challenges {
     }
 
     /**
-     * Verifies and extracts the challenge when this process made it for {@code purpose} and it has not expired; empty otherwise.
+     * Uses up the challenge: answers it when this process made it for {@code purpose}, it has not expired and {@code firstUse} takes it as not used before. What else the request has to
+     * prove is best proven before this call, since a challenge that was taken is spent.
      *
      * @param text the encoded challenge text
      * @param purpose the expected purpose
-     * @return the verified {@link Challenge}, or empty if invalid, altered, wrong purpose, or expired
-     * @throws NullPointerException when {@code text} or {@code purpose} is null
+     * @param firstUse asked only for a valid challenge: records {@link Challenge#nonceHash()} in one step and answers whether no record of it was there (a unique key, for one). It may
+     *     forget a record after {@link Challenge#expiresAt()}. What it throws reaches the caller
+     * @return the {@link Challenge}, or empty if invalid, altered, wrong purpose, expired or used before
+     * @throws NullPointerException when an argument is null
      */
-    public Optional<Challenge> read(String text, String purpose) {
+    public Optional<Challenge> consume(String text, String purpose, Predicate<Challenge> firstUse) {
         Objects.requireNonNull(text, "text");
         Objects.requireNonNull(purpose, "purpose");
+        Objects.requireNonNull(firstUse, "firstUse");
+        return read(text, purpose).filter(firstUse);
+    }
+
+    private Optional<Challenge> read(String text, String purpose) {
         // Judged before it is decoded, so that a long text costs nothing.
         if (text.length() != TEXT_LENGTH) {
             return Optional.empty();
