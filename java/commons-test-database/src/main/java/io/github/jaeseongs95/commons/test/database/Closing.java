@@ -4,6 +4,7 @@
 package io.github.jaeseongs95.commons.test.database;
 
 import java.util.List;
+import java.util.concurrent.CountDownLatch;
 
 import org.jspecify.annotations.Nullable;
 
@@ -31,6 +32,22 @@ final class Closing {
             case RuntimeException failure -> throw failure;
             case Error failure -> throw failure;
             default -> throw new IllegalStateException("closing a test database failed: " + first.getMessage(), first);
+        }
+    }
+
+    /** Waits for the end of a close that another thread runs; an interrupt does not end the wait and stays set. */
+    static void await(CountDownLatch ended) {
+        boolean interrupted = false;
+        while (true) {
+            try {
+                ended.await();
+                break;
+            } catch (InterruptedException ignored) {
+                interrupted = true;
+            }
+        }
+        if (interrupted) {
+            Thread.currentThread().interrupt();
         }
     }
 

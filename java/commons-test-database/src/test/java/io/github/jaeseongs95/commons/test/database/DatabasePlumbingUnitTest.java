@@ -17,10 +17,13 @@ import java.nio.file.Path;
 import java.sql.Connection;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.time.Duration;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.concurrent.CountDownLatch;
 
 import javax.sql.DataSource;
 
@@ -28,6 +31,8 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
+
+import io.github.jaeseongs95.commons.test.Awaiting;
 
 /** The settings of the test database and the ends of its resources, on nothing but fakes. */
 @VeridgerKind("UNIT")
@@ -163,5 +168,84 @@ class DatabasePlumbingUnitTest {
             assertEquals(2, ran.size());
             assertThrows(IllegalStateException.class, lease::owner);
         }
+    }
+
+    @Test
+    // TODO-CASE A lease closes its pools, then gives the database back, and returns its reserved connections last.
+    void theReservedConnectionsAreReturnedAfterTheDatabase() {
+        List<String> ran = new ArrayList<>();
+        try (TestDatabases databases = new TestDatabases(new LeaseTestProfile(), settings("jdbc:postgresql://h/db"))) {
+            Lease lease = new Lease(databases, "jdbc:postgresql://h/db", () -> ran.add("database"));
+            lease.returnsAtTheEnd(() -> ran.add("connections"));
+            lease.closedAtTheEnd(() -> ran.add("pool"));
+
+            lease.close();
+
+            assertEquals(List.of("pool", "database", "connections"), ran);
+        }
+    }
+
+    @Test
+    // TODO-CASE A second close of a lease returns only when the first has given the database back.
+    void aSecondCloseWaitsForTheFirst() throws InterruptedException {
+        List<String> ran = Collections.synchronizedList(new ArrayList<>());
+        CountDownLatch giving = new CountDownLatch(1);
+        CountDownLatch mayEnd = new CountDownLatch(1);
+        try (TestDatabases databases = new TestDatabases(new LeaseTestProfile(), settings("jdbc:postgresql://h/db"))) {
+            Lease lease = new Lease(databases, "jdbc:postgresql://h/db", () -> {
+                giving.countDown();
+                mayEnd.await();
+                ran.add("database");
+            });
+            Thread first = Thread.ofPlatform().start(lease::close);
+            giving.await();
+            Thread second = Thread.ofPlatform().start(() -> {
+                lease.close();
+                ran.add("second returned");
+            });
+            Awaiting.until(() -> second.getState() == Thread.State.WAITING || second.getState() == Thread.State.TERMINATED, Duration.ofSeconds(60), "the second close");
+
+            mayEnd.countDown();
+            first.join();
+            second.join();
+
+            assertEquals(List.of("database", "second returned"), ran);
+        }
+    }
+
+    @Test
+    // TODO-CASE The pool of the application account counts against that account's limit, not the owner's.
+    void eachAccountHasItsOwnCountOfConnections() {
+        Path file = Path.of("password");
+        TestDatabaseSettings both = new TestDatabaseSettings("jdbc:postgresql://h/db", "owner", file, Path.of("driver"), Optional.of("app"), Optional.of(file));
+        LeaseTestProfile profile = new LeaseTestProfile();
+        // Exactly what one lease needs of each account: together they are more than either limit.
+        ConnectionLimits limits = new ConnectionLimits(3 + profile.poolSize(), profile.appPoolSize(), Integer.MAX_VALUE);
+        try (TestDatabases databases = new TestDatabases(profile, both, true, limits)) {
+            assertDoesNotThrow(() -> databases.reserveForLease().close());
+            String message = assertThrows(IllegalStateException.class, () -> databases.reserve(0, profile.appPoolSize() + 1)).getMessage();
+            assertTrue(message.contains("the account app"), message);
+        }
+    }
+
+    @Test
+    // TODO-CASE The limits of PostgreSQL keep two connections free, and a database's limit counts only for a lease on that database.
+    void theLimitsOfTheServerAreReadForWhereTheLeaseIs() {
+        assertEquals(new ConnectionLimits(8, 3, Integer.MAX_VALUE), ConnectionLimits.of(10, 5, 5, false));
+        assertEquals(new ConnectionLimits(Integer.MAX_VALUE, Integer.MAX_VALUE, 3), ConnectionLimits.of(-1, -1, 5, true));
+        assertEquals(new ConnectionLimits(0, 0, Integer.MAX_VALUE), ConnectionLimits.of(1, 0, -1, true));
+    }
+
+    @Test
+    // TODO-CASE The database of a JDBC URL is named for messages without anything of the URL's options.
+    void theDatabaseOfAUrlIsNamedWithoutItsOptions() {
+        Map<String, String> names = Map.of(
+                "jdbc:postgresql://h:5432/db?password=a/b", "db",
+                "jdbc:db2://h:50000/DB:currentSchema=S;", "DB",
+                "jdbc:sqlserver://h:1433;databaseName=db;password=x", "db",
+                "jdbc:oracle:thin:@//h:1521/SERVICE", "SERVICE",
+                "jdbc:h2:mem:memory", "memory");
+
+        names.forEach((url, name) -> assertEquals(name, TestDatabaseSettings.databaseName(url), url));
     }
 }

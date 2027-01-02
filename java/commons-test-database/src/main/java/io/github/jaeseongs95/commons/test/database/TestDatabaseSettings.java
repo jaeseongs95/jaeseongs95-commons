@@ -30,6 +30,7 @@ public record TestDatabaseSettings(String url, String user, Path passwordFile, P
     /** A PostgreSQL URL whose database can be replaced: its name leaves room for the suffixes of the copies and templates. */
     private static final Pattern POSTGRES_URL = Pattern.compile("(jdbc:postgresql://[^/?]+/)([A-Za-z0-9_]{1,40})(\\?.*)?");
     private static final Pattern PLAIN_NAME = Pattern.compile("[A-Za-z0-9_]{1,63}");
+    private static final Pattern SQL_SERVER_DATABASE = Pattern.compile("(?i);databaseName=([^;]*)");
 
     /** Checks that the settings are complete. */
     public TestDatabaseSettings {
@@ -94,6 +95,26 @@ public record TestDatabaseSettings(String url, String user, Path passwordFile, P
                 "The test database is not configured: " + property + " (or the environment variable " + variable + ") is not set. "
                         + "Run the tests that need it with the Gradle wrapper (gradlew, or gradlew.bat on Windows): databaseTest, on the repository's test database "
                         + "or on another one named by the -P properties of the same names for the JDBC URL, the account and the password file (the build gives the driver path)."));
+    }
+
+    /** The name of the database a JDBC URL names, for a message: nothing of the URL's options, where a secret may be. */
+    static String databaseName(String url) {
+        Matcher named = SQL_SERVER_DATABASE.matcher(url);
+        if (named.find()) {
+            return named.group(1);
+        }
+        int options = 0;
+        while (options < url.length() && url.charAt(options) != '?' && url.charAt(options) != ';') {
+            options++;
+        }
+        String path = url.substring(0, options);
+        int slash = path.lastIndexOf('/');
+        if (slash < 0) {
+            return path.substring(path.lastIndexOf(':') + 1);
+        }
+        String last = path.substring(slash + 1);
+        int colon = last.indexOf(':');
+        return colon < 0 ? last : last.substring(0, colon);
     }
 
     /** The database of a PostgreSQL URL of the plain form, whose copies can be made beside it; empty for any other URL. */

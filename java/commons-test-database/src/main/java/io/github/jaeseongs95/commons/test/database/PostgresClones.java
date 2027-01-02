@@ -13,11 +13,14 @@ import java.util.ArrayList;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.OptionalInt;
+import java.util.concurrent.TimeUnit;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 import org.checkerframework.checker.tainting.qual.Untainted;
 import org.jspecify.annotations.Nullable;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import io.github.jaeseongs95.commons.database.jdbc.DatabaseConnectionConfig;
 
@@ -30,6 +33,7 @@ import io.github.jaeseongs95.commons.database.jdbc.DatabaseConnectionConfig;
  * shared lock. The sweep drops only what it can lock exclusively at once. Advisory locks belong to one database, here the named one, which every user of these names shares.
  */
 final class PostgresClones implements AutoCloseable {
+    private static final Logger LOG = LoggerFactory.getLogger(PostgresClones.class);
     private static final int RANDOM_BYTES = 8;
     private static final int INSTANCE_BYTES = 6;
     /** PostgreSQL cuts a longer identifier short without a word. */
@@ -68,22 +72,37 @@ final class PostgresClones implements AutoCloseable {
 
     /** A lease on a copy of the template up to {@code upTo}, or on an empty database. */
     Lease lease(boolean empty, OptionalInt upTo) throws SQLException {
+        return leased((connection, name) -> {
+            if (empty) {
+                createEmpty(connection, name);
+            } else {
+                copy(connection, name, upTo);
+            }
+        });
+    }
+
+    /** A lease on a copy of the database {@code source}, which its own lease holds and nothing is connected to. */
+    Lease copyOf(String source) throws SQLException {
+        return leased((connection, name) -> copyFiles(connection, name, source));
+    }
+
+    private interface Making {
+        void make(Connection connection, String name) throws SQLException;
+    }
+
+    private Lease leased(Making making) throws SQLException {
         String name = base + "_c" + hex(RANDOM_BYTES);
         Connection held = named();
         try {
             // Locked before it exists, so that no sweep ever sees it without an owner. The session ends with the connection, and with it the lock.
             SessionLock.acquire(held, SessionLock.keyOf(name), false);
-            if (empty) {
-                createEmpty(held, name);
-            } else {
-                copy(held, name, upTo);
-            }
+            making.make(held, name);
             restrictConnect(held, name);
             return new Lease(databases, databases.settings().urlOf(name), () -> {
                 try (held) {
                     drop(held, name);
                 }
-            });
+            }).copied(name);
         } catch (SQLException | RuntimeException failure) {
             try (held) {
                 drop(held, name);
@@ -115,8 +134,7 @@ final class PostgresClones implements AutoCloseable {
         while (true) {
             try (SessionLock _ = SessionLock.acquire(connection, key, true)) {
                 if (exists(connection, template)) {
-                    // FILE_COPY copies the template's files; the default (WAL_LOG) writes every page to the log.
-                    execute(connection, "CREATE DATABASE " + quoted(name) + " TEMPLATE " + quoted(template) + " STRATEGY FILE_COPY");
+                    copyFiles(connection, name, template);
                     return;
                 }
             }
@@ -127,6 +145,11 @@ final class PostgresClones implements AutoCloseable {
                 }
             }
         }
+    }
+
+    /** FILE_COPY copies the template's files; the default (WAL_LOG) writes every page to the log. */
+    private static void copyFiles(Connection connection, String name, String source) throws SQLException {
+        execute(connection, "CREATE DATABASE " + quoted(name) + " TEMPLATE " + quoted(source) + " STRATEGY FILE_COPY");
     }
 
     /** A template that no later run can use is held by this JVM for as long as it lives, so that no sweep takes it between two leases. */
@@ -149,6 +172,7 @@ final class PostgresClones implements AutoCloseable {
     private void build(Connection connection, String template, OptionalInt upTo) throws SQLException {
         String building = template.replace("_tpl_", "_tpb_").replace("_tpr_", "_tpq_").replaceFirst("_tpv(\\d+)_", "_tpw$1_");
         drop(connection, building);
+        long start = System.nanoTime();
         createEmpty(connection, building);
         DatabaseConnectionConfig config = databases.config(databases.settings().urlOf(building), databases.profile().poolSize());
         if (upTo.isPresent()) {
@@ -157,6 +181,7 @@ final class PostgresClones implements AutoCloseable {
             databases.profile().migrate(databases.factory(), config);
         }
         execute(connection, "ALTER DATABASE " + quoted(building) + " RENAME TO " + quoted(template));
+        LOG.info("built the test database template {} in {} ms", template, TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - start));
     }
 
     /** A database without any table, with the encoding and the locale of the named one. */
@@ -224,7 +249,7 @@ final class PostgresClones implements AutoCloseable {
 
     /**
      * Drops the databases of these names that nobody holds: the copies of a JVM that ended without closing them, unfinished builds, and templates of other fingerprints that no
-     * one is copying (a worktree that still wants one builds it again).
+     * one is copying (a worktree that still wants one builds it again). A database that cannot be dropped is logged and stays; it does not keep the others or a lease back.
      */
     List<String> sweep() throws SQLException {
         Pattern owned = Pattern.compile(Pattern.quote(base) + "_(c[0-9a-f]{16}|tp[lb]_[0-9a-f]{12}|tp[vw]\\d{1,4}_[0-9a-f]{12}|tp[rq]_[0-9a-f]{12}(v\\d{1,4})?)");
@@ -247,23 +272,33 @@ final class PostgresClones implements AutoCloseable {
                     continue;
                 }
                 Matcher version = versioned.matcher(name);
-                if (version.matches() && name.equals(templateName(OptionalInt.of(Integer.parseInt(version.group(1)))))) {
+                if (version.matches() && isCurrent(name, Integer.parseInt(version.group(1)))) {
                     continue;
                 }
                 // A build is locked by the name it gets.
                 long key = SessionLock.keyOf(name.replace("_tpb_", "_tpl_").replace("_tpq_", "_tpr_").replaceFirst("_tpw(\\d+)_", "_tpv$1_"));
-                if (!SessionLock.isAcquiredAtOnce(connection, key)) {
-                    continue;
-                }
-                try (SessionLock _ = new SessionLock(connection, key, false)) {
-                    if (exists(connection, name)) {
-                        drop(connection, name);
-                        dropped.add(name);
+                try {
+                    if (!SessionLock.isAcquiredAtOnce(connection, key)) {
+                        continue;
                     }
+                    try (SessionLock _ = new SessionLock(connection, key, false)) {
+                        if (exists(connection, name)) {
+                            drop(connection, name);
+                            dropped.add(name);
+                            LOG.info("dropped the test database {}, which nobody held", name);
+                        }
+                    }
+                } catch (SQLException failure) {
+                    LOG.warn("the test database {} could not be dropped and stays", name, failure);
                 }
             }
         }
         return dropped;
+    }
+
+    /** A version above the newest is a template of other code: the profile is not asked for its fingerprint. */
+    private boolean isCurrent(String name, int version) {
+        return version >= 1 && version <= databases.profile().newestVersion().orElse(0) && name.equals(templateName(OptionalInt.of(version)));
     }
 
     private static boolean exists(Connection connection, String name) throws SQLException {

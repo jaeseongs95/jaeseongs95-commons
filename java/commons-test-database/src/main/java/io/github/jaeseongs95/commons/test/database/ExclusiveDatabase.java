@@ -8,7 +8,9 @@ import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
+import java.util.ArrayList;
 import java.util.HexFormat;
+import java.util.List;
 import java.util.OptionalInt;
 import java.util.concurrent.Semaphore;
 
@@ -40,6 +42,12 @@ final class ExclusiveDatabase {
         this.databases = databases;
     }
 
+    /** The tests that wait for the database in this JVM. */
+    int waiting() {
+        return inThisJvm.getQueueLength();
+    }
+
+    /** The database first, in this JVM and then across JVMs, and the connections after it: a test that waits holds none. */
     Lease lease(boolean empty, OptionalInt upTo) throws SQLException {
         if (holder == Thread.currentThread()) {
             throw new IllegalStateException("this database cannot be copied, so a test holds one lease of it at a time");
@@ -52,6 +60,7 @@ final class ExclusiveDatabase {
         }
         holder = Thread.currentThread();
         Connection held = null;
+        AutoCloseable permits = null;
         boolean leased = false;
         try {
             DatabaseConnectionConfig config = databases.config(databases.settings().url(), 1);
@@ -59,14 +68,22 @@ final class ExclusiveDatabase {
             held = databases.factory().direct(config).getConnection();
             DatabaseProduct product = DatabaseProduct.ofJdbcUrl(config.jdbcUrl());
             lock(held, product);
+            permits = databases.reserveForLease();
             emptyAndMigrate(product, empty, upTo);
             Connection locked = held;
             Lease lease = new Lease(databases, databases.settings().url(), () -> release(locked));
+            lease.returnsAtTheEnd(permits);
             leased = true;
             return lease;
         } finally {
             if (!leased) {
-                release(held);
+                Connection locked = held;
+                List<AutoCloseable> steps = new ArrayList<>();
+                steps.add(() -> release(locked));
+                if (permits != null) {
+                    steps.add(permits);
+                }
+                Closing.runAll(steps);
             }
         }
     }

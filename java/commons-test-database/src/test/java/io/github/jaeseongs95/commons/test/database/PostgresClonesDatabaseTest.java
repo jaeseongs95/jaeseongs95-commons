@@ -22,10 +22,12 @@ import java.util.regex.Pattern;
 
 import org.checkerframework.checker.tainting.qual.Untainted;
 import org.junit.jupiter.api.Test;
+import org.slf4j.event.Level;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 
 import io.github.jaeseongs95.commons.database.DatabaseProduct;
+import io.github.jaeseongs95.commons.test.LogCapture;
 
 /**
  * Who owns a copied database. Each test names a database of its own as the base of the copies, so no other test and no other JVM makes or sweeps databases of these names. Two
@@ -37,10 +39,10 @@ class PostgresClonesDatabaseTest {
     private static final Pattern DATABASE = Pattern.compile("/([A-Za-z0-9_]+)(\\?.*)?$");
 
     /** A base database made for one test, dropped with everything copied beside it. */
-    private static final class Base implements AutoCloseable {
+    static final class Base implements AutoCloseable {
         private final Connection admin;
         private final @Untainted String name;
-        private final TestDatabaseSettings settings;
+        final TestDatabaseSettings settings;
 
         Base(DatabaseLease probe) throws SQLException {
             TestDatabaseSettings named = TestDatabaseSettings.from(new LeaseTestProfile());
@@ -78,6 +80,10 @@ class PostgresClonesDatabaseTest {
             return values;
         }
 
+        void limitConnections(int limit) throws SQLException {
+            execute("ALTER DATABASE " + name + " CONNECTION LIMIT " + limit);
+        }
+
         String template() {
             String fingerprint = new LeaseTestProfile().schemaFingerprint(OptionalInt.empty()).orElseThrow();
             return name + "_tpl_" + HexFormat.of().formatHex(SessionLock.sha256(fingerprint), 0, 6);
@@ -91,6 +97,8 @@ class PostgresClonesDatabaseTest {
         public void close() throws SQLException {
             try (admin) {
                 for (String database : query("SELECT datname FROM pg_database WHERE datname LIKE '" + name.replace("_", "!_") + "%' ESCAPE '!'")) {
+                    // A test may have made one a template, which cannot be dropped.
+                    execute("ALTER DATABASE " + plain(database) + " IS_TEMPLATE false");
                     execute("DROP DATABASE IF EXISTS " + plain(database) + " WITH (FORCE)");
                 }
             }
@@ -143,6 +151,44 @@ class PostgresClonesDatabaseTest {
             assertFalse(dropped.contains(databaseOf(live)), dropped.toString());
             assertFalse(dropped.contains(base.template()), dropped.toString());
             assertDoesNotThrow(() -> TestSql.client(live.owner()).sql("SELECT COUNT(*) FROM " + LeaseTestProfile.SCHEMA + "." + LeaseTestProfile.FIRST_TABLE).query(Integer.class).single());
+        }
+    }
+
+    @Test
+    // TODO-CASE A template of a version above the newest, left by other code, is swept and does not stop a lease.
+    void aTemplateOfANewerVersionDoesNotStopALease(DatabaseLease probe) throws SQLException {
+        if (probe.product() != DatabaseProduct.POSTGRESQL) {
+            return;
+        }
+        try (Base base = new Base(probe); TestDatabases databases = base.databases()) {
+            String newer = base.name + "_tpv9_000000000000";
+            base.execute("CREATE DATABASE " + Base.plain(newer));
+
+            databases.newDatabase().close();
+
+            assertTrue(base.query("SELECT datname FROM pg_database WHERE datname = '" + Base.plain(newer) + "'").isEmpty());
+        }
+    }
+
+    @Test
+    // TODO-CASE A left database that cannot be dropped is logged and stays; the others are dropped, a lease is still made, and what is dropped and built is logged.
+    void aDatabaseThatCannotBeDroppedKeepsNothingElseBack(DatabaseLease probe) throws SQLException {
+        if (probe.product() != DatabaseProduct.POSTGRESQL) {
+            return;
+        }
+        try (Base base = new Base(probe); TestDatabases databases = base.databases(); LogCapture log = LogCapture.of(Level.INFO, PostgresClones.class)) {
+            // The sweep goes by name: the one that cannot be dropped comes first. A template database cannot be dropped.
+            String stuck = base.name + "_c0000000000000001";
+            String orphan = base.name + "_c0000000000000002";
+            base.execute("CREATE DATABASE " + Base.plain(stuck) + " IS_TEMPLATE true");
+            base.execute("CREATE DATABASE " + Base.plain(orphan));
+
+            databases.newDatabase().close();
+
+            assertEquals(List.of(stuck), base.query("SELECT datname FROM pg_database WHERE datname IN ('" + Base.plain(stuck) + "', '" + Base.plain(orphan) + "')"));
+            assertTrue(log.events().stream().anyMatch(event -> event.getLevel().toString().equals("WARN") && event.getFormattedMessage().contains(stuck)), log.messages().toString());
+            assertTrue(log.messages().stream().anyMatch(message -> message.contains("dropped") && message.contains(orphan)), log.messages().toString());
+            assertTrue(log.messages().stream().anyMatch(message -> message.contains("built") && message.contains(base.template())), log.messages().toString());
         }
     }
 
