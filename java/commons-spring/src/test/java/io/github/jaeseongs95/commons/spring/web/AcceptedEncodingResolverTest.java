@@ -23,6 +23,7 @@ import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.web.servlet.resource.HttpResource;
 import org.springframework.web.servlet.resource.PathResourceResolver;
 import org.springframework.web.servlet.resource.ResourceResolverChain;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 
 /** Which form of a file a browser gets for its {@code Accept-Encoding} (RFC 9110, sections 12.4.2 and 12.5.3). */
@@ -32,8 +33,8 @@ class AcceptedEncodingResolverTest {
     @TempDir
     private Path folder;
 
-    // TODO-CASE a coding is sent by its weight, one refused or with a broken weight is not, and of equal weights brotli comes first
     @ParameterizedTest(name = "[{0}] -> {1}")
+    @VeridgerCase("CF-TC-UNIT-0504")
     @CsvSource(delimiter = '|', nullValues = "-", value = {
             "br;q=0;                   | -",
             "br;foo=1;q=0              | -",
@@ -64,8 +65,8 @@ class AcceptedEncodingResolverTest {
         assertThat(sent(accepted)).isEqualTo(coding);
     }
 
-    // TODO-CASE all Accept-Encoding lines are read together and without one the file is sent as it is
     @ParameterizedTest(name = "[{0}] [{1}] -> {2}")
+    @VeridgerCase("CF-TC-UNIT-0505")
     @CsvSource(delimiter = '|', nullValues = "-", value = {
             "deflate | br     | br",
             "br      | br;q=0 | -",

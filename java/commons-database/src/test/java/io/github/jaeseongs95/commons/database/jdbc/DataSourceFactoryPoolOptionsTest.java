@@ -36,6 +36,8 @@ import org.junit.jupiter.api.io.TempDir;
 import org.springframework.jdbc.datasource.AbstractDataSource;
 import org.springframework.jdbc.datasource.SimpleDriverDataSource;
 import org.springframework.transaction.annotation.Isolation;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 import io.github.jaeseongs95.commons.files.OwnerOnly;
 import io.github.jaeseongs95.commons.files.AccessPolicy;
@@ -44,6 +46,7 @@ import io.github.jaeseongs95.commons.database.DatabaseException;
 import io.github.jaeseongs95.commons.database.DatabaseFailure;
 
 /** Boundary and behavior tests for {@link DataSourceFactory.PoolOptions}, {@code create(config, PoolOptions)}, and pool fill waiting. */
+@VeridgerKind("UNIT")
 class DataSourceFactoryPoolOptionsTest {
     @TempDir
     Path tempDir;
@@ -338,8 +341,8 @@ class DataSourceFactoryPoolOptionsTest {
         return new java.util.concurrent.atomic.AtomicReference<T>().get();
     }
 
-    // TODO-CASE an Oracle pool is wrapped whatever the option says; another product only when the option asks
     @Test
+    @VeridgerCase("CF-TC-UNIT-0336")
     void theEmptyTextWrapperIsAlwaysThereForOracleAndOptionalElsewhere() {
         DataSource source = new SimpleDriverDataSource(new org.h2.Driver(), "jdbc:h2:mem:pool_wrap_" + UUID.randomUUID());
         for (boolean oracle : new boolean[] {true, false}) {

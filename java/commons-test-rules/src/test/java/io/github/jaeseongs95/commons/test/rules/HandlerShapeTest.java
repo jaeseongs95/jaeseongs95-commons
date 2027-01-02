@@ -14,6 +14,7 @@ import io.github.jaeseongs95.commons.test.rules.handlerfixture.FatHandler;
 import io.github.jaeseongs95.commons.test.rules.handlerfixture.FixtureService;
 import io.github.jaeseongs95.commons.test.rules.handlerfixture.Handler;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 
 /** The rule about the shape of handlers, on planted and clean ones: a rule that finds nothing lets every module pass. */
@@ -28,8 +29,8 @@ class HandlerShapeTest {
                 HandlerShape.Options.strict(name -> name.startsWith(fixtures)));
     }
 
-    // TODO-CASE A handler with no or two service calls, a branch or a service reached through a class is found and a clean one is not.
     @Test
+    @VeridgerCase("CF-TC-UNIT-0098")
     void aHandlerThatIsNoThinAdapterIsFound() {
         List<String> problems = problems(FatHandler.class);
 
@@ -54,20 +55,20 @@ class HandlerShapeTest {
                 .noneMatch(problem -> problem.startsWith("FatHandler.cleanHelper "));
     }
 
-    // TODO-CASE A finding of a handler names its source file and line.
     @Test
+    @VeridgerCase("CF-TC-UNIT-0099")
     void aFindingNamesTheFileAndLine() {
         assertThat(problems(FatHandler.class)).allMatch(problem -> problem.matches(".* \\(FatHandler\\.java:\\d+\\)"));
     }
 
-    // TODO-CASE The handler methods of the classes are listed by name.
     @Test
+    @VeridgerCase("CF-TC-UNIT-0100")
     void theHandlersAreListed() {
         assertThat(HandlerShape.handlers(List.of(FatHandler.class), IS_HANDLER)).hasSize(14).contains("FatHandler.clean");
     }
 
-    // TODO-CASE A walk over classes without a handler fails instead of passing.
     @Test
+    @VeridgerCase("CF-TC-UNIT-0101")
     void classesWithoutAHandlerAreAnError() {
         assertThatThrownBy(() -> problems(FixtureService.class)).isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(() -> HandlerShape.problems(List.of(), IS_HANDLER, name -> false,

@@ -13,8 +13,11 @@ import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
 import org.junit.jupiter.api.io.TempDir;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 @Tag("browser")
+@VeridgerKind("INT")
 class TestBrowserTest {
 
     @TempDir
@@ -23,8 +26,8 @@ class TestBrowserTest {
     @RegisterExtension
     static final TestBrowser BROWSER = TestBrowser.ofPages(Browsers.SETTINGS, Browsers.PAGES, () -> work, 1280, 800);
 
-    // TODO-CASE Each page of the one browser of a class keeps its own storage, and the browser works in the temporary folder of JUnit.
     @Test
+    @VeridgerCase("CF-TC-INT-0061")
     void eachPageKeepsItsOwnStorage() throws Exception {
         HttpServer server = server();
         try (DevToolsBrowser first = BROWSER.get().page(800, 600); DevToolsBrowser second = BROWSER.get().page(800, 600)) {

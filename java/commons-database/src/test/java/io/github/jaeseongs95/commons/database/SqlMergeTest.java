@@ -139,16 +139,16 @@ class SqlMergeTest {
         assertEquals(List.of(OTHER), rows());
     }
 
-    // TODO-CASE a write outside a transaction is refused instead of being lost on a pool without auto-commit
     @Test
+    @VeridgerCase("CF-TC-INT-0017")
     void aWriteOutsideATransactionIsRefused() {
         assertThrows(IllegalStateException.class, () -> merge(row("a", "first", FIRST)).upsert(dataSource, UnaryOperator.identity()));
         assertThrows(IllegalStateException.class, () -> merge(row("a", "first", FIRST)).insertIfAbsent(dataSource, UnaryOperator.identity()));
         assertEquals(List.of(OTHER), rows());
     }
 
-    // TODO-CASE an increment column starts at its initial value and goes up by one on each upsert that meets the row
     @Test
+    @VeridgerCase("CF-TC-INT-0018")
     void anIncrementColumnCountsTheWritesOfTheRow() throws SQLException {
         String counted = TestTables.SCHEMA + ".sql_merge_counted";
         TestTables.drop(connection, "sql_merge_counted");

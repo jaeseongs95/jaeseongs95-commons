@@ -19,6 +19,7 @@ import javax.sql.DataSource;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.transaction.support.TransactionTemplate;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 
 import com.zaxxer.hikari.HikariDataSource;
@@ -50,8 +51,8 @@ class OverlapDatabaseTest {
         return TestSql.client(dataSource).sql(WRITE).update();
     }
 
-    // TODO-CASE a second call that never ends fails the test after the limit instead of hanging it
     @Test
+    @VeridgerCase("CF-TC-INT-0036")
     void aSecondCallThatNeverEndsFailsAfterTheLimit() {
         DataSource owner = lease.owner();
         DatabaseTransactionManager manager = new DatabaseTransactionManager(owner);
@@ -66,8 +67,8 @@ class OverlapDatabaseTest {
         assertTrue(failure.getMessage().contains("did not end"), failure.getMessage());
     }
 
-    // TODO-CASE a second call that ends without waiting fails the test at once with what it answered
     @Test
+    @VeridgerCase("CF-TC-INT-0037")
     void aSecondCallThatDoesNotWaitFailsWithItsAnswer() {
         DataSource owner = lease.owner();
         DatabaseTransactionManager manager = new DatabaseTransactionManager(owner);
@@ -77,8 +78,8 @@ class OverlapDatabaseTest {
         assertTrue(failure.getMessage().contains("without waiting") && failure.getMessage().contains("42"), failure.getMessage());
     }
 
-    // TODO-CASE waiters that hold every connection of their pool are still observed
     @Test
+    @VeridgerCase("CF-TC-INT-0038")
     void waitersThatExhaustTheirPoolAreObserved() throws Exception {
         if (lease.product() != DatabaseProduct.POSTGRESQL) {
             return; // a table lock queues every waiter directly behind its holder; a row lock queues them behind each other
@@ -101,8 +102,8 @@ class OverlapDatabaseTest {
         }
     }
 
-    // TODO-CASE a task started behind a held transaction is waiting when the call returns and ends after the commit
     @Test
+    @VeridgerCase("CF-TC-INT-0039")
     void aTaskStartedBehindAHeldTransactionGoesOnAfterTheCommit() throws Exception {
         try (HeldTransaction holder = HeldTransaction.on(lease.owner())) {
             holder.sql(WRITE).update();

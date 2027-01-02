@@ -34,10 +34,13 @@ import org.springframework.jdbc.datasource.embedded.EmbeddedDatabase;
 import org.springframework.jdbc.datasource.embedded.EmbeddedDatabaseBuilder;
 import org.springframework.jdbc.datasource.embedded.EmbeddedDatabaseType;
 import org.springframework.transaction.support.TransactionTemplate;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 import io.github.jaeseongs95.commons.base.Timestamps;
 
 /** What the caller of {@link HistoryMigrator} relies on beyond applying scripts, on H2. */
+@VeridgerKind("MIG")
 class HistoryContractTest {
     private static final MigrationTarget TARGET = new MigrationTarget("app", "history", "db/main");
     private static final Instant NOW = Instant.parse("2026-06-01T10:00:00.123456Z");
@@ -73,8 +76,8 @@ class HistoryContractTest {
         return jdbc.sql(query).query(Long.class).single();
     }
 
-    // TODO-CASE a check of a database reads only: it makes no schema and no table
     @Test
+    @VeridgerCase("CF-TC-MIG-0008")
     void aCheckWritesNothing() {
         List<MigrationScript> scripts = List.of(MigrationScript.of(1, "V1__a.sql", "CREATE TABLE app.a (id INTEGER);"));
         assertEquals(MigrationCode.PENDING, assertThrows(MigrationException.class, () -> migrator().verify(TARGET, scripts)).code());
@@ -85,8 +88,8 @@ class HistoryContractTest {
         assertEquals(List.of(Outcome.SUCCEEDED), migrator().verify(TARGET, scripts).rows().stream().map(HistoryRow::outcome).toList());
     }
 
-    // TODO-CASE the row of the attempt is there with the time of the attempt in microseconds while the file runs
     @Test
+    @VeridgerCase("CF-TC-MIG-0009")
     void theRowOfTheAttemptIsThereWhileTheFileRuns() {
         MigrationScript script = MigrationScript.of(1, "V1__a.sql",
                 "CREATE TABLE app.seen (at TIMESTAMP(6));\nINSERT INTO app.seen SELECT MAX(h.applied_at) FROM app.history h WHERE h.version = 1;");
@@ -100,8 +103,8 @@ class HistoryContractTest {
         assertEquals(1, count("SELECT COUNT(*) FROM app.seen WHERE at = TIMESTAMP '2026-06-01 10:00:00.123456'"));
     }
 
-    // TODO-CASE what a body wrote before a failing statement is rolled back with the attempt, which is recorded as failed
     @Test
+    @VeridgerCase("CF-TC-MIG-0010")
     void theWritesOfABodyAreRolledBackWithTheFailure() {
         jdbc.sql("CREATE TABLE audit (id INTEGER)").update();
         List<MigrationScript> scripts = List.of(MigrationScript.of(1, "V1__a.sql", "INSERT INTO app.no_such_table (id) VALUES (1);"));
@@ -114,8 +117,8 @@ class HistoryContractTest {
         assertEquals(1, count("SELECT COUNT(*) FROM app.history WHERE outcome = 'FAILED'"));
     }
 
-    // TODO-CASE a database failure of the body's own is a failed attempt, not a refusal
     @Test
+    @VeridgerCase("CF-TC-MIG-0011")
     void aDatabaseFailureOfTheBodyIsAFailedAttempt() {
         List<MigrationScript> scripts = List.of(MigrationScript.of(1, "V1__a.sql", "CREATE TABLE app.a (id INTEGER);"));
         assertEquals(MigrationCode.FAILED, assertThrows(MigrationException.class, () -> migrator().migrate(TARGET, scripts, (_, _) -> {
@@ -124,8 +127,8 @@ class HistoryContractTest {
         assertEquals(1, count("SELECT COUNT(*) FROM app.history WHERE outcome = 'FAILED'"));
     }
 
-    // TODO-CASE a run inside a transaction of the caller is refused before anything is done
     @Test
+    @VeridgerCase("CF-TC-MIG-0012")
     void aRunInsideATransactionIsRefused() {
         TransactionTemplate outer = new TransactionTemplate(new DataSourceTransactionManager(dataSource));
         outer.executeWithoutResult(_ -> {
@@ -162,8 +165,8 @@ class HistoryContractTest {
         });
     }
 
-    // TODO-CASE a script as written runs its statements as the file has them, and a placeholder nobody fills is refused
     @Test
+    @VeridgerCase("CF-TC-MIG-0013")
     void aScriptAsWrittenIsNotRewritten() {
         List<String> statements = new ArrayList<>();
         HistoryMigrator asWritten = Migrators.on(recording(connection, statements), Migrators.OPTIONS.withSpelling(ScriptSpelling.AS_WRITTEN));
@@ -179,8 +182,8 @@ class HistoryContractTest {
         assertEquals(1, count("SELECT COUNT(*) FROM app.history"));
     }
 
-    // TODO-CASE the caller's placeholders are filled outside quoted text only, translated or as written
     @ParameterizedTest
+    @VeridgerCase("CF-TC-MIG-0014")
     @EnumSource(ScriptSpelling.class)
     void theCallersPlaceholdersAreFilledOutsideQuotedText(ScriptSpelling spelling) {
         MigrationOptions options = Migrators.OPTIONS.withSpelling(spelling).withPlaceholders(Map.of("long_text", "VARCHAR(4000)"));
@@ -190,16 +193,16 @@ class HistoryContractTest {
         assertEquals(4000, count("SELECT character_maximum_length FROM information_schema.columns WHERE LOWER(table_name) = 'p' AND LOWER(column_name) = 'v'"));
     }
 
-    // TODO-CASE a placeholder name the translator knows is not the caller's to fill
     @Test
+    @VeridgerCase("CF-TC-MIG-0015")
     void aBuiltInPlaceholderCannotBeTaken() {
         assertThrows(IllegalArgumentException.class, () -> Migrators.OPTIONS.withPlaceholders(Map.of("clob", "TEXT")));
         assertThrows(IllegalArgumentException.class, () -> Migrators.OPTIONS.withPlaceholders(Map.of("a b", "TEXT")));
         assertThrows(IllegalArgumentException.class, () -> MigrationOptions.of("Example", new Timestamps(ChronoUnit.NANOS)));
     }
 
-    // TODO-CASE an applied script with an accepted earlier text passes a run and a check
     @Test
+    @VeridgerCase("CF-TC-MIG-0016")
     void anAcceptedEarlierTextIsNotAChange() {
         MigrationScript first = MigrationScript.of(1, "V1__a.sql", "CREATE TABLE app.a (id INTEGER);");
         MigrationScript edited = MigrationScript.of(1, "V1__a.sql", "-- reworded\nCREATE TABLE app.a (id INTEGER);");
@@ -211,8 +214,8 @@ class HistoryContractTest {
         accepting.verify(TARGET, List.of(edited));
     }
 
-    // TODO-CASE a stopped script goes on under an accepted earlier text only when that text has the same statements
     @Test
+    @VeridgerCase("CF-TC-MIG-0017")
     void aStoppedScriptGoesOnOnlyWhenTheEarlierTextHasTheSameStatements() {
         String statements = "CREATE TABLE app.a (id INTEGER); INSERT INTO app.a (id) VALUES (1); CREATE TABLE app.b (id app.late);";
         MigrationScript first = MigrationScript.of(1, "V1__a.sql", statements);
@@ -228,8 +231,8 @@ class HistoryContractTest {
         assertEquals(1, count("SELECT COUNT(*) FROM app.a"));
     }
 
-    // TODO-CASE the time column the runner makes keeps at least the precision asked for
     @Test
+    @VeridgerCase("CF-TC-MIG-0018")
     void theTimeColumnKeepsThePrecisionAskedFor() {
         Timestamps micros = new Timestamps(ChronoUnit.MICROS);
         assertEquals("DATETIME(6)", HistoryTable.widened("DATETIME(3)", micros));

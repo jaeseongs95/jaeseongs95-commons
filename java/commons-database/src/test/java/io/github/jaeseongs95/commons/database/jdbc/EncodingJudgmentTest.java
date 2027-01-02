@@ -16,12 +16,15 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.jdbc.UncategorizedSQLException;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 import io.github.jaeseongs95.commons.database.DatabaseException;
 import io.github.jaeseongs95.commons.database.DatabaseFailure;
 import io.github.jaeseongs95.commons.database.DatabaseProduct;
 
 /** How the answers of the encoding probes are judged; the probe text is two Korean syllables and an emoji (three code points). */
+@VeridgerKind("UNIT")
 class EncodingJudgmentTest {
     /** A count of UTF-16 units, a count of bytes, a lost emoji, and no text at all. */
     @ParameterizedTest
@@ -58,22 +61,22 @@ class EncodingJudgmentTest {
         return new UncategorizedSQLException("StatementCallback", "SELECT 1", cause);
     }
 
-    // TODO-CASE a probe failing with SQLSTATE class 22 is an encoding refusal
     @ParameterizedTest
+    @VeridgerCase("CF-TC-UNIT-0345")
     @ValueSource(strings = {"22P05", "22021", "22000", "22"})
     void aDataExceptionIsAnEncodingRefusal(String state) {
         assertTrue(refused(failedWith(new SQLException("no equivalent", state))));
     }
 
-    // TODO-CASE a probe failing for another reason is not an encoding refusal
     @ParameterizedTest
+    @VeridgerCase("CF-TC-UNIT-0346")
     @ValueSource(strings = {"08006", "08001", "42601", "23505", "57014", "2", "HY000", ""})
     void anotherFailureIsNotAnEncodingRefusal(String state) {
         assertFalse(refused(failedWith(new SQLException("some failure", state))));
     }
 
-    // TODO-CASE the first SQLSTATE of the first SQLException and its next exceptions decides
     @Test
+    @VeridgerCase("CF-TC-UNIT-0347")
     void theFirstStateOfTheFirstSqlExceptionDecides() {
         assertFalse(refused(failedWith(new SQLException("no state"))));
         assertFalse(refused(new IllegalStateException("not a database failure")));
@@ -91,8 +94,8 @@ class EncodingJudgmentTest {
         assertFalse(refused(new IllegalStateException(new SQLException("batch", "HY000", new SQLException("cause", "22021")))));
     }
 
-    // TODO-CASE the walk over next exceptions and causes ends on a loop
     @Test
+    @VeridgerCase("CF-TC-UNIT-0348")
     void theWalkEndsOnALoop() {
         SQLException first = new SQLException("a");
         SQLException second = new SQLException("b");

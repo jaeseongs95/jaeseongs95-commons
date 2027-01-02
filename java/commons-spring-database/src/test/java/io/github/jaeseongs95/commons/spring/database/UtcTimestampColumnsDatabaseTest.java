@@ -19,6 +19,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.core.convert.converter.Converter;
 import org.springframework.core.convert.support.GenericConversionService;
 import org.springframework.jdbc.support.JdbcUtils;
+import org.veridger.adapter.junit5.VeridgerCase;
 
 import io.github.jaeseongs95.commons.base.Timestamps;
 import io.github.jaeseongs95.commons.test.database.DatabaseLease;
@@ -30,8 +31,8 @@ import org.veridger.adapter.junit5.VeridgerKind;
 @VeridgerKind("INT")
 @DatabaseTest
 class UtcTimestampColumnsDatabaseTest {
-    // TODO-CASE on the database of the run an instant reads back equal both through the converters and through a plain query
     @Test
+    @VeridgerCase("CF-TC-INT-0063")
     void anInstantReadsBackEqualThroughWhatTheDriverHandsOver(DatabaseLease lease) throws SQLException {
         // The precision of the columns of the commons column types.
         Timestamps millis = new Timestamps(ChronoUnit.MILLIS);

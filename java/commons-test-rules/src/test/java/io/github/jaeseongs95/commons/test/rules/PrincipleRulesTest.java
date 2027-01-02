@@ -21,6 +21,7 @@ import java.util.function.Function;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import io.github.jaeseongs95.commons.test.rules.principlefixture.Clean;
 import io.github.jaeseongs95.commons.test.rules.principlefixture.CleanSpring;
@@ -67,23 +68,23 @@ class PrincipleRulesTest {
         assertThat(rule.apply(CLEAN)).isEmpty();
     }
 
-    // TODO-CASE An Optional field or parameter is found and an Optional answer is not.
     @Test
+    @VeridgerCase("CF-TC-UNIT-0102")
     @DisplayName("an Optional field and an Optional parameter are found, an Optional answer is not")
     void optionalStored() {
         assertFindsOnly(PrincipleRules::optionalStoredOrPassed, Map.of(Planted.Stored.class, "Planted$Stored.maybe",
                 Planted.Passed.class, "Planted$Passed.accept"));
     }
 
-    // TODO-CASE Optional.get is found and map and orElse are not.
     @Test
+    @VeridgerCase("CF-TC-UNIT-0103")
     @DisplayName("Optional.get() is found, map and orElse are not")
     void optionalGet() {
         assertFindsOnly(PrincipleRules::optionalGet, Map.of(Planted.TakenApart.class, "Planted$TakenApart.get"));
     }
 
-    // TODO-CASE A transaction that writes a file is found, also through own methods, lambdas and templates, and a reading one is not.
     @Test
+    @VeridgerCase("CF-TC-UNIT-0104")
     @DisplayName("a transaction that writes a file, itself, through a method of ours or in a lambda it holds, is found, and so is one that a TransactionTemplate runs; one that only reads is not")
     void fileWriteInTransaction() {
         assertFindsOnly(classes -> PrincipleRules.fileWritesInTransactions(classes, OWN), Map.of(
@@ -93,8 +94,8 @@ class PrincipleRulesTest {
                 Planted.WriteInATemplate.class, "Planted$WriteInATemplate.accept"));
     }
 
-    // TODO-CASE A hand-made transaction template or savepoint is found and a clean class passes.
     @Test
+    @VeridgerCase("CF-TC-UNIT-0105")
     @DisplayName("the rules that refuse a hand-made transaction find a TransactionTemplate and the savepoint of TransactionAspectSupport where they are planted, and nothing in the clean class")
     void handMadeTransactions() {
         Map<ArchRule, Class<?>> refused = Map.of(
@@ -107,8 +108,8 @@ class PrincipleRulesTest {
         });
     }
 
-    // TODO-CASE A refused propagation is found and the default one is not.
     @Test
+    @VeridgerCase("CF-TC-UNIT-0175")
     @DisplayName("a @Transactional with NESTED, REQUIRES_NEW or MANDATORY is found; the default propagation is not")
     void nonDefaultPropagation() {
         assertFindsOnly(classes -> PrincipleRules.refusedPropagations(classes,
@@ -120,8 +121,8 @@ class PrincipleRulesTest {
         Files.writeString(sources.resolve(name), text);
     }
 
-    // TODO-CASE equals of two variables is found and safe comparisons are not.
     @Test
+    @VeridgerCase("CF-TC-UNIT-0176")
     @DisplayName("equals of two variables is found (also through calls); a literal, a constant, a type name, equalsIgnoreCase, a comment and a string are not")
     void variableEquals() throws IOException {
         source("Planted.java", "class Planted { boolean a(Object x, Object y) { return x.equals(y); } }");
@@ -156,16 +157,16 @@ class PrincipleRulesTest {
         assertThat(rule.apply(CLEAN_SPRING).evaluate(CLEAN_SPRING).getFailureReport().getDetails()).isEmpty();
     }
 
-    // TODO-CASE A bean made by hand is found and the allowed places may make one.
     @Test
+    @VeridgerCase("CF-TC-UNIT-0177")
     @DisplayName("a bean made by hand is found, also in a static method; a configuration, a condition, a main class and a factory method of the bean may make one")
     void beansAreMadeByTheContainer() {
         assertRefuses(classes -> ArchitectureRules.beansAreMadeByTheContainerOnly(classes, OWN), PlantedSpring.MakesABean.class,
                 PlantedSpring.StaticAssembly.class);
     }
 
-    // TODO-CASE A test that assembles beans by hand is found and one bean with a fake is not.
     @Test
+    @VeridgerCase("CF-TC-UNIT-0178")
     @DisplayName("a test that puts beans together by hand is found; the one bean under test with a fake is not")
     void testsAssembleNoBeans() {
         JavaClasses planted = ArchitectureRules.classesOf(PlantedSpring.AssemblesBeans.class, PlantedSpring.Whole.class,
@@ -187,8 +188,8 @@ class PrincipleRulesTest {
         assertThat(ArchitectureRules.testsAssembleNoBeans(CLEAN_TESTS, OWN).evaluate(CLEAN_TESTS).hasViolation()).isFalse();
     }
 
-    // TODO-CASE A test with its own client, connection or commit is found and one that hands a client on is not.
     @Test
+    @VeridgerCase("CF-TC-UNIT-0179")
     @DisplayName("a test that calls a client, a connection or a commit of its own is found; one that hands a client on is not")
     void testsUseTheSharedTools() {
         String samples = OWN + ".principlefixture..";
@@ -203,8 +204,8 @@ class PrincipleRulesTest {
         assertThat(ArchitectureRules.testsCommitThroughTheSharedTools(NOT_SHARED).evaluate(CLEAN_TESTS).hasViolation()).isFalse();
     }
 
-    // TODO-CASE A bean that makes a collaborator taking a bean is found and a value is not.
     @Test
+    @VeridgerCase("CF-TC-UNIT-0180")
     @DisplayName("a bean that makes a collaborator which takes a bean is found; a value that takes none is not")
     void beansDoNotMakeCollaborators() {
         JavaClasses planted = ArchitectureRules.classesOf(PlantedSpring.MakesACollaborator.class,
@@ -215,48 +216,48 @@ class PrincipleRulesTest {
                 .isFalse();
     }
 
-    // TODO-CASE A bean that fetches from the container is found and an object provider is not.
     @Test
+    @VeridgerCase("CF-TC-UNIT-0181")
     @DisplayName("a bean that fetches from the container or asks for it is found; an ObjectProvider is not")
     void beansDoNotLookUp() {
         assertRefuses(ArchitectureRules::beansDoNotLookUpBeans, PlantedSpring.Locator.class,
                 PlantedSpring.AsksForTheContainer.class);
     }
 
-    // TODO-CASE A self call that skips a transaction is found and one that keeps it is not.
     @Test
+    @VeridgerCase("CF-TC-UNIT-0182")
     @DisplayName("a call inside a class that skips the transaction of the called method is found; one that keeps it is not")
     void selfCallsDoNotSkipTransactions() {
         assertRefuses(_ -> ArchitectureRules.transactionsAreNotBypassedBySelfCalls(), PlantedSpring.SelfCall.class,
                 PlantedSpring.WriteInAReading.class, PlantedSpring.PrivateTransaction.class, PlantedSpring.SelfCallThroughAHelper.class);
     }
 
-    // TODO-CASE A commit by hand on a connection or manager is found.
     @Test
+    @VeridgerCase("CF-TC-UNIT-0183")
     @DisplayName("a commit on a connection and a transaction asked of the manager are found")
     void noCommitByHand() {
         assertRefuses(_ -> ArchitectureRules.noHandMadeCommit(), PlantedSpring.CommitsAConnection.class,
                 PlantedSpring.AsksTheManager.class);
     }
 
-    // TODO-CASE A service bound to HTTP or JDBC is found and a configuration is not.
     @Test
+    @VeridgerCase("CF-TC-UNIT-0184")
     @DisplayName("a service bound to an HTTP client or to JDBC is found; a configuration is not")
     void servicesAreNotBound() {
         assertRefuses(_ -> ArchitectureRules.servicesAreNotBoundToHttpOrJdbc("..http..", OWN + ".principlefixture.."),
                 PlantedSpring.BoundToHttp.class, PlantedSpring.BoundToJdbc.class);
     }
 
-    // TODO-CASE A bean that starts threads is found and a configuration may make them.
     @Test
+    @VeridgerCase("CF-TC-UNIT-0185")
     @DisplayName("a bean that starts a thread or makes an executor is found; a configuration may make one")
     void beansStartNoThreads() {
         assertRefuses(ArchitectureRules::beansStartNoThreads, PlantedSpring.OwnExecutor.class, PlantedSpring.OwnPool.class,
                 PlantedSpring.OwnThread.class, PlantedSpring.NewThread.class);
     }
 
-    // TODO-CASE A repeated or handed-on sleep is found and one delay is not.
     @Test
+    @VeridgerCase("CF-TC-UNIT-0186")
     @DisplayName("a sleep that repeats or is handed on is found; one delay in straight code is not")
     void handMadeWaits() throws IOException {
         source("PlantedLoop.java", "class PlantedLoop { void a() throws Exception { while (true) { Thread.sleep(1); } } }");
@@ -280,8 +281,8 @@ class PrincipleRulesTest {
                 "PlantedWildcard.java");
     }
 
-    // TODO-CASE The allow list needs a reason and every entry to be used.
     @Test
+    @VeridgerCase("CF-TC-UNIT-0187")
     @DisplayName("the allow list: a finding with an entry is allowed, an entry without a reason and an entry that nothing uses are problems")
     void allowList() {
         List<Finding> findings = List.of(new Finding("A.a", "found a"), new Finding("B.b", "found b"));
@@ -297,8 +298,8 @@ class PrincipleRulesTest {
                 .singleElement().asString().contains("C.c").contains("remove the entry");
     }
 
-    // TODO-CASE A finding names the file and line also behind a block comment.
     @Test
+    @VeridgerCase("CF-TC-UNIT-0188")
     void findingsNameTheFileAndLine() throws IOException {
         source("Planted.java", "class Planted {\n  /* two\n  lines */\n  boolean a(Object x, Object y) { return x.equals(y); } }");
 
@@ -308,8 +309,8 @@ class PrincipleRulesTest {
                 .extracting(Finding::message).asString().contains("Planted.java:");
     }
 
-    // TODO-CASE A principle rule with no class or file fails instead of passing.
     @Test
+    @VeridgerCase("CF-TC-UNIT-0189")
     void aRuleWithoutAClassOrFileToReadFails() {
         JavaClasses none = ArchitectureRules.classesOf(Clean.Answer.class)
                 .that(DescribedPredicate.describe("are none", (JavaClass type) -> false));

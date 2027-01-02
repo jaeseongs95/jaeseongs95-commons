@@ -19,6 +19,7 @@ import java.util.Optional;
 import javax.sql.DataSource;
 
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 
 import com.zaxxer.hikari.HikariDataSource;
@@ -44,8 +45,8 @@ class DatabaseLeaseDatabaseTest {
         }
     }
 
-    // TODO-CASE a leased database holds every migration and its pool commits nothing by itself, as the product's
     @Test
+    @VeridgerCase("CF-TC-INT-0027")
     void aLeaseIsMigratedAndAWriteWithoutACommitIsLost(DatabaseLease lease) throws SQLException {
         assertTrue(hasTable(lease, LeaseTestProfile.FIRST_TABLE));
         assertTrue(hasTable(lease, LeaseTestProfile.SECOND_TABLE));
@@ -58,8 +59,8 @@ class DatabaseLeaseDatabaseTest {
         assertEquals(1, count(lease.owner()));
     }
 
-    // TODO-CASE what one lease writes no other lease sees
     @Test
+    @VeridgerCase("CF-TC-INT-0028")
     void twoLeasesDoNotSeeEachOther() {
         try (TestDatabases databases = new TestDatabases(new LeaseTestProfile(), TestDatabaseSettings.from(new LeaseTestProfile()))) {
             DatabaseLease first = databases.newDatabase();
@@ -74,8 +75,8 @@ class DatabaseLeaseDatabaseTest {
         }
     }
 
-    // TODO-CASE closing a lease closes its pools and gives the database back once; a closed lease refuses to be used
     @Test
+    @VeridgerCase("CF-TC-INT-0029")
     void aClosedLeaseIsRefusedAndClosingTwiceDoesNothing() {
         try (TestDatabases databases = new TestDatabases(new LeaseTestProfile(), TestDatabaseSettings.from(new LeaseTestProfile()))) {
             DatabaseLease lease = databases.newDatabase();
@@ -88,8 +89,8 @@ class DatabaseLeaseDatabaseTest {
         }
     }
 
-    // TODO-CASE an empty database has no table of the product
     @Test
+    @VeridgerCase("CF-TC-INT-0030")
     void anEmptyDatabaseHasNoTableOfTheProduct() throws SQLException {
         try (TestDatabases databases = new TestDatabases(new LeaseTestProfile(), TestDatabaseSettings.from(new LeaseTestProfile()));
                 DatabaseLease lease = databases.newEmptyDatabase()) {
@@ -97,8 +98,8 @@ class DatabaseLeaseDatabaseTest {
         }
     }
 
-    // TODO-CASE a database up to a version holds the migrations up to it; a version that is not below the newest is refused
     @Test
+    @VeridgerCase("CF-TC-INT-0031")
     void aDatabaseAtAVersionHoldsTheMigrationsUpToIt() throws SQLException {
         try (TestDatabases databases = new TestDatabases(new LeaseTestProfile(), TestDatabaseSettings.from(new LeaseTestProfile()))) {
             for (int refused : new int[] {0, 2, 3}) {
@@ -111,8 +112,8 @@ class DatabaseLeaseDatabaseTest {
         }
     }
 
-    // TODO-CASE without an application account the application's pool is refused, never replaced by the owner's
     @Test
+    @VeridgerCase("CF-TC-INT-0032")
     void theApplicationPoolIsRefusedWithoutAnAccount() {
         TestDatabaseSettings named = TestDatabaseSettings.from(new LeaseTestProfile());
         TestDatabaseSettings ownerOnly = new TestDatabaseSettings(named.url(), named.user(), named.passwordFile(), named.driverPath(), Optional.empty(), Optional.empty());
@@ -121,8 +122,8 @@ class DatabaseLeaseDatabaseTest {
         }
     }
 
-    // TODO-CASE a copied database lets no account connect that was not granted to
     @Test
+    @VeridgerCase("CF-TC-INT-0033")
     void aCopyIsNotOpenToEveryAccount(DatabaseLease lease) {
         if (lease.product() != DatabaseProduct.POSTGRESQL) {
             return;
@@ -131,8 +132,8 @@ class DatabaseLeaseDatabaseTest {
                 + " WHERE d.datname = current_database() AND a.grantee = 0 AND a.privilege_type = 'CONNECT'").query(Integer.class).single());
     }
 
-    // TODO-CASE an application account that cannot be granted the database fails the lease by its name and leaves no database
     @Test
+    @VeridgerCase("CF-TC-INT-0034")
     void anUnknownApplicationAccountFailsTheLeaseAndLeavesNoDatabase(DatabaseLease probe) throws SQLException {
         if (probe.product() != DatabaseProduct.POSTGRESQL) {
             return;
@@ -153,8 +154,8 @@ class DatabaseLeaseDatabaseTest {
         }
     }
 
-    // TODO-CASE the statements for new connections are in force on every connection of a pool, and one that fails fails the borrow
     @Test
+    @VeridgerCase("CF-TC-INT-0035")
     void initialStatementsAreRunOnNewConnections(DatabaseLease lease) throws SQLException {
         if (lease.product() != DatabaseProduct.POSTGRESQL) {
             return;

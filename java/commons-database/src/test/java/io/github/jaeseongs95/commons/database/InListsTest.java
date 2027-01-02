@@ -13,8 +13,11 @@ import java.util.List;
 import java.util.stream.IntStream;
 
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /** The chunked reads of {@link InLists}. */
+@VeridgerKind("UNIT")
 class InListsTest {
     private static final InLists LISTS = InLists.DEFAULT;
 
@@ -22,8 +25,8 @@ class InListsTest {
         return IntStream.range(0, count).mapToObj(i -> String.format("id-%04d", i)).toList();
     }
 
-    // TODO-CASE one query per chunk of distinct values, every row once in the order of the chunks, and no query without values
     @Test
+    @VeridgerCase("CF-TC-UNIT-0268")
     void readQueriesOncePerChunk() {
         List<String> values = new ArrayList<>(ids(1001));
         values.add("id-0000");
@@ -40,8 +43,8 @@ class InListsTest {
         assertEquals(List.of(), LISTS.chunks(null));
     }
 
-    // TODO-CASE a list named several times in a statement is cut so that its parameters stay within the most of a statement
     @Test
+    @VeridgerCase("CF-TC-UNIT-0269")
     void chunksShrinkWithTheOccurrencesOfTheList() {
         List<List<String>> fiveTimes = LISTS.chunks(ids(1200), 5);
 
@@ -54,8 +57,8 @@ class InListsTest {
         assertThrows(IllegalArgumentException.class, () -> new InLists(1, 0));
     }
 
-    // TODO-CASE one chunk is returned as its query gave it; several are merged, sorted and cut to the limit
     @Test
+    @VeridgerCase("CF-TC-UNIT-0270")
     void firstRowsMergesSortsAndCuts() {
         List<List<Integer>> one = List.of(List.of(3, 1, 2));
         assertEquals(List.of(3, 1, 2), LISTS.firstRows(one, chunk -> chunk, Comparator.<Integer>naturalOrder(), 2));
@@ -68,8 +71,8 @@ class InListsTest {
     private record Row(String key, int rank) {
     }
 
-    // TODO-CASE firstRows with a key keeps the first row of each key across chunks before sorting and cutting
     @Test
+    @VeridgerCase("CF-TC-UNIT-0271")
     void firstRowsWithAKeyDropsRepeats() {
         List<List<Row>> chunks = List.of(List.of(new Row("a", 2), new Row("b", 5)), List.of(new Row("a", 9), new Row("c", 1)));
 
@@ -77,8 +80,8 @@ class InListsTest {
                 LISTS.firstRows(chunks, chunk -> chunk, Row::key, Comparator.comparingInt(Row::rank), 10));
     }
 
-    // TODO-CASE sum adds the count of every chunk
     @Test
+    @VeridgerCase("CF-TC-UNIT-0272")
     void sumAddsEveryChunk() {
         assertEquals(30L, LISTS.sum(List.of(List.of(1, 2), List.of(3)), chunk -> chunk.size() * 10L));
         assertEquals(0L, LISTS.sum(List.<List<Integer>>of(), _ -> 1L));

@@ -20,6 +20,7 @@ import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Import;
 import org.springframework.core.NestedExceptionUtils;
 import org.springframework.util.IdGenerator;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 
 @VeridgerKind("UNIT")
@@ -140,8 +141,8 @@ class RandomConfigurationTest {
         }
     }
 
-    // TODO-CASE a second random source under the usual bean name neither collides with the default nor leaves two to choose from
     @Test
+    @VeridgerCase("CF-TC-UNIT-0496")
     void aSourceUnderTheUsualNameIsTheSourceOfTheContext() {
         new ApplicationContextRunner()
                 .withUserConfiguration(RandomConfiguration.class, ModuleWithItsOwnRandomConfig.class)
@@ -153,8 +154,8 @@ class RandomConfigurationTest {
                 });
     }
 
-    // TODO-CASE two random sources of the application stop an injection by type instead of one being picked silently
     @Test
+    @VeridgerCase("CF-TC-UNIT-0497")
     void twoSourcesOfTheApplicationStopAnInjectionByType() {
         new ApplicationContextRunner()
                 .withUserConfiguration(RandomConfiguration.class, TwoCustomRandomsConfig.class)

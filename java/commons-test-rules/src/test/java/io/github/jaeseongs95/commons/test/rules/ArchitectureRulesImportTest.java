@@ -12,6 +12,7 @@ import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 
 @VeridgerKind("UNIT")
@@ -19,8 +20,8 @@ class ArchitectureRulesImportTest {
 
     private static final String RULES = "io.github.jaeseongs95.commons.test.rules";
 
-    // TODO-CASE The production classes of a package are imported once and hold no test class.
     @Test
+    @VeridgerCase("CF-TC-UNIT-0071")
     @DisplayName("the production classes of a package tree are imported once per JVM and hold no test class")
     void productionClassesAreImportedOnce() {
         JavaClasses first = ArchitectureRules.productionClasses(RULES);
@@ -30,8 +31,8 @@ class ArchitectureRulesImportTest {
         assertThat(first.contain(ArchitectureRulesImportTest.class)).isFalse();
     }
 
-    // TODO-CASE The classes with tests of a package are imported once, apart from the production classes.
     @Test
+    @VeridgerCase("CF-TC-UNIT-0072")
     @DisplayName("the classes with the tests of a package tree are imported once per JVM, apart from the production classes, and hold the test classes")
     void classesWithTestsAreImportedOnce() {
         JavaClasses first = ArchitectureRules.classesWithTests(RULES);
@@ -42,8 +43,8 @@ class ArchitectureRulesImportTest {
         assertThat(first.contain(CodingScan.class)).isTrue();
     }
 
-    // TODO-CASE Named classes are imported as they are each time.
     @Test
+    @VeridgerCase("CF-TC-UNIT-0073")
     @DisplayName("named classes are imported as they are, each time: just those classes")
     void namedClassesAreImportedAsTheyAre() {
         JavaClasses classes = ArchitectureRules.classesOf(CodingScan.class, ArchitectureRulesImportTest.class);
@@ -52,8 +53,8 @@ class ArchitectureRulesImportTest {
         assertThat(ArchitectureRules.classesOf(CodingScan.class)).isNotSameAs(ArchitectureRules.classesOf(CodingScan.class));
     }
 
-    // TODO-CASE An import that finds no class fails.
     @Test
+    @VeridgerCase("CF-TC-UNIT-0074")
     void anImportOfNoClassFails(@TempDir Path folder) {
         assertThatThrownBy(() -> ArchitectureRules.productionClasses("no.such.pkg")).isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(() -> ArchitectureRules.classesWithTests("no.such.pkg")).isInstanceOf(IllegalArgumentException.class);
@@ -61,8 +62,8 @@ class ArchitectureRulesImportTest {
         assertThatThrownBy(() -> ArchitectureRules.compiledClasses(List.of(folder))).isInstanceOf(IllegalArgumentException.class);
     }
 
-    // TODO-CASE A class of a test source set is told apart from one of the main source set.
     @Test
+    @VeridgerCase("CF-TC-UNIT-0075")
     void testCodeIsToldByTheFolderOfItsClassFile() {
         JavaClasses classes = ArchitectureRules.classesOf(CodingScan.class, ArchitectureRulesImportTest.class);
 

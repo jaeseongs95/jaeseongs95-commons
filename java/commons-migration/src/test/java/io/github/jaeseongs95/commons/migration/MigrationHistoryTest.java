@@ -15,8 +15,11 @@ import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /** The judgment of scripts against a history, which is a value: no database. */
+@VeridgerKind("MIG")
 class MigrationHistoryTest {
     private static final Instant T0 = Instant.parse("2026-11-05T10:00:00Z");
     private static final MigrationScript ONE = script(1, "one");
@@ -54,15 +57,15 @@ class MigrationHistoryTest {
                         MigrationHistory.Verdict.LATEST_FAILED));
     }
 
-    // TODO-CASE the verdict of a script follows from the attempts of its version
     @ParameterizedTest
+    @VeridgerCase("CF-TC-MIG-0021")
     @MethodSource("cases")
     void theVerdictFollowsFromTheAttemptsOfTheVersion(Case c) {
         assertEquals(c.verdict(), c.history().verdictOf(c.script(), List.of()));
     }
 
-    // TODO-CASE the next attempt of a version is the highest recorded one plus one
     @Test
+    @VeridgerCase("CF-TC-MIG-0022")
     void theNextAttemptIsTheHighestPlusOne() {
         MigrationHistory history = history(row(ONE, 1, Outcome.SUCCEEDED), row(TWO, 1, Outcome.FAILED), row(TWO, 3, Outcome.FAILED));
         assertEquals(4, history.nextAttemptOf(2));
@@ -72,8 +75,8 @@ class MigrationHistoryTest {
         assertEquals(1, history.highestApplied());
     }
 
-    // TODO-CASE only the exact earlier text of a script is accepted, by version, file name and digest
     @Test
+    @VeridgerCase("CF-TC-MIG-0023")
     void onlyTheExactEarlierTextIsAccepted() {
         AcceptedDigest earlier = new AcceptedDigest(2, TWO.file(), TWO.digest(), false);
         MigrationHistory applied = history(row(TWO, 1, Outcome.SUCCEEDED));
@@ -90,8 +93,8 @@ class MigrationHistoryTest {
         return assertThrows(MigrationException.class, () -> history.requireApplicable(List.of(scripts), List.of()));
     }
 
-    // TODO-CASE a history a run must not go on from is refused with the version, file and digests of the reason
     @Test
+    @VeridgerCase("CF-TC-MIG-0024")
     void aRefusalNamesTheScriptAndTheDigests() {
         MigrationException changed = refusal(history(row(ONE, 1, Outcome.SUCCEEDED), row(TWO, 1, Outcome.SUCCEEDED)), ONE, EDITED_TWO);
         assertEquals(MigrationCode.CHANGED, changed.code());
@@ -109,8 +112,8 @@ class MigrationHistoryTest {
         assertEquals(MigrationCode.GAP, refusal(history(), TWO).code());
     }
 
-    // TODO-CASE a database that lacks a script or whose attempts all failed is not up to date
     @Test
+    @VeridgerCase("CF-TC-MIG-0025")
     void aLackingOrFailedScriptIsNotUpToDate() {
         history(row(ONE, 1, Outcome.SUCCEEDED)).requireApplicable(List.of(ONE, TWO), List.of());
         assertEquals(MigrationCode.PENDING, assertThrows(MigrationException.class,
@@ -119,8 +122,8 @@ class MigrationHistoryTest {
                 () -> history(row(ONE, 1, Outcome.FAILED)).requireUpToDate(List.of(ONE), List.of())).code());
     }
 
-    // TODO-CASE the digest of a fixed-width column is compared without its padding
     @Test
+    @VeridgerCase("CF-TC-MIG-0026")
     void thePaddingOfADigestIsNotPartOfIt() {
         HistoryRow padded = new HistoryRow(1, 1, ONE.file(), ONE.digest() + "  ", T0, Outcome.SUCCEEDED);
         assertTrue(history(padded).verdictOf(ONE, List.of()) == MigrationHistory.Verdict.INTACT);

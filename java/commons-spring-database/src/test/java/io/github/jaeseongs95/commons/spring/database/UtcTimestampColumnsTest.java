@@ -49,8 +49,8 @@ class UtcTimestampColumnsTest {
         assertEquals(LocalDateTime.parse("2026-01-02T03:04:05.123"), writing.convert(Instant.parse("2026-01-02T03:04:05.123456789Z")), "to the millisecond");
     }
 
-    // TODO-CASE an instant is written to the microsecond where the columns hold microseconds and reads back equal
     @Test
+    @VeridgerCase("CF-TC-UNIT-0510")
     void anInstantKeepsItsMicrosecondsWhereTheColumnsHoldThem() {
         Instant moment = Instant.parse("2026-11-05T10:00:00.123456789Z");
         LocalDateTime stored = new UtcTimestampColumns.ToColumn(MICROS).convert(moment);
@@ -58,8 +58,8 @@ class UtcTimestampColumnsTest {
         assertEquals(Instant.parse("2026-11-05T10:00:00.123456Z"), new UtcTimestampColumns.FromLocalDateTime().convert(stored));
     }
 
-    // TODO-CASE a LocalDateTime the driver hands over is read as UTC whatever the zone of the JVM is
     @ParameterizedTest
+    @VeridgerCase("CF-TC-UNIT-0511")
     @ResourceLock(Resources.TIME_ZONE)
     @ValueSource(strings = {"Asia/Seoul", "America/New_York", "UTC"})
     void aLocalDateTimeOfTheDriverIsReadAsUtcInAnyZone(String zone) {

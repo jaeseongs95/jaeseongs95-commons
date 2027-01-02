@@ -63,6 +63,7 @@ import io.github.jaeseongs95.commons.database.DatabaseException;
 import io.github.jaeseongs95.commons.database.DatabaseFailure;
 import io.github.jaeseongs95.commons.test.Awaiting;
 import org.springframework.stereotype.Component;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
@@ -511,8 +512,8 @@ class GuardedWriteAdmissionTest {
         assertNull(UtcTimestampColumns.class.getAnnotation(Component.class));
     }
 
-    // TODO-CASE a wait for a turn that is zero or negative is refused
     @ParameterizedTest
+    @VeridgerCase("CF-TC-UNIT-0507")
     @ValueSource(strings = {"PT0S", "PT-1S"})
     void aWaitThatIsNotPositiveIsRefused(String wait) {
         Duration maxWait = Duration.parse(wait);
@@ -525,8 +526,8 @@ class GuardedWriteAdmissionTest {
     static class NoSettingsContext {
     }
 
-    // TODO-CASE a context that enables guarded writes without their settings does not start
     @Test
+    @VeridgerCase("CF-TC-UNIT-0508")
     void aContextWithoutTheSettingsDoesNotStart() {
         new ApplicationContextRunner().withUserConfiguration(NoSettingsContext.class).run(context -> {
             Throwable failure = context.getStartupFailure();
@@ -573,8 +574,8 @@ class GuardedWriteAdmissionTest {
         }
     }
 
-    // TODO-CASE enabling guarded writes guards a method without transaction management or AspectJ and forces no class proxy
     @Test
+    @VeridgerCase("CF-TC-UNIT-0509")
     void theAnnotationAloneAppliesTheTurnsThroughAnInterfaceProxy() {
         new ApplicationContextRunner().withUserConfiguration(WithoutTransactionManagementContext.class).run(context -> {
             Held service = context.getBean(Held.class);

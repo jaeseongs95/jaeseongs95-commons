@@ -15,10 +15,13 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 import io.github.jaeseongs95.commons.database.syntax.SqlDialect;
 
 /** Cases: each of the seven dialects writes its row limit, row offset, locking query, parts of a time, LIKE escaping and start-up probes in the product's own spelling. */
+@VeridgerKind("UNIT")
 class DialectSpellingTest {
     @ParameterizedTest
     @CsvSource({
@@ -163,8 +166,8 @@ class DialectSpellingTest {
         assertEquals(query, product.dialect().databaseTimeProbe());
     }
 
-    // TODO-CASE a data exception says the text is refused, on MySQL and MariaDB also error 1366
     @ParameterizedTest
+    @VeridgerCase("CF-TC-UNIT-0264")
     @EnumSource(DatabaseProduct.class)
     void aRefusedTextIsADataException(DatabaseProduct product) {
         assertTrue(product.dialect().refusesText("22021", 0));
@@ -172,8 +175,8 @@ class DialectSpellingTest {
         assertEquals(product == DatabaseProduct.MYSQL || product == DatabaseProduct.MARIADB, product.dialect().refusesText("HY000", 1366));
     }
 
-    // TODO-CASE a row limit takes a placeholder or a positive number and only a query with its own ORDER BY
     @ParameterizedTest
+    @VeridgerCase("CF-TC-UNIT-0265")
     @EnumSource(DatabaseProduct.class)
     void aRowLimitIsCheckedForItsShapeAndItsOrder(DatabaseProduct product) {
         for (String parameter : new String[] {"?", ":limit", ":pageSize_2", "10", "999999999"}) {

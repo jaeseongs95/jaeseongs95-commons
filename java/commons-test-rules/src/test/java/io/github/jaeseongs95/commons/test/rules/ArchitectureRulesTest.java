@@ -15,6 +15,7 @@ import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 import io.github.jaeseongs95.commons.test.rules.archfixture.BadCode;
 import io.github.jaeseongs95.commons.test.rules.archfixture.BadSpringCode;
@@ -25,8 +26,8 @@ import io.github.jaeseongs95.commons.test.rules.archfixture.ZonePin;
 @VeridgerKind("UNIT")
 class ArchitectureRulesTest {
 
-    // TODO-CASE Each architecture rule finds its planted class and passes a clean one.
     @Test
+    @VeridgerCase("CF-TC-UNIT-0076")
     void negativeControl_theRulesDetectBadCode() {
         // every sample is given to its rule alone, so one violation never stands in for another
         Map<ArchRule, List<Class<?>>> refused = Map.ofEntries(
@@ -81,8 +82,8 @@ class ArchitectureRulesTest {
         return ArchitectureRules.mainMethodsCall(ZonePin.class.getName(), "pin");
     }
 
-    // TODO-CASE An architecture rule with no class to check fails.
     @Test
+    @VeridgerCase("CF-TC-UNIT-0077")
     void aModuleRuleThatAnswersNoClassFails() {
         JavaClasses none = ArchitectureRules.classesOf(BadCode.ClockNow.class)
                 .that(DescribedPredicate.describe("are none", (JavaClass type) -> false));
@@ -91,8 +92,8 @@ class ArchitectureRulesTest {
         assertThatThrownBy(() -> rule.check(none)).isInstanceOf(AssertionError.class);
     }
 
-    // TODO-CASE A bean with two constructors is found behind an interface and factories, and a class that is no bean may have two.
     @Test
+    @VeridgerCase("CF-TC-UNIT-0078")
     @DisplayName("a bean with two constructors is found as a component, as what a bean method makes behind an interface and as what a factory makes for it, also when the factory answers an object of no type, is an object itself or fills a field; a class that is no bean may have two")
     void aBeanWithTwoConstructorsIsFoundBehindAnInterface() {
         JavaClasses all = ArchitectureRules.classesOf(BadSpringCode.TwoWays.class, BadSpringCode.Port.class,

@@ -22,6 +22,8 @@ import javax.sql.DataSource;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.transaction.annotation.Isolation;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 import io.github.jaeseongs95.commons.crypto.LocalPrivateStorage;
 import io.github.jaeseongs95.commons.database.DatabaseException;
@@ -31,6 +33,7 @@ import io.github.jaeseongs95.commons.files.AccessPolicy;
 import io.github.jaeseongs95.commons.files.OwnerOnly;
 
 /** Connections from settings of the caller's own: the URL check the caller names and the schema of every connection, on H2 in memory. */
+@VeridgerKind("UNIT")
 class DirectConnectionTest {
     /** A database of its own for each call: it lives while a connection to it is open. */
     private static String url() {
@@ -46,8 +49,8 @@ class DirectConnectionTest {
                 new DataSourceFactory.PoolSettings("direct-pool", Duration.ofSeconds(2), Duration.ofSeconds(10)));
     }
 
-    // TODO-CASE the URL check the caller names refuses before a connection, and none() is a choice of its own
     @Test
+    @VeridgerCase("CF-TC-UNIT-0341")
     void theNamedUrlCheckIsAsked(@TempDir Path folder) {
         try (JdbcDrivers drivers = new JdbcDrivers("direct", JarCopier.temporaryFiles())) {
             UrlCheck strict = UrlCheck.of(DatabaseConnectionConfig.TlsPolicy.VERIFY_FULL, Set.of());
@@ -60,8 +63,8 @@ class DirectConnectionTest {
         }
     }
 
-    // TODO-CASE every connection is in the named schema, which may be made after, and a rollback keeps it there
     @Test
+    @VeridgerCase("CF-TC-UNIT-0342")
     void theSchemaIsSetOnEveryConnectionAndKeptThroughARollback() throws SQLException {
         String url = url();
         try (JdbcDrivers drivers = new JdbcDrivers("direct", JarCopier.temporaryFiles());
@@ -77,8 +80,8 @@ class DirectConnectionTest {
         }
     }
 
-    // TODO-CASE a schema is refused for a product whose driver cannot set one, instead of being dropped silently
     @Test
+    @VeridgerCase("CF-TC-UNIT-0343")
     void aSchemaTheDriverWouldIgnoreIsRefused() {
         try (JdbcDrivers drivers = new JdbcDrivers("direct", JarCopier.temporaryFiles())) {
             for (DatabaseProduct product : DatabaseProduct.values()) {
@@ -94,8 +97,8 @@ class DirectConnectionTest {
         }
     }
 
-    // TODO-CASE a pool from the caller's settings is checked and in the schema, without auto-commit
     @Test
+    @VeridgerCase("CF-TC-UNIT-0344")
     void aPoolOfTheCallersSettingsLendsConnectionsWithoutAutoCommit() throws SQLException {
         try (JdbcDrivers drivers = new JdbcDrivers("direct", JarCopier.temporaryFiles());
                 var pool = factory(drivers).create(new org.h2.Driver(), settings(url(), null), UrlCheck.none(), 1, DataSourceFactory.PoolOptions.defaults());

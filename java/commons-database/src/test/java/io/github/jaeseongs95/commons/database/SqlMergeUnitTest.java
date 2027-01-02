@@ -12,8 +12,11 @@ import java.util.Optional;
 import java.util.concurrent.atomic.AtomicReference;
 
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /** Unit boundary tests for {@link SqlMerge}: null/blank validation, missing keys/values, and nullable {@code set}/{@code insertOnly} values. */
+@VeridgerKind("UNIT")
 class SqlMergeUnitTest {
     @Test
     void rejectsNullOrBlankIdentifiersAndNullKeyValue() {
@@ -49,8 +52,8 @@ class SqlMergeUnitTest {
         assertThrows(IllegalStateException.class, keyOnly::updateParams);
     }
 
-    // TODO-CASE a name that is not a plain identifier, or a column named twice, is refused before any SQL is built
     @Test
+    @VeridgerCase("CF-TC-UNIT-0273")
     void rejectsNamesThatAreNotIdentifiersAndColumnsNamedTwice() {
         for (String table : new String[] {"a.b.c", "t; DROP TABLE x", "t --", "\"T\"", "1t"}) {
             assertThrows(IllegalArgumentException.class, () -> SqlMerge.into(DatabaseProduct.H2, table), table);
@@ -61,8 +64,8 @@ class SqlMergeUnitTest {
         assertThrows(IllegalArgumentException.class, () -> merge.increment("id", 1));
     }
 
-    // TODO-CASE only PostgreSQL writes the row in one statement, with the conflict on the key alone
     @Test
+    @VeridgerCase("CF-TC-UNIT-0274")
     void onlyPostgresHasOneStatementForTheWrite() {
         List<String> columns = List.of("id", "note", "writes");
         assertEquals(Optional.of("INSERT INTO app.t AS merged (id, note, writes) VALUES (?, ?, ?) ON CONFLICT (id) DO UPDATE SET note = EXCLUDED.note, writes = merged.writes + 1"),

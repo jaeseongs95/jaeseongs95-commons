@@ -17,8 +17,11 @@ import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.datasource.AbstractDataSource;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.interceptor.TransactionAttributeSource;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /** The rollback rule of {@link DatabaseTransactionConfiguration}. */
+@VeridgerKind("UNIT")
 class RollbackRuleTest {
     static class Writes {
         @Transactional
@@ -45,8 +48,8 @@ class RollbackRuleTest {
         }
     }
 
-    // TODO-CASE a transaction is rolled back on a checked exception too
     @Test
+    @VeridgerCase("CF-TC-UNIT-0349")
     void aCheckedExceptionRollsBack() throws NoSuchMethodException {
         try (var context = new AnnotationConfigApplicationContext(Application.class)) {
             var attribute = context.getBean(TransactionAttributeSource.class).getTransactionAttribute(Writes.class.getMethod("write"), Writes.class);

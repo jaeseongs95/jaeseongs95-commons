@@ -23,10 +23,13 @@ import org.springframework.jdbc.datasource.SingleConnectionDataSource;
 import org.springframework.jdbc.datasource.embedded.EmbeddedDatabase;
 import org.springframework.jdbc.datasource.embedded.EmbeddedDatabaseBuilder;
 import org.springframework.jdbc.datasource.embedded.EmbeddedDatabaseType;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 import io.github.jaeseongs95.commons.base.Digests;
 
 /** The runs {@link HistoryMigrator} refuses because the scripts and the history do not fit, on H2: nothing is applied and no attempt is added. */
+@VeridgerKind("MIG")
 class HistoryRefusalTest {
     private static final MigrationTarget TARGET = new MigrationTarget("app", "history", "db/main");
     private static final MigrationScript FIRST = script(1, "CREATE TABLE app.one (id INTEGER)");
@@ -153,8 +156,8 @@ class HistoryRefusalTest {
         assertEquals(0, attempts());
     }
 
-    // TODO-CASE a commit that happened but whose answer was lost counts as a success once the history shows it
     @Test
+    @VeridgerCase("CF-TC-MIG-0020")
     void aCommitWhoseAnswerIsLostCountsWhenTheHistoryShowsIt() throws SQLException {
         AtomicBoolean lost = new AtomicBoolean();
         try (Connection real = database.getConnection()) {

@@ -14,11 +14,14 @@ import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.opentest4j.TestAbortedException;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
+@VeridgerKind("UNIT")
 class BrowserSettingsTest {
 
-    // TODO-CASE Settings without a place to look for a browser or without a positive wait are refused.
     @Test
+    @VeridgerCase("CF-TC-UNIT-0492")
     void settingsWithoutAPlaceOrAPositiveWaitAreRefused() {
         Duration second = Duration.ofSeconds(1);
         assertThatIllegalArgumentException().isThrownBy(() -> new BrowserSettings(List.of(), second, second, second));
@@ -27,8 +30,8 @@ class BrowserSettingsTest {
         assertThatIllegalArgumentException().isThrownBy(() -> new BrowserSettings(List.of("x"), second, second, Duration.ZERO));
     }
 
-    // TODO-CASE The name of the page property for violations must be a JavaScript identifier, and a change of language keeps the rest.
     @Test
+    @VeridgerCase("CF-TC-UNIT-0493")
     void theViolationsNameIsAnIdentifierAndTheLanguageCanBeChanged() {
         assertThatIllegalArgumentException().isThrownBy(() -> new PageSettings("en-US", "en", "UTC", "a.b"));
         assertThatIllegalArgumentException().isThrownBy(() -> new PageSettings("en-US", "en", "UTC", "x;alert(1)"));
@@ -37,8 +40,8 @@ class BrowserSettingsTest {
                 .isEqualTo(new PageSettings("ko-KR", "ko", "UTC", "a"));
     }
 
-    // TODO-CASE A machine without the browser fails the test, and only the method named OrSkip skips it.
     @Test
+    @VeridgerCase("CF-TC-UNIT-0494")
     void aMissingBrowserFailsAndOnlyOrSkipSkips(@TempDir Path work) {
         List<String> nowhere = List.of(work.toAbsolutePath().resolve("no-browser").toString());
         assertThatThrownBy(() -> HeadlessBrowser.executable(nowhere)).isInstanceOf(AssertionError.class).hasMessageContaining("no browser at");
@@ -46,8 +49,8 @@ class BrowserSettingsTest {
                 .hasMessageContaining("no browser at");
     }
 
-    // TODO-CASE A candidate that is not an absolute path of the host is passed over, never resolved against the current folder.
     @Test
+    @VeridgerCase("CF-TC-UNIT-0495")
     void aCandidateOfAnotherSystemIsPassedOver(@TempDir Path work) {
         String here = work.toAbsolutePath().resolve("browser").toString();
         assertThat(HeadlessBrowser.onThisHost(List.of("browser", "./browser", here))).containsExactly(here);

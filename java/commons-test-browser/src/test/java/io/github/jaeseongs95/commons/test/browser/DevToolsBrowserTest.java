@@ -22,17 +22,20 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 import tools.jackson.databind.JsonNode;
 
 /** What the browser of the script tests tells about a page that does not load or a connection that ends. */
 @Tag("browser")
+@VeridgerKind("INT")
 class DevToolsBrowserTest {
 
     private static final byte[] PAGE = "<!DOCTYPE html><html lang=\"en\"><head><title>Page</title></head><body><p>text</p></body></html>"
             .getBytes(StandardCharsets.UTF_8);
 
-    // TODO-CASE A page that is refused, fails or breaks off is told with its reason.
     @Test
+    @VeridgerCase("CF-TC-INT-0045")
     @DisplayName("a page that is refused, fails or breaks off is told with its reason, not as a browser without an answer; an "
             + "opened address the server does not know shows its page")
     void aPageThatDoesNotLoadIsToldWithItsReason(@TempDir Path work) throws Exception {
@@ -65,8 +68,8 @@ class DevToolsBrowserTest {
         }
     }
 
-    // TODO-CASE A waiting call fails at once when the browser closes the connection.
     @Test
+    @VeridgerCase("CF-TC-INT-0046")
     @DisplayName("a call that waits for a page fails at once, with the reason, when the browser closes the connection to it, not "
             + "as a browser without an answer after the limit of a call")
     void aCallFailsAtOnceWhenTheConnectionCloses(@TempDir Path work) throws Exception {
@@ -84,8 +87,8 @@ class DevToolsBrowserTest {
         }
     }
 
-    // TODO-CASE A wait that fails tells the script errors of the page.
     @Test
+    @VeridgerCase("CF-TC-INT-0047")
     @DisplayName("waiting for something a page does not draw tells the uncaught exception of its script and the script that did "
             + "not load")
     void aWaitThatFailsTellsWhatWentWrongInThePage(@TempDir Path work) throws Exception {
@@ -114,8 +117,8 @@ class DevToolsBrowserTest {
         }
     }
 
-    // TODO-CASE A document that is left asks the server for nothing more.
     @Test
+    @VeridgerCase("CF-TC-INT-0048")
     @DisplayName("a document that is left for an opened address asks the server for nothing more, and the opened one asks as it likes")
     void aDocumentThatIsLeftAsksForNothingMore(@TempDir Path work) throws Exception {
         List<String> asked = new CopyOnWriteArrayList<>();
@@ -149,8 +152,8 @@ class DevToolsBrowserTest {
         }
     }
 
-    // TODO-CASE A worker has the browser name of the emulated desktop.
     @Test
+    @VeridgerCase("CF-TC-INT-0049")
     @DisplayName("a worker, which the emulation of a page does not reach, has the same browser name as a page of a desktop")
     void aWorkerHasTheNameOfTheEmulatedDesktop(@TempDir Path work) throws Exception {
         HttpServer server = HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0);

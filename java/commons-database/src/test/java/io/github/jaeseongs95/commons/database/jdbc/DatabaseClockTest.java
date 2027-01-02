@@ -34,11 +34,14 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 import org.springframework.jdbc.datasource.SingleConnectionDataSource;
 import org.springframework.transaction.support.TransactionTemplate;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 import io.github.jaeseongs95.commons.database.DatabaseException;
 import io.github.jaeseongs95.commons.database.DatabaseFailure;
 
 /** A database whose clock is not in UTC is refused; the answers of the database are a stand-in, since the tests have no database of another zone. */
+@VeridgerKind("UNIT")
 class DatabaseClockTest {
     private static final Clock NOW = Clock.fixed(Instant.parse("2026-03-04T05:06:07Z"), ZoneOffset.UTC);
 
@@ -88,8 +91,8 @@ class DatabaseClockTest {
         }
     }
 
-    // TODO-CASE without a tolerance of the caller a clock a minute off is refused
     @ParameterizedTest
+    @VeridgerCase("CF-TC-UNIT-0337")
     @CsvSource({"2026-03-04T05:07:07, false", "2026-03-04T05:05:07, false", "2026-03-04T05:07:06, true", "2026-03-04T05:05:08, true"})
     void theDefaultToleranceIsAMinute(String local, boolean accepted) throws SQLException {
         try (Connection connection = database(LocalDateTime.parse(local))) {
@@ -101,8 +104,8 @@ class DatabaseClockTest {
         }
     }
 
-    // TODO-CASE a connection in the caller's transaction is asked without being rolled back
     @Test
+    @VeridgerCase("CF-TC-UNIT-0338")
     void theCallersTransactionIsNotRolledBack() throws SQLException {
         try (Connection connection = database(LocalDateTime.parse("2026-03-04T05:06:07"))) {
             DataSource source = source(connection);
@@ -117,15 +120,15 @@ class DatabaseClockTest {
         }
     }
 
-    // TODO-CASE a JVM zone that is not at UTC's offset all year is refused
     @ParameterizedTest
+    @VeridgerCase("CF-TC-UNIT-0339")
     @ValueSource(strings = {"Asia/Seoul", "Europe/London", "America/New_York", "+00:15"})
     void aJvmZoneThatIsNotUtcIsRefused(String zone) {
         assertEquals(DatabaseFailure.DB_TIME_ZONE_NOT_UTC, assertThrows(DatabaseException.class, () -> DatabaseClock.requireUtcZone(ZoneId.of(zone))).code());
     }
 
-    // TODO-CASE the names of UTC are accepted as the JVM zone
     @ParameterizedTest
+    @VeridgerCase("CF-TC-UNIT-0340")
     @ValueSource(strings = {"UTC", "Etc/UTC", "Z", "GMT"})
     void aJvmZoneOfUtcIsAccepted(String zone) {
         assertDoesNotThrow(() -> DatabaseClock.requireUtcZone(ZoneId.of(zone)));
