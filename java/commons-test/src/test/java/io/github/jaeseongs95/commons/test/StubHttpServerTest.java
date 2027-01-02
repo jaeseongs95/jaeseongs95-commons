@@ -8,7 +8,6 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import java.io.IOException;
-import java.io.InputStream;
 import java.net.URI;
 import java.net.http.HttpTimeoutException;
 import java.nio.charset.StandardCharsets;
@@ -78,12 +77,16 @@ class StubHttpServerTest {
                 TestHttp http = new TestHttp(LONG)) {
             assertThrows(IOException.class, () -> http.send(TestHttp.Request.of("GET", URI.create(server.url()))));
         }
-        try (StubHttpServer stalled = StubHttpServer.start(_ -> StubHttpServer.Reply.stalled(sent));
-                TestHttp http = new TestHttp(LONG); TestHttp.Stream stream = http.open(TestHttp.Request.of("GET", URI.create(stalled.url())))) {
-            InputStream body = stream.body();
-            assertArrayEquals(sent, body.readNBytes(sent.length));
-            stalled.close();
-            assertThrows(IOException.class, body::readAllBytes);
+        try (TestHttp http = new TestHttp(LONG)) {
+            TestHttp.Stream stream;
+            try (StubHttpServer stalled = StubHttpServer.start(_ -> StubHttpServer.Reply.stalled(sent))) {
+                stream = http.open(TestHttp.Request.of("GET", URI.create(stalled.url())));
+                assertArrayEquals(sent, stream.body().readNBytes(sent.length));
+            }
+            // the server is gone, and the answer with it
+            try (stream) {
+                assertThrows(IOException.class, () -> stream.body().readAllBytes());
+            }
         }
     }
 

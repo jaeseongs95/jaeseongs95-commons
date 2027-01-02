@@ -153,7 +153,7 @@ class CanonicalJsonTest {
 
         assertThrows(IllegalArgumentException.class, () -> CanonicalJson.hmacSha256(reordered, new byte[0]));
         assertThrows(NullPointerException.class, () -> CanonicalJson.hmacSha256(nullValue(), key));
-        assertThrows(NullPointerException.class, () -> CanonicalJson.hmacSha256(reordered, nullValue()));
+        assertThrows(NullPointerException.class, () -> CanonicalJson.hmacSha256(reordered, Nulls.<byte[]>nullValue()));
         assertThrows(NullPointerException.class, () -> CanonicalJson.hmacSha256(reordered, key, nullValue()));
         assertThrows(NullPointerException.class, () -> CanonicalJson.hmacSha256(reordered, key, "sig", nullValue()));
     }
@@ -176,8 +176,8 @@ class CanonicalJsonTest {
         secretKey.destroy();
         assertThrows(IllegalStateException.class, () -> CanonicalJson.hmacSha256(document, secretKey, "token"));
         assertThrows(NullPointerException.class, () -> CanonicalJson.hmacSha256(nullValue(), invalidBase64));
-        assertThrows(NullPointerException.class, () -> CanonicalJson.hmacSha256(document, nullValue()));
+        assertThrows(NullPointerException.class, () -> CanonicalJson.hmacSha256(document, Nulls.<SecretValue>nullValue()));
         assertThrows(NullPointerException.class, () -> CanonicalJson.hmacSha256(document, invalidBase64, nullValue()));
-        assertThrows(NullPointerException.class, () -> CanonicalJson.hmacSha256(document, invalidBase64, nullValue()));
+        assertThrows(NullPointerException.class, () -> CanonicalJson.hmacSha256(document, invalidBase64, Nulls.<String>nullValue()));
     }
 }
