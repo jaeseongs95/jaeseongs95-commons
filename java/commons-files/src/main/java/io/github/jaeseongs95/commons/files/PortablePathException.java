@@ -33,7 +33,7 @@ public final class PortablePathException extends IllegalArgumentException {
         NOT_A_NAME_OF_THIS_FILE_SYSTEM
     }
 
-    private final transient Reason reason;
+    private final Reason reason;
 
     PortablePathException(Reason reason, String message) {
         super(message);

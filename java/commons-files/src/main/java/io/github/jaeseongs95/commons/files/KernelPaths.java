@@ -23,7 +23,6 @@ import java.util.Objects;
  * the names before it lead, on every operating system. Another program may read the text first and write elsewhere; a caller that judges writes counts that place too.
  */
 public final class KernelPaths {
-    private static final System.Logger LOG = System.getLogger(KernelPaths.class.getName());
 
     /** How many links one resolution follows before it gives up, as a POSIX kernel does (its {@code ELOOP} limit; 40 in Linux, path_resolution(7)). */
     private static final int LINK_LIMIT = 40;
@@ -131,7 +130,7 @@ public final class KernelPaths {
             }
             return real;
         } catch (IOException | UnsupportedOperationException | SecurityException unreadable) {
-            LOG.log(System.Logger.Level.DEBUG, "The real path of a path cannot be read; its place is not known ({0})", unreadable.getClass().getSimpleName());
+            log().log(System.Logger.Level.DEBUG, "The real path of a path cannot be read; its place is not known ({0})", unreadable.getClass().getSimpleName());
             return unknown(existing, tail);
         }
     }
@@ -144,11 +143,11 @@ public final class KernelPaths {
             Files.readAttributes(path, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS);
             return Presence.PRESENT;
         } catch (NoSuchFileException | NotDirectoryException missing) {
-            LOG.log(System.Logger.Level.DEBUG, "A name is not there ({0})", missing.getClass().getSimpleName());
+            log().log(System.Logger.Level.DEBUG, "A name is not there ({0})", missing.getClass().getSimpleName());
             return Presence.ABSENT;
         } catch (IOException | SecurityException other) {
             // The JDK says "a name on the way is a file" in the words of the operating system, so the cause is asked of the folders instead of read from the message.
-            LOG.log(System.Logger.Level.DEBUG, "A name cannot be looked at ({0})", other.getClass().getSimpleName());
+            log().log(System.Logger.Level.DEBUG, "A name cannot be looked at ({0})", other.getClass().getSimpleName());
             return underAFile(path) ? Presence.ABSENT : Presence.UNREADABLE;
         }
     }
@@ -159,9 +158,9 @@ public final class KernelPaths {
             try {
                 return !Files.readAttributes(up, BasicFileAttributes.class).isDirectory();
             } catch (NoSuchFileException | NotDirectoryException gone) {
-                LOG.log(System.Logger.Level.DEBUG, "An ancestor is not there; the one above it is looked at ({0})", gone.getClass().getSimpleName());
+                log().log(System.Logger.Level.DEBUG, "An ancestor is not there; the one above it is looked at ({0})", gone.getClass().getSimpleName());
             } catch (IOException | SecurityException unreadable) {
-                LOG.log(System.Logger.Level.DEBUG, "An ancestor cannot be looked at ({0})", unreadable.getClass().getSimpleName());
+                log().log(System.Logger.Level.DEBUG, "An ancestor cannot be looked at ({0})", unreadable.getClass().getSimpleName());
                 return false;
             }
         }
@@ -205,5 +204,9 @@ public final class KernelPaths {
             }
         }
         return result;
+    }
+
+    private static System.Logger log() {
+        return System.getLogger(KernelPaths.class.getName());
     }
 }
