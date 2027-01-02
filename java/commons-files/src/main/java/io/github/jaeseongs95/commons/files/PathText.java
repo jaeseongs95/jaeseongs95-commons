@@ -137,8 +137,9 @@ public final class PathText {
         boolean absolute = unc || rest.startsWith("/");
         boolean trailing = rest.endsWith("/");
         String path = unc ? normalizeShare(rest) : String.join("/", collapse(List.of(SLASH.split(rest)), absolute));
-        String out = (unc ? "//" : driveText) + (absolute && !unc ? "/" : "") + (path.isEmpty() && !absolute ? "." : path);
-        return trailing && !out.endsWith("/") ? out + "/" : out;
+        // Nothing left of a drive relative path is the current folder of the drive, which the drive alone names ("c:.", "c:./" and "c:" are one place).
+        String out = (unc ? "//" : driveText) + (absolute && !unc ? "/" : "") + path;
+        return trailing && !path.isEmpty() && !out.endsWith("/") ? out + "/" : out;
     }
 
     /**

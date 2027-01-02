@@ -8,7 +8,6 @@ import java.nio.file.FileSystems;
 import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.util.List;
-import java.util.Locale;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
@@ -92,7 +91,18 @@ public final class FileNames {
         if (name == null || name.isEmpty()) {
             return false;
         }
-        return RESERVED_DEVICES.contains(name.toUpperCase(Locale.ROOT));
+        return RESERVED_DEVICES.contains(asciiUpperCase(name));
+    }
+
+    /** Upper case of the ASCII letters alone: the full rules of Unicode also turn the dotless i (U+0131) into {@code I}, which is another name. */
+    private static String asciiUpperCase(String name) {
+        char[] letters = name.toCharArray();
+        for (int i = 0; i < letters.length; i++) {
+            if (letters[i] >= 'a' && letters[i] <= 'z') {
+                letters[i] = (char) (letters[i] - 'a' + 'A');
+            }
+        }
+        return new String(letters);
     }
 
     /**

@@ -104,13 +104,13 @@ class WellKnownAccountsTest {
     @VeridgerCase("CF-TC-UNIT-0486")
     void theServiceAccountIsLookedUpByTheHostsName() throws IOException {
         Account service = new Account("NT-AUTORITÄT\\LOKALER DIENST");
-        InMemoryFileSystem german = new InMemoryFileSystem(InMemoryFileSystem.ACL).withUserLookup(lookupOf(service));
-
         WellKnownAccounts english = _ -> "NT AUTHORITY\\LocalService";
 
-        assertThat(GERMAN.principal(german, WellKnownAccount.SERVICE)).isSameAs(service);
-        assertThatThrownBy(() -> english.principal(german, WellKnownAccount.SERVICE))
-                .isInstanceOf(UserPrincipalNotFoundException.class);
+        try (InMemoryFileSystem german = new InMemoryFileSystem(InMemoryFileSystem.ACL).withUserLookup(lookupOf(service))) {
+            assertThat(GERMAN.principal(german, WellKnownAccount.SERVICE)).isSameAs(service);
+            assertThatThrownBy(() -> english.principal(german, WellKnownAccount.SERVICE))
+                    .isInstanceOf(UserPrincipalNotFoundException.class);
+        }
     }
 
     @Test

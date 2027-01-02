@@ -165,4 +165,14 @@ class FileNamesTest {
         }
         assertEquals(Optional.of(List.of("a\u00a0b")), FileNames.strictPortableNames("a\u00a0b"));
     }
+
+    // TODO-CASE A name with the dotless i (U+0131) where a device name has an I is an ordinary name.
+    @Test
+    void theDotlessIIsNotTheLetterOfADeviceName() {
+        for (String name : List.of("con\u0131n$", "CON\u0131N$")) {
+            assertFalse(FileNames.isReservedDeviceName(name), name);
+            assertFalse(FileNames.isReservedSegment(name + ".txt"), name);
+        }
+        assertTrue(FileNames.isReservedDeviceName("conin$"));
+    }
 }
