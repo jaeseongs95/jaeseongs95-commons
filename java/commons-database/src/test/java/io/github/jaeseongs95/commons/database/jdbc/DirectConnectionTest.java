@@ -11,6 +11,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import java.sql.Connection;
 import java.sql.SQLException;
 import java.time.Duration;
+import java.util.EnumSet;
 import java.util.Locale;
 import java.util.Properties;
 import java.util.Set;
@@ -57,6 +58,7 @@ class DirectConnectionTest {
     @Test
     @VeridgerCase("CF-TC-UNIT-0343")
     void aSchemaTheDriverWouldIgnoreIsRefused() {
+        EnumSet<DatabaseProduct> ignoring = EnumSet.noneOf(DatabaseProduct.class);
         for (DatabaseProduct product : DatabaseProduct.values()) {
             if (product.dialect().setsSessionSchema()) {
                 continue;
@@ -66,7 +68,9 @@ class DirectConnectionTest {
             DatabaseException refused = assertThrows(DatabaseException.class,
                     () -> factory().direct(new AnyUrlDriver(), settings(url, "app"), UrlCheck.none()));
             assertEquals(DatabaseFailure.INVALID_DATABASE_CONFIG, refused.code(), url);
+            ignoring.add(product);
         }
+        assertEquals(EnumSet.of(DatabaseProduct.MARIADB, DatabaseProduct.MYSQL, DatabaseProduct.SQLSERVER), ignoring);
     }
 
     @Test

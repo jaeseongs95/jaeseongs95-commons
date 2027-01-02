@@ -4,6 +4,7 @@
 package io.github.jaeseongs95.commons.database;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
 
 import java.util.Map;
@@ -36,6 +37,7 @@ class EncryptedRecordsAccessTest {
         Row row = new Row("a", "plain");
         Row other = new Row("b", "other");
 
+        assertNotEquals(row.token(), records.seal(row, Row.class).token(), "what is stored is not the value itself");
         assertEquals(row, records.open(records.seal(row, Row.class), Row.class));
         assertEquals(other, records.open(records.seal(other, Row.class), Row.class));
     }

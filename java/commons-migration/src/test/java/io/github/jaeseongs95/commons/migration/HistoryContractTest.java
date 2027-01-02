@@ -4,7 +4,6 @@
 package io.github.jaeseongs95.commons.migration;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -317,6 +316,6 @@ class HistoryContractTest {
         assertEquals("DATETIME2(6)", HistoryTable.widened("DATETIME2(3)", micros));
         assertEquals("DATETIME(3)", HistoryTable.widened("DATETIME(3)", new Timestamps(ChronoUnit.SECONDS)));
         assertEquals("TIMESTAMP", HistoryTable.widened("TIMESTAMP", micros));
-        assertFalse(HistoryTable.widened("TIMESTAMP(9)", micros).contains("(6)"));
+        assertEquals("TIMESTAMP(9)", HistoryTable.widened("TIMESTAMP(9)", micros));
     }
 }

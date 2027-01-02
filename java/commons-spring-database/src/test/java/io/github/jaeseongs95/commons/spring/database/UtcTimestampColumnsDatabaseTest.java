@@ -44,7 +44,7 @@ class UtcTimestampColumnsDatabaseTest {
         for (Converter<?, ?> converter : UtcTimestampColumns.converters(millis)) {
             reading.addConverter(converter);
         }
-        Instant moment = Instant.parse("2026-03-08T02:30:00.123Z");
+        Instant moment = Instant.parse("2026-01-02T02:30:00.123Z");
         String table = "instants_" + UUID.randomUUID().toString().replace("-", "").substring(0, 12);
         try (Connection connection = TestSql.connect(lease.owner()); Statement statement = connection.createStatement()) {
             statement.execute("CREATE TABLE " + table + " (at_time " + lease.product().columnTypes().timestampType() + " NOT NULL)");
