@@ -14,6 +14,7 @@ import java.nio.file.Path;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 
 /** A program is found only where an executable file of its name is. */
@@ -22,8 +23,8 @@ class HostShellsTest {
     @TempDir
     Path work;
 
-    // TODO-CASE A program is found on the search path only as an executable file, and an entry that holds none is passed over.
     @Test
+    @VeridgerCase("CF-TC-UNIT-0250")
     void aProgramIsFoundOnlyWhereAnExecutableOfItsNameIs() throws IOException {
         Path empty = Files.createDirectory(work.resolve("empty"));
         Path bin = Files.createDirectory(work.resolve("bin"));

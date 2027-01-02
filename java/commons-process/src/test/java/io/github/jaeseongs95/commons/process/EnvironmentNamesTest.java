@@ -16,8 +16,11 @@ import java.util.TreeMap;
 import java.util.function.Function;
 
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /** The case rule of a variable's name is measured on the system, and one lookup follows it. */
+@VeridgerKind("UNIT")
 class EnvironmentNamesTest {
     /** A system that ignores case: it finds a name under any capitalization. */
     private static Function<String, String> ignoring(Map<String, String> environment) {
@@ -27,6 +30,7 @@ class EnvironmentNamesTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0838")
     void aSystemThatFindsANameUnderAnotherCapitalizationIgnoresCase() {
         Map<String, String> environment = Map.of("Path", "C:\\bin", "SystemRoot", "C:\\Windows");
         assertTrue(EnvironmentNames.ignoresCase(environment, ignoring(environment)));
@@ -35,6 +39,7 @@ class EnvironmentNamesTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0839")
     void aSystemThatFindsANameOnlyAsWrittenCountsCase() {
         Map<String, String> environment = Map.of("PATH", "/bin", "HOME", "/home/user");
         assertFalse(EnvironmentNames.ignoresCase(environment, environment::get));
@@ -43,6 +48,7 @@ class EnvironmentNamesTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0840")
     void aNameThatIsAnotherVariableUnderTheOtherCapitalizationCannotTell() {
         // path and PATH are both there, so asking for the swapped spelling would only find the other variable; the next name decides
         Map<String, String> environment = Map.of("PATH", "/bin", "path", "/other", "Zone", "x");
@@ -51,6 +57,7 @@ class EnvironmentNamesTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0841")
     void anEnvironmentWithNoNameThatHasALetterCannotTellAndIsTakenAsCountingCase() {
         assertFalse(EnvironmentNames.ignoresCase(Map.of(), _ -> "found"));
         assertFalse(EnvironmentNames.ignoresCase(Map.of("123", "x", "_", "y"), _ -> "found"));
@@ -61,6 +68,7 @@ class EnvironmentNamesTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0842")
     void findTakesTheExactSpellingFirstThenAnyOtherOnlyWhereCaseIsIgnored() {
         Map<String, String> both = new HashMap<>(Map.of("Path", "other", "PATH", "exact", "path", "lowest"));
         assertEquals(Optional.of(Map.entry("PATH", "exact")), EnvironmentNames.find(both, "PATH", true));
@@ -76,6 +84,7 @@ class EnvironmentNamesTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0843")
     void aVariableOfThisSystemIsFoundUnderTheSpellingsTheSystemFindsItUnder() {
         String path = System.getenv().keySet().stream().filter(name -> name.equalsIgnoreCase("PATH")).findFirst().orElseThrow();
         for (String spelling : List.of(path, path.toLowerCase(Locale.ROOT), path.toUpperCase(Locale.ROOT))) {
@@ -85,6 +94,7 @@ class EnvironmentNamesTest {
 
     /** The JDK's own lookup of a variable by name is the other witness: it finds one under another letter case exactly where the system ignores case. */
     @Test
+    @VeridgerCase("CF-TC-UNIT-0844")
     void theRuleIsTheOneTheSystemFollowsForItsOwnVariables() {
         assertEquals(System.getenv("pAtH") != null, EnvironmentNames.hostIgnoresCase());
     }

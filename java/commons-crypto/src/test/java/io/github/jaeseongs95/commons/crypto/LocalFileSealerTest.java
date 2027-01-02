@@ -69,6 +69,7 @@ class LocalFileSealerTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-SEC-0188")
     void aValueOpensUnderTheSameNameAndDataAndNotOtherwise() throws Exception {
         LocalFileSealer sealer = sealerAt(keyFile());
         byte[] secret = "sk-test-secret-value".getBytes(StandardCharsets.UTF_8);
@@ -82,6 +83,7 @@ class LocalFileSealerTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-SEC-0189")
     void everySealUsesAFreshIvSoTheSameValueSealsDifferently() throws Exception {
         LocalFileSealer sealer = sealerAt(keyFile());
         List<String> texts = new ArrayList<>();
@@ -114,6 +116,7 @@ class LocalFileSealerTest {
 
     /** The prefix is part of the additional data: the same key opens a value only under the prefix that sealed it. */
     @Test
+    @VeridgerCase("CF-TC-SEC-0190")
     void aValueDoesNotOpenUnderAnotherPrefix() throws Exception {
         Path file = keyFile();
         SealedValue sealed = sealerAt(file).seal(NAME, "value".getBytes(StandardCharsets.UTF_8), AAD);
@@ -123,6 +126,7 @@ class LocalFileSealerTest {
 
     /** The stored form and its additional data, taken apart with the JDK's cipher alone: values sealed by an earlier release stay readable only while this holds. */
     @Test
+    @VeridgerCase("CF-TC-SEC-0191")
     void theAdditionalDataIsThePrefixTheFormTheNameAndTheDataInKeyOrderSeparatedByNul() throws Exception {
         Path file = keyFile();
         SealedValue sealed = sealerAt(file).seal(NAME, "value".getBytes(StandardCharsets.UTF_8), Map.of("b", "2", "a", "1"));
@@ -135,6 +139,7 @@ class LocalFileSealerTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-SEC-0192")
     void openingAValueNeverMakesAKey() throws Exception {
         Path file = keyFile();
         SealedValue early = new SealedValue("v1.AAAAAAAAAAAAAAAA.AAAAAAAAAAAAAAAAAAAAAA");
@@ -144,6 +149,7 @@ class LocalFileSealerTest {
 
     /** A later seal that made another key would leave every value sealed before it unreadable. */
     @Test
+    @VeridgerCase("CF-TC-SEC-0193")
     void theFirstSealMakesTheKeyAndLaterSealsKeepIt() throws Exception {
         Path file = keyFile();
         sealerAt(file).seal(NAME, new byte[] {1}, AAD);
@@ -155,6 +161,7 @@ class LocalFileSealerTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-SEC-0194")
     void aKeyFileOfTheWrongSizeIsAKeyUnavailableAndIsNeverReplaced() throws Exception {
         Path file = keyFile();
         sealerAt(file).seal(NAME, new byte[] {1}, AAD);
@@ -174,6 +181,7 @@ class LocalFileSealerTest {
 
     /** An empty key file is the port's own refusal, and the sealer answers it as it answers a key of the wrong size: the key is unavailable, and it is never replaced. */
     @Test
+    @VeridgerCase("CF-TC-SEC-0195")
     void anEmptyKeyFileIsAKeyUnavailableAndIsNeverReplaced() throws Exception {
         Path file = keyFile();
         sealerAt(file).seal(NAME, new byte[] {1}, AAD);
@@ -217,6 +225,7 @@ class LocalFileSealerTest {
     }
 
     @ParameterizedTest
+    @VeridgerCase("CF-TC-SEC-0196")
     @ValueSource(ints = {0, 8, 11, 13, 16, 1024})
     void nonStandardIvLengthsAreRefusedAsUnreadable(int ivBytes) throws Exception {
         Path file = keyFile();
@@ -244,6 +253,7 @@ class LocalFileSealerTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-SEC-0197")
     void aDanglingSymbolicLinkKeyFileIsRefusedAsKeyUnavailable() throws Exception {
         Path dir = Files.createTempDirectory(folder, "dangling-");
         Path link = LinkFixtures.symbolicLink(dir.resolve("data.key"), dir.resolve("missing.key"));
@@ -260,6 +270,7 @@ class LocalFileSealerTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-SEC-0198")
     void readKeyDelegatesDirectlyToPrivateStorageWithoutExistencePreCheck() {
         Path nonExistent = folder.resolve("virtual-only").resolve("data.key");
         byte[] fixedKey = new byte[32];
@@ -314,6 +325,7 @@ class LocalFileSealerTest {
      * each write, so a creation that writes first and restricts afterward (the window in question) fails here on every platform.
      */
     @Test
+    @VeridgerCase("CF-TC-SEC-0199")
     void theKeyFileIsOwnerOnlyBeforeAnyOfItsBytesAreWritten() throws Exception {
         ObservedFileSystem observing = new ObservedFileSystem(FileSystems.getDefault());
         Path file = observing.wrap(Files.createTempDirectory(folder, "seal-")).resolve("service").resolve("data.key");
@@ -330,6 +342,7 @@ class LocalFileSealerTest {
 
     /** A file system without hard links (FAT, exFAT) is no reason to have no key: the draft is moved into the name. */
     @Test
+    @VeridgerCase("CF-TC-SEC-0200")
     void theKeyIsCreatedOnAFileSystemWithoutHardLinks() throws Exception {
         ObservedFileSystem observing = new ObservedFileSystem(FileSystems.getDefault());
         observing.withoutHardLinks();
@@ -346,6 +359,7 @@ class LocalFileSealerTest {
      * one to its end. The first key stays and both values open with it, with hard links and without.
      */
     @ParameterizedTest(name = "hard links: {0}")
+    @VeridgerCase("CF-TC-SEC-0201")
     @ValueSource(booleans = {true, false})
     void aKeyThatAnotherProcessMadeFirstIsUsedAndNotReplaced(boolean hardLinks) throws Exception {
         ObservedFileSystem files = new ObservedFileSystem(FileSystems.getDefault());
@@ -378,6 +392,7 @@ class LocalFileSealerTest {
      * store has: permission bits, or an entry of an access list.
      */
     @Test
+    @VeridgerCase("CF-TC-SEC-0202")
     void aKeyFileThatOthersMayReadIsStillReadAndNotRepaired() throws Exception {
         Path file = keyFile();
         SealedValue sealed = sealerAt(file).seal(NAME, "value".getBytes(StandardCharsets.UTF_8), AAD);
@@ -389,6 +404,7 @@ class LocalFileSealerTest {
 
     /** On every system that makes a symbolic link to a file; Windows without the privilege fails it with that refusal (LinkFixtures). */
     @Test
+    @VeridgerCase("CF-TC-SEC-0203")
     void aKeyFileThatIsASymbolicLinkIsFollowed() throws Exception {
         Path file = keyFile();
         SealedValue sealed = sealerAt(file).seal(NAME, "value".getBytes(StandardCharsets.UTF_8), AAD);

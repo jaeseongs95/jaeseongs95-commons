@@ -20,12 +20,16 @@ import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
+@VeridgerKind("UNIT")
 class LogFileTest {
     @TempDir
     Path temporary;
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0845")
     void writesUpToLimitAndMarksTruncation() throws IOException {
         Path path = temporary.resolve("run.log");
         try (LogFile log = LogFile.create(path, 5)) {
@@ -40,6 +44,7 @@ class LogFileTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0846")
     void zeroLimitMarksNonEmptyWriteTruncatedWithoutWriting() throws IOException {
         Path path = temporary.resolve("zero.log");
         try (LogFile log = LogFile.create(path, 0)) {
@@ -50,6 +55,7 @@ class LogFileTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0847")
     void writeAfterCloseMarksTruncated() throws IOException {
         Path path = temporary.resolve("closed.log");
         LogFile log = LogFile.create(path, 100);
@@ -65,6 +71,7 @@ class LogFileTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0848")
     void rejectsNegativeLimitIncluding32BitOverflowTrapAndInvalidWriteArguments() throws IOException {
         assertThrows(NullPointerException.class, () -> {
             try (LogFile log = LogFile.create(nullValue(), 10)) {
@@ -90,8 +97,8 @@ class LogFileTest {
         }
     }
 
-    // TODO-CASE A log file is readable and writable by its owner alone unless other attributes are given.
     @Test
+    @VeridgerCase("CF-TC-UNIT-0350")
     void aLogFileIsItsOwnersAloneUnlessOtherAttributesAreGiven() throws IOException {
         Assumptions.assumeTrue(temporary.getFileSystem().supportedFileAttributeViews().contains("posix"), "needs POSIX permissions");
         Path owners = temporary.resolve("owners.log");

@@ -12,6 +12,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 
 /** How the checks of the build read the two files that they compare the resolved artifacts with. */
@@ -27,8 +28,8 @@ class VerificationChecksTest {
                 """.formatted(rule);
     }
 
-    // TODO-CASE a rule by file name counts in every form that XML allows, a name without regex is taken as it is, and a rule in a comment is none
     @Test
+    @VeridgerCase("CF-TC-UNIT-0481")
     @DisplayName("a rule by file name counts in every form that XML allows, a name without regex is taken as it is, and a rule in a comment is none")
     void theRulesByFileNameAreRead() {
         assertThat(VerifyTrustedArtifactsTask.trustPatterns(metadata("""
@@ -44,8 +45,8 @@ class VerificationChecksTest {
                 Pattern.quote("a.jar"));
     }
 
-    // TODO-CASE a rule by group, name or version, or one that names no file, is refused in whatever quotes it is written
     @ParameterizedTest
+    @VeridgerCase("CF-TC-UNIT-0482")
     @ValueSource(strings = {"<trust group=\"org.example\"/>", "<trust group='org.example'/>", "<trust group = 'org.example' file='a.jar'/>",
         "<trust file='a.jar' version='1'/>", "<trust/>"})
     @DisplayName("a rule by group, name or version, or one that names no file, is refused in whatever quotes it is written")
@@ -56,8 +57,8 @@ class VerificationChecksTest {
                 .hasMessageContaining("only <trust file=");
     }
 
-    // TODO-CASE the notices name a group only where it stands by itself, and not as the start or the end of the name of another group
     @Test
+    @VeridgerCase("CF-TC-UNIT-0483")
     @DisplayName("the notices name a group only where it stands by itself, and not as the start or the end of the name of another group")
     void aGroupIsNamedByItself() {
         assertThat(CheckThirdPartyNoticesTask.names("the libraries of `org.example`.", "org.example")).isTrue();

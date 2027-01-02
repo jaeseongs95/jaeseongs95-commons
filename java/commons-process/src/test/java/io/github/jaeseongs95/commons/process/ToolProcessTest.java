@@ -103,6 +103,7 @@ class ToolProcessTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0907")
     void arrayRecordsCompareContentsAndDoNotPrintBytes() {
         byte[] first = "private-output".getBytes(StandardCharsets.UTF_8);
         byte[] same = first.clone();
@@ -141,6 +142,7 @@ class ToolProcessTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0908")
     void aCommandRefusesWhatItCannotRun() {
         Duration second = Duration.ofSeconds(1);
         assertThrows(IllegalArgumentException.class, () -> ToolProcess.Command.of(List.of(), second, GRACE, WAIT));
@@ -162,6 +164,7 @@ class ToolProcessTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0909")
     void aProgramThatCannotStartIsAFailureThatSaysItDidNot() {
         var missing = ToolProcess.Command.of(List.of(temporary.resolve("missing-executable").toString()), LONG, GRACE, WAIT);
         ToolProcess.RunFailure failure = assertThrows(ToolProcess.RunFailure.class, () -> ToolProcess.run(missing));
@@ -169,8 +172,8 @@ class ToolProcessTest {
         assertEquals("Tool could not start", failure.getMessage());
     }
 
-    // TODO-CASE An output that cannot be read fails the run as started instead of returning a shorter output.
     @Test
+    @VeridgerCase("CF-TC-UNIT-0374")
     void anOutputThatCannotBeReadFailsTheRunAsStarted() {
         UnaryOperator<InputStream> unreadable = pipe -> new FilterInputStream(pipe) {
             @Override
@@ -185,6 +188,7 @@ class ToolProcessTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0910")
     void aToolThatEndsReturnsItsExitCodeAndOutput() throws Exception {
         ToolProcess.Result result = ToolProcess.run(command("say", "0"));
         assertExit(0, result);
@@ -194,6 +198,7 @@ class ToolProcessTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0911")
     void aNonZeroExitCodeIsAResultNotAnError() throws Exception {
         ToolProcess.Result result = ToolProcess.run(command("say", "7"));
         assertExit(7, result);
@@ -202,6 +207,7 @@ class ToolProcessTest {
 
     /** The tool sleeps for two minutes, so it cannot end by itself; how far it had come when the time was up does not matter. */
     @Test
+    @VeridgerCase("CF-TC-UNIT-0912")
     void aToolPastItsDeadlineIsTimedOutAndKilled() throws Exception {
         Path sleeperPid = temporary.resolve("sleeper.pid");
         ToolProcess.Result result = ToolProcess.run(command(Duration.ofMillis(200), "sleep", sleeperPid.toString()));
@@ -236,6 +242,7 @@ class ToolProcessTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0913")
     void aLargeOutputDoesNotStopTheToolAndArrivesWhole() throws Exception {
         long size = 8L * MIB;
         ToolProcess.Result result = ToolProcess.run(command("flood", Long.toString(size)));
@@ -245,6 +252,7 @@ class ToolProcessTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0914")
     void aToolThatKeepsWritingPastTheLimitIsOverflowedAndKilled() throws Exception {
         Path pidFile = temporary.resolve("flooder.pid");
         ToolProcess.Result result = ToolProcess.run(command("flood-forever", pidFile.toString())
@@ -257,6 +265,7 @@ class ToolProcessTest {
     }
 
     @ParameterizedTest
+    @VeridgerCase("CF-TC-UNIT-0915")
     @ValueSource(ints = {0, 10})
     void anOutputOverTheLimitWhenTheToolEndsIsOverflowedAndOneAtTheLimitIsNot(int limit) throws Exception {
         var capture = ToolProcess.Capture.bytes(limit, ToolProcess.Overflow.FAIL);
@@ -266,8 +275,8 @@ class ToolProcessTest {
         assertEquals(limit, result.stdout().bytes().length);
     }
 
-    // TODO-CASE An output that keeps only its head is read to its end, so the tool ends by itself and the result says it was cut.
     @Test
+    @VeridgerCase("CF-TC-UNIT-0375")
     void aHeadLimitKeepsTheFirstBytesAndNeverStopsTheTool() throws Exception {
         ToolProcess.Result result = ToolProcess.run(command("flood", Long.toString(8L * MIB))
                 .withOutput(ToolProcess.Capture.bytes(MIB, ToolProcess.Overflow.KEEP_HEAD), ToolProcess.Capture.discard()));
@@ -277,6 +286,7 @@ class ToolProcessTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0916")
     void theEnvironmentIsOverriddenAndANamedVariableIsRemoved() throws Exception {
         String name = "COMMONS_TOOL_PROCESS_TEST";
         var given = ToolProcess.Environment.inherited().setting(Map.of(name, "given"));
@@ -298,6 +308,7 @@ class ToolProcessTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0917")
     void anEnvironmentThatIsNotInheritedHoldsOnlyWhatIsSet() throws Exception {
         Map<String, String> needed = new java.util.HashMap<>(System.getenv());
         needed.keySet().removeIf(key -> !ChildJvm.LOADER_VARIABLES.contains(key.toLowerCase(Locale.ROOT)));
@@ -307,6 +318,7 @@ class ToolProcessTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0918")
     void inputBytesReachTheToolUnchanged() throws Exception {
         byte[] every = new byte[2 * MIB];
         for (int i = 0; i < every.length; i++) {
@@ -317,16 +329,16 @@ class ToolProcessTest {
         assertArrayEquals(every, result.stdout().bytes(), "the bytes came back changed");
     }
 
-    // TODO-CASE A tool that ends without reading a large input still gives its exit code and error output.
     @Test
+    @VeridgerCase("CF-TC-UNIT-0376")
     void aToolThatDoesNotReadItsInputStillReportsHowItEnded() throws Exception {
         ToolProcess.Result result = ToolProcess.run(command("fail").withStdin(ToolProcess.Stdin.bytes(new byte[4 * MIB])));
         assertExit(3, result);
         assertEquals("boom", text(result.stderr()));
     }
 
-    // TODO-CASE A deadline passes on time for a tool that leaves a large input unread.
     @Test
+    @VeridgerCase("CF-TC-UNIT-0377")
     void aDeadlineHoldsForAToolThatDoesNotReadItsInput() throws Exception {
         Path sleeperPid = temporary.resolve("unread.pid");
         ToolProcess.Result result = ToolProcess.run(command(Duration.ofMillis(200), "sleep", sleeperPid.toString())
@@ -335,14 +347,15 @@ class ToolProcessTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0919")
     void aToolWithoutInputSeesTheEndOfItAtOnce() throws Exception {
         ToolProcess.Result result = ToolProcess.run(command("echo-input"));
         assertExit(0, result);
         assertEquals(0, result.stdout().bytes().length);
     }
 
-    // TODO-CASE A file of the caller is the input of the tool and a file takes its output.
     @Test
+    @VeridgerCase("CF-TC-UNIT-0378")
     void aFileCanBeTheInputAndAFileCanTakeTheOutput() throws Exception {
         Path input = Files.writeString(temporary.resolve("in.txt"), "from a file");
         Path output = temporary.resolve("out.txt");
@@ -354,6 +367,7 @@ class ToolProcessTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0920")
     void theToolRunsInTheDirectoryItWasGiven() throws Exception {
         Path directory = Files.createDirectory(temporary.resolve("work")).toRealPath();
         ToolProcess.Result result = ToolProcess.run(command("cwd").inDirectory(directory));
@@ -361,6 +375,7 @@ class ToolProcessTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0921")
     void stderrIsMergedDiscardedOrLeftToTheParent() throws Exception {
         var head = ToolProcess.Capture.bytes(MIB, ToolProcess.Overflow.FAIL);
         String merged = text(ToolProcess.run(command("say", "0").withOutput(head, ToolProcess.Capture.mergedIntoStdout())).stdout());
@@ -370,6 +385,7 @@ class ToolProcessTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0922")
     void hugeTimeoutDoesNotOverflowNanoConversion() throws Exception {
         ToolProcess.Result result = ToolProcess.run(command(Duration.ofDays(200_000), "say", "0"));
         assertExit(0, result);
@@ -378,6 +394,7 @@ class ToolProcessTest {
 
     /** The tool has started another process, as a launcher starts a server: both end with the caller's interrupt. */
     @Test
+    @VeridgerCase("CF-TC-UNIT-0923")
     void interruptingTheWaitingCallerKillsTheToolAndWhatItStartedAndPropagatesTheInterrupt() throws Exception {
         Path toolPid = temporary.resolve("tool.pid");
         Path startedPid = temporary.resolve("started.pid");
@@ -396,8 +413,8 @@ class ToolProcessTest {
         }
     }
 
-    // TODO-CASE A command whose output reader cannot be started is ended with what it started and leaves no reader behind.
     @Test
+    @VeridgerCase("CF-TC-UNIT-0379")
     void aReaderThatCannotBeStartedEndsTheToolAndWhatItStarted() throws Exception {
         Path toolPid = temporary.resolve("tool.pid");
         Path startedPid = temporary.resolve("started.pid");
@@ -431,8 +448,8 @@ class ToolProcessTest {
         }
     }
 
-    // TODO-CASE A command whose child left a process holding its pipes returns with the output the command wrote.
     @Test
+    @VeridgerCase("CF-TC-UNIT-0380")
     void aProcessTheToolLeftHoldingThePipesDoesNotHoldTheCallAndIsLeftRunning() throws Exception {
         Path leftover = temporary.resolve("leftover.pid");
         try {
@@ -445,8 +462,8 @@ class ToolProcessTest {
         }
     }
 
-    // TODO-CASE What a command left running is ended after its normal end when the command asks for it.
     @Test
+    @VeridgerCase("CF-TC-UNIT-0381")
     void whatTheToolLeftRunningIsEndedWhenTheCommandAsksForIt() throws Exception {
         Assumptions.assumeTrue(systemNamesTheChildOfAnEndedProcess(), "this system hands the children of an ended process to another one");
         Path leftover = temporary.resolve("leftover.pid");
@@ -474,8 +491,8 @@ class ToolProcessTest {
         }
     }
 
-    // TODO-CASE Ending the tree of a parent process from its child never ends the parent, which is an ancestor.
     @Test
+    @VeridgerCase("CF-TC-UNIT-0382")
     void anAncestorIsNeverEnded() throws Exception {
         ToolProcess.Result result = ToolProcess.run(command("guard"));
         assertExit(0, result);

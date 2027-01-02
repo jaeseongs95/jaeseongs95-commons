@@ -16,11 +16,14 @@ import java.util.concurrent.TimeUnit;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
  * A watched host is no child of the watcher: it was started by the user's shell or desktop. The JDK learns of the end of such a process by asking for it, not by
  * collecting it, and a watcher that started again reads its start in another JVM than the one that stored it. These cases watch a sleeper that another JVM started and collects.
  */
+@VeridgerKind("INT")
 class ProcessWatchNotAChildTest {
     private static final Duration WAIT = Duration.ofSeconds(30);
     private Process parent;
@@ -37,6 +40,7 @@ class ProcessWatchNotAChildTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-INT-0121")
     void theEndOfAProcessThatIsNoChildOfTheServerIsSeenAndTheStartAnotherJvmReadIsTheSameBirth() throws Exception {
         parent = HostProcessFixture.startParent();
         FutureTask<String> firstLine = new FutureTask<>(() -> {

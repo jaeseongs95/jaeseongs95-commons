@@ -21,6 +21,7 @@ import lombok.NoArgsConstructor;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.io.TempDir;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 
 /** What a test started is ended with what it started, and what cannot be ended fails the test and is named. */
@@ -42,8 +43,8 @@ class ChildProcessesTest {
         }
     }
 
-    // TODO-CASE Closing ends a started process and the process it started.
     @Test
+    @VeridgerCase("CF-TC-UNIT-0207")
     void closingEndsTheProcessAndWhatItStarted() throws Exception {
         Path pidFile = work.resolve("pid");
         Process parent;
@@ -58,8 +59,8 @@ class ChildProcessesTest {
         assertTrue(Awaiting.within(() -> !grandchild.isAlive(), LONG), "the grandchild is ended");
     }
 
-    // TODO-CASE A process that cannot be ended fails the test with its id, program and command line.
     @Test
+    @VeridgerCase("CF-TC-UNIT-0208")
     void aProcessThatStillRunsIsNamed() {
         ChildProcesses children = new ChildProcesses(Duration.ofMillis(100));
         children.track(new Endless(Long.MAX_VALUE - 1000));
@@ -70,8 +71,8 @@ class ChildProcessesTest {
         assertTrue(failure.getMessage().contains("command line: the-program --flag"), failure.getMessage());
     }
 
-    // TODO-CASE release ends the processes and then deletes a folder with what is in it.
     @Test
+    @VeridgerCase("CF-TC-UNIT-0209")
     void releaseEndsTheProcessesAndDeletes() throws Exception {
         Path folder = Files.createDirectory(work.resolve("held"));
         Files.writeString(folder.resolve("file"), "x");

@@ -18,12 +18,16 @@ import java.util.Optional;
 import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /** Where a run's program is looked for read from the system's own idea of a path so it holds on every operating system. */
+@VeridgerKind("UNIT")
 class ProgramLocatorTest {
     private final ProgramLocator locator = new ProgramLocator();
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0898")
     void aRelativePathIsLookedForFromTheRootAndNormalised(@TempDir Path root) {
         assertEquals(root.resolve("tools").resolve("run").toString(), locator.locate(Path.of("tools", "run").toString(), root));
         assertEquals(root.resolve("gradlew").toString(), locator.locate(Path.of(".", "gradlew").toString(), root), "./gradlew is the root's own gradlew");
@@ -31,12 +35,14 @@ class ProgramLocatorTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0899")
     void aSlashIsASeparatorOnEverySystemSoASlashPathIsFoundFromTheRoot(@TempDir Path root) {
         assertEquals(root.resolve("tools").resolve("run").toString(), locator.locate("tools/run", root));
         assertEquals(root.resolve("gradlew").toString(), locator.locate("./gradlew", root));
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0900")
     void aNameWithoutAPathAndAProgramWithARootAreLeftAsWritten(@TempDir Path root) {
         assertEquals("gradlew", locator.locate("gradlew", root), "the operating system's own search, not the root");
         assertEquals("gradlew.bat", locator.locate("gradlew.bat", root));
@@ -52,8 +58,8 @@ class ProgramLocatorTest {
         return file;
     }
 
-    // TODO-CASE A program is looked for folder by folder in the search path of the given environment, whatever the case of the variable names.
     @Test
+    @VeridgerCase("CF-TC-UNIT-0371")
     void aProgramIsTheFirstOfTheGivenSearchPathInAnyCaseOfTheVariableNames(@TempDir Path root) throws IOException {
         Files.createDirectories(root.resolve("first").resolve("tool"));
         Path first = program(root.resolve("second"), "tool");
@@ -66,8 +72,8 @@ class ProgramLocatorTest {
         assertThrows(IllegalArgumentException.class, () -> locator.onPath("sub/tool", Map.of("PATH", searched)));
     }
 
-    // TODO-CASE Where the environment names endings of programs, a name is tried with each of them in their order, folder by folder.
     @Test
+    @VeridgerCase("CF-TC-UNIT-0372")
     void theEndingsOfPathExtAreTriedInTheirOrderAndAFolderComesBeforeTheNameOrder(@TempDir Path root) throws IOException {
         Path command = program(root.resolve("one"), "tool.cmd");
         Path executable = program(root.resolve("two"), "tool.exe");
@@ -80,8 +86,8 @@ class ProgramLocatorTest {
         assertEquals(List.of(command, other, executable), locator.allOnPath(List.of("other", "tool"), environment));
     }
 
-    // TODO-CASE A file that may not be executed is not a program.
     @Test
+    @VeridgerCase("CF-TC-UNIT-0373")
     void aFileThatMayNotBeExecutedIsNotAProgram(@TempDir Path root) throws IOException {
         Assumptions.assumeTrue(root.getFileSystem().supportedFileAttributeViews().contains("posix"), "needs execute permissions");
         Files.writeString(root.resolve("tool"), "");

@@ -12,6 +12,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.parallel.Isolated;
 import org.slf4j.LoggerFactory;
 import org.slf4j.event.Level;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 
 /** A capture holds what is written from its level on and leaves the logger as it found it. */
@@ -22,8 +23,8 @@ class LogCaptureTest {
     private static final class Logged {
     }
 
-    // TODO-CASE A capture keeps lines from its level on and gives the logger its level back when closed.
     @Test
+    @VeridgerCase("CF-TC-UNIT-0251")
     void aCaptureKeepsFromItsLevelAndRestoresTheLogger() {
         var log = LoggerFactory.getLogger(Logged.class);
         ch.qos.logback.classic.Logger logback = (ch.qos.logback.classic.Logger) log;

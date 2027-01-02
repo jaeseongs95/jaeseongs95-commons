@@ -20,6 +20,7 @@ import org.junit.jupiter.api.io.TempDir;
 
 import io.github.jaeseongs95.commons.base.SecretValue;
 import io.github.jaeseongs95.commons.files.AtomicFiles;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 
 /** The refusals of the sealer and the storage that name their reason. */
@@ -36,6 +37,7 @@ class SecretStorageRefusalTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0819")
     void aKeyPathThatIsAFolderIsWrappedAsKeyUnavailableBySealingAndByOpening() throws IOException {
         Path keyFile = Files.createDirectory(work.resolve("data.key"));
         LocalFileSealer sealer = sealer(keyFile, TestStorages.trusting(work.resolve("probe")));
@@ -54,6 +56,7 @@ class SecretStorageRefusalTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0820")
     void aStorageRefusalWhileCreatingAKeyFolderIsWrappedAsKeyUnavailable() throws IOException {
         Path keyFile = work.resolve("sub").resolve("data.key");
         LocalPrivateStorage real = TestStorages.trusting(work.resolve("probe"));
@@ -97,6 +100,7 @@ class SecretStorageRefusalTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0821")
     void aKeyFolderThatCannotBeMadeIsAKeyUnavailable() throws IOException {
         Path blocker = Files.writeString(work.resolve("blocker"), "a file where the folder should be");
         LocalFileSealer sealer = sealer(blocker.resolve("data.key"), TestStorages.trusting(work.resolve("probe")));
@@ -109,6 +113,7 @@ class SecretStorageRefusalTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0822")
     void aKeyFileThatCannotBeReadIsAKeyUnavailableWithItsCause() throws IOException {
         Path keyFile = Files.write(work.resolve("data.key"), new byte[32]);
         IOException unreadable = new IOException("cannot read");
@@ -159,6 +164,7 @@ class SecretStorageRefusalTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0823")
     void aSealedValueAndAName() {
         assertThrows(IllegalArgumentException.class, () -> new SealedValue(nullValue()));
         assertThrows(IllegalArgumentException.class, () -> new SealedValue(""));

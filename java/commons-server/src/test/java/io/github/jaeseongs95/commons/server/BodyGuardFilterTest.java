@@ -31,6 +31,7 @@ import org.springframework.http.MediaType;
 import org.springframework.mock.web.MockFilterChain;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 
 /** Which bodies pass the filter, which are refused and with what, and what a later reader of an accepted chunked body gets. */
@@ -78,6 +79,7 @@ class BodyGuardFilterTest {
     }
 
     @ParameterizedTest
+    @VeridgerCase("CF-TC-UNIT-0575")
     @CsvSource(nullValues = "none", value = {"none, CONTENT_TYPE_NOT_ACCEPTED", "text/plain, CONTENT_TYPE_NOT_ACCEPTED", "application/xml, CONTENT_TYPE_NOT_ACCEPTED",
             "application/json; charset=ISO-8859-1, CONTENT_TYPE_NOT_ACCEPTED", "not a media type, CONTENT_TYPE_UNREADABLE", "application/json; charset=no-such-charset, CONTENT_TYPE_UNREADABLE"})
     void aBodyThatIsNotUtf8JsonIsRefusedAsUnsupportedAndTheConnectionIsClosed(String contentType, BodyGuardFilter.Reason reason) throws ServletException, IOException {
@@ -91,6 +93,7 @@ class BodyGuardFilterTest {
     }
 
     @ParameterizedTest
+    @VeridgerCase("CF-TC-UNIT-0576")
     @ValueSource(strings = {"application/json", "application/json; charset=utf-8", "APPLICATION/JSON;charset=UTF-8"})
     void aUtf8JsonBodyAtTheLimitPassesUnchanged(String contentType) throws ServletException, IOException {
         MockHttpServletRequest request = post("/api", contentType, new byte[LIMIT]);
@@ -100,6 +103,7 @@ class BodyGuardFilterTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0577")
     void aDeclaredLengthOverTheLimitIsRefusedAsTooLarge() throws ServletException, IOException {
         assertNull(passed(post("/api", "application/json", new byte[LIMIT + 1]), new MockHttpServletResponse()));
 
@@ -108,6 +112,7 @@ class BodyGuardFilterTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0578")
     void aRequestWithoutABodyNeedsNoContentType() throws ServletException, IOException {
         // The mock declares no length for it, so the filter reads it to see that there is no body.
         MockHttpServletRequest request = new MockHttpServletRequest("GET", "/api");
@@ -120,6 +125,7 @@ class BodyGuardFilterTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0579")
     void onlyTheExactUnguardedPathSkipsTheCheck() throws ServletException, IOException {
         MockHttpServletRequest upload = post("/upload", "text/plain", new byte[LIMIT + 1]);
 
@@ -130,6 +136,7 @@ class BodyGuardFilterTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0580")
     void anAcceptedChunkedBodyIsReadOnceAndGivenOnWithItsLength() throws ServletException, IOException {
         byte[] body = "\"한\"".getBytes(StandardCharsets.UTF_8);
 
@@ -170,6 +177,7 @@ class BodyGuardFilterTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0581")
     void aChunkedBodyOfExactlyTheLimitPasses() throws ServletException, IOException {
         HttpServletRequest forwarded = passed(chunked(new byte[LIMIT]), new MockHttpServletResponse());
 
@@ -178,6 +186,7 @@ class BodyGuardFilterTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0582")
     void configuredMediaTypeSetAndPredicateControlAcceptedContentTypes() throws ServletException, IOException {
         assertThrows(IllegalArgumentException.class, () -> BodyGuardFilter.ContentTypes.of(Set.of()));
         assertThrows(NullPointerException.class, () -> BodyGuardFilter.ContentTypes.of(BodyGuardFilterTest.<Set<MediaType>>nullValue()));

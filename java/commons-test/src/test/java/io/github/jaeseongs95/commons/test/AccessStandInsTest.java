@@ -15,6 +15,7 @@ import io.github.jaeseongs95.commons.files.AccessPolicy;
 import io.github.jaeseongs95.commons.crypto.LocalPrivateStorage;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 
 /** What the access fixtures say of a private file and of one that was opened. */
@@ -23,8 +24,8 @@ class AccessStandInsTest {
     @TempDir
     Path work;
 
-    // TODO-CASE A file made private is its owner's alone, and opening it to others is reported by both questions.
     @Test
+    @VeridgerCase("CF-TC-SEC-0033")
     void aPrivateFileIsOwnerOnlyAndAnOpenedOneIsNot() throws IOException {
         Path file = work.resolve("private");
         new LocalPrivateStorage(new OwnerOnly(AccessPolicy.ownedBy(OwnerOnly.ownerOfNewFiles(file, ".probe-"))), LocalPrivateStorage.ReadCheck.NONE, 1024).createFile(file);
@@ -36,8 +37,8 @@ class AccessStandInsTest {
         assertTrue(ForeignAccess.isOpenToOthers(file));
     }
 
-    // TODO-CASE A folder can be opened to others and is then reported so.
     @Test
+    @VeridgerCase("CF-TC-SEC-0034")
     void aFolderThatWasOpenedIsReported() throws IOException {
         Path folder = Files.createDirectory(work.resolve("folder"));
 

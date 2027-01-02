@@ -45,6 +45,7 @@ class ProcessWatchTest {
      * answer, with nothing to wait for.
      */
     @Test
+    @VeridgerCase("CF-TC-SEC-0281")
     void reportsTheEndOfAWatchedProcessAndWakesTheCaller() throws Exception {
         process = HostProcessFixture.start();
         CountDownLatch woken = new CountDownLatch(1);
@@ -60,6 +61,7 @@ class ProcessWatchTest {
 
     /** A process this JVM has waited for has ended: no process holds its id until the system gives the id to another. */
     @Test
+    @VeridgerCase("CF-TC-SEC-0282")
     void refusesAPidNothingUses() throws Exception {
         process = HostProcessFixture.start();
         long pid = process.pid();
@@ -75,6 +77,7 @@ class ProcessWatchTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-SEC-0283")
     void refusesAProcessBornAfterTheReportedTime() throws Exception {
         long before = now() - 30_000;
         process = HostProcessFixture.start();
@@ -114,6 +117,7 @@ class ProcessWatchTest {
 
     /** The same intent as the earlier read of the OS's own start field: the token that identifies a birth is what the JDK reports as the process's start time. */
     @Test
+    @VeridgerCase("CF-TC-SEC-0284")
     void theStartTokenIsTheJdksStartInstantOfTheBoundProcess() throws Exception {
         process = HostProcessFixture.start();
         try (ProcessWatch watch = ProcessWatch.bind(process.pid(), now() + 60_000, () -> { });
@@ -125,6 +129,7 @@ class ProcessWatchTest {
 
     /** Closing a watch gives up the notification; it is not an end of the process even after the process exits. */
     @Test
+    @VeridgerCase("CF-TC-SEC-0285")
     void closingAWatchOfALiveHostReportsNoEnd() throws Exception {
         process = HostProcessFixture.start();
         AtomicBoolean called = new AtomicBoolean();
@@ -141,6 +146,7 @@ class ProcessWatchTest {
 
     /** Closing a watch after the process has already exited also returns false per Javadoc contract. */
     @Test
+    @VeridgerCase("CF-TC-SEC-0286")
     void closingAWatchAfterProcessExitReportsNotEnded() throws Exception {
         process = HostProcessFixture.start();
         CountDownLatch woken = new CountDownLatch(1);
@@ -155,6 +161,7 @@ class ProcessWatchTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-SEC-0287")
     void rejectsSelfPidAndSupportsCustomStartTolerance() throws Exception {
         long selfPid = ProcessHandle.current().pid();
         assertThrows(IllegalArgumentException.class, () -> {

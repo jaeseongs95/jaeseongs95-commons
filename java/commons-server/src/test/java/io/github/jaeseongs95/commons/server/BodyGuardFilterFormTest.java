@@ -22,6 +22,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.http.MediaType;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 
 /** A filter that takes any type: limits of declared and undeclared length, a raised limit, and the parameters of a form sent without a length. */
@@ -86,8 +87,8 @@ class BodyGuardFilterFormTest {
         return request;
     }
 
-    // TODO-CASE The parameters of a form sent without a length are those of the query followed by the decoded pairs of the body, as copies.
     @Test
+    @VeridgerCase("CF-TC-UNIT-0106")
     void aChunkedFormHasItsParameters() throws Exception {
         byte[] body = ascii("a=hello+world&flag&&scope=mcp%3Atools+offline_access&a=second&q=2&");
         MockHttpServletRequest request = unknownLength(FORM + "; charset=UTF-8", body);
@@ -118,8 +119,8 @@ class BodyGuardFilterFormTest {
         assertThatThrownBy(() -> wrapped.getParameterMap().put("x", new String[] {"y"})).isInstanceOf(UnsupportedOperationException.class);
     }
 
-    // TODO-CASE A form without a length holds as many parameters as allowed, counted with the query and without empty pairs; one more refuses it whole.
     @Test
+    @VeridgerCase("CF-TC-UNIT-0107")
     void aChunkedFormHoldsAtMostTheAllowedParameters() throws Exception {
         BodyGuardFilter filter = filter(16_384);
         String atLimit = "a=1&".repeat(PARAMETERS) + "&&";
@@ -150,8 +151,8 @@ class BodyGuardFilterFormTest {
         assertThat(passedRequest().getParameterValues("q")).containsExactly("1", "2");
     }
 
-    // TODO-CASE A JSON body without a length is handed on from memory with its length and is not read as parameters.
     @Test
+    @VeridgerCase("CF-TC-UNIT-0108")
     void aChunkedJsonBodyIsHandedOn() throws Exception {
         byte[] body = "{\"k\":\"v\"}".getBytes(StandardCharsets.UTF_8);
         MockHttpServletRequest request = unknownLength("application/json", body);
@@ -174,8 +175,8 @@ class BodyGuardFilterFormTest {
         assertThatThrownBy(() -> stream.setReadListener(null)).isInstanceOf(UnsupportedOperationException.class);
     }
 
-    // TODO-CASE A body of exactly the limit passes, with or without a declared length; one byte more is refused, and a declared one is not read.
     @Test
+    @VeridgerCase("CF-TC-UNIT-0109")
     void theLimitHoldsForBothLengths() throws Exception {
         BodyGuardFilter filter = filter(16);
 
@@ -200,8 +201,8 @@ class BodyGuardFilterFormTest {
         assertThat(over.getInputStream().readAllBytes()).as("the body was not read").hasSize(17);
     }
 
-    // TODO-CASE A form without a length with a broken escape, an empty name or bytes that are no text is refused whole with 400.
     @ParameterizedTest
+    @VeridgerCase("CF-TC-UNIT-0110")
     @ValueSource(strings = {"a=%ZZ", "a=%4", "a=%", "%G1=x", "=x", "ok=1&=", "a=%FF"})
     void aMalformedChunkedFormIsRefused(String form) throws Exception {
         MockHttpServletResponse response = new MockHttpServletResponse();
@@ -214,8 +215,8 @@ class BodyGuardFilterFormTest {
         assertThat(response.getHeader("Connection")).isEqualTo("close");
     }
 
-    // TODO-CASE Only a form of a POST is decoded, as the container decodes only that: a broken escape elsewhere, or a PUT form, passes as it is.
     @Test
+    @VeridgerCase("CF-TC-UNIT-0111")
     void onlyAPostFormIsDecoded() throws Exception {
         filter(64).doFilter(unknownLength("text/plain", ascii("a=%ZZ")), new MockHttpServletResponse(), chain);
         assertThat(refused.get()).isNull();
@@ -229,8 +230,8 @@ class BodyGuardFilterFormTest {
         assertThat(passedRequest().getParameterMap()).isEmpty();
     }
 
-    // TODO-CASE A form is decoded with the character encoding of the request, else that of the header, else UTF-8, and text is read with it.
     @Test
+    @VeridgerCase("CF-TC-UNIT-0112")
     void theFormAndTheTextUseTheCharsetOfTheRequest() throws Exception {
         filter(64).doFilter(unknownLength(FORM + "; charset=ISO-8859-1", ascii("name=caf%E9")), new MockHttpServletResponse(), chain);
         assertThat(passedRequest().getParameter("name")).isEqualTo("café");
@@ -247,8 +248,8 @@ class BodyGuardFilterFormTest {
         assertThat(passedRequest().getReader().readLine()).isEqualTo("café");
     }
 
-    // TODO-CASE With any type, a Content-Type or a charset that cannot be read is refused before the chain, body or not, and the refusal says which.
     @ParameterizedTest
+    @VeridgerCase("CF-TC-UNIT-0113")
     @ValueSource(strings = {"not a media type", "application/json; charset=bad!name", "application/json; charset=X-UNKNOWN-999"})
     void anUnreadableContentTypeIsRefused(String contentType) throws Exception {
         MockHttpServletRequest request = new MockHttpServletRequest("POST", "/endpoint");
@@ -262,8 +263,8 @@ class BodyGuardFilterFormTest {
         assertThat(response.getStatus()).isEqualTo(415);
     }
 
-    // TODO-CASE A character encoding the application set that the runtime does not have is refused with its name.
     @Test
+    @VeridgerCase("CF-TC-UNIT-0114")
     void anUnknownCharacterEncodingIsNamed() throws Exception {
         MockHttpServletRequest request = new MockHttpServletRequest("POST", "/endpoint") {
             @Override
@@ -279,8 +280,8 @@ class BodyGuardFilterFormTest {
         assertThat(detail.get()).contains("X-UNKNOWN-999");
     }
 
-    // TODO-CASE A multipart body without a length is refused rather than handed on without its parts; one with a length passes.
     @Test
+    @VeridgerCase("CF-TC-UNIT-0115")
     void aChunkedMultipartBodyIsRefused() throws Exception {
         String type = MediaType.MULTIPART_FORM_DATA_VALUE + "; boundary=x";
 
@@ -295,8 +296,8 @@ class BodyGuardFilterFormTest {
         assertThat(passedRequest()).isSameAs(declared);
     }
 
-    // TODO-CASE A raised limit holds for a declared and an undeclared length.
     @Test
+    @VeridgerCase("CF-TC-UNIT-0116")
     void aRaisedLimitHolds() throws Exception {
         BodyGuardFilter filter = new Raised(8, 16, refusals);
 
@@ -315,8 +316,8 @@ class BodyGuardFilterFormTest {
         assertThat(refused.get()).isEqualTo(BodyGuardFilter.Reason.BODY_TOO_LARGE);
     }
 
-    // TODO-CASE A limit of a request below the configured one or above the largest is a fault of the server, not a request.
     @ParameterizedTest
+    @VeridgerCase("CF-TC-UNIT-0117")
     @ValueSource(longs = {4L, BodyGuardFilter.MAX_LIMIT + 1})
     void aRaisedLimitOutOfRangeIsAFault(long raised) {
         BodyGuardFilter filter = new Raised(8, raised, refusals);
@@ -326,8 +327,8 @@ class BodyGuardFilterFormTest {
         assertThat(passed.get()).isNull();
     }
 
-    // TODO-CASE A configured limit outside the usable range is refused when the settings are made, and the bounds are accepted.
     @Test
+    @VeridgerCase("CF-TC-UNIT-0118")
     void theRangeOfALimit() {
         for (long outside : new long[] {Long.MIN_VALUE, -1L, BodyGuardFilter.MAX_LIMIT + 1, 3L * 1024 * 1024 * 1024, Long.MAX_VALUE}) {
             assertThat(BodyGuardFilter.isUsableLimit(outside)).isFalse();

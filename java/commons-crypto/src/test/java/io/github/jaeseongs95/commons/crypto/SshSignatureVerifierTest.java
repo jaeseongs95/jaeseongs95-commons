@@ -22,6 +22,7 @@ import java.util.Base64;
 import org.junit.jupiter.api.Test;
 
 import io.github.jaeseongs95.commons.test.TestSshSignatures;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
@@ -64,8 +65,8 @@ class SshSignatureVerifierTest {
         assertEquals("SSH signature " + reason, assertThrows(IOException.class, () -> verifier.verify(message, signature)).getMessage());
     }
 
-    // TODO-CASE Signatures that OpenSSH made with the pinned key in the namespace verify, SHA-512 and SHA-256, also with CR LF lines.
     @Test
+    @VeridgerCase("CF-TC-SEC-0072")
     void signaturesOfOpenSshVerify() throws IOException {
         byte[] sums = resource("SHA256SUMS");
         SshSignatureVerifier verifier = verifierOfTestKey();
@@ -78,8 +79,8 @@ class SshSignatureVerifierTest {
         assertDoesNotThrow(() -> verifier.verify(sums, crlf));
     }
 
-    // TODO-CASE A message changed by one byte or in its line ends is refused.
     @Test
+    @VeridgerCase("CF-TC-SEC-0073")
     void aChangedMessageIsRefused() throws IOException {
         byte[] sums = resource("SHA256SUMS");
         byte[] changed = sums.clone();
@@ -94,8 +95,8 @@ class SshSignatureVerifierTest {
         }
     }
 
-    // TODO-CASE A valid signature of another key or another namespace is refused.
     @Test
+    @VeridgerCase("CF-TC-SEC-0074")
     void anotherKeyOrNamespaceIsRefused() throws IOException {
         byte[] sums = resource("SHA256SUMS");
         SshSignatureVerifier verifier = verifierOfTestKey();
@@ -108,8 +109,8 @@ class SshSignatureVerifierTest {
         assertDoesNotThrow(() -> other.verify(sums, otherKey));
     }
 
-    // TODO-CASE A missing, empty, oversized or unarmored signature file is refused.
     @Test
+    @VeridgerCase("CF-TC-SEC-0075")
     void aMissingOrMalformedFileIsRefused() throws IOException {
         byte[] sums = resource("SHA256SUMS");
         String valid = ascii(resource("valid-sha512.sig"));
@@ -123,8 +124,8 @@ class SshSignatureVerifierTest {
         }
     }
 
-    // TODO-CASE A signature with a wrong magic, version, key, namespace, hash or type, or with data after it, is refused.
     @Test
+    @VeridgerCase("CF-TC-SEC-0076")
     void wrongFieldsAreRefused() {
         KeyPair key = TestSshSignatures.newKey();
         SshSignatureVerifier verifier = verifier(TestSshSignatures.authorizedKey(key));
@@ -162,8 +163,8 @@ class SshSignatureVerifierTest {
         assertRefused(verifier, message, TestSshSignatures.armor(blob), reason);
     }
 
-    // TODO-CASE Only an ssh-ed25519 key, a non-empty namespace and a positive limit make a verifier.
     @Test
+    @VeridgerCase("CF-TC-SEC-0077")
     void onlyAnEd25519KeyANamespaceAndALimitMakeAVerifier() {
         String notAKey = "the signing key is not an ssh-ed25519 public key";
         assertEquals(notAKey, assertThrows(IllegalArgumentException.class, () -> verifier("")).getMessage());
@@ -185,8 +186,8 @@ class SshSignatureVerifierTest {
         assertThrows(IllegalArgumentException.class, () -> new SshSignatureVerifier(keyLine, NAMESPACE, 0));
     }
 
-    // TODO-CASE Keys of both point parities verify.
     @Test
+    @VeridgerCase("CF-TC-SEC-0078")
     void bothPointParitiesVerify() {
         byte[] message = "m".getBytes(StandardCharsets.US_ASCII);
         boolean odd = false;
@@ -203,8 +204,8 @@ class SshSignatureVerifierTest {
         assertTrue(odd && even, "keys of both parities were tried");
     }
 
-    // TODO-CASE Blank and indented armor lines are read; a space in a line and a length far past the end are refused.
     @Test
+    @VeridgerCase("CF-TC-SEC-0079")
     void armorAndLengthEdges() throws IOException {
         byte[] sums = resource("SHA256SUMS");
         String valid = ascii(resource("valid-sha512.sig"));

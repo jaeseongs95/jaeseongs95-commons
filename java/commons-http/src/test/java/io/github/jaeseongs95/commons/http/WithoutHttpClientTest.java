@@ -21,6 +21,7 @@ import java.util.stream.Collectors;
 import org.junit.jupiter.api.Test;
 
 import io.github.jaeseongs95.commons.test.ChildJvm;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 
 /** Apache HttpClient is optional: without it on the class path every other class of the package loads and works. */
@@ -28,8 +29,8 @@ import org.veridger.adapter.junit5.VeridgerKind;
 class WithoutHttpClientTest {
     private static final Pattern APACHE = Pattern.compile("http(client5|core5)");
 
-    // TODO-CASE Without Apache HttpClient on the class path the other classes load and work.
     @Test
+    @VeridgerCase("CF-TC-UNIT-0420")
     void theOtherClassesNeedNoApacheHttpClient() throws IOException, InterruptedException {
         String classpath = Arrays.stream(System.getProperty("java.class.path").split(Pattern.quote(File.pathSeparator)))
                 .filter(entry -> !APACHE.matcher(Path.of(entry).getFileName().toString()).find())

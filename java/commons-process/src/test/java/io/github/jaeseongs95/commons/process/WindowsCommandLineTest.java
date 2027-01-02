@@ -9,18 +9,21 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import java.util.List;
 
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
+@VeridgerKind("UNIT")
 class WindowsCommandLineTest {
 
-    // TODO-CASE A command with no word or with a NUL character in a word is refused.
     @Test
+    @VeridgerCase("CF-TC-UNIT-0383")
     void refusesInvalidCommandArguments() {
         assertThrows(IllegalArgumentException.class, () -> WindowsCommandLine.of(List.of()));
         assertThrows(IllegalArgumentException.class, () -> WindowsCommandLine.of(List.of("cmd", "a\0b")));
     }
 
-    // TODO-CASE Quotes, backslashes and blanks in words are written so that the started program takes the same words apart.
     @Test
+    @VeridgerCase("CF-TC-UNIT-0384")
     void formatsComplexWindowsQuotingEdges() {
         List<String> command = List.of("C:\\Windows\\System32\\cmd.exe", "a\\\\\"b", "a\\\\ b", "\"", "\"\"", "\\\\ ", " ", "\t", "", "C:\\Program Files\\", "path\\");
 

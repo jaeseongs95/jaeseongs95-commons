@@ -21,8 +21,11 @@ import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.NullSource;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /** The procfs stat reader that tells a zombie or dead child from a living one where ProcessHandle#isAlive still says true. */
+@VeridgerKind("UNIT")
 class ProcStatTest {
 
     private static boolean hasProcfs() {
@@ -30,15 +33,15 @@ class ProcStatTest {
         return stat.isAbsolute() && Files.isRegularFile(stat);
     }
 
-    // TODO-CASE The state after the last closing parenthesis of a stat line says zombie or dead.
     @ParameterizedTest
+    @VeridgerCase("CF-TC-UNIT-0351")
     @ValueSource(strings = {"42 (java) Z 1 2 3", "42 (java) X 1 2 3", "42 (java) x 1 2 3", "42 (worker (sub) #1) Z 1 2", "42 (worker (sub) #1)\t\nZ 1 2", ") Z", "(a)Z"})
     void zombieOrDeadStates(String stat) {
         assertTrue(ProcStat.isZombieOrDeadStat(stat));
     }
 
-    // TODO-CASE A living state, a state inside the command name, or no state is not zombie or dead.
     @ParameterizedTest
+    @VeridgerCase("CF-TC-UNIT-0352")
     @ValueSource(strings = {"42 (java) S 1 2 3", "42 (java) R 1 2 3", "42 (java) D 1 2 3", "42 (java) T 1 2 3", "42 (Z) S 1 2 3", "", "42 no-parens Z", "42 (java)   ",
         "42 (java)"})
     @NullSource
@@ -46,8 +49,8 @@ class ProcStatTest {
         assertFalse(ProcStat.isZombieOrDeadStat(stat));
     }
 
-    // TODO-CASE A procfs root is read only when it has its own entry; a missing process follows the flag and an unreadable one is not dead.
     @Test
+    @VeridgerCase("CF-TC-UNIT-0353")
     void readsAProcRoot(@TempDir Path procRoot) throws IOException {
         assertFalse(ProcStat.isZombieOrDead(procRoot, 123, true), "no procfs");
         Files.createDirectories(procRoot.resolve("self"));
@@ -66,8 +69,8 @@ class ProcStatTest {
         assertFalse(ProcStat.isZombieOrDead(procRoot, -5, true));
     }
 
-    // TODO-CASE A procfs root that is not absolute is no procfs, whatever files are below it.
     @Test
+    @VeridgerCase("CF-TC-UNIT-0354")
     void aRootThatIsNotAbsoluteIsNoProcfs() throws IOException {
         Path procRoot = Files.createTempDirectory(Path.of(""), "proc");
         try {
@@ -83,8 +86,8 @@ class ProcStatTest {
         }
     }
 
-    // TODO-CASE On the host a missing process is dead only where there is a procfs, and this process is not dead.
     @Test
+    @VeridgerCase("CF-TC-UNIT-0355")
     void readsTheProcfsOfTheHost() {
         assertEquals(hasProcfs(), ProcStat.isZombieOrDead(Long.MAX_VALUE, true));
         assertFalse(ProcStat.isZombieOrDead(Long.MAX_VALUE, false));
@@ -92,8 +95,8 @@ class ProcStatTest {
         assertFalse(ProcStat.isZombieOrDead(0, true));
     }
 
-    // TODO-CASE The account of a process is the owner of its procfs entry, and a process with no entry has none.
     @Test
+    @VeridgerCase("CF-TC-UNIT-0356")
     void theAccountOfAProcessIsTheOwnerOfItsEntry(@TempDir Path folder) throws IOException {
         Assumptions.assumeTrue(hasProcfs(), "needs a procfs");
 

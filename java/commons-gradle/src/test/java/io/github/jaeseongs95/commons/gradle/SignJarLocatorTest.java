@@ -17,6 +17,7 @@ import org.gradle.api.UnknownDomainObjectException;
 import org.gradle.testfixtures.ProjectBuilder;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 
 /** Capability detection for {@code jarsigner} and configurable {@link JavaConventionsPlugin} defaults. */
@@ -26,6 +27,7 @@ class SignJarLocatorTest {
     Path folder;
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0957")
     void detectsPlainAndExeJarsignerAndRejectsMissingExecutable() throws IOException {
         Path plainBin = Files.createDirectory(folder.resolve("plain-bin"));
         Path plain = Files.createFile(plainBin.resolve("jarsigner"));
@@ -43,6 +45,7 @@ class SignJarLocatorTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0958")
     void javaConventionsDefaultsAndValidatesJavaVersionAndCatalogName() throws IOException {
         Project defaultProject = ProjectBuilder.builder().withProjectDir(Files.createDirectory(folder.resolve("default")).toFile()).build();
         assertEquals(25, JavaConventionsPlugin.javaVersion(defaultProject));

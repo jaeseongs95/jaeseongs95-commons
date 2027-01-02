@@ -59,7 +59,10 @@ import com.google.common.jimfs.Jimfs;
 import io.github.jaeseongs95.commons.files.AccessPolicy;
 import io.github.jaeseongs95.commons.files.Exposure;
 import io.github.jaeseongs95.commons.files.OwnerOnly;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
+@VeridgerKind("SEC")
 class LocalPrivateStorageEdgeCaseTest {
     private static FileSystem posixFs() {
         return Jimfs.newFileSystem(Configuration.unix().toBuilder()
@@ -73,6 +76,7 @@ class LocalPrivateStorageEdgeCaseTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-SEC-0204")
     void posixCreateFolderFileAndSecretWalksExistingParentsAndSetsPrivateModes() throws Exception {
         try (FileSystem fs = posixFs()) {
             Path deep = fs.getPath("/work/a/b/c");
@@ -90,6 +94,7 @@ class LocalPrivateStorageEdgeCaseTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-SEC-0205")
     void unsupportedFileStoreRefusesCreation() throws Exception {
         try (FileSystem fs = Jimfs.newFileSystem(Configuration.unix())) {
             LocalPrivateStorage storage = new LocalPrivateStorage(new OwnerOnly(new AccessPolicy(Set.of(), Set.of(), Set.of())),
@@ -107,6 +112,7 @@ class LocalPrivateStorageEdgeCaseTest {
 
     /** The access is part of the creating call, for every folder on the way too: one entry, for the owner that the file system gives to a new file (not the owner of the folder above). */
     @Test
+    @VeridgerCase("CF-TC-SEC-0206")
     void whereThereIsAnAccessListWhatIsCreatedNamesItsOwnerAndNobodyElse() throws Exception {
         try (FileSystem base = windowsFs()) {
             Path root = Files.createDirectory(base.getPath("C:\\acl-work"));
@@ -179,8 +185,8 @@ class LocalPrivateStorageEdgeCaseTest {
         };
     }
 
-    // TODO-CASE An installed secret that its readers may read passes the refusing read, and reading leaves the entries and the bytes as they are.
     @Test
+    @VeridgerCase("CF-TC-SEC-0058")
     void theReadersOfThePolicyKeepTheirEntriesThroughARead() throws Exception {
         try (FileSystem base = windowsFs()) {
             Installed installed = installed(base);
@@ -196,8 +202,8 @@ class LocalPrivateStorageEdgeCaseTest {
         }
     }
 
-    // TODO-CASE A reader that may also write is an exposure, and an owner that is not allowed is told apart from it.
     @Test
+    @VeridgerCase("CF-TC-SEC-0059")
     void moreThanAReadAndAnotherOwnerAreRefusedWithTheirOwnReasons() throws Exception {
         try (FileSystem base = windowsFs()) {
             Installed installed = installed(base);

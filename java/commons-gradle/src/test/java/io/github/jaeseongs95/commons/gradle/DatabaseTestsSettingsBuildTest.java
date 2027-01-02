@@ -15,6 +15,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
@@ -93,6 +94,7 @@ class DatabaseTestsSettingsBuildTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0932")
     void theDefaultDatabaseOfALaneHasTheAccountOfThatLane() {
         String output = shown(":store:show");
 
@@ -103,6 +105,7 @@ class DatabaseTestsSettingsBuildTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0933")
     void theAccountOfALaneFollowsTheStatedPattern() {
         String output = shown(":store:show", "-Pproduct.test.database.default.laneUser={user}-{lane}");
 
@@ -110,6 +113,7 @@ class DatabaseTestsSettingsBuildTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0934")
     void aLaneThatIsNotNamedIsLaneOneAndANamedOneIsItsOwn() {
         String[] one = {":store:show", "-Pproduct.test.database.url=jdbc:one", "-Pproduct.test.database.user=one", "-Pproduct.test.database.passwordFile=one.pw"};
 
@@ -125,6 +129,7 @@ class DatabaseTestsSettingsBuildTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0935")
     void theMigrationsOfAnotherProductRunOnItsServerAndCompareWithTheDefaultDatabase() {
         String output = shown(":store:show", "-Pproduct.test.dbms=mariadb", "-Pproduct.test.dbms.url=jdbc:mariadb://elsewhere/db");
 
@@ -137,6 +142,7 @@ class DatabaseTestsSettingsBuildTest {
     }
 
     @ParameterizedTest
+    @VeridgerCase("CF-TC-UNIT-0936")
     @CsvSource(delimiter = '|', textBlock = """
             absent  | -Pproduct.test.dbms is one of [mariadb, partial]
             partial | The database product partial needs the property product.test.dbms.product.partial.url.
@@ -148,6 +154,7 @@ class DatabaseTestsSettingsBuildTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0937")
     void aPartOfASuiteInheritsItsSuitesLane() {
         String output = shown(":store:show", "-Pproduct.test.parts=true");
 
@@ -155,6 +162,7 @@ class DatabaseTestsSettingsBuildTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0938")
     void aPartiallyConfiguredLaneFailsClosedInsteadOfFallingBackToLaneOne() {
         BuildResult result = build.fails(
                 ":store:databaseTest",
@@ -166,8 +174,8 @@ class DatabaseTestsSettingsBuildTest {
         assertTrue(result.getOutput().contains("missing -Pproduct.test.database.lane2.user, -Pproduct.test.database.lane2.passwordFile"), result.getOutput());
     }
 
-    // TODO-CASE the limit of the connections of a test JVM reaches every database task as the system property of its name
     @Test
+    @VeridgerCase("CF-TC-UNIT-0463")
     void theLimitOfTheConnectionsReachesEveryDatabaseTask() {
         assertFalse(shown(":store:show").contains("product.test.database.connections="));
 
@@ -182,8 +190,8 @@ class DatabaseTestsSettingsBuildTest {
         assertTrue(other.contains("dbmsMigrationTest product.test.database.connections=7;"), other);
     }
 
-    // TODO-CASE The parallelism of the database tasks is a positive number from properties, one fork unless stated.
     @Test
+    @VeridgerCase("CF-TC-UNIT-0464")
     void theForksAndTasksOfADatabaseAreStatedByPropertiesAndDefaultToOne() throws IOException {
         build.write("store/build.gradle.kts", """
                 plugins {

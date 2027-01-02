@@ -398,6 +398,7 @@ class ProcessTreeKillTest {
 
     /** The tree of a process that turns out to be another's is dropped: each one waited for would hold a thread of this server for as long as that process lives. */
     @Test
+    @VeridgerCase("CF-TC-UNIT-0864")
     void aTreeThatWasOnlyMadeLeavesNoThreadWaitingForTheEndOfItsRoot() {
         Ending root = new Ending(IDS + 1, new Reaper());
 
@@ -410,6 +411,7 @@ class ProcessTreeKillTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0865")
     void aTreeWhoseRootIsTheProcessTheTestsRunInIsMadeAndListedWithoutAskingForItsEnd() {
         ProcessTree tree = ProcessTree.aliveWithId(ProcessHandle.current().pid()).orElseThrow();
 
@@ -434,6 +436,7 @@ class ProcessTreeKillTest {
      * ask the JDK to destroy the process it runs in, which it refuses with an exception.
      */
     @Test
+    @VeridgerCase("CF-TC-UNIT-0866")
     void aKillThatFindsThisProcessBeneathTheRootEndsTheOthersAndSaysThatOneIsAlive() {
         Fake root = new Fake(IDS + 1);
         Fake other = new Fake(IDS + 2);
@@ -449,6 +452,7 @@ class ProcessTreeKillTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0881")
     void theProcessesACancelAskedToEndAreWaitedForByTheKillThatFollows() throws Exception {
         Reaper reaper = new Reaper();
         Ending root = new Ending(IDS + 1, reaper);
@@ -464,6 +468,7 @@ class ProcessTreeKillTest {
     }
 
     @ParameterizedTest
+    @VeridgerCase("CF-TC-UNIT-0882")
     @ValueSource(booleans = {true, false})
     void aKilledProcessThatIsStillEndingIsWaitedForUntilItHasEndedWhicheverEndsFirst(boolean rootFirst) throws Exception {
         Reaper reaper = new Reaper();
@@ -481,6 +486,7 @@ class ProcessTreeKillTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0883")
     void whenTheKillOfARealProcessAnswersTheProcessIsGoneAndItsWorkingFolderCanBeRenamed(@TempDir Path parent) throws Exception {
         Path work = Files.createDirectories(parent.resolve("work"));
         ChildPrograms.program(work, "Waiter", WAITER);
@@ -504,6 +510,7 @@ class ProcessTreeKillTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0884")
     void anInterruptOfTheKillingThreadDoesNotCutTheWaitForTheRootShortAndIsKept() {
         SlowToEnd process = new SlowToEnd(new Fake(IDS + 1));
         ProcessTree tree = empty();
@@ -526,6 +533,7 @@ class ProcessTreeKillTest {
 
     /** As the handles of the JDK, two processes that had one id one after the other are two processes. */
     @Test
+    @VeridgerCase("CF-TC-UNIT-0885")
     void aProcessThatGotTheIdOfAnEndedOneIsKilledAsAProcessOfItsOwn() {
         Fake root = new Fake(IDS + 1);
         Fake earlier = new Fake(IDS + 2);
@@ -543,6 +551,7 @@ class ProcessTreeKillTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0886")
     void aProcessThatDoesNotEndIsWaitedForNoLongerThanWhatIsLeftOfTheDeadlineOfTheStop() {
         Fake root = new Fake(IDS + 1, true);
         StopDeadline stop = new StopDeadline(Duration.ofMillis(100));
@@ -567,6 +576,7 @@ class ProcessTreeKillTest {
             """;
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0887")
     void aProcessFoundAliveIsAskedToEndEvenWhenNoTimeIsLeftToWaitForIt(@TempDir Path work) throws Exception {
         ChildPrograms.program(work, "Waiter", WAITER);
         Process process = new ProcessBuilder(ChildPrograms.JAVA, ChildPrograms.JAVA_HEAP, "-cp", ".", "Waiter").directory(work.toFile()).start();
@@ -585,6 +595,7 @@ class ProcessTreeKillTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0888")
     void aSampleListsAConnectedTreeOnce() {
         Fake root = new Fake(IDS + 1);
         Fake child = new Fake(IDS + 2);

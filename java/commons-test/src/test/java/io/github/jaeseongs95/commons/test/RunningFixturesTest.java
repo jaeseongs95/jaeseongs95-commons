@@ -21,6 +21,7 @@ import java.util.concurrent.CountDownLatch;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 
 /** Ports, the clock a test moves and tasks that run together. */
@@ -29,8 +30,8 @@ import org.veridger.adapter.junit5.VeridgerKind;
 class RunningFixturesTest {
     private static final Duration LONG = Duration.ofSeconds(30);
 
-    // TODO-CASE Each port is free for its caller and the port after it stays claimed.
     @Test
+    @VeridgerCase("CF-TC-UNIT-0252")
     void aPortIsFreeAndItsClaimIsHeld() throws IOException {
         int first = LoopbackPorts.next();
         int second = LoopbackPorts.next();
@@ -40,8 +41,8 @@ class RunningFixturesTest {
         assertThrows(IOException.class, () -> new ServerSocket(first + 1, 1, InetAddress.getLoopbackAddress()).close());
     }
 
-    // TODO-CASE Advancing moves the clock and the ticker, setting the time moves the clock only, and a view in another zone shares the time.
     @Test
+    @VeridgerCase("CF-TC-UNIT-0253")
     void theClockAndTheTickerMoveAsTimeDoes() {
         MutableClock clock = new MutableClock(Instant.EPOCH);
         var other = clock.withZone(ZoneOffset.ofHours(9));
@@ -57,8 +58,8 @@ class RunningFixturesTest {
         assertEquals(ZoneOffset.ofHours(9), other.getZone());
     }
 
-    // TODO-CASE Tasks start together, every failure is collected and values fails with all of them.
     @Test
+    @VeridgerCase("CF-TC-UNIT-0254")
     void tasksRunTogetherAndEveryFailureIsCollected() throws InterruptedException {
         CountDownLatch both = new CountDownLatch(2);
         Callable<String> waiting = () -> {
@@ -77,8 +78,8 @@ class RunningFixturesTest {
         assertEquals(1, failure.getSuppressed().length);
     }
 
-    // TODO-CASE A task that does not end fails the run within the limit and is interrupted.
     @Test
+    @VeridgerCase("CF-TC-UNIT-0255")
     void aStuckTaskFailsTheRunAndIsInterrupted() throws Exception {
         CountDownLatch interrupted = new CountDownLatch(1);
         Callable<String> stuck = () -> {

@@ -113,6 +113,7 @@ class JarSigningTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-SEC-0291")
     void aSignedJarVerifiesWithItsChecksumAndTheUnsignedJarStaysAsItWas() throws IOException {
         byte[] before = Files.readAllBytes(unsigned);
 
@@ -125,6 +126,7 @@ class JarSigningTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-SEC-0292")
     void signingWithoutTheSettingsSaysWhichAreMissingAndMakesNoJar() {
         SignJarTask task = signTask("unset", "");
         task.getStorePassword().set("");
@@ -138,6 +140,7 @@ class JarSigningTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-SEC-0293")
     void anUnsignedJarIsRefusedThoughJarsignerAcceptsIt() throws IOException {
         Files.createDirectories(signed.getParent());
         Files.copy(unsigned, signed);
@@ -148,6 +151,7 @@ class JarSigningTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-SEC-0294")
     void anEntryAddedAfterSigningIsRefused() throws IOException {
         sign();
         try (FileSystem zip = FileSystems.newFileSystem(signed)) {
@@ -160,6 +164,7 @@ class JarSigningTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-SEC-0295")
     void aSignedJarOfOtherContentThanTheUnsignedOneIsRefused() throws IOException {
         sign();
         try (FileSystem zip = FileSystems.newFileSystem(unsigned)) {
@@ -172,6 +177,7 @@ class JarSigningTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-SEC-0296")
     void anotherCertificateThanTheExpectedOneIsRefused() {
         sign();
         VerifySignedJarTask task = verifyTask();
@@ -183,6 +189,7 @@ class JarSigningTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-SEC-0297")
     void theExpectedFingerprintIsReadAsKeytoolPrintsIt() {
         sign();
         String printed = SignedJars.signature(signed).certificateSha256().toUpperCase(Locale.ROOT).replaceAll("(..)(?!$)", "$1:");
@@ -192,8 +199,8 @@ class JarSigningTest {
         assertDoesNotThrow(task::verify);
     }
 
-    // TODO-CASE A signed jar from which an entry was taken out is refused.
     @Test
+    @VeridgerCase("CF-TC-SEC-0112")
     void anEntryRemovedAfterSigningIsRefused() throws IOException {
         try (FileSystem zip = FileSystems.newFileSystem(unsigned)) {
             Files.writeString(zip.getPath("kept.txt"), "stays in the jar");
@@ -209,6 +216,7 @@ class JarSigningTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-SEC-0298")
     void anEntryChangedAfterSigningDoesNotMatchTheSignature() throws IOException {
         sign();
         try (FileSystem zip = FileSystems.newFileSystem(signed)) {
@@ -221,6 +229,7 @@ class JarSigningTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-SEC-0299")
     void aJarSignedBySecondSignerIsRefused() throws IOException, InterruptedException {
         sign();
         newKey("second");
@@ -255,6 +264,7 @@ class JarSigningTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-SEC-0300")
     void duplicateZipEntryIsRefused() throws IOException {
         Path duplicate = folder.resolve("duplicate.jar");
         try (OutputStream out = Files.newOutputStream(duplicate); ZipOutputStream zip = new ZipOutputStream(out)) {
@@ -294,6 +304,7 @@ class JarSigningTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-SEC-0301")
     void unsignedMetaInfSigAndForgedSignatureEntriesAreRefused() throws IOException {
         sign();
         String[] injectedEntries = {
@@ -327,6 +338,7 @@ class JarSigningTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-SEC-0302")
     void nonEmptyDirectoryEntryIsRefused() throws IOException {
         Path badDir = folder.resolve("non-empty-dir.jar");
         try (OutputStream out = Files.newOutputStream(badDir); ZipOutputStream zip = new ZipOutputStream(out)) {

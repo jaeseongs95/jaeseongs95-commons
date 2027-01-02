@@ -11,9 +11,13 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.time.Instant;
 
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
+@VeridgerKind("UNIT")
 class ProcessIdentityTest {
     @Test
+    @VeridgerCase("CF-TC-UNIT-0849")
     void verifiableOnlyWhenStartTimeIsPresent() {
         Instant started = Instant.parse("2026-01-01T00:00:00Z");
         ProcessIdentity withStart = new ProcessIdentity(42L, started);

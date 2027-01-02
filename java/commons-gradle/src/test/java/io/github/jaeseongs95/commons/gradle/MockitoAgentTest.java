@@ -14,13 +14,17 @@ import org.gradle.api.Project;
 import org.gradle.testfixtures.ProjectBuilder;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /** Which argument the test JVM gets for Mockito: its own jar as an agent, and nothing in a module without it. */
+@VeridgerKind("UNIT")
 class MockitoAgentTest {
     @TempDir
     Path folder;
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0953")
     void theJarOfMockitoOnTheClassPathIsAnAgentAndAModuleWithoutItHasNone() {
         Project project = ProjectBuilder.builder().withProjectDir(folder.toFile()).build();
         Path core = folder.resolve("mockito-core-5.0.0.jar");
@@ -30,6 +34,7 @@ class MockitoAgentTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0954")
     void theArgumentIsToldFromAnotherAgentByTheNameOfTheJar() {
         assertTrue(MockitoAgent.isArgument("-javaagent:" + folder.resolve("mockito-core-5.0.0.jar")));
         assertFalse(MockitoAgent.isArgument("-javaagent:" + folder.resolve("mockito-core-5/jacocoagent.jar") + "=destfile=a.exec"));

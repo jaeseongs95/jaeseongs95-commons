@@ -14,6 +14,8 @@ import org.gradle.api.Project;
 import org.gradle.testfixtures.ProjectBuilder;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
  * Which POMs {@code verifyRequestedPoms} asks for, in a project of one Java library whose repository is a folder of the test. That the verification refuses them is shown in a real build
@@ -25,6 +27,7 @@ import org.junit.jupiter.api.io.TempDir;
  * every declared version is selected     lib:2.0                                   none
  * </pre>
  */
+@VeridgerKind("UNIT")
 class RequestedPomsTest {
     @TempDir
     Path folder;
@@ -66,11 +69,13 @@ class RequestedPomsTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0955")
     void theVersionAConstraintPushedAsideIsAskedFor() throws IOException {
         assertEquals(List.of("lib-1.0.pom"), poms(project("fixture.requested:lib:1.0", "fixture.requested:lib:2.0")));
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0956")
     void aSelectedVersionIsNotAskedForAgain() throws IOException {
         assertEquals(List.of(), poms(project("fixture.requested:lib:2.0", null)));
     }

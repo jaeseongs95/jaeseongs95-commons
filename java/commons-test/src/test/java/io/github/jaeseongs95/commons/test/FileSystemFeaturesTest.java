@@ -22,14 +22,18 @@ import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.io.TempDir;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /** The conditions that {@code @EnabledIf} names must exist, and a feature answers what the file system really does. */
 @Timeout(300)
+@VeridgerKind("UNIT")
 class FileSystemFeaturesTest {
     @TempDir
     Path work;
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0786")
     void everyConditionNamesAPublicStaticQuestionOfThisClassThatCanBeAsked() throws IllegalAccessException, NoSuchMethodException, InvocationTargetException {
         List<String> named = new ArrayList<>();
         for (Field field : FileSystemFeatures.class.getFields()) {
@@ -47,6 +51,7 @@ class FileSystemFeaturesTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0787")
     void theNameAndPermissionFeaturesAgreeWithWhatTheFileSystemDoes() throws IOException {
         Path file = Files.createFile(work.resolve("name"));
 

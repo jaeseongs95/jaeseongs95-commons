@@ -18,6 +18,7 @@ import org.springframework.boot.web.server.WebServerFactoryCustomizer;
 import org.springframework.core.Ordered;
 import org.springframework.core.annotation.AnnotationAwareOrderComparator;
 import org.springframework.mock.env.MockEnvironment;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 
 /** The listener sets its loopback address after every other customizer, and judges a management port of its own by its policy. */
@@ -45,8 +46,8 @@ class LoopbackListenerTest {
         return new LoopbackListener(environment, LoopbackListener.ipv4Loopback(), policy, Refused::new);
     }
 
-    // TODO-CASE Whatever address a setting gives, the listener sets 127.0.0.1 last.
     @Test
+    @VeridgerCase("CF-TC-SEC-0024")
     void theListenerIsLastAndSetsLoopback() throws Exception {
         LoopbackListener listener = listener(new MockEnvironment(), LoopbackListener.ManagementPort.SAME_ONLY);
         for (String configured : List.of("0.0.0.0", "::", "192.0.2.1")) {
@@ -75,8 +76,8 @@ class LoopbackListenerTest {
         assertThat(LoopbackListener.ipv4Loopback().getAddress()).containsExactly((byte) 127, 0, 0, 1);
     }
 
-    // TODO-CASE With SAME_ONLY no port, the server's own or -1 is accepted; another port or 0 refuses the start with both ports.
     @Test
+    @VeridgerCase("CF-TC-SEC-0025")
     void aManagementPortOfItsOwnIsRefused() {
         for (MockEnvironment accepted : List.of(new MockEnvironment().withProperty("server.port", "8765"),
                 new MockEnvironment().withProperty("server.port", "8765").withProperty("management.server.port", "8765"),
@@ -93,8 +94,8 @@ class LoopbackListenerTest {
         assertThat(addresses).as("a refused start sets nothing").hasSize(4);
     }
 
-    // TODO-CASE With SEPARATE_ON_LOOPBACK a port of its own needs a loopback management address.
     @Test
+    @VeridgerCase("CF-TC-SEC-0026")
     void aSeparateManagementPortNeedsALoopbackAddress() {
         MockEnvironment environment = new MockEnvironment().withProperty("management.server.port", "9000");
         LoopbackListener listener = listener(environment, LoopbackListener.ManagementPort.SEPARATE_ON_LOOPBACK);
@@ -107,8 +108,8 @@ class LoopbackListenerTest {
         assertThat(addresses).hasSize(1);
     }
 
-    // TODO-CASE An address that is not loopback is refused when the listener is made.
     @Test
+    @VeridgerCase("CF-TC-SEC-0027")
     void onlyALoopbackAddressMakesAListener() throws Exception {
         InetAddress any = InetAddress.getByName("0.0.0.0");
         assertThatThrownBy(() -> new LoopbackListener(new MockEnvironment(), any, LoopbackListener.ManagementPort.SAME_ONLY, Refused::new))

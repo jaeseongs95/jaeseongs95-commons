@@ -12,6 +12,7 @@ import java.util.List;
 import java.util.concurrent.atomic.AtomicLong;
 
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 
 /** The budget delays and never refuses: on a ticker the test moves. */
@@ -35,14 +36,14 @@ class DelayBudgetTest {
         return delays;
     }
 
-    // TODO-CASE Checks inside the budget are not delayed, every one beyond it is, and none is refused.
     @Test
+    @VeridgerCase("CF-TC-UNIT-0120")
     void theBudgetDelaysAndNeverRefuses() {
         assertThat(admitted(budget(), 6)).containsExactly(Duration.ZERO, Duration.ZERO, Duration.ZERO, DELAY, DELAY, DELAY);
     }
 
-    // TODO-CASE The window counts on the difference of the ticker: 59 s is still the window, 61 s starts a new one.
     @Test
+    @VeridgerCase("CF-TC-UNIT-0121")
     void theWindow() {
         DelayBudget budget = budget();
         admitted(budget, 4);
@@ -53,8 +54,8 @@ class DelayBudgetTest {
         assertThat(admitted(budget, 4)).containsExactly(Duration.ZERO, Duration.ZERO, Duration.ZERO, DELAY);
     }
 
-    // TODO-CASE A success gives its count back once, however often it is said.
     @Test
+    @VeridgerCase("CF-TC-UNIT-0122")
     void aSuccessGivesItsCountBackOnce() {
         DelayBudget budget = budget();
         admitted(budget, 2);
@@ -67,8 +68,8 @@ class DelayBudgetTest {
         assertThat(budget.admit().delay()).isEqualTo(DELAY);
     }
 
-    // TODO-CASE A success of a check counted in an earlier window takes no failure out of the new one.
     @Test
+    @VeridgerCase("CF-TC-UNIT-0123")
     void aSuccessOfAnEarlierWindowChangesNothing() {
         DelayBudget budget = budget();
         DelayBudget.Admission old = budget.admit();
@@ -80,8 +81,8 @@ class DelayBudgetTest {
         assertThat(budget.admit().delay()).isEqualTo(DELAY);
     }
 
-    // TODO-CASE A negative ticker, a window that ends exactly at 0 and a ticker that wraps around are windows like any other.
     @Test
+    @VeridgerCase("CF-TC-UNIT-0124")
     void negativeAndWrappingTickers() {
         for (long start : new long[] {-1_000 * SECOND, -60 * SECOND, Long.MAX_VALUE - 10 * SECOND}) {
             nanos.set(start);
@@ -95,8 +96,8 @@ class DelayBudgetTest {
         }
     }
 
-    // TODO-CASE A budget is not made with a value that would allow nothing or wait backwards.
     @Test
+    @VeridgerCase("CF-TC-UNIT-0125")
     void invalidArgumentsAreRefused() {
         assertThatThrownBy(() -> new DelayBudget(nanos::get, 0, WINDOW, DELAY)).isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(() -> new DelayBudget(nanos::get, 1, Duration.ZERO, DELAY)).isInstanceOf(IllegalArgumentException.class);

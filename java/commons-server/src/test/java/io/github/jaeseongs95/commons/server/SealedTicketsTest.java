@@ -14,6 +14,7 @@ import java.util.Base64;
 import java.util.List;
 
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 
 /** A ticket opens only in the one text its instance wrote. */
@@ -32,8 +33,8 @@ class SealedTicketsTest {
         }
     }
 
-    // TODO-CASE The text of a ticket is base64url(payload).base64url(HMAC-SHA256), unchanged for the same key and payload.
     @Test
+    @VeridgerCase("CF-TC-SEC-0028")
     void theTextOfATicketIsFixed() {
         SealedTickets tickets = new SealedTickets(new Ones(), 2048);
 
@@ -43,16 +44,16 @@ class SealedTicketsTest {
         assertThat(tickets.open(ticket)).hasValueSatisfying(opened -> assertThat(opened).isEqualTo(PAYLOAD));
     }
 
-    // TODO-CASE Each instance has a key of its own, so a ticket of one never opens in another.
     @Test
+    @VeridgerCase("CF-TC-SEC-0029")
     void anotherInstanceDoesNotOpenIt() {
         String ticket = new SealedTickets(new SecureRandom(), 2048).seal(PAYLOAD);
 
         assertThat(new SealedTickets(new SecureRandom(), 2048).open(ticket)).isEmpty();
     }
 
-    // TODO-CASE A missing, oversized, malformed or tampered ticket opens nothing.
     @Test
+    @VeridgerCase("CF-TC-SEC-0030")
     void malformedAndTamperedTickets() {
         SealedTickets tickets = new SealedTickets(new SecureRandom(), 2048);
         String valid = tickets.seal(PAYLOAD);
@@ -68,8 +69,8 @@ class SealedTicketsTest {
         assertThat(tickets.open(null)).isEmpty();
     }
 
-    // TODO-CASE Only the canonical text opens: padding or other spare bits of the last character name the same bytes and are refused.
     @Test
+    @VeridgerCase("CF-TC-SEC-0031")
     void onlyTheCanonicalTextOpens() {
         SealedTickets tickets = new SealedTickets(new SecureRandom(), 2048);
         String valid = tickets.seal(PAYLOAD);
@@ -88,8 +89,8 @@ class SealedTicketsTest {
         }
     }
 
-    // TODO-CASE An empty or too long payload is not sealed, and no instance is made without a random source or a length.
     @Test
+    @VeridgerCase("CF-TC-SEC-0032")
     void whatCannotBeSealedIsRefused() {
         SealedTickets tickets = new SealedTickets(new SecureRandom(), 64);
 

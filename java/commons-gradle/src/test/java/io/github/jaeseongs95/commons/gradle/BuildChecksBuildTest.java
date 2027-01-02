@@ -12,6 +12,7 @@ import org.gradle.testkit.runner.TaskOutcome;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
@@ -48,8 +49,8 @@ class BuildChecksBuildTest {
                 """.formatted(plugin, dependency));
     }
 
-    // TODO-CASE verifyRuntimeClasspath, part of check, fails on a forbidden module that reaches the run time class path.
     @Test
+    @VeridgerCase("CF-TC-UNIT-0459")
     void aForbiddenModuleOnTheRunTimeClassPathFailsTheBuild() throws IOException {
         script("runtime-classpath", "org.example:lib:1.0");
 
@@ -59,8 +60,8 @@ class BuildChecksBuildTest {
         assertTrue(result.getOutput().contains("forbidden runtime dependencies: [:: org.example:lib:1.0]"), result.getOutput());
     }
 
-    // TODO-CASE checkThirdPartyNotices fails until the notices state the license and name every group.
     @Test
+    @VeridgerCase("CF-TC-UNIT-0460")
     void theNoticesMustStateTheLicenseAndNameEveryGroup() throws IOException {
         script("third-party-notices", "org.example:lib:1.0");
         build.write("gradle.properties", "commons.notices.license=Example-1.0\n");
@@ -74,8 +75,8 @@ class BuildChecksBuildTest {
         assertTrue(GradleFixture.outcome(complete, ":checkThirdPartyNotices") == TaskOutcome.SUCCESS, complete.getOutput());
     }
 
-    // TODO-CASE verifyTrustedArtifactsOffClasspath fails when a file a trust rule matches is resolved.
     @Test
+    @VeridgerCase("CF-TC-UNIT-0461")
     void aResolvedFileThatATrustRuleMatchesFailsTheBuild() throws IOException {
         script("trusted-artifacts", "org.example:lib:1.0:sources");
         build.write("gradle/verification-metadata.xml", """
@@ -95,8 +96,8 @@ class BuildChecksBuildTest {
         assertTrue(result.getOutput().contains("were resolved"), result.getOutput());
     }
 
-    // TODO-CASE testTimeSummary writes the times of the results that a test run left in a module.
     @Test
+    @VeridgerCase("CF-TC-UNIT-0462")
     void theSummaryReadsTheResultsOfTheModules() throws IOException {
         build.write("settings.gradle.kts", "rootProject.name = \"checks-fixture\"\ninclude(\"store\")\n");
         build.write("store/build.gradle.kts", "");

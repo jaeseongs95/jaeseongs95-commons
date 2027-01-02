@@ -30,6 +30,8 @@ import io.github.jaeseongs95.commons.base.SecretValue;
 import io.github.jaeseongs95.commons.files.OwnerOnly;
 import io.github.jaeseongs95.commons.test.ForeignAccess;
 import io.github.jaeseongs95.commons.test.LinkFixtures;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
  * The local storage of secrets at its trusting level: what it creates is private to its owner from its first instant (checked here by the mode or the access
@@ -38,6 +40,7 @@ import io.github.jaeseongs95.commons.test.LinkFixtures;
  * has no permission bits: the file store is asked, not the name of the operating system, so a file system of either kind is judged the same way wherever it is. A link is made by
  * {@link LinkFixtures}, which fails a case on a machine that allows none.
  */
+@VeridgerKind("SEC")
 class LocalPrivateStorageTest {
     private static final String PROBE = TestStorages.PROBE;
 
@@ -64,6 +67,7 @@ class LocalPrivateStorageTest {
     // ---- creating ----
 
     @Test
+    @VeridgerCase("CF-TC-SEC-0207")
     void aFileIsCreatedEmptyAndNeverReplaced() throws Exception {
         Path file = folder.resolve("key");
         storage.createFile(file);
@@ -74,6 +78,7 @@ class LocalPrivateStorageTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-SEC-0208")
     void aFolderIsCreatedWithItsParentsAndAFolderThatExistsIsLeftAsItIs() throws Exception {
         Path deep = folder.resolve("state").resolve("service");
         storage.createFolder(deep);
@@ -85,6 +90,7 @@ class LocalPrivateStorageTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-SEC-0209")
     void aNewFileAndAFolderHaveTheModesOnlyTheOwnerUses() throws Exception {
         assumeTrue(hasPermissionBits(), "needs a file store with permission bits");
         Path file = fileWithSecret("key");
@@ -97,6 +103,7 @@ class LocalPrivateStorageTest {
 
     /** The access list names the owner that the file system gives to a file this process creates there; nothing is looked up by an account name and nothing is added for the system. */
     @Test
+    @VeridgerCase("CF-TC-SEC-0210")
     void aNewFileAndAFolderOfAnAccessListFileStoreGrantOnlyTheOwner() throws Exception {
         assumeTrue(hasAccessListOnly(), "needs a file store with an access list and no permission bits");
         Path file = fileWithSecret("key");
@@ -125,6 +132,7 @@ class LocalPrivateStorageTest {
     // ---- reading and checking what exists: the PC is trusted ----
 
     @Test
+    @VeridgerCase("CF-TC-SEC-0211")
     void aSecretFileItCreatedIsRead() throws Exception {
         Path file = fileWithSecret("key");
         SecretValue read = storage.readSecret(file);
@@ -133,6 +141,7 @@ class LocalPrivateStorageTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-SEC-0212")
     void aFolderWhereAFileIsNeededAndAFileWhereAFolderIsNeededAreRefused() throws Exception {
         Path directory = folder.resolve("a-folder");
         storage.createFolder(directory);
@@ -146,6 +155,7 @@ class LocalPrivateStorageTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-SEC-0213")
     void anEmptySecretFileAndAMissingOneAreAnErrorAndNeverAnEmptySecret() throws Exception {
         Path file = folder.resolve("empty");
         storage.createFile(file);
@@ -157,6 +167,7 @@ class LocalPrivateStorageTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-SEC-0214")
     void aFileThatTheGroupAndOthersMayReadIsReadAndAFolderOthersMayUseIsAcceptedAndNothingIsRepaired() throws Exception {
         assumeTrue(hasPermissionBits(), "needs a file store with permission bits");
         Path file = fileWithSecret("key");
@@ -171,6 +182,7 @@ class LocalPrivateStorageTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-SEC-0215")
     void aLinkToAFileIsReadAndALinkToAFolderIsAccepted() throws Exception {
         Path target = fileWithSecret("target");
         Path link = folder.resolve("link");
@@ -184,6 +196,7 @@ class LocalPrivateStorageTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-SEC-0216")
     void aFileAnotherAccountMayReadIsReadAndAFolderAnotherAccountMayWriteIsAccepted() throws Exception {
         assumeTrue(hasAccessListOnly(), "needs a file store with an access list and no permission bits");
         Path file = fileWithSecret("key");

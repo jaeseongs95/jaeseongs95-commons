@@ -46,6 +46,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 
 import io.github.jaeseongs95.commons.http.DownloadException.Reason;
 import io.github.jaeseongs95.commons.test.StubHttpClient;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 
 /** Downloads with checked redirects, a size limit and one time limit. */
@@ -177,8 +178,8 @@ class BoundedDownloaderTest {
         return assertThrows(DownloadException.class, () -> downloader.bytes(url, maxBytes)).reason();
     }
 
-    // TODO-CASE Bytes and streams are downloaded, with the headers of the policy.
     @Test
+    @VeridgerCase("CF-TC-SEC-0087")
     void downloadsBytesAndStreams() throws IOException {
         try (BoundedDownloader downloader = downloader(3)) {
             assertArrayEquals(PAYLOAD, downloader.bytes(URI.create(base + "/ok"), 128));
@@ -193,8 +194,8 @@ class BoundedDownloaderTest {
         }
     }
 
-    // TODO-CASE Redirects of every redirect status are followed, relative and absolute.
     @ParameterizedTest
+    @VeridgerCase("CF-TC-SEC-0088")
     @ValueSource(strings = {"/redirect-301", "/redirect-302", "/redirect-303", "/redirect-307", "/redirect-308", "/redirect-absolute"})
     void followsAllowedRedirects(String path) throws IOException {
         try (BoundedDownloader downloader = downloader(3)) {
@@ -202,8 +203,8 @@ class BoundedDownloaderTest {
         }
     }
 
-    // TODO-CASE The redirect limit and every unusable redirect target are refused with their reasons.
     @Test
+    @VeridgerCase("CF-TC-SEC-0089")
     void refusesRedirects() throws IOException {
         try (BoundedDownloader downloader = downloader(2)) {
             assertArrayEquals(PAYLOAD, downloader.bytes(URI.create(base + "/chain/1"), 128));
@@ -220,8 +221,8 @@ class BoundedDownloaderTest {
         }
     }
 
-    // TODO-CASE An https-only policy refuses other schemes, ports, user information, hosts and a downgrade by redirect.
     @Test
+    @VeridgerCase("CF-TC-SEC-0090")
     void anHttpsOnlyPolicyRefusesEverythingElse() {
         try (BoundedDownloader downloader = strict(direct())) {
             assertEquals(Reason.INVALID_URL, reason(downloader, URI.create("/relative"), 128));
@@ -238,8 +239,8 @@ class BoundedDownloaderTest {
         }
     }
 
-    // TODO-CASE A status other than 200 is refused with the status.
     @Test
+    @VeridgerCase("CF-TC-SEC-0091")
     void refusesOtherStatuses() {
         try (BoundedDownloader downloader = downloader(2)) {
             for (int status : new int[] {204, 404, 500}) {
@@ -250,8 +251,8 @@ class BoundedDownloaderTest {
         }
     }
 
-    // TODO-CASE A Content-Length that is no number, negative, signed or contradicted is refused.
     @Test
+    @VeridgerCase("CF-TC-SEC-0092")
     void refusesMalformedLengths() {
         for (List<String> values : List.of(List.of("not-a-number"), List.of("-5"), List.of("+5"), List.of("5", "6"))) {
             try (BoundedDownloader downloader = strict(stub(200, Map.of("Content-Length", values), new byte[0]))) {
@@ -260,8 +261,8 @@ class BoundedDownloaderTest {
         }
     }
 
-    // TODO-CASE A length that the client itself cannot parse is a refusal of the header.
     @ParameterizedTest
+    @VeridgerCase("CF-TC-SEC-0093")
     @ValueSource(strings = {"99999999999999999999", "9223372036854775808", "abc"})
     void refusesALengthThatTheClientCannotParse(String contentLength) throws IOException {
         try (ServerSocket raw = new ServerSocket(0, 1, InetAddress.getByName("127.0.0.1"))) {
@@ -283,8 +284,8 @@ class BoundedDownloaderTest {
         }
     }
 
-    // TODO-CASE The limit holds for a declared length, a chunked body and a body longer than it declared; a broken body is a failure.
     @Test
+    @VeridgerCase("CF-TC-SEC-0094")
     void holdsTheSizeLimit() throws IOException {
         try (BoundedDownloader downloader = downloader(0)) {
             assertEquals(Reason.SIZE_LIMIT_EXCEEDED, reason(downloader, URI.create(base + "/ok"), 8));
@@ -302,8 +303,8 @@ class BoundedDownloaderTest {
         }
     }
 
-    // TODO-CASE What the sink throws reaches the caller unchanged, and a refused download never reaches the sink.
     @Test
+    @VeridgerCase("CF-TC-SEC-0095")
     void theSinkKeepsItsOwnFailures() {
         IOException full = new IOException("disk full");
         try (BoundedDownloader downloader = downloader(0)) {
@@ -317,24 +318,24 @@ class BoundedDownloaderTest {
         }
     }
 
-    // TODO-CASE Redirects that are each in time but not together end as a timeout.
     @Test
+    @VeridgerCase("CF-TC-SEC-0096")
     void allRedirectsShareOneTime() {
         try (BoundedDownloader downloader = new BoundedDownloader(direct(), loopback(10, Duration.ofMillis(600)))) {
             assertEquals(Reason.TIMEOUT, reason(downloader, URI.create(base + "/slow-chain/8"), 10_000));
         }
     }
 
-    // TODO-CASE A body that keeps arriving slowly ends as a timeout.
     @Test
+    @VeridgerCase("CF-TC-SEC-0097")
     void aSlowBodyIsATimeout() {
         try (BoundedDownloader downloader = new BoundedDownloader(direct(), loopback(0, Duration.ofMillis(600)))) {
             assertEquals(Reason.TIMEOUT, reason(downloader, URI.create(base + "/trickle"), 1_000_000));
         }
     }
 
-    // TODO-CASE Headers that keep arriving a little at a time end as a timeout.
     @Test
+    @VeridgerCase("CF-TC-SEC-0098")
     void slowHeadersAreATimeout() throws IOException {
         try (TrickledHeaders headers = new TrickledHeaders();
                 BoundedDownloader downloader = new BoundedDownloader(direct(), loopback(0, Duration.ofMillis(600)))) {
@@ -345,8 +346,8 @@ class BoundedDownloaderTest {
         }
     }
 
-    // TODO-CASE A policy and a downloader refuse values that would allow nothing or follow redirects unchecked.
     @Test
+    @VeridgerCase("CF-TC-SEC-0099")
     void refusesUnusableConfiguration() {
         Duration second = Duration.ofSeconds(1);
         assertEquals("hosts must not be empty",

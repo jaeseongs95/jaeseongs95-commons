@@ -10,6 +10,7 @@ import java.util.List;
 import java.util.Map;
 
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
@@ -23,8 +24,8 @@ class ChildEnvironmentTest {
         return environment.keySet().stream().filter(name::equalsIgnoreCase).sorted().toList();
     }
 
-    // TODO-CASE A variable set by a test replaces every inherited name that differs from it in case only, and the other variables keep their names and values.
     @Test
+    @VeridgerCase("CF-TC-UNIT-0204")
     void replacesTheNamesOfAnotherCase() {
         Map<String, String> environment = new HashMap<>(Map.of("PROGRAMFILES", "C:/inherited", "programfiles", "C:/lower",
                 "ProgramW6432", "C:/w6432", "TEMP", "C:/temp", "PATH", "C:/bin"));
@@ -39,8 +40,8 @@ class ChildEnvironmentTest {
                 "temp", "C:/test-temp", "ProgramW6432", "C:/w6432"));
     }
 
-    // TODO-CASE A variable that the environment does not hold in any case is added, and the variables it holds are left as they were.
     @Test
+    @VeridgerCase("CF-TC-UNIT-0205")
     void addsAMissingVariable() {
         Map<String, String> environment = new HashMap<>(Map.of("SYSTEMROOT", "C:/Windows", "ProgramFiles(x86)", "C:/x86"));
 
@@ -51,8 +52,8 @@ class ChildEnvironmentTest {
                 "LOCALAPPDATA", "C:/test-local"));
     }
 
-    // TODO-CASE Removing a variable takes away every name that equals it without case, as a shell may hand them down, and keeps every other variable with its name and value.
     @Test
+    @VeridgerCase("CF-TC-UNIT-0206")
     void removesTheNamesOfEveryCase() {
         Map<String, String> environment = new HashMap<>(Map.of("PSMODULEPATH", "C:/modules", "psmodulepath", "C:/lower",
                 "classpath", "C:/leak.jar", "Java_Tool_Options", "-Dleak=1", "_java_options", "-Dleak=2",

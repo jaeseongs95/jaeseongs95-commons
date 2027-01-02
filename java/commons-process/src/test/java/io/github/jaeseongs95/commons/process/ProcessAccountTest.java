@@ -11,11 +11,14 @@ import java.nio.file.Path;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
+@VeridgerKind("UNIT")
 class ProcessAccountTest {
 
-    // TODO-CASE The account of this process is a principal that equals the owner of a file it makes.
     @Test
+    @VeridgerCase("CF-TC-UNIT-0357")
     void theAccountOfThisProcessIsTheOwnerOfWhatItMakes(@TempDir Path folder) throws IOException {
         Path made = Files.createFile(folder.resolve("made"));
 

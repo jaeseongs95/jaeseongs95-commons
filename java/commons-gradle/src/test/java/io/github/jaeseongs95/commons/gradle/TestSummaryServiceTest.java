@@ -16,8 +16,11 @@ import org.gradle.api.tasks.testing.TestResult;
 import org.gradle.testfixtures.ProjectBuilder;
 import org.jspecify.annotations.NonNull;
 import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /** The numbers of the test summary: those of the suite that is a task's whole run, and no line for a build that ran no test. */
+@VeridgerKind("UNIT")
 class TestSummaryServiceTest {
     private static final TestDescriptor WHOLE_RUN = answering(TestDescriptor.class, Map.of());
     private static final TestDescriptor ONE_CLASS = answering(TestDescriptor.class, Map.of("getParent", WHOLE_RUN));
@@ -41,6 +44,7 @@ class TestSummaryServiceTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0959")
     void theWholeRunOfEachTaskIsCountedOnceAndTheFailedTasksAreNamed() {
         var first = new TestSummaryService.Counter(":a:test", provided);
         first.afterSuite(ONE_CLASS, result(3, 1, 0));
@@ -54,6 +58,7 @@ class TestSummaryServiceTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-UNIT-0960")
     void aBuildWhoseTestTasksDidNotRunHasNoSummary() {
         assertEquals(List.of(), service.summary());
     }

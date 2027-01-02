@@ -26,8 +26,11 @@ import org.junit.jupiter.api.io.TempDir;
 
 import io.github.jaeseongs95.commons.test.Awaiting;
 import io.github.jaeseongs95.commons.test.ChildJvm;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /** {@link ToolProcess#start}: the live standard-I/O session. */
+@VeridgerKind("INT")
 class ToolProcessErrorPathsTest {
     private static final Duration LONG = Duration.ofMinutes(2);
     private static final Duration GRACE = Duration.ofSeconds(10);
@@ -62,6 +65,7 @@ class ToolProcessErrorPathsTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-INT-0122")
     void aStdioPeerHasOnlyTheEnvironmentItIsGiven() throws Exception {
         var command = session(probe("env", inheritedVariable())).withEnvironment(ToolProcess.Environment.empty().setting(loaderVariables()));
         try (ToolProcess.Stdio stdio = ToolProcess.start(command)) {
@@ -71,6 +75,7 @@ class ToolProcessErrorPathsTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-INT-0123")
     void startRejectsWhatASessionCannotHave() {
         var command = session(List.of("cmd"));
         assertThrows(NullPointerException.class, () -> {
@@ -90,6 +95,7 @@ class ToolProcessErrorPathsTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-INT-0124")
     void aStdioPeerThatCannotStartIsAnIoException() {
         var missing = session(List.of(temporary.resolve("missing-program").toString()));
         // Closed at once if it started after all, so a failing check leaves no process behind.
@@ -97,6 +103,7 @@ class ToolProcessErrorPathsTest {
     }
 
     @Test
+    @VeridgerCase("CF-TC-INT-0125")
     void aSessionExchangesStreamsWaitsForExitAndEndsARunningProcessOnClose() throws Exception {
         try (ToolProcess.Stdio stdio = ToolProcess.start(session(probe("echo-input")))) {
             byte[] payload = "stdio-roundtrip".getBytes(StandardCharsets.UTF_8);
@@ -122,8 +129,8 @@ class ToolProcessErrorPathsTest {
         assertFalse(ProcessHandle.of(pid).map(ProcessHandle::isAlive).orElse(false));
     }
 
-    // TODO-CASE Closing a session closes the input first, so a peer that reads to its end exits by itself.
     @Test
+    @VeridgerCase("CF-TC-INT-0026")
     void closingTheSessionClosesTheInputAndLetsThePeerEndByItself() throws Exception {
         ToolProcess.Stdio stdio = ToolProcess.start(ToolProcess.Command.of(probe("echo-input"), LONG, LONG, WAIT).inDirectory(temporary));
         try (stdio) {
@@ -134,6 +141,7 @@ class ToolProcessErrorPathsTest {
 
     /** A peer that ended by itself holds its streams until they are closed. */
     @Test
+    @VeridgerCase("CF-TC-INT-0126")
     void closingAStdioPeerThatHasEndedClosesItsStreams() throws Exception {
         ToolProcess.Stdio ended = ToolProcess.start(session(probe("say", "0")));
         try (ended) {
