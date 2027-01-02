@@ -14,6 +14,11 @@ import org.veridger.adapter.junit5.VeridgerKind;
 /** The texts are stored in configurations of hosts and in wrapper scripts, so they are asserted to the character. */
 @VeridgerKind("UNIT")
 class ShellWordsTest {
+    /** The typographic single quotes, by number: as characters they can hardly be told from each other, from an apostrophe or from a comma. */
+    private static final String LEFT_QUOTE = Character.toString(0x2018);
+    private static final String RIGHT_QUOTE = Character.toString(0x2019);
+    private static final String LOW_QUOTE = Character.toString(0x201A);
+    private static final String REVERSED_QUOTE = Character.toString(0x201B);
 
     // TODO-CASE A POSIX word stays bare when it is safe and is single-quoted otherwise.
     @Test
@@ -27,7 +32,10 @@ class ShellWordsTest {
     // TODO-CASE A PowerShell literal doubles each character that ends a literal.
     @Test
     void aPowerShellLiteralDoublesEveryQuoteCharacter() {
-        assertEquals("'C:/it''s \u2018\u2018a\u2019\u2019 \u201a\u201ab\u201b\u201b $x/h.jar'", ShellWords.powerShell("C:/it's \u2018a\u2019 \u201ab\u201b $x/h.jar"));
+        String given = "C:/it's " + LEFT_QUOTE + "a" + RIGHT_QUOTE + " " + LOW_QUOTE + "b" + REVERSED_QUOTE + " $x/h.jar";
+        String literal = "'C:/it''s " + LEFT_QUOTE.repeat(2) + "a" + RIGHT_QUOTE.repeat(2) + " " + LOW_QUOTE.repeat(2) + "b" + REVERSED_QUOTE.repeat(2) + " $x/h.jar'";
+
+        assertEquals(literal, ShellWords.powerShell(given));
     }
 
     // TODO-CASE A cmd word is put in double quotes.

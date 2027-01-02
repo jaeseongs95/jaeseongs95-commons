@@ -635,15 +635,14 @@ class ProcessOutputTest {
                 closed.incrementAndGet();
             }
         };
-        LogFile outLog = log();
-        LogFile errLog = log();
+        try (LogFile outLog = log(); LogFile errLog = log()) {
+            assertThrows(OutOfMemoryError.class, () -> new ProcessOutput(second, first, other, Duration.ofSeconds(30), outLog, errLog, HEAD_BYTES, TAIL_BYTES));
 
-        assertThrows(OutOfMemoryError.class, () -> new ProcessOutput(second, first, other, Duration.ofSeconds(30), outLog, errLog, HEAD_BYTES, TAIL_BYTES));
-
-        assertEquals(2, closed.get());
-        outLog.write(new byte[1], 1);
-        errLog.write(new byte[1], 1);
-        assertTrue(outLog.truncated(), "a closed file takes nothing");
-        assertTrue(errLog.truncated());
+            assertEquals(2, closed.get());
+            outLog.write(new byte[1], 1);
+            errLog.write(new byte[1], 1);
+            assertTrue(outLog.truncated(), "a closed file takes nothing");
+            assertTrue(errLog.truncated());
+        }
     }
 }
