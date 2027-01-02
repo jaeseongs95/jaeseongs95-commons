@@ -180,7 +180,7 @@ class DynamicCodeRulesTest {
                 const { name } = value?.constructor.prototype;
                 const made = value?.constructor === Object;
                 await import("./page.js");
-                Reflect.apply(veridgerCase, null, []);
+                Reflect.apply(someCase, null, []);
                 document.body.append(box);
                 if (value.constructor === Object) { keep(value); }
                 const label = make().constructor.name;
