@@ -114,6 +114,17 @@ class SecretValueTest {
         assertEquals(zeros, SecretValue.ofBytes(new byte[] {0, 0, 0}));
     }
 
+    // TODO-CASE A text with an unpaired surrogate is refused instead of becoming the same secret as another text.
+    @Test
+    void aTextThatHasNoUtf8FormIsRefused() {
+        for (String text : List.of("a\uD800", "a\uD801", "a\uDC00b", "\uDE00\uD83D")) {
+            assertThrows(IllegalArgumentException.class, () -> SecretValue.of(text));
+            assertThrows(IllegalArgumentException.class, () -> SecretValue.fromJson(text));
+        }
+        assertArrayEquals("a?".getBytes(StandardCharsets.UTF_8), SecretValue.of("a?").revealBytes());
+        assertArrayEquals("\uD83D\uDE00".getBytes(StandardCharsets.UTF_8), SecretValue.of("\uD83D\uDE00").revealBytes());
+    }
+
     private static <T> T nullValue() {
         return new java.util.concurrent.atomic.AtomicReference<T>().get();
     }
@@ -126,10 +137,11 @@ class SecretValueTest {
         assertThrows(NullPointerException.class, () -> SecretValue.ofBytes(nullValue()));
     }
 
-    /** What a person typed is read as it is, an empty text included, so that the request's own validation names the field; only that entry makes an empty value. */
+    /** What a person typed is a secret like any other, so an empty text is refused; the empty value is only the one asked for by name. */
     @Test
-    void anEmptyTextOfTheJsonEntryIsReadAndLeftToTheValidationOfTheRequest() {
-        SecretValue empty = SecretValue.fromJson("");
+    void theJsonEntryRefusesAnEmptyTextAndOnlyEmptyMakesTheEmptyValue() {
+        assertThrows(IllegalArgumentException.class, () -> SecretValue.fromJson(""));
+        SecretValue empty = SecretValue.empty();
         assertEquals(0, empty.length());
         assertTrue(empty.isEmpty());
         assertEquals("SecretValue[redacted]", empty.toString());

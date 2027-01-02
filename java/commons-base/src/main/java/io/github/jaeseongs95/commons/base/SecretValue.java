@@ -5,6 +5,8 @@ package io.github.jaeseongs95.commons.base;
 
 import java.nio.ByteBuffer;
 import java.nio.CharBuffer;
+import java.nio.charset.CharsetEncoder;
+import java.nio.charset.CoderResult;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.util.Arrays;
@@ -39,23 +41,46 @@ public final class SecretValue implements Destroyable {
     }
 
     /**
+     * The value of no bytes, for a place that has to hold a secret although none was given. No text and no bytes make it: {@link #of}, {@link #ofBytes} and {@link #fromJson}
+     * refuse an empty input, so an empty value is always asked for by name.
+     *
+     * @return a new empty {@code SecretValue}
+     */
+    public static SecretValue empty() {
+        return new SecretValue(new byte[0]);
+    }
+
+    /**
      * Wraps non-empty text as a secret stored in UTF-8 bytes.
      *
      * @param text the secret characters
      * @return a new {@code SecretValue} holding the UTF-8 encoding of {@code text}
      * @throws NullPointerException when {@code text} is {@code null}
-     * @throws IllegalArgumentException when {@code text} is empty
+     * @throws IllegalArgumentException when {@code text} is empty or holds an unpaired surrogate, which has no UTF-8 form
      */
     public static SecretValue of(CharSequence text) {
         Objects.requireNonNull(text, "text");
         if (text.isEmpty()) {
             throw new IllegalArgumentException("A secret is not empty");
         }
-        ByteBuffer encoded = StandardCharsets.UTF_8.encode(CharBuffer.wrap(text));
-        byte[] copy = new byte[encoded.remaining()];
-        encoded.get(copy);
-        Arrays.fill(encoded.array(), (byte) 0);
-        return new SecretValue(copy);
+        CharBuffer characters = CharBuffer.wrap(text);
+        // Three bytes are the most one char takes in UTF-8. The buffer is this method's own, so that it can be cleared whether or not the text encodes.
+        byte[] buffer = new byte[Math.multiplyExact(characters.remaining(), 3)];
+        try {
+            // A new encoder reports what it cannot encode; Charset.encode would put '?' in its place, and two different texts would be one secret.
+            CharsetEncoder encoder = StandardCharsets.UTF_8.newEncoder();
+            ByteBuffer encoded = ByteBuffer.wrap(buffer);
+            CoderResult result = encoder.encode(characters, encoded, true);
+            if (result.isUnderflow()) {
+                result = encoder.flush(encoded);
+            }
+            if (!result.isUnderflow()) {
+                throw new IllegalArgumentException("A secret is well-formed Unicode text");
+            }
+            return new SecretValue(Arrays.copyOf(buffer, encoded.position()));
+        } finally {
+            Arrays.fill(buffer, (byte) 0);
+        }
     }
 
     /**
@@ -75,21 +100,16 @@ public final class SecretValue implements Destroyable {
     }
 
     /**
-     * The one way a JSON text a person typed becomes a secret (a request payload, for example); every other JSON use of a secret is refused. An empty text is read as an empty value and
-     * is not refused here: what a person typed is checked where the request is validated (a constraint of at least one character), so that an empty one is a violation of
-     * the field that names it and not a failure of reading the body. A value made any other way ({@link #of}, {@link #ofBytes}) is never empty, and a caller that takes a value from this
-     * method hands it to that check before it uses it.
+     * The one way a JSON text a person typed becomes a secret (a request payload, for example); every other JSON use of a secret is refused. It takes what {@link #of} takes: an
+     * empty text is no secret and fails the reading of the document.
      *
      * @param text the JSON string value
-     * @return a {@code SecretValue} holding the UTF-8 encoding of {@code text}, possibly empty
+     * @return a {@code SecretValue} holding the UTF-8 encoding of {@code text}
      * @throws NullPointerException when {@code text} is {@code null}
+     * @throws IllegalArgumentException when {@code text} is empty or holds an unpaired surrogate
      */
     @JsonCreator(mode = JsonCreator.Mode.DELEGATING)
     public static SecretValue fromJson(String text) {
-        Objects.requireNonNull(text, "text");
-        if (text.isEmpty()) {
-            return new SecretValue(new byte[0]);
-        }
         return of(text);
     }
 
@@ -138,7 +158,7 @@ public final class SecretValue implements Destroyable {
     }
 
     /**
-     * Returns whether this secret holds no bytes (possible only for a value returned by {@link #fromJson} on an empty string).
+     * Returns whether this secret holds no bytes (possible only for {@link #empty()}).
      *
      * @return {@code true} when {@link #length()} is {@code 0}
      */
