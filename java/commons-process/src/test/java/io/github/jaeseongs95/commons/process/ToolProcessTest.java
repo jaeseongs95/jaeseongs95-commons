@@ -42,6 +42,7 @@ import org.opentest4j.AssertionFailedError;
 
 import io.github.jaeseongs95.commons.test.Awaiting;
 import io.github.jaeseongs95.commons.test.ChildJvm;
+import io.github.jaeseongs95.commons.test.ForeignAccess;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 
@@ -332,6 +333,36 @@ class ToolProcessTest {
         ToolProcess.Result result = ToolProcess.run(command(Duration.ofMillis(200), "sleep", sleeperPid.toString())
                 .withStdin(ToolProcess.Stdin.bytes(new byte[4 * MIB])));
         assertTrue(result.timedOut());
+    }
+
+    // TODO-CASE A file that takes an output of a tool is made readable and writable by its owner alone.
+    @Test
+    void aNewOutputFileIsItsOwnersAlone() throws Exception {
+        Path output = temporary.resolve("private.out");
+        ToolProcess.Result result = ToolProcess.run(command("say", "0").withOutput(ToolProcess.Capture.file(output), ToolProcess.Capture.discard()));
+        assertExit(0, result);
+        assertTrue(ForeignAccess.isOwnerOnly(output));
+        assertEquals("out-text", Files.readString(output));
+    }
+
+    // TODO-CASE An output file that others may use gives way to a new file of its owner alone, and a private one is written over.
+    @Test
+    void anOutputFileThatOthersMayUseIsMadeAnew() throws Exception {
+        Path output = Files.writeString(temporary.resolve("open.out"), "before");
+        Path held = Files.createLink(temporary.resolve("open.held"), output);
+        ForeignAccess.grant(output);
+        var run = command("say", "0").withOutput(ToolProcess.Capture.file(output), ToolProcess.Capture.discard());
+
+        ToolProcess.run(run);
+
+        assertTrue(ForeignAccess.isOwnerOnly(output));
+        assertEquals("out-text", Files.readString(output));
+        assertEquals("before", Files.readString(held), "the file that was open to others never gets the output");
+
+        Path kept = Files.createLink(temporary.resolve("private.held"), output);
+        Files.writeString(output, "earlier");
+        ToolProcess.run(run);
+        assertEquals("out-text", Files.readString(kept), "a private file is written over, not replaced");
     }
 
     @Test

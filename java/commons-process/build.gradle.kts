@@ -9,6 +9,7 @@ description = "Running operating system tools with deadlines and output limits, 
 
 dependencies {
     implementation(project(":commons-base"))
+    implementation(project(":commons-files"))
     testImplementation(project(":commons-test"))
     // ReleasedFolder waits with Spring's RetryTemplate.
     testImplementation("org.springframework:spring-core")
