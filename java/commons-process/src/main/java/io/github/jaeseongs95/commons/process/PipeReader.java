@@ -112,7 +112,7 @@ final class PipeReader implements Runnable {
         return ended;
     }
 
-    /** The failure that stopped the reading before the end of the output, or null: the bytes the sink took are then not all of it. */
+    /** The failure that stopped the reading before the end of the output (of the pipe or of the sink, whatever it threw), or null: the bytes the sink took are then not all of it. */
     @Nullable IOException failure() {
         return failure;
     }
@@ -155,6 +155,11 @@ final class PipeReader implements Runnable {
             }
         } catch (IOException unreadable) {
             failure = unreadable;
+        } catch (RuntimeException broken) {
+            failure = new IOException("The output could not be read to its end", broken);
+        } catch (Error broken) {
+            failure = new IOException("The output could not be read to its end", broken);
+            throw broken;
         } finally {
             try {
                 whenDone.run();
