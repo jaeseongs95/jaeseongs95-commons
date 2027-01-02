@@ -80,6 +80,8 @@ public class DataSourceFactory {
      * @param idleTimeoutMillis how long a connection above {@code minimumIdle} stays idle ({@code 0} for ever, else at least 10 seconds)
      * @param autoCommit the auto-commit of the pool's connections. Off by default: then a write outside a transaction is not kept, the pool rolls it back
      * @param minimumMajorVersion the oldest major version of the server the application takes; {@code 0} for this library's own ({@link DatabaseProduct#minimumVersion})
+     * @param connectionInitSql statements every connection of the pool runs when it is opened, in order; the application's own text, never built from input. The checks of
+     *     {@code checks} are asked before them. One that fails fails {@code create} at once, without the wait for a first connection
      */
     public record PoolOptions(
             long validationTimeoutMillis,
@@ -90,7 +92,8 @@ public class DataSourceFactory {
             Set<StartupCheck> checks,
             long idleTimeoutMillis,
             boolean autoCommit,
-            int minimumMajorVersion) {
+            int minimumMajorVersion,
+            List<String> connectionInitSql) {
         /** Default HikariCP validation timeout (250 ms). */
         public static final long DEFAULT_VALIDATION_TIMEOUT_MILLIS = 250L;
         /** Default HikariCP max lifetime (30 minutes). */
@@ -103,7 +106,7 @@ public class DataSourceFactory {
         public static final int FILL_TO_MAXIMUM = -1;
 
         /**
-         * Validates option ranges and copies the checks.
+         * Validates option ranges and copies the checks and the statements.
          *
          * @throws IllegalArgumentException if any timeout, {@code minimumIdle} or {@code minimumMajorVersion} is out of range
          */
@@ -127,6 +130,7 @@ public class DataSourceFactory {
                 throw new IllegalArgumentException("minimumMajorVersion must not be negative.");
             }
             checks = Set.copyOf(checks);
+            connectionInitSql = List.copyOf(connectionInitSql);
         }
 
         /**
@@ -145,7 +149,8 @@ public class DataSourceFactory {
                     EnumSet.allOf(StartupCheck.class),
                     DEFAULT_IDLE_TIMEOUT_MILLIS,
                     false,
-                    0);
+                    0,
+                    List.of());
         }
 
         /**
@@ -155,7 +160,7 @@ public class DataSourceFactory {
          * @return the changed options
          */
         public PoolOptions withValidationTimeoutMillis(long value) {
-            return new PoolOptions(value, maxLifetimeMillis, keepaliveTimeMillis, minimumIdle, emptyTextAsNull, checks, idleTimeoutMillis, autoCommit, minimumMajorVersion);
+            return new PoolOptions(value, maxLifetimeMillis, keepaliveTimeMillis, minimumIdle, emptyTextAsNull, checks, idleTimeoutMillis, autoCommit, minimumMajorVersion, connectionInitSql);
         }
 
         /**
@@ -165,7 +170,7 @@ public class DataSourceFactory {
          * @return the changed options
          */
         public PoolOptions withMaxLifetimeMillis(long value) {
-            return new PoolOptions(validationTimeoutMillis, value, keepaliveTimeMillis, minimumIdle, emptyTextAsNull, checks, idleTimeoutMillis, autoCommit, minimumMajorVersion);
+            return new PoolOptions(validationTimeoutMillis, value, keepaliveTimeMillis, minimumIdle, emptyTextAsNull, checks, idleTimeoutMillis, autoCommit, minimumMajorVersion, connectionInitSql);
         }
 
         /**
@@ -175,7 +180,7 @@ public class DataSourceFactory {
          * @return the changed options
          */
         public PoolOptions withKeepaliveTimeMillis(long value) {
-            return new PoolOptions(validationTimeoutMillis, maxLifetimeMillis, value, minimumIdle, emptyTextAsNull, checks, idleTimeoutMillis, autoCommit, minimumMajorVersion);
+            return new PoolOptions(validationTimeoutMillis, maxLifetimeMillis, value, minimumIdle, emptyTextAsNull, checks, idleTimeoutMillis, autoCommit, minimumMajorVersion, connectionInitSql);
         }
 
         /**
@@ -185,7 +190,7 @@ public class DataSourceFactory {
          * @return the changed options
          */
         public PoolOptions withMinimumIdle(int value) {
-            return new PoolOptions(validationTimeoutMillis, maxLifetimeMillis, keepaliveTimeMillis, value, emptyTextAsNull, checks, idleTimeoutMillis, autoCommit, minimumMajorVersion);
+            return new PoolOptions(validationTimeoutMillis, maxLifetimeMillis, keepaliveTimeMillis, value, emptyTextAsNull, checks, idleTimeoutMillis, autoCommit, minimumMajorVersion, connectionInitSql);
         }
 
         /**
@@ -195,7 +200,7 @@ public class DataSourceFactory {
          * @return the changed options
          */
         public PoolOptions withEmptyTextAsNull(boolean value) {
-            return new PoolOptions(validationTimeoutMillis, maxLifetimeMillis, keepaliveTimeMillis, minimumIdle, value, checks, idleTimeoutMillis, autoCommit, minimumMajorVersion);
+            return new PoolOptions(validationTimeoutMillis, maxLifetimeMillis, keepaliveTimeMillis, minimumIdle, value, checks, idleTimeoutMillis, autoCommit, minimumMajorVersion, connectionInitSql);
         }
 
         /**
@@ -205,7 +210,7 @@ public class DataSourceFactory {
          * @return the changed options
          */
         public PoolOptions withChecks(Set<StartupCheck> value) {
-            return new PoolOptions(validationTimeoutMillis, maxLifetimeMillis, keepaliveTimeMillis, minimumIdle, emptyTextAsNull, value, idleTimeoutMillis, autoCommit, minimumMajorVersion);
+            return new PoolOptions(validationTimeoutMillis, maxLifetimeMillis, keepaliveTimeMillis, minimumIdle, emptyTextAsNull, value, idleTimeoutMillis, autoCommit, minimumMajorVersion, connectionInitSql);
         }
 
         /**
@@ -215,7 +220,7 @@ public class DataSourceFactory {
          * @return the changed options
          */
         public PoolOptions withIdleTimeoutMillis(long value) {
-            return new PoolOptions(validationTimeoutMillis, maxLifetimeMillis, keepaliveTimeMillis, minimumIdle, emptyTextAsNull, checks, value, autoCommit, minimumMajorVersion);
+            return new PoolOptions(validationTimeoutMillis, maxLifetimeMillis, keepaliveTimeMillis, minimumIdle, emptyTextAsNull, checks, value, autoCommit, minimumMajorVersion, connectionInitSql);
         }
 
         /**
@@ -225,7 +230,7 @@ public class DataSourceFactory {
          * @return the changed options
          */
         public PoolOptions withAutoCommit(boolean value) {
-            return new PoolOptions(validationTimeoutMillis, maxLifetimeMillis, keepaliveTimeMillis, minimumIdle, emptyTextAsNull, checks, idleTimeoutMillis, value, minimumMajorVersion);
+            return new PoolOptions(validationTimeoutMillis, maxLifetimeMillis, keepaliveTimeMillis, minimumIdle, emptyTextAsNull, checks, idleTimeoutMillis, value, minimumMajorVersion, connectionInitSql);
         }
 
         /**
@@ -235,7 +240,18 @@ public class DataSourceFactory {
          * @return the changed options
          */
         public PoolOptions withMinimumMajorVersion(int value) {
-            return new PoolOptions(validationTimeoutMillis, maxLifetimeMillis, keepaliveTimeMillis, minimumIdle, emptyTextAsNull, checks, idleTimeoutMillis, autoCommit, value);
+            return new PoolOptions(validationTimeoutMillis, maxLifetimeMillis, keepaliveTimeMillis, minimumIdle, emptyTextAsNull, checks, idleTimeoutMillis, autoCommit, value, connectionInitSql);
+        }
+
+        /**
+         * These options with other statements for new connections.
+         *
+         * @param statements run on every connection when it is opened, in order
+         * @return the changed options
+         */
+        public PoolOptions withConnectionInitSql(List<String> statements) {
+            return new PoolOptions(validationTimeoutMillis, maxLifetimeMillis, keepaliveTimeMillis, minimumIdle, emptyTextAsNull, checks, idleTimeoutMillis, autoCommit,
+                    minimumMajorVersion, statements);
         }
     }
 
@@ -277,7 +293,9 @@ public class DataSourceFactory {
 
     private HikariDataSource checkedPool(DataSource direct, String url, int poolSize, PoolOptions options) {
         Set<StartupCheck> checks = options.checks();
-        if (!checks.isEmpty()) {
+        List<String> init = options.connectionInitSql();
+        // A statement for new connections that fails does so on this connection, at once: the pool would try again until the time of its first connection had passed.
+        if (!checks.isEmpty() || !init.isEmpty()) {
             try (Connection check = direct.getConnection()) {
                 check.setAutoCommit(false);
                 DataSource one = new SingleConnectionDataSource(check, true);
@@ -290,6 +308,8 @@ public class DataSourceFactory {
                 if (checks.contains(StartupCheck.UTC)) {
                     DatabaseClock.requireUtc(one, Clock.systemUTC());
                 }
+                // After the checks: they ask what the database is set to, not what these statements set for a session.
+                InitializedDataSource.run(check, init);
             } catch (SQLException failure) {
                 throw SqlErrors.map(failure, false);
             } catch (DatabaseException refused) {
@@ -298,7 +318,8 @@ public class DataSourceFactory {
                 throw SqlErrors.map(failure, false);
             }
         }
-        return pool(settings.poolName(), direct, poolSize, isolation, settings.borrowWait(), settings.firstConnectionWait().toMillis(),
+        DataSource source = init.isEmpty() ? direct : new InitializedDataSource(direct, init);
+        return pool(settings.poolName(), source, poolSize, isolation, settings.borrowWait(), settings.firstConnectionWait().toMillis(),
                 DatabaseProduct.ofJdbcUrl(url) == DatabaseProduct.ORACLE, options);
     }
 
