@@ -66,6 +66,8 @@
   - 스크립트 폴더와 하위 폴더의 모든 파일 이름은 `V<번호>__<이름>.sql`이어야 하고 번호를 함께 쓰며, 비었거나 없는 폴더는 실패합니다. 0.5.2는 다른 이름의 파일을 지나쳤습니다.
   - 파일이 없는데 실패 기록만 있는 판, 성공 뒤에 실패가 있는 판은 거절합니다. 0.5.2로 돌린 DDL 즉시 커밋 데이터베이스에만 `SUCCEEDED` 뒤의 `FAILED` 시도가 있을 수 있습니다. `SELECT version, attempt, outcome FROM <표> ORDER BY version, attempt`로 확인하고, 스크립트가 만드는 것이 스키마에 있는지 본 뒤 번호가 높은 시도의 `FAILED` 행을 지웁니다.
   - 새 이력 표의 기본 키 이름은 `pk_<표>`입니다. 기존 이력 표는 그대로 읽습니다.
+- `minimumIdle` 0인 새 풀은 처음 연 연결을 idle timeout까지 가집니다.
+- Gradle: 올바른 숫자가 아닌 `<접두사>.test.cpus`와 힙 장부 값은 속성 이름을 말하며 거절합니다.
 - `CatalogMessageSource`는 번역할 수 있는 인자를 번역하고, 겹친 키, 글자가 아닌 값, 빈 파일을 거절합니다.
 - `BodyGuardFilter`는 길이 없는 폼 `POST`에 `tomcat-embed-core`가 필요합니다.
 - 거절 방식의 `LocalPrivateStorage`는 남이 쓸 수 있는 폴더의 비밀을 읽지 않습니다.

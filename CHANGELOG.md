@@ -66,6 +66,8 @@ This release changes public APIs. Read **Changed** and **Removed** before you up
   - Every file of a script folder and of its subfolders must be named `V<number>__<name>.sql`; they share one numbering, and an empty or missing folder fails. 0.5.2 passed over files with other names.
   - A failed-only version whose file is missing is refused, and so is a success followed by a failure. Only a database whose DDL commits at once, run by 0.5.2, can hold a `FAILED` attempt after a `SUCCEEDED` one: list them with `SELECT version, attempt, outcome FROM <table> ORDER BY version, attempt`, check that the schema has what the script makes, then delete the `FAILED` row of the higher attempt.
   - A new history table names its primary key `pk_<table>`. Existing history tables are read as they are.
+- A new pool with `minimumIdle` 0 holds the connection it was opened with until the idle timeout.
+- Gradle: `<prefix>.test.cpus` and the numbers of the heap ledger that are no valid numbers are refused with the name of the property.
 - `CatalogMessageSource` translates resolvable arguments, and refuses duplicate keys, values that are not text and an empty file.
 - `BodyGuardFilter` needs `tomcat-embed-core` for a form `POST` without a length.
 - A refusing `LocalPrivateStorage` does not read a secret from a folder that others can use.
