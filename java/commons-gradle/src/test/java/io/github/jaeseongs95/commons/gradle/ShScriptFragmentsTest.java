@@ -134,7 +134,7 @@ class ShScriptFragmentsTest {
     @Test
     void aFileMustHaveTheListedDigest() throws Exception {
         Path file = Files.writeString(folder.resolve("a.jar"), "content");
-        Path sums = Files.writeString(folder.resolve("SHA256SUMS"), "# test-release v1.2.3\n\n" + SignedSums.sha256("content") + " *a.jar\r\n");
+        Path sums = Files.writeString(folder.resolve("SHA256SUMS"), "# test-release v1.2.3\n\n" + SignedSums.contentSha256() + " *a.jar\r\n");
 
         accepted(checks(Map.of(), "digest", slashes(sums), slashes(file), "a.jar"));
         refused("has no entry for b.jar", checks(Map.of(), "digest", slashes(sums), slashes(file), "b.jar"));
@@ -146,7 +146,7 @@ class ShScriptFragmentsTest {
     @ParameterizedTest
     @ValueSource(strings = {"abc  b.jar", "{d}  ../b.jar", "{d}  b.jar more", "{d}  CON.jar", "{d}  b.", "{d}  A.JAR", "# hidden\r{d}  b.jar", "{d}"})
     void aBadLineRefusesTheList(String line) throws Exception {
-        String digest = SignedSums.sha256("content");
+        String digest = SignedSums.contentSha256();
         Path file = Files.writeString(folder.resolve("a.jar"), "content");
         Path sums = Files.writeString(folder.resolve("SHA256SUMS"), digest + "  a.jar\n" + line.replace("{d}", digest) + "\n");
 
@@ -288,7 +288,7 @@ class ShScriptFragmentsTest {
         try (ReleaseServer server = new ReleaseServer(folder)) {
             server.file("/releases/latest/download/a.jar", "newest");
             server.file("/releases/download/v1.2.3/a.jar", "asked");
-            server.cutOff("/releases/latest/download/cut.jar", "half");
+            server.cutOffLatestCutJar();
             Map<String, String> environment = new HashMap<>(server.environment());
             environment.put("TMPDIR", slashes(temporaries));
 

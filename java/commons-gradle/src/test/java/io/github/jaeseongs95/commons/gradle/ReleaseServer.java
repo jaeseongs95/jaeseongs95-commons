@@ -102,10 +102,10 @@ final class ReleaseServer implements AutoCloseable {
         answers.put(path, new Answer(200, body, body.length, ""));
     }
 
-    /** Announces more bytes than it sends. */
-    void cutOff(String path, String sent) {
-        byte[] body = sent.getBytes(StandardCharsets.UTF_8);
-        answers.put(path, new Answer(200, body, body.length + 100L, ""));
+    /** Serves {@code cut.jar} of the latest release with more bytes announced than are sent. */
+    void cutOffLatestCutJar() {
+        byte[] body = "half".getBytes(StandardCharsets.UTF_8);
+        answers.put("/releases/latest/download/cut.jar", new Answer(200, body, body.length + 100L, ""));
     }
 
     void redirect(String path, String location) {

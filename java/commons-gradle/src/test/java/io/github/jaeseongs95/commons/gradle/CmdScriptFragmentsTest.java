@@ -120,7 +120,7 @@ class CmdScriptFragmentsTest {
             if (!process.waitFor(LIMIT.toMillis(), TimeUnit.MILLISECONDS)) {
                 throw new AssertionError("the script did not end within " + LIMIT);
             }
-            return new Run(process.exitValue(), new String(Files.readAllBytes(output), StandardCharsets.ISO_8859_1));
+            return new Run(process.exitValue(), Files.readString(output, StandardCharsets.ISO_8859_1));
         }
     }
 
@@ -159,7 +159,7 @@ class CmdScriptFragmentsTest {
     @Test
     void aFileMustHaveTheListedDigest() throws Exception {
         Path file = Files.writeString(stage.resolve("a.jar"), "content");
-        Files.writeString(stage.resolve("SHA256SUMS"), "# test-release v1.2.3\n\n" + SignedSums.sha256("content") + " *a.jar\r\n");
+        Files.writeString(stage.resolve("SHA256SUMS"), "# test-release v1.2.3\n\n" + SignedSums.contentSha256() + " *a.jar\r\n");
 
         accepted(checks("digest", "a.jar", Map.of()));
         refused("has no entry for b.jar", checks("digest", "b.jar", Map.of()));
@@ -171,7 +171,7 @@ class CmdScriptFragmentsTest {
     @ParameterizedTest
     @ValueSource(strings = {"abc  b.jar", "{d}  ../b.jar", "{d}  b.jar more", "{d}  CON.jar", "{d}  b.", "{d}  A.JAR", "# hidden\r{d}  b.jar", "{d}", "{d}  b(1).jar"})
     void aBadLineRefusesTheList(String line) throws Exception {
-        String digest = SignedSums.sha256("content");
+        String digest = SignedSums.contentSha256();
         Files.writeString(stage.resolve("a.jar"), "content");
         Files.writeString(stage.resolve("SHA256SUMS"), "# test-release v1.2.3\n" + digest + "  a.jar\n" + line.replace("{d}", digest) + "\n");
 
@@ -284,7 +284,7 @@ class CmdScriptFragmentsTest {
         try (ReleaseServer server = new ReleaseServer(folder)) {
             server.file("/releases/latest/download/a.jar", "newest");
             server.file("/releases/download/v1.2.3/b.jar", "asked");
-            server.cutOff("/releases/latest/download/cut.jar", "half");
+            server.cutOffLatestCutJar();
 
             accepted(download(server, server.base(), "latest", "a.jar", "0"));
             assertEquals("newest", Files.readString(stage.resolve("a.jar")));

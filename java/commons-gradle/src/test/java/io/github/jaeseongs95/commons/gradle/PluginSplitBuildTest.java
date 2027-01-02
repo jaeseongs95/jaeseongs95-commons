@@ -3,6 +3,7 @@
 
 package io.github.jaeseongs95.commons.gradle;
 
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
@@ -72,7 +73,7 @@ class PluginSplitBuildTest {
 
         var result = build.fails("check");
 
-        assertTrue(GradleFixture.outcome(result, ":checkCompilerWarnings") == TaskOutcome.FAILED, result.getOutput());
+        assertSame(TaskOutcome.FAILED, GradleFixture.outcome(result, ":checkCompilerWarnings"), result.getOutput());
     }
 
     @Test

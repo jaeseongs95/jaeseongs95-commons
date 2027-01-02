@@ -36,9 +36,10 @@ final class SignedSums {
         keygen(file.getParent(), "-q", "-Y", "sign", "-f", key.toString(), "-n", SIGNER, file.toString());
     }
 
-    static String sha256(String content) {
+    /** The SHA-256 of {@code content}, the text that the tests write into the files they download. */
+    static String contentSha256() {
         try {
-            return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(content.getBytes(StandardCharsets.UTF_8)));
+            return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest("content".getBytes(StandardCharsets.UTF_8)));
         } catch (NoSuchAlgorithmException e) {
             throw new IllegalStateException(e);
         }
