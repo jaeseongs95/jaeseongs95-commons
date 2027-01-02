@@ -6,21 +6,14 @@ package io.github.jaeseongs95.commons.crypto;
 import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.channels.FileChannel;
-import java.nio.file.FileStore;
-import java.nio.file.Files;
-import java.nio.file.LinkOption;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
-import java.nio.file.attribute.BasicFileAttributes;
-import java.nio.file.attribute.DosFileAttributeView;
-import java.nio.file.attribute.PosixFileAttributeView;
-import java.nio.file.attribute.PosixFilePermissions;
 import java.util.Objects;
 
 import lombok.extern.slf4j.Slf4j;
 
-/** The file primitives of segment-encrypted files: opening, whole writes and reads, one segment, and the read-only attribute of a closed file. */
+/** The file primitives of segment-encrypted files: opening, whole writes and reads and one segment. */
 @Slf4j
 public final class SegmentFiles {
     private SegmentFiles() {
@@ -100,73 +93,6 @@ public final class SegmentFiles {
             at += read;
         }
         return buffer.array();
-    }
-
-    /**
-     * Marks a regular segment file read-only without following links. Whether it is closed is told by the caller's record and the end mark, never by this attribute
-     * (a process that runs as root writes anyway).
-     *
-     * @param file the regular file to mark read-only
-     * @throws NullPointerException when {@code file} is {@code null}
-     * @throws IOException when {@code file} is a link, reparse point, or non-regular file, when neither POSIX nor DOS views are supported, or when updating attributes fails
-     */
-    public static void makeReadOnly(Path file) throws IOException {
-        requireRegularFile(file);
-        FileStore store = Files.getFileStore(file);
-        if (store.supportsFileAttributeView(PosixFileAttributeView.class)) {
-            PosixFileAttributeView view = Files.getFileAttributeView(file, PosixFileAttributeView.class, LinkOption.NOFOLLOW_LINKS);
-            if (view == null) {
-                throw new IOException("POSIX file attribute view is unavailable: " + file);
-            }
-            view.setPermissions(PosixFilePermissions.fromString("r--------"));
-            return;
-        }
-        if (store.supportsFileAttributeView(DosFileAttributeView.class)) {
-            DosFileAttributeView view = Files.getFileAttributeView(file, DosFileAttributeView.class, LinkOption.NOFOLLOW_LINKS);
-            if (view == null) {
-                throw new IOException("DOS file attribute view is unavailable: " + file);
-            }
-            view.setReadOnly(true);
-            return;
-        }
-        throw new IOException("File store supports neither POSIX nor DOS read-only attributes: " + file);
-    }
-
-    /**
-     * Marks a regular segment file writable for its owner again without following links.
-     *
-     * @param file the regular file to make writable
-     * @throws NullPointerException when {@code file} is {@code null}
-     * @throws IOException when {@code file} is a link, reparse point, or non-regular file, when neither POSIX nor DOS views are supported, or when updating attributes fails
-     */
-    public static void makeWritable(Path file) throws IOException {
-        requireRegularFile(file);
-        FileStore store = Files.getFileStore(file);
-        if (store.supportsFileAttributeView(PosixFileAttributeView.class)) {
-            PosixFileAttributeView view = Files.getFileAttributeView(file, PosixFileAttributeView.class, LinkOption.NOFOLLOW_LINKS);
-            if (view == null) {
-                throw new IOException("POSIX file attribute view is unavailable: " + file);
-            }
-            view.setPermissions(PosixFilePermissions.fromString("rw-------"));
-            return;
-        }
-        if (store.supportsFileAttributeView(DosFileAttributeView.class)) {
-            DosFileAttributeView view = Files.getFileAttributeView(file, DosFileAttributeView.class, LinkOption.NOFOLLOW_LINKS);
-            if (view == null) {
-                throw new IOException("DOS file attribute view is unavailable: " + file);
-            }
-            view.setReadOnly(false);
-            return;
-        }
-        throw new IOException("File store supports neither POSIX nor DOS read-only attributes: " + file);
-    }
-
-    private static void requireRegularFile(Path file) throws IOException {
-        Objects.requireNonNull(file, "file");
-        BasicFileAttributes attributes = Files.readAttributes(file, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS);
-        if (attributes.isSymbolicLink() || attributes.isOther() || !attributes.isRegularFile()) {
-            throw new IOException("Segment file must be a plain regular file: " + file);
-        }
     }
 
     /**
