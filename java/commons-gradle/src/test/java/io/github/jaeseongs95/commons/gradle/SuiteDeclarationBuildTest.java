@@ -223,6 +223,28 @@ class SuiteDeclarationBuildTest {
         assertTrue(split.getOutput().contains("testSuites.split: there is no suite integratonTest"), split.getOutput());
     }
 
+    // TODO-CASE the test time summary comes after the tests of every suite of every module, with no coverage plugin in the build
+    @Test
+    void theSummaryComesAfterTheTestsOfModulesWithoutCoverage() throws IOException {
+        build.write("build.gradle.kts", """
+                plugins {
+                    java
+                    id("io.github.jaeseongs95.commons.test-conventions")
+                    id("io.github.jaeseongs95.commons.test-time-summary")
+                }
+                testSuites {
+                    suite("processTest")
+                }
+                """);
+
+        // Asked for first, so that only the order the plugin states puts it last.
+        String output = build.succeeds("testTimeSummary", "check", "--dry-run").getOutput();
+
+        List<String> tasks = output.lines().filter(text -> text.startsWith(":") && text.endsWith(" SKIPPED")).map(text -> text.substring(0, text.indexOf(' '))).toList();
+        Stream.of(":test", ":processTest", ":other:test").forEach(
+                task -> assertTrue(tasks.indexOf(task) >= 0 && tasks.indexOf(task) < tasks.indexOf(":testTimeSummary"), task + " before the summary: " + output));
+    }
+
     private static String suiteTest(String name, String annotation) {
         return """
                 import static org.junit.jupiter.api.Assertions.assertEquals;

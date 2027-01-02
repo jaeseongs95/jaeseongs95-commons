@@ -79,6 +79,7 @@ public abstract class TestSuites {
         suites.getPrivateTemporaryFolder().convention(false);
         suites.tasks().configureEach(test -> test.getInputs().files(suites.getReads()).withPropertyName("suiteReads"));
         suites.offerSharedTests();
+        suites.offerTestTasks();
         return suites;
     }
 
@@ -455,6 +456,12 @@ public abstract class TestSuites {
         TaskCollection<Test> shared = project.getTasks().withType(Test.class).matching(test -> !alone.contains(test.getName()));
         ModuleOutputs.offer(project, "sharedTestsElements", ModuleOutputs.SHARED_TESTS, offered -> offered.getOutgoing()
                 .artifact(project.getLayout().getBuildDirectory().file("shared-tests"), artifact -> artifact.builtBy(shared)));
+    }
+
+    /** The test tasks of this module, for what must run after them ({@link ModuleOutputs#TEST_TASKS}). The file is never written; it only carries the tasks. */
+    private void offerTestTasks() {
+        ModuleOutputs.offer(project, "testTasksElements", ModuleOutputs.TEST_TASKS, offered -> offered.getOutgoing()
+                .artifact(project.getLayout().getBuildDirectory().file("test-tasks"), artifact -> artifact.builtBy(tasks())));
     }
 
     /** The test tasks of every module of the build that run beside others, for {@code mustRunAfter}. Taken once, when a split is declared: no configuration can be made while a task is configured. */

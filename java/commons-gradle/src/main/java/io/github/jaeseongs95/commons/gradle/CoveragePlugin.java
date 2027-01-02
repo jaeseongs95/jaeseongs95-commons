@@ -26,7 +26,8 @@ import org.gradle.testing.jacoco.tasks.JacocoReportBase;
 
 /**
  * JaCoCo coverage of a module, measured when a build reads it ({@link Coverage}), and shared with the reports of the other modules ({@link ModuleOutputs}). The properties
- * {@code <prefix>.coverage.modules} (project paths whose data each report reads; this project alone when unset) and {@code <prefix>.coverage.excludedModules} choose the data.
+ * {@code <prefix>.coverage.modules} (project paths whose data each report reads; this project alone when unset) and {@code <prefix>.coverage.excludedModules} choose the data. One report of
+ * the whole build is that of {@code coverage-aggregate} ({@link CoverageAggregatePlugin}).
  */
 public abstract class CoveragePlugin implements Plugin<Project> {
     /** Creates the plugin; instantiated by Gradle. */
@@ -40,6 +41,7 @@ public abstract class CoveragePlugin implements Plugin<Project> {
         TestSuites suites = TestSuites.of(project);
         Coverage.wire(project);
         coverageData(project, suites);
+        aggregatedData(project);
         classFolders(project);
     }
 
@@ -57,19 +59,10 @@ public abstract class CoveragePlugin implements Plugin<Project> {
         // Taking the data brings the marker of the module into the build (Coverage).
         ModuleOutputs.offer(project, "coverageData", ModuleOutputs.COVERAGE_DATA,
                 offered -> offered.getOutgoing().artifacts(files, artifact -> artifact.builtBy(project.getTasks().named(Coverage.MARKER))));
-        ModuleOutputs.offer(project, "coverageTasks", ModuleOutputs.COVERAGE_TASKS, offered -> offered.getOutgoing().artifacts(files, artifact -> artifact.builtBy(suites.tasks())));
 
-        ConsumerSettings settings = new ConsumerSettings(project.getProviders());
-        List<String> candidates = settings.property("coverage.modules").isPresent()
-                ? settings.list("coverage.modules", List.of())
-                : List.of(project.getPath());
-        Set<String> excluded = Set.copyOf(settings.list("coverage.excludedModules", List.of()));
-        List<String> modules = candidates.stream().filter(path -> !excluded.contains(path)).toList();
-
-        var data = ModuleOutputs.take(project, "allCoverageData", ModuleOutputs.COVERAGE_DATA, modules);
-        var tasks = ModuleOutputs.take(project, "allCoverageTasks", ModuleOutputs.COVERAGE_TASKS, modules);
-        FileCollection lenientData = data.get().getIncoming().artifactView(view -> view.lenient(true)).getFiles();
-        FileCollection lenientTasks = tasks.get().getIncoming().artifactView(view -> view.lenient(true)).getFiles();
+        List<String> modules = modules(new ConsumerSettings(project.getProviders()), List.of(project.getPath()));
+        FileCollection lenientData = taken(project, "allCoverageData", ModuleOutputs.COVERAGE_DATA, modules);
+        FileCollection lenientTasks = taken(project, "allCoverageTasks", ModuleOutputs.TEST_TASKS, modules);
         project.getTasks().withType(JacocoReport.class).configureEach(report -> report.reports(reports -> reports.getXml().getRequired().set(true)));
         // Whichever report of a module is asked for, every module measures: its tests can run the classes of another.
         project.getTasks().withType(JacocoReportBase.class).configureEach(report -> report.dependsOn(lenientData));
@@ -77,6 +70,28 @@ public abstract class CoveragePlugin implements Plugin<Project> {
             report.getExecutionData().from(executionFiles(lenientData));
             report.mustRunAfter(lenientTasks);
         });
+    }
+
+    /** The modules a report reads: {@code <prefix>.coverage.modules}, else {@code unset}, less {@code <prefix>.coverage.excludedModules}. */
+    static List<String> modules(ConsumerSettings settings, List<String> unset) {
+        Set<String> excluded = Set.copyOf(settings.list("coverage.excludedModules", List.of()));
+        return settings.list("coverage.modules", unset).stream().filter(path -> !excluded.contains(path)).toList();
+    }
+
+    /** What the modules offer of one kind; a module that offers nothing of it is left out. */
+    static FileCollection taken(Project project, String name, String kind, List<String> modules) {
+        return ModuleOutputs.take(project, name, kind, modules).get().getIncoming().artifactView(view -> view.lenient(true)).getFiles();
+    }
+
+    /** What a report of the whole build takes of this module besides its execution data files. */
+    private static void aggregatedData(Project project) {
+        SourceSet main = project.getExtensions().getByType(SourceSetContainer.class).getByName(SourceSet.MAIN_SOURCE_SET_NAME);
+        var classes = project.getTasks().named(main.getCompileJavaTaskName(), JavaCompile.class).flatMap(JavaCompile::getDestinationDirectory);
+        ModuleOutputs.offer(project, "coverageFolder", ModuleOutputs.COVERAGE_FOLDER, offered -> offered.getOutgoing()
+                .artifact(project.getLayout().getBuildDirectory().dir("jacoco"), artifact -> artifact.builtBy(project.getTasks().named(Coverage.MARKER))));
+        ModuleOutputs.offer(project, "coverageClassFolders", ModuleOutputs.COVERAGE_CLASSES, offered -> offered.getOutgoing().artifact(classes));
+        ModuleOutputs.offer(project, "coverageSourceFolders", ModuleOutputs.COVERAGE_SOURCES,
+                offered -> main.getJava().getSrcDirs().forEach(folder -> offered.getOutgoing().artifact(folder)));
     }
 
     /**
@@ -100,7 +115,8 @@ public abstract class CoveragePlugin implements Plugin<Project> {
             });
             runtimeElements.getOutgoing().getVariants().create("commonsMainSources", variant -> {
                 variant.getAttributes().attribute(LibraryElements.LIBRARY_ELEMENTS_ATTRIBUTE, objects.named(LibraryElements.class, ModuleOutputs.MAIN_SOURCES));
-                main.getJava().getSrcDirs().forEach(variant::artifact);
+                // The type says it is a folder: a publication of the java component leaves out a variant of folders, as it does that of the classes.
+                main.getJava().getSrcDirs().forEach(folder -> variant.artifact(folder, artifact -> artifact.setType(ArtifactTypeDefinition.DIRECTORY_TYPE)));
             });
         });
     }

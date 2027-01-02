@@ -16,7 +16,8 @@ import org.gradle.api.model.ObjectFactory;
 /**
  * What a module gives to other projects of the build besides its jar, and how they take it: a consumable configuration on one side, a resolvable one on the other, matched by attributes, so that
  * no project names a task or a build folder of another
- * (<a href="https://docs.gradle.org/current/userguide/how_to_share_outputs_between_projects.html">Gradle, sharing outputs between projects</a>). {@link CoveragePlugin} offers them in every module.
+ * (<a href="https://docs.gradle.org/current/userguide/how_to_share_outputs_between_projects.html">Gradle, sharing outputs between projects</a>).
+ * {@link CoveragePlugin} offers the coverage of a module and {@link TestSuites} its test tasks.
  */
 public final class ModuleOutputs {
     /** The attribute that names which kind of shared output a configuration carries. */
@@ -30,8 +31,15 @@ public final class ModuleOutputs {
     /** The files JaCoCo writes while the module's test tasks run. They carry no test task, so that a report reads the data there is and starts no test;
      * the one task they carry does nothing and only tells the module that its coverage is read ({@link Coverage}). */
     public static final String COVERAGE_DATA = "commons-coverage-data";
-    /** The same files with the test tasks that write them, for a task that must only run after them. */
-    public static final String COVERAGE_TASKS = "commons-coverage-tasks";
+    /** The folder where JaCoCo writes by default ({@code build/jacoco}), for a report of the whole build, which also takes the files there that no suite of this run writes (another database
+     * product's run, the builds a test started). It carries what {@link #COVERAGE_DATA} carries. */
+    public static final String COVERAGE_FOLDER = "commons-coverage-folder";
+    /** The folder of a module's compiled main classes, for a report of the whole build. */
+    public static final String COVERAGE_CLASSES = "commons-coverage-classes";
+    /** The source folders of a module's main Java sources, for a report of the whole build. */
+    public static final String COVERAGE_SOURCES = "commons-coverage-sources";
+    /** The test tasks of a module ({@link TestSuites#tasks()}), for a task that must only run after them. */
+    public static final String TEST_TASKS = "commons-test-tasks";
 
     /** The test tasks of a module that run beside other tasks, which a split that runs alone comes after ({@link TestSuites.Split#alone}). */
     static final String SHARED_TESTS = "commons-shared-tests";
