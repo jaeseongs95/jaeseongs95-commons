@@ -51,6 +51,7 @@ class DirectSchemaDatabaseTest {
                     statement.execute("SELECT 1");
                     connection.rollback();
 
+                    //language=PostgreSQL
                     try (ResultSet current = statement.executeQuery("SELECT current_schema()")) {
                         current.next();
                         assertEquals(schema, current.getString(1));

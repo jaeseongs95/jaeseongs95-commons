@@ -61,11 +61,11 @@ class InListsTest {
     @VeridgerCase("CF-TC-UNIT-0270")
     void firstRowsMergesSortsAndCuts() {
         List<List<Integer>> one = List.of(List.of(3, 1, 2));
-        assertEquals(List.of(3, 1, 2), LISTS.firstRows(one, chunk -> chunk, Comparator.<Integer>naturalOrder(), 2));
+        assertEquals(List.of(3, 1, 2), LISTS.firstRows(one, chunk -> chunk, Comparator.naturalOrder(), 2));
 
         List<List<Integer>> three = List.of(List.of(9, 4), List.of(7, 1), List.of(8, 2));
-        assertEquals(List.of(1, 2, 4, 7), LISTS.firstRows(three, chunk -> chunk, Comparator.<Integer>naturalOrder(), 4));
-        assertEquals(List.of(9, 8, 7, 4, 2, 1), LISTS.firstRows(three, chunk -> chunk, Comparator.<Integer>reverseOrder(), 10));
+        assertEquals(List.of(1, 2, 4, 7), LISTS.firstRows(three, chunk -> chunk, Comparator.naturalOrder(), 4));
+        assertEquals(List.of(9, 8, 7, 4, 2, 1), LISTS.firstRows(three, chunk -> chunk, Comparator.reverseOrder(), 10));
     }
 
     private record Row(String key, int rank) {

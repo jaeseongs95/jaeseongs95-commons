@@ -93,10 +93,19 @@ class PinnedJdbcDriverTest {
         return new DriverRequest(List.of(new PinnedJar(jar, digest)), className, url);
     }
 
-    private static DatabaseException assertRefused(DriverFailure reason, JdbcDrivers drivers, DriverRequest request) {
+    private static void assertRefused(DriverFailure reason, JdbcDrivers drivers, DriverRequest request) {
+        assertReason(reason, assertThrows(DatabaseException.class, () -> drivers.load(request), reason.name()));
+    }
+
+    /** The refusal of the request, after checking that it gives {@code reason}. */
+    private static DatabaseException refusal(DriverFailure reason, JdbcDrivers drivers, DriverRequest request) {
         DatabaseException refused = assertThrows(DatabaseException.class, () -> drivers.load(request), reason.name());
-        assertEquals(reason, refused.details().get("reason"), refused.getMessage());
+        assertReason(reason, refused);
         return refused;
+    }
+
+    private static void assertReason(DriverFailure reason, DatabaseException refused) {
+        assertEquals(reason, refused.details().get("reason"), refused.getMessage());
     }
 
     @Test
@@ -187,7 +196,7 @@ class PinnedJdbcDriverTest {
     }
 
     /** Loads a jar that {@code change} changes between the last byte read and the second look at the open file. */
-    private static void assertRefusedWhenChanged(Path jar, FaultFileSystem.Meanwhile change) throws IOException {
+    private static void assertRefusedWhenChanged(Path jar, FaultFileSystem.Meanwhile change) {
         AtomicBoolean opened = new AtomicBoolean();
         Predicate<Path> secondLook = FaultFileSystem.nth(2, path -> opened.get() && jar.equals(path));
         try (FaultFileSystem faults = new FaultFileSystem(FileSystems.getDefault());
@@ -207,7 +216,7 @@ class PinnedJdbcDriverTest {
                 return false;
             });
 
-            DatabaseException refused = assertRefused(DriverFailure.CHANGED_WHILE_READ, drivers, request(faults.wrap(jar), "0".repeat(64), null, URL));
+            DatabaseException refused = refusal(DriverFailure.CHANGED_WHILE_READ, drivers, request(faults.wrap(jar), "0".repeat(64), null, URL));
 
             assertTrue(refused.getMessage().contains("changed"), refused.getMessage());
         }
@@ -292,7 +301,7 @@ class PinnedJdbcDriverTest {
             assertRefused(DriverFailure.COPY_NOT_MADE, drivers, request);
         }
 
-        try (FaultFileSystem faults = new FaultFileSystem(FileSystems.getDefault()).failing(FaultFileSystem.Operation.WRITE, path -> true)) {
+        try (FaultFileSystem faults = new FaultFileSystem(FileSystems.getDefault()).failing(FaultFileSystem.Operation.WRITE, _ -> true)) {
             DriverCopies unwritable = new DriverCopies() {
                 @Override
                 public Path newFolder() throws IOException {
@@ -337,7 +346,7 @@ class PinnedJdbcDriverTest {
             assertRefused(DriverFailure.IS_DIRECTORY, drivers, request(folder, none, fake, URL));
             assertRefused(DriverFailure.MISSING, drivers, request(folder.resolve("missing.jar"), none, fake, URL));
             assertRefused(DriverFailure.MISSING, drivers, new DriverRequest(List.of(), fake, URL));
-            DatabaseException other = assertRefused(DriverFailure.DIGEST_MISMATCH, drivers, request(jar, none, fake, URL));
+            DatabaseException other = refusal(DriverFailure.DIGEST_MISMATCH, drivers, request(jar, none, fake, URL));
             assertEquals(none, other.details().get("expected"));
             assertEquals(digest(jar), other.details().get("actual"));
             assertEquals(jar, other.details().get("jar"));
@@ -349,7 +358,7 @@ class PinnedJdbcDriverTest {
             assertRefused(DriverFailure.NOT_INSTANTIABLE, drivers, request(broken, digest(broken), BrokenDriver.Failing.class.getName(), URL));
             assertRefused(DriverFailure.URL_UNREADABLE, drivers, request(broken, digest(broken), BrokenDriver.Unsure.class.getName(), URL));
             assertRefused(DriverFailure.NO_SERVICE, drivers, request(silent, digest(silent), null, URL));
-            DatabaseException refused = assertRefused(DriverFailure.URL_REFUSED, drivers, request(jar, digest(jar), null, "jdbc:other:x?password=hidden"));
+            DatabaseException refused = refusal(DriverFailure.URL_REFUSED, drivers, request(jar, digest(jar), null, "jdbc:other:x?password=hidden"));
             assertEquals(DatabaseFailure.DB_DRIVER_REJECTS_URL, refused.code());
             assertFalse(String.valueOf(refused.details().get("url")).contains("hidden"), "the URL is shown masked");
             copier.assertNothingLeft();
@@ -419,7 +428,28 @@ class PinnedJdbcDriverTest {
     void aCopyThatCannotBeRemovedDoesNotHideTheReason(@TempDir Path folder) throws IOException {
         Path jar = JdbcDriversTest.driverJar(folder, "driver.jar", true);
         Recording recording = new Recording();
-        DriverCopies kept = new DriverCopies() {
+        DriverCopies kept = unremovable(recording);
+        try (JdbcDrivers drivers = new JdbcDrivers("pinned", kept)) {
+            DatabaseException refused = refusal(DriverFailure.DIGEST_MISMATCH, drivers, request(jar, "0".repeat(64), null, URL));
+
+            assertEquals(DatabaseFailure.DB_DRIVER_DIGEST_MISMATCH, refused.code());
+            assertEquals(1, refused.getSuppressed().length);
+        }
+    }
+
+    // TODO-CASE 드라이버 위치의 jar 목록과 빈 위치 거절, 없는 사본 지우기
+    @Test
+    void aLocationWithoutAJarIsRefusedAndAGoneCopyIsNoFailure(@TempDir Path folder) throws IOException {
+        for (Path location : new Path[] {folder, folder.resolve("missing.jar")}) {
+            DatabaseException refused = assertThrows(DatabaseException.class, () -> JdbcDrivers.jarsAt(location));
+            assertEquals(DriverFailure.MISSING, refused.details().get("reason"));
+        }
+        DriverCopies.temporaryFiles().discard(folder.resolve("gone.jar"));
+    }
+
+    /** Copies that are made and removed, and whose removal then reports a failure. */
+    private static DriverCopies unremovable(Recording recording) {
+        return new DriverCopies() {
             @Override
             public Path newFolder() throws IOException {
                 return recording.newFolder();
@@ -436,22 +466,6 @@ class PinnedJdbcDriverTest {
                 throw new IOException("cannot remove");
             }
         };
-        try (JdbcDrivers drivers = new JdbcDrivers("pinned", kept)) {
-            DatabaseException refused = assertRefused(DriverFailure.DIGEST_MISMATCH, drivers, request(jar, "0".repeat(64), null, URL));
-
-            assertEquals(DatabaseFailure.DB_DRIVER_DIGEST_MISMATCH, refused.code());
-            assertEquals(1, refused.getSuppressed().length);
-        }
-    }
-
-    // TODO-CASE 드라이버 위치의 jar 목록과 빈 위치 거절, 없는 사본 지우기
-    @Test
-    void aLocationWithoutAJarIsRefusedAndAGoneCopyIsNoFailure(@TempDir Path folder) throws IOException {
-        for (Path location : new Path[] {folder, folder.resolve("missing.jar")}) {
-            DatabaseException refused = assertThrows(DatabaseException.class, () -> JdbcDrivers.jarsAt(location));
-            assertEquals(DriverFailure.MISSING, refused.details().get("reason"));
-        }
-        DriverCopies.temporaryFiles().discard(folder.resolve("gone.jar"));
     }
 
     /** A jar of the classes, with {@code classPath} as the {@code Class-Path} of its manifest. */

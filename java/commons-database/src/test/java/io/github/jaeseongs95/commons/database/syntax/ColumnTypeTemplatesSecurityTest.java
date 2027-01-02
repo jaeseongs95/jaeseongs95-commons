@@ -17,6 +17,11 @@ import org.veridger.adapter.junit5.VeridgerKind;
 /** Security tests for {@link ColumnTypeTemplates} and {@link ColumnTypeOverrides} allowlist validation. */
 @VeridgerKind("SEC")
 class ColumnTypeTemplatesSecurityTest {
+    // Characters that look like ASCII ones, by code point so that a reader can tell them apart.
+    private static final String FULL_WIDTH_ONE = Character.toString(0xFF11);
+    private static final String FULL_WIDTH_ZERO = Character.toString(0xFF10);
+    private static final String CYRILLIC_A = Character.toString(0x0410);
+
     @Test
     @VeridgerCase("CF-TC-SEC-0023")
     void acceptsOnlyWhitelistedGrammarTemplatesAndRejectsInjectionWithoutEchoingInput() {
@@ -83,8 +88,8 @@ class ColumnTypeTemplatesSecurityTest {
                 "VARCHAR(10) EXTRA_MODIFIER",
                 "VARCHAR(10) REFERENCES other(id)",
                 "VARCHAR(10) DEFAULT 'x'",
-                "VARCHAR(\uFF11\uFF10)",
-                "V\u0410RCHAR(10)");
+                "VARCHAR(" + FULL_WIDTH_ONE + FULL_WIDTH_ZERO + ")",
+                "V" + CYRILLIC_A + "RCHAR(10)");
         for (String bad : rejectedTemplates) {
             String key = bad.startsWith("DECIMAL") ? "decimal"
                     : bad.startsWith("BIGINT") ? "bigint"

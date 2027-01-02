@@ -4,6 +4,7 @@
 package io.github.jaeseongs95.commons.database.jdbc;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -489,8 +490,8 @@ class DatabaseConnectionConfigTest {
         DatabaseConnectionConfig config = new DatabaseConnectionConfig("jdbc:h2:mem:app_1;DB_CLOSE_DELAY=-1;lock_timeout=1000", "app_owner", null, null,
                 TlsPolicy.LOOPBACK_PLAINTEXT, 4, Set.of());
 
-        assertEquals(null, config.ownerPasswordRef());
-        assertEquals(null, config.driverPath());
+        assertNull(config.ownerPasswordRef());
+        assertNull(config.driverPath());
     }
 
     // TODO-CASE 이름 없는 H2, 파일·서버 H2, 허용하지 않는 설정과 두 번 준 설정은 거절

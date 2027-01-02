@@ -131,8 +131,8 @@ class SqlMergeUnitTest {
     void acceptsNullableValuesInSetAndInsertOnly() {
         SqlMerge merge = SqlMerge.into(DatabaseProduct.H2, "app.t").key("id", "k1").set("note", null).insertOnly("extra", null);
         assertEquals("UPDATE app.t SET note = ? WHERE id = ?", merge.updateSql());
-        assertArrayEquals(new Object[] {null, "k1"}, merge.updateParams());
+        assertArrayEquals(new @Nullable Object[] {null, "k1"}, merge.updateParams());
         assertEquals("INSERT INTO app.t (id, note, extra) VALUES (?, ?, ?)", merge.insertSql());
-        assertArrayEquals(new Object[] {"k1", null, null}, merge.insertParams());
+        assertArrayEquals(new @Nullable Object[] {"k1", null, null}, merge.insertParams());
     }
 }

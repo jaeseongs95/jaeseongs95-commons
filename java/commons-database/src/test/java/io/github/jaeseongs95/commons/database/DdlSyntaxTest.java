@@ -14,6 +14,7 @@ import java.util.concurrent.atomic.AtomicReference;
 
 import org.checkerframework.checker.tainting.qual.Untainted;
 import org.jspecify.annotations.NullMarked;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
@@ -254,7 +255,7 @@ class DdlSyntaxTest {
             "SQLSERVER,",
             "MARIADB,",
             "MYSQL,"})
-    void restartsAnIdentity(DatabaseProduct product, String statement) {
+    void restartsAnIdentity(DatabaseProduct product, @Nullable String statement) {
         assertEquals(Optional.ofNullable(statement), product.ddl().identityRestart("t", "id", 5));
     }
 

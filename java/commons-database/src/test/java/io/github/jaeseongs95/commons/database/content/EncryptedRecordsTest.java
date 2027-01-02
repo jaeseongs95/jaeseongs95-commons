@@ -16,8 +16,10 @@ import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.UUID;
 
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -47,7 +49,8 @@ import io.github.jaeseongs95.commons.test.database.TestSealer;
 class EncryptedRecordsTest {
     private static final LocalDateTime AT = LocalDateTime.of(2026, 1, 1, 0, 0);
 
-    record Credential(String id, String fingerprint, @Encrypted(scope = "test.credential", name = "id", bind = "fingerprint") String token, LocalDateTime createdAt) {
+    record Credential(@Nullable String id, @Nullable String fingerprint, @Encrypted(scope = "test.credential", name = "id", bind = "fingerprint") @Nullable String token,
+            LocalDateTime createdAt) {
     }
 
     record Renamed(String id, @Encrypted(scope = "test.renamed", name = "id", column = "sealed") String secret) {
@@ -124,12 +127,12 @@ class EncryptedRecordsTest {
     @VeridgerCase("CF-TC-SEC-0173")
     void e1TheColumnOfAnEncryptedComponentHoldsNoPlainText() {
         EncryptedRecords records = withSealer();
-        Map<String, Object> columns = records.columns(new Credential("a", "fp1", "sk-plain-secret", AT));
+        Map<String, @Nullable Object> columns = records.columns(new Credential("a", "fp1", "sk-plain-secret", AT));
         assertEquals(List.of("id", "fingerprint", "token", "created_at"), new ArrayList<>(columns.keySet()));
         assertEquals("a", columns.get("id"));
         assertEquals("fp1", columns.get("fingerprint"));
         assertEquals(AT, columns.get("created_at"));
-        String sealed = (String) columns.get("token");
+        String sealed = (String) Objects.requireNonNull(columns.get("token"));
         assertNotEquals("sk-plain-secret", sealed);
         assertFalse(sealed.contains("sk-plain-secret"));
         assertEquals(List.of("id", "sealed"), new ArrayList<>(records.columns(new Renamed("a", "secret")).keySet()), "the declared column is the name written");
@@ -142,7 +145,7 @@ class EncryptedRecordsTest {
         EncryptedRecords records = withSealer();
         LocalDateTime later = AT.plusDays(1);
         Credential original = new Credential("a", "fp1", "sk-plain-secret", later);
-        String sealed = (String) records.columns(original).get("token");
+        String sealed = (String) Objects.requireNonNull(records.columns(original).get("token"));
         assertEquals(original, records.open(new Credential("a", "fp1", sealed, later), Credential.class));
     }
 
@@ -150,7 +153,7 @@ class EncryptedRecordsTest {
     @VeridgerCase("CF-TC-SEC-0175")
     void e3AValueMovedToAnotherRowOrBoundValueDoesNotOpen() {
         EncryptedRecords records = withSealer();
-        String sealed = (String) records.columns(new Credential("a", "fp1", "sk-plain-secret", AT)).get("token");
+        String sealed = (String) Objects.requireNonNull(records.columns(new Credential("a", "fp1", "sk-plain-secret", AT)).get("token"));
         assertEquals(SecretSealFailure.SECRET_UNREADABLE, assertThrows(SecretSealException.class, () -> records.open(new Credential("b", "fp1", sealed, AT), Credential.class)).failure(), "another name");
         assertEquals(SecretSealFailure.SECRET_UNREADABLE, assertThrows(SecretSealException.class, () -> records.open(new Credential("a", "fp2", sealed, AT), Credential.class)).failure(), "another bound value");
         assertEquals(SecretSealFailure.SECRET_UNREADABLE, assertThrows(SecretSealException.class, () -> records.open(new Credential("a", "fp1", "not-a-sealed-value", AT), Credential.class)).failure(), "malformed stored value");
@@ -197,7 +200,7 @@ class EncryptedRecordsTest {
     void anEnumAndAWrapperAreBoundByTheirOwnText() {
         EncryptedRecords records = withSealer();
         UUID id = new UUID(1, 2);
-        String sealed = (String) records.columns(new Owned(new Owner(id), Region.NORTH, 7, "sk-plain-secret")).get("secret");
+        String sealed = (String) Objects.requireNonNull(records.columns(new Owned(new Owner(id), Region.NORTH, 7, "sk-plain-secret")).get("secret"));
 
         Plainly opened = records.open(new Plainly(id, "NORTH", 7, sealed), Plainly.class);
 

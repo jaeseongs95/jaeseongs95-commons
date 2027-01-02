@@ -57,7 +57,11 @@ class DataSourceFactoryPoolOptionsTest {
         return new Driver() {
             @Override
             public Connection connect(String url, Properties info) throws SQLException {
-                Connection real = delegate.connect("jdbc:h2:mem:" + dbName, info);
+                return disguised(delegate.connect("jdbc:h2:mem:" + dbName, info), reportNonUtf8);
+            }
+
+            /** The connection behind a proxy that answers as a database with another encoding while {@code reportNonUtf8} is set; closing the proxy closes it. */
+            private Connection disguised(Connection real, AtomicBoolean reportNonUtf8) {
                 return (Connection) java.lang.reflect.Proxy.newProxyInstance(
                         Connection.class.getClassLoader(),
                         new Class<?>[] {Connection.class},
@@ -191,7 +195,7 @@ class DataSourceFactoryPoolOptionsTest {
                     Isolation.DEFAULT,
                     new DataSourceFactory.PoolSettings("opts-pool-" + UUID.randomUUID(), Duration.ofSeconds(2), Duration.ofSeconds(2)));
             ConfiguredDataSources configured = new ConfiguredDataSources(drivers, new TestPrivateStorage(), factory);
-            ConnectionSettings account = new ConnectionSettings("jdbc:postgresql://127.0.0.1:55450/commons_test", "sa", () -> "secret".toCharArray(), null, new Properties());
+            ConnectionSettings account = new ConnectionSettings("jdbc:postgresql://127.0.0.1:55450/commons_test", "sa", "secret"::toCharArray, null, new Properties());
             Function<DataSourceFactory.PoolOptions, HikariDataSource> pool = options -> factory.create(h2Driver, account, UrlCheck.none(), 2, options);
             DatabaseConnectionConfig config = new DatabaseConnectionConfig(
                     "jdbc:postgresql://127.0.0.1:55450/commons_test",
@@ -237,15 +241,15 @@ class DataSourceFactoryPoolOptionsTest {
 
             // verifyEncoding=true must reject non-UTF-8 server encoding; verifyEncoding=false must skip the probe.
             reportNonUtf8.set(true);
-            DatabaseException encodingFailure = assertThrows(DatabaseException.class, () -> pool.apply(wrapped));
+            DatabaseException encodingFailure = assertThrows(DatabaseException.class, () -> pool.apply(wrapped).close());
             assertEquals(DatabaseFailure.DB_ENCODING_MISMATCH, encodingFailure.code());
             try (HikariDataSource skipped = pool.apply(new DataSourceFactory.PoolOptions(300L, 60_000L, 0L, 1, false, Set.of(), 0L, false, 0, List.of()))) {
                 assertEquals(1, skipped.getMinimumIdle());
             }
             reportNonUtf8.set(false);
 
-            assertThrows(NullPointerException.class, () -> configured.create(nullValue(), wrapped));
-            assertThrows(NullPointerException.class, () -> configured.create(config, nullValue()));
+            assertThrows(NullPointerException.class, () -> configured.create(nullValue(), wrapped).close());
+            assertThrows(NullPointerException.class, () -> configured.create(config, nullValue()).close());
         }
     }
 
@@ -285,7 +289,7 @@ class DataSourceFactoryPoolOptionsTest {
         // Interrupt triggered after slot #1 succeeds must exit waitUntilFilled early and keep the interrupt flag (no false-green catch).
         attempts.set(0);
         AtomicBoolean interruptPreserved = new AtomicBoolean();
-        java.util.concurrent.atomic.AtomicReference<Throwable> unexpected = new java.util.concurrent.atomic.AtomicReference<>();
+        java.util.concurrent.atomic.AtomicReference<@Nullable Throwable> unexpected = new java.util.concurrent.atomic.AtomicReference<>();
         String interruptDb = "jdbc:h2:mem:pool_wait_int_" + UUID.randomUUID();
         Thread owner = new Thread(() -> {
             Thread self = Thread.currentThread();
@@ -312,8 +316,6 @@ class DataSourceFactoryPoolOptionsTest {
                 interruptPreserved.set(Thread.interrupted());
             } catch (Throwable failure) {
                 unexpected.set(failure);
-            } finally {
-                Thread.interrupted();
             }
         });
         owner.start();
@@ -352,7 +354,7 @@ class DataSourceFactoryPoolOptionsTest {
         Driver driver = h2RedirectDriver(new AtomicBoolean(), "pool_init_" + UUID.randomUUID());
         DataSourceFactory factory = new DataSourceFactory(Isolation.DEFAULT,
                 new DataSourceFactory.PoolSettings("init-pool-" + UUID.randomUUID(), Duration.ofSeconds(2), Duration.ofSeconds(2)));
-        ConnectionSettings account = new ConnectionSettings("jdbc:postgresql://127.0.0.1:55450/commons_test", "sa", () -> "secret".toCharArray(), null, new Properties());
+        ConnectionSettings account = new ConnectionSettings("jdbc:postgresql://127.0.0.1:55450/commons_test", "sa", "secret"::toCharArray, null, new Properties());
         DataSourceFactory.PoolOptions options = DataSourceFactory.PoolOptions.defaults().withChecks(Set.of()).withConnectionInitSql(List.of("SET @opened = 'yes'"));
 
         try (HikariDataSource pool = factory.create(driver, account, UrlCheck.none(), 2, options);

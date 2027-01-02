@@ -24,22 +24,22 @@ import io.github.jaeseongs95.commons.database.DatabaseFailure;
 /** A refused start-up check carries the values its message names, so that an application can word the refusal itself. */
 @VeridgerKind("UNIT")
 class RefusalDetailsTest {
-    private static DataSource postgres(int major, String version) throws SQLException {
+    private static DataSource oldPostgres() throws SQLException {
         DataSource source = mock(DataSource.class);
         Connection connection = mock(Connection.class);
         DatabaseMetaData metadata = mock(DatabaseMetaData.class);
         when(source.getConnection()).thenReturn(connection);
         when(connection.getMetaData()).thenReturn(metadata);
         when(metadata.getDatabaseProductName()).thenReturn("PostgreSQL");
-        when(metadata.getDatabaseMajorVersion()).thenReturn(major);
-        when(metadata.getDatabaseProductVersion()).thenReturn(version);
+        when(metadata.getDatabaseMajorVersion()).thenReturn(1);
+        when(metadata.getDatabaseProductVersion()).thenReturn("1.0 (test build)");
         return source;
     }
 
     // TODO-CASE 제품과 판 거절 세부
     @Test
     void anotherProductAndAnOldServerNameBothSides() throws SQLException {
-        DataSource source = postgres(1, "1.0 (test build)");
+        DataSource source = oldPostgres();
 
         DatabaseException other = assertThrows(DatabaseException.class, () -> DataSourceFactory.requireProduct(source, "jdbc:mariadb://127.0.0.1/app", 0));
         assertEquals(DatabaseFailure.DATABASE_PRODUCT_MISMATCH, other.code());

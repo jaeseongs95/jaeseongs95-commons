@@ -209,9 +209,11 @@ class ConcurrentUpsertDatabaseTest {
         transaction.setIsolationLevel(TransactionDefinition.ISOLATION_REPEATABLE_READ);
 
         DatabaseException refused = assertThrows(DatabaseException.class, () -> transaction.executeWithoutResult(_ -> {
-            client().sql("SET SESSION innodb_snapshot_isolation = ON").update();
+            //language=MariaDB
+            String isolation = "SET SESSION innodb_snapshot_isolation = ON";
+            client().sql(isolation).update();
             client().sql("SELECT content FROM " + QUALIFIED).query(String.class).list();
-            upsertOnAnotherThread("second");
+            upsertOnAnotherThread();
             upsert("third");
         }));
 
@@ -224,9 +226,9 @@ class ConcurrentUpsertDatabaseTest {
     }
 
     /** A thread of its own has no transaction yet, so its write commits while this one stays open. */
-    private void upsertOnAnotherThread(String content) {
+    private void upsertOnAnotherThread() {
         try (ExecutorService thread = Executors.newSingleThreadExecutor()) {
-            thread.submit(() -> upsertInItsOwnTransaction(content)).get(LIMIT.toSeconds(), TimeUnit.SECONDS);
+            thread.submit(() -> upsertInItsOwnTransaction("second")).get(LIMIT.toSeconds(), TimeUnit.SECONDS);
         } catch (InterruptedException | ExecutionException | TimeoutException failed) {
             throw new IllegalStateException(failed);
         }

@@ -15,8 +15,10 @@ import java.time.LocalDateTime;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.UUID;
 
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -47,7 +49,7 @@ public class ContentDatabaseTest {
     private static final String QUALIFIED = TestTables.SCHEMA + "." + TABLE;
     private static final LocalDateTime AT = LocalDateTime.of(2026, 3, 4, 5, 6, 7, 89_000_000);
 
-    public record Credential(String id, String fingerprint, @Encrypted(scope = "test.credential", name = "id", bind = "fingerprint") String token, LocalDateTime createdAt) {
+    public record Credential(String id, String fingerprint, @Encrypted(scope = "test.credential", name = "id", bind = "fingerprint") @Nullable String token, LocalDateTime createdAt) {
     }
 
     private enum State {
@@ -74,9 +76,6 @@ public class ContentDatabaseTest {
 
     @AfterEach
     void dropTable() throws SQLException {
-        if (connection == null) {
-            return;
-        }
         try (Connection closed = connection) {
             TestTables.drop(closed, TABLE);
         }
@@ -92,14 +91,14 @@ public class ContentDatabaseTest {
         EncryptedRecords records = new EncryptedRecords(beans.getBeanProvider(SecretSealer.class));
         List<Credential> written = List.of(new Credential("a", "fp1", "비밀 😀 ".repeat(3_000), AT), new Credential("b", "fp2", null, AT), new Credential("c", "fp3", "", AT));
         for (Credential credential : written) {
-            Map<String, Object> columns = records.columns(credential);
+            Map<String, @Nullable Object> columns = records.columns(credential);
             jdbc.sql("INSERT INTO " + QUALIFIED + " (id, fingerprint, token, created_at) VALUES (?, ?, ?, ?)")
-                    .params(columns.get("id"), columns.get("fingerprint"), columns.get("token"), columns.get("created_at")).update();
+                    .param(columns.get("id")).param(columns.get("fingerprint")).param(columns.get("token")).param(columns.get("created_at")).update();
         }
 
-        List<Credential> stored = jdbc.sql("SELECT id, fingerprint, token, created_at FROM " + QUALIFIED + " ORDER BY id").query(Credential.class).list();
+        List<Credential> stored = jdbc.sql("SELECT id, fingerprint, token, created_at FROM " + QUALIFIED + " ORDER BY id").query(Credential.class).stream().map(Objects::<Credential>requireNonNull).toList();
 
-        assertFalse(stored.getFirst().token().contains("비밀"), "the column holds no plain text");
+        assertFalse(Objects.requireNonNull(stored.getFirst().token()).contains("비밀"), "the column holds no plain text");
         assertNull(stored.get(1).token());
         assertEquals(written, stored.stream().map(row -> records.open(row, Credential.class)).toList(), "a sealed empty text opens as the empty text");
     }

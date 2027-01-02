@@ -12,6 +12,7 @@ import java.util.List;
 
 import jakarta.validation.Validation;
 import jakarta.validation.ValidatorFactory;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AutoClose;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -25,7 +26,7 @@ class Utf8SizeTest {
     private record Row(@Utf8Size(max = 6) String text) {
     }
 
-    private record NegativeLimit(@Utf8Size(max = -1) String text) {
+    private record NegativeLimit(@Utf8Size(max = -1) @Nullable String text) {
     }
 
     @AutoClose

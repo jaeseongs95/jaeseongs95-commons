@@ -8,6 +8,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.io.Serial;
 import java.sql.Connection;
 import java.sql.SQLException;
 import java.time.LocalDateTime;
@@ -45,13 +46,12 @@ class SqlMergeTest {
     private static final LocalDateTime FIRST = LocalDateTime.of(2026, 3, 4, 5, 6, 7);
     private static final Row OTHER = new Row("other", "o".repeat(64), "other", FIRST);
 
-    private record Row(String operationKey, String requestDigest, String response, LocalDateTime createdAt) {
+    private record Row(String operationKey, String requestDigest, @Nullable String response, LocalDateTime createdAt) {
     }
 
     private Connection connection;
     private DatabaseProduct product;
     private JdbcClient jdbc;
-    private DataSource dataSource;
     private JdbcTemplate template;
     private TransactionTemplate transaction;
 
@@ -75,7 +75,7 @@ class SqlMergeTest {
                 + " NOT NULL, request_digest " + types.varcharType(64) + " NOT NULL, response " + types.clobType() + ", created_at " + types.timestampType()
                 + " NOT NULL, PRIMARY KEY (tool, scope, operation_key))").update();
         connection.setAutoCommit(false);
-        dataSource = new SingleConnectionDataSource(connection, true);
+        DataSource dataSource = new SingleConnectionDataSource(connection, true);
         transaction = new TransactionTemplate(new DataSourceTransactionManager(dataSource));
         template = new JdbcTemplate(dataSource);
         upsert(merge(OTHER), UnaryOperator.identity());
@@ -83,9 +83,6 @@ class SqlMergeTest {
 
     @AfterEach
     void close() throws SQLException {
-        if (connection == null) {
-            return;
-        }
         try (Connection closed = connection) {
             if (!closed.getAutoCommit()) {
                 closed.rollback();
@@ -103,12 +100,12 @@ class SqlMergeTest {
         return key(row.operationKey()).set("request_digest", row.requestDigest()).set("response", row.response()).insertOnly("created_at", row.createdAt());
     }
 
-    private static Row row(String digest, String response, LocalDateTime createdAt) {
+    private static Row row(String digest, @Nullable String response, LocalDateTime createdAt) {
         return new Row("key", digest.repeat(64), response, createdAt);
     }
 
     private List<Row> rows() {
-        return jdbc.sql("SELECT operation_key, request_digest, response, created_at FROM " + QUALIFIED + " WHERE tool = 't' ORDER BY operation_key").query(Row.class).list();
+        return jdbc.sql("SELECT operation_key, request_digest, response, created_at FROM " + QUALIFIED + " WHERE tool = 't' ORDER BY operation_key").query(Row.class).stream().map(Objects::<Row>requireNonNull).toList();
     }
 
     @Test
@@ -177,6 +174,7 @@ class SqlMergeTest {
     }
 
     private static final class Translated extends DataAccessException {
+        @Serial
         private static final long serialVersionUID = 1L;
 
         Translated(Throwable cause) {

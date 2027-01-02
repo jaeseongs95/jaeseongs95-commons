@@ -14,6 +14,7 @@ import java.lang.reflect.Proxy;
 import java.sql.Connection;
 import java.sql.DatabaseMetaData;
 import java.sql.SQLException;
+import java.util.Objects;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -24,7 +25,7 @@ import java.util.concurrent.atomic.AtomicReference;
 
 import javax.sql.DataSource;
 
-import org.jspecify.annotations.NonNull;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 import org.springframework.jdbc.datasource.DelegatingDataSource;
@@ -99,7 +100,7 @@ class ConnectedDialectTest {
             ExecutorService executor,
             ObservedDataSource source,
             ConnectedDialect builder) {
-        var waitingRef = new AtomicReference<Future<String>>();
+        var waitingRef = new AtomicReference<@Nullable Future<String>>();
         tx.executeWithoutResult(_ -> {
             var waiting = executor.submit(() -> builder.rowLimit("?"));
             waitingRef.set(waiting);
@@ -112,7 +113,7 @@ class ConnectedDialectTest {
                 throw new AssertionError(e);
             }
         });
-        return waitingRef.get();
+        return Objects.requireNonNull(waitingRef.get());
     }
 
     @Test
@@ -150,8 +151,8 @@ class ConnectedDialectTest {
 
     /** Real H2, whose look at the product can be counted, given another name or made to fail. */
     private static final class ObservedDataSource extends DelegatingDataSource {
-        private String productName;
-        private SQLException metadataFailure;
+        private @Nullable String productName;
+        private @Nullable SQLException metadataFailure;
         private final AtomicInteger acquisitions = new AtomicInteger();
         private final AtomicInteger metadataCalls = new AtomicInteger();
         private final CountDownLatch secondAcquisition = new CountDownLatch(1);
@@ -161,7 +162,7 @@ class ConnectedDialectTest {
         }
 
         @Override
-        public @NonNull Connection getConnection() throws SQLException {
+        public Connection getConnection() throws SQLException {
             if (acquisitions.incrementAndGet() == 2) {
                 secondAcquisition.countDown();
             }

@@ -9,6 +9,7 @@ import java.sql.Connection;
 import java.sql.SQLException;
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Objects;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -56,16 +57,13 @@ class RowSelectionDatabaseTest {
 
     @AfterEach
     void dropTable() throws SQLException {
-        if (connection == null) {
-            return;
-        }
         try (Connection closed = connection) {
             TestTables.drop(closed, TABLE);
         }
     }
 
     private List<Long> ids(String sql, Object... params) {
-        return jdbc.sql(java.util.Objects.requireNonNull(sql)).params(params).query(Long.class).list();
+        return jdbc.sql(java.util.Objects.requireNonNull(sql)).params(params).query(Long.class).stream().map(Objects::<Long>requireNonNull).toList();
     }
 
     @Test

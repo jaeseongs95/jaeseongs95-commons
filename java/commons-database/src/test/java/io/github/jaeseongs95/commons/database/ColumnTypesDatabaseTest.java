@@ -16,7 +16,9 @@ import java.sql.Types;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Objects;
 
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.BeforeEach;
@@ -43,7 +45,7 @@ class ColumnTypesDatabaseTest {
     /** 100,000 UTF-16 units, past what a VARCHAR of any product holds. */
     private static final String LONG_TEXT = "가😀 x".repeat(20_000);
 
-    private record Row(long id, String code, String title, String body, Boolean flag, LocalDateTime madeAt, Long amount) {
+    private record Row(long id, @Nullable String code, @Nullable String title, @Nullable String body, @Nullable Boolean flag, @Nullable LocalDateTime madeAt, @Nullable Long amount) {
     }
 
     private Connection connection;
@@ -66,9 +68,6 @@ class ColumnTypesDatabaseTest {
 
     @AfterEach
     void dropTable() throws SQLException {
-        if (connection == null) {
-            return;
-        }
         try (Connection closed = connection) {
             TestTables.drop(closed, TABLE);
         }
@@ -76,11 +75,11 @@ class ColumnTypesDatabaseTest {
 
     private void insert(Row row) {
         jdbc.sql("INSERT INTO " + QUALIFIED + " (id, code, title, body, flag, made_at, amount) VALUES (?, ?, ?, ?, ?, ?, ?)")
-                .params(row.id(), row.code(), row.title(), row.body(), row.flag(), row.madeAt(), row.amount()).update();
+                .param(row.id()).param(row.code()).param(row.title()).param(row.body()).param(row.flag()).param(row.madeAt()).param(row.amount()).update();
     }
 
     private List<Row> rows() {
-        return jdbc.sql("SELECT id, code, title, body, flag, made_at, amount FROM " + QUALIFIED + " ORDER BY id").query(Row.class).list();
+        return jdbc.sql("SELECT id, code, title, body, flag, made_at, amount FROM " + QUALIFIED + " ORDER BY id").query(Row.class).stream().map(Objects::<Row>requireNonNull).toList();
     }
 
     @Test
