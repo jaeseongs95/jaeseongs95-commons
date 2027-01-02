@@ -6,6 +6,7 @@ import userEvent from "@testing-library/user-event";
 import { veridgerKind } from "@jaeseongs95/veridger-test-adapter/veridger-sdk.js";
 import { afterEach, beforeEach, expect, test } from "vitest";
 import { partInAddress, Parts } from "../src/ui/parts.js";
+import { t } from "../src/core/i18n.js";
 import { texts } from "./texts.js";
 
 veridgerKind("UNIT");
@@ -100,4 +101,19 @@ test("the address is offered to a router only while the tabs that keep their cho
   expect(partInAddress()).toBe("#second");
   outer.unmount();
   expect(partInAddress()).toBe("");
+});
+
+// TODO-CASE an address whose part cannot be decoded still opens the page, and the row of tabs has a name
+test("an address whose part cannot be decoded still opens the page, and the row of tabs has a name", () => {
+  window.history.replaceState(null, "", "/#%");
+  render(
+    <Parts
+      parts={[
+        { key: "one", title: "One", content: <p>first</p> },
+        { key: "two", title: "Two", content: <p>second</p> },
+      ]}
+    />,
+  );
+  expect(screen.getByText("first")).toBeTruthy();
+  expect(screen.getByRole("tablist", { name: t("ui.parts") })).toBeTruthy();
 });
