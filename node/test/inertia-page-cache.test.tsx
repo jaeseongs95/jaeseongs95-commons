@@ -359,6 +359,7 @@ test("a kept page older than a sign-in session can live is not shown", async () 
   vi.useFakeTimers();
   forgetPages();
   keepPage(answerOf("/old", "tasks"), askedNow());
+  expect(keptPage("/old"), "kept while it is young").toBeDefined();
 
   vi.advanceTimersByTime(MAX_AGE);
 

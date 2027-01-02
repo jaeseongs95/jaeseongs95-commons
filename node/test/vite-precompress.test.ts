@@ -21,6 +21,8 @@ test("each compressed form of a file gives back its bytes, and the same bytes gi
   expect(brotliDecompressSync(forms[".br"])).toEqual(bytes);
   expect(gunzipSync(forms[".gz"])).toEqual(bytes);
   expect(compressed(bytes)).toEqual(forms);
+  // the byte of the gzip header that names the system it was made on: "unknown", so that every system writes the same file
+  expect(forms[".gz"][9]).toBe(255);
 });
 
 // TODO-CASE the build writes a compressed form only where it is smaller than the file

@@ -61,8 +61,8 @@ test(
 test(
   "a text under a deeper section heading never draws a heading at or above that section",
   () => {
-    const container = drawn("# H1\n\n## H2");
-    expect(all(container, "h1, h2")).toEqual([]);
+    const { container } = render(<Markdown text={"# H1\n\n## H2"} under={3} />);
+    expect(all(container, "h1, h2, h3, h4, h5, h6").map((heading) => heading.tagName)).toEqual(["H4", "H5"]);
   });
 
 // TODO-CASE a table aligns its columns as its delimiter row says

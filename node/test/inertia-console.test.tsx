@@ -5,7 +5,7 @@
 import { router } from "@inertiajs/react";
 import { act, screen, waitFor } from "@testing-library/react";
 import { veridgerKind } from "@jaeseongs95/veridger-test-adapter/veridger-sdk.js";
-import { afterEach, expect, test, vi } from "vitest";
+import { afterEach, expect, onTestFinished, test, vi } from "vitest";
 import { columnStore } from "../src/core/columns.js";
 import { t } from "../src/core/i18n.js";
 import { rowStore } from "../src/core/rows.js";
@@ -89,14 +89,13 @@ test("after a refusal the server is asked for the other tab", async () => {
 test("a page that cannot be loaded says so and keeps the page that was shown", async () => {
   vi.spyOn(console, "error").mockImplementation(() => {});
   const { user, answer } = await openPage("files");
-  const off = router.on("networkError", () => false);
+  onTestFinished(router.on("networkError", () => false));
   answer(() => Promise.reject(new Error("connection lost")));
 
   await user.click(menuLink("Tasks"));
 
   expect((await screen.findByRole("alert")).textContent).toContain(t("navigation.loadFailed"));
   expect(screen.getByRole("heading", { level: 1, name: "Files" })).toBeTruthy();
-  off();
 });
 
 // TODO-CASE a screen reader is told of a page that is awaited, and the bar goes with the answer

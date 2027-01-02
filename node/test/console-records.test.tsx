@@ -49,6 +49,7 @@ test("linked records are listed with what is known of them, and a file with the 
 
   expect(screen.getByRole("link", { name: "Title of ITEM-2" }).getAttribute("href")).toBe("/items/ITEM-2");
   expect(screen.getByText("state OPEN")).toBeTruthy();
+  expect(screen.getAllByText("X-1").length, "a record without a page is still listed").toBeGreaterThan(0);
   expect(screen.queryByRole("link", { name: "X-1" })).toBeNull();
   expect(screen.getByRole("link", { name: t("item.openList") }).getAttribute("href")).toBe("/items?of=ITEM-1");
   expect(screen.getByRole("link", { name: `${t("attachment.view")}: a.txt` }).getAttribute("href")).toBe("/files/view?name=a.txt");
@@ -125,6 +126,7 @@ describe.each<Device>(["desktop", "tablet", "phone"])("on a %s", (device) => {
 
     await user.click((await open()).getByRole("button", { name: t("common.cancel") }));
     expect(screen.queryByRole("alertdialog")).toBeNull();
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Preset" })).toBeNull());
 
     const preset = await open();
     const box = preset.getByRole<HTMLInputElement>("checkbox", { name: "Confirmed" });

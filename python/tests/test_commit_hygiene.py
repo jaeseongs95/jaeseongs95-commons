@@ -407,10 +407,12 @@ class CommitHygieneTest(unittest.TestCase):
                 check=True,
                 capture_output=True,
             )
+            feedback = subprocess.run(
+                ["git", "rev-parse", "HEAD"], cwd=repo, env=env, check=True, capture_output=True, text=True
+            ).stdout.strip()
             violations = commit_hygiene.check_git_range(
                 policy=POLICY, rev_range="HEAD", exclude_ancestors=baseline, cwd=repo)
-            self.assertEqual(1, len(violations))
-            self.assertEqual("T-0065", violations[0][1][0].token)
+            self.assertEqual([(feedback, ["T-0065"])], [(sha, [f.token for f in fs]) for sha, fs in violations])
 
             # a published commit keeps the findings it was accepted with; nothing else of it or of another commit is accepted
             messages = [
@@ -437,7 +439,7 @@ class CommitHygieneTest(unittest.TestCase):
                 [
                     (published[1], ["\\C:\\WINDOWS"]),
                     (published[0], ["/root/"]),
-                    (violations[2][0], ["T-0065"]),
+                    (feedback, ["T-0065"]),
                 ],
                 [(sha, [f.token for f in findings]) for sha, findings in violations],
             )

@@ -20,7 +20,7 @@ def scripts(text):
         found = re.match(r"( *)(- )?run: *(.*)$", line)
         if not found:
             continue
-        if found[3] not in ("|", ">"):
+        if not re.fullmatch(r"[|>][+-]?", found[3]):
             yield found[3]
             continue
         indent = len(found[1]) + len(found[2] or "")
