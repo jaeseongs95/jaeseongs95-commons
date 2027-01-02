@@ -1,6 +1,7 @@
 name: Publish Java
 
-# Publishes every Java module under java/ to GitHub Packages (the Maven registry of this repository) when a Java release (vX.Y.Z) is published.
+# Publishes every Java module under java/ to GitHub Packages (the Maven registry of this repository) when a Java release (vX.Y.Z) is published. A prerelease is not published.
+# The commit of the tag is verified first (ci.yml); an upload that stopped half way is continued by re-running the failed jobs.
 # Future language roots use separate workflows (publish-<lang>.yml) and prefixed tags (<lang>-vX.Y.Z).
 # https://docs.github.com/en/actions/use-cases-and-examples/publishing-packages/publishing-java-packages-with-gradle
 
@@ -15,9 +16,10 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  build:
-    name: build, test and stage Java publications
+  check:
+    name: check the release tag
     if: >-
+      !github.event.release.prerelease && (
       startsWith(github.event.release.tag_name, 'v0') ||
       startsWith(github.event.release.tag_name, 'v1') ||
       startsWith(github.event.release.tag_name, 'v2') ||
@@ -27,12 +29,11 @@ jobs:
       startsWith(github.event.release.tag_name, 'v6') ||
       startsWith(github.event.release.tag_name, 'v7') ||
       startsWith(github.event.release.tag_name, 'v8') ||
-      startsWith(github.event.release.tag_name, 'v9')
+      startsWith(github.event.release.tag_name, 'v9'))
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 10
     permissions:
       contents: read
-      packages: read
     outputs:
       version: ${{ steps.version.outputs.version }}
     steps:
@@ -70,6 +71,31 @@ jobs:
           fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
 
+  # In a run of a release the called workflow checks out the commit of the tag, and it is taken from that commit too.
+  # https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#release
+  test:
+    name: verify the tag commit
+    needs: check
+    uses: ./.github/workflows/ci.yml
+    permissions:
+      contents: read
+      packages: read
+
+  stage:
+    name: stage Java publications
+    needs: [check, test]
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - name: Checkout the tag
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: refs/tags/${{ github.event.release.tag_name }}
+          persist-credentials: false
+
       - name: Validate the Gradle wrapper
         uses: gradle/actions/wrapper-validation@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
 
@@ -82,12 +108,13 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
 
-      - name: Build, test and stage publications
+      # The tests ran on this commit in the job test: here only the publications are made.
+      - name: Stage publications
         working-directory: java
         env:
           GITHUB_ACTOR: ${{ github.actor }}
           GITHUB_TOKEN: ${{ github.token }}
-        run: ./gradlew --no-daemon build publishAllPublicationsToStagingRepository
+        run: ./gradlew --no-daemon publishAllPublicationsToStagingRepository
 
       - name: Compute SHA-256 manifest of staged publications
         working-directory: java
@@ -109,11 +136,13 @@ jobs:
             java/build/staging-repository
             java/build/staging-repository.sha256
           if-no-files-found: error
-          retention-days: 1
+          # A re-run of the failed publish job, which GitHub allows for 30 days, must upload these same bytes.
+          retention-days: 30
+          overwrite: true
 
   publish:
     name: publish verified publications to GitHub Packages
-    needs: build
+    needs: [check, stage]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -127,7 +156,7 @@ jobs:
 
       - name: Verify checksums and upload to GitHub Packages
         env:
-          VERSION: ${{ needs.build.outputs.version }}
+          VERSION: ${{ needs.check.outputs.version }}
           GITHUB_ACTOR: ${{ github.actor }}
           GITHUB_TOKEN: ${{ github.token }}
           GITHUB_REPOSITORY: ${{ github.repository }}
@@ -190,21 +219,46 @@ jobs:
             printf '%s' "$value"
           }
           escaped_user="$(escape_curl_config "${GITHUB_ACTOR}:${GITHUB_TOKEN}")"
+          # An upload that stopped half way is continued: a file that is published with the same content is left as it is, and one with other content stops the run.
+          remote="$(mktemp)"
           upload_file() {
             local rel="$1"
             local file="staged/staging-repository/${rel}"
-            printf 'user = "%s"\n' "${escaped_user}" | curl --globoff --fail-with-body --silent --show-error --retry 3 \
-              --config - \
-              -X PUT --data-binary "@${file}" \
-              "https://maven.pkg.github.com/${GITHUB_REPOSITORY}/${rel}"
+            local url="https://maven.pkg.github.com/${GITHUB_REPOSITORY}/${rel}"
+            local status
+            status="$(printf 'user = "%s"\n' "${escaped_user}" | curl --globoff --location --silent --show-error --retry 3 \
+              --config - --output "$remote" --write-out '%{http_code}' "$url")"
+            case "$status" in
+              200)
+                if [[ "$(sha256sum < "$remote")" != "$(sha256sum < "$file")" ]]; then
+                  echo "The published ${rel} differs from the staged file."
+                  exit 1
+                fi
+                echo "Already published: ${rel}"
+                ;;
+              404)
+                printf 'user = "%s"\n' "${escaped_user}" | curl --globoff --fail-with-body --silent --show-error --retry 3 \
+                  --config - \
+                  -X PUT --data-binary "@${file}" \
+                  "$url"
+                ;;
+              *)
+                echo "GitHub Packages answered ${status} for ${rel}."
+                exit 1
+                ;;
+            esac
+          }
+          # The POM and the module metadata, with their checksum files, go last: a version is not complete before them.
+          is_metadata() {
+            [[ "$1" =~ \.(pom|module)(\.(md5|sha1|sha256|sha512))?$ ]]
           }
           for rel in "${actual_files[@]}"; do
-            if [[ "$rel" == *.pom ]]; then
+            if ! is_metadata "$rel"; then
               upload_file "$rel"
             fi
           done
           for rel in "${actual_files[@]}"; do
-            if [[ "$rel" != *.pom ]]; then
+            if is_metadata "$rel"; then
               upload_file "$rel"
             fi
           done

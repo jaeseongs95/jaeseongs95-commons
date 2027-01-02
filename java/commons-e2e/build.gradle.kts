@@ -37,6 +37,8 @@ val e2eRepository = layout.settingsDirectory.dir("build/e2e-repository")
 tasks.test {
     useJUnitPlatform()
     dependsOn(publishTasks)
+    // The consumer builds do not inherit the tokens of the pipeline, as the tests of the modules do not.
+    io.github.jaeseongs95.commons.gradle.WithheldEnvironment.remove(project, this)
     systemProperty("commons.e2e.repository", e2eRepository.asFile.toURI().toString())
     systemProperty("commons.e2e.version", project.version.toString())
     systemProperty("commons.e2e.modules", modulePaths.joinToString(",") { it.removePrefix(":") })

@@ -11,7 +11,17 @@ cd java
 ./gradlew build
 ```
 
-`build` runs the unit tests, which use the embedded H2 where they need a database. It leaves out the tests tagged `database` (configured via `DatabaseTestsPlugin` / the `databaseTests` extension).
+`build` runs the unit tests, which use the embedded H2 where they need a database. It leaves out the tests tagged `database` (configured via `DatabaseTestsPlugin` / the `databaseTests` extension) and the tests tagged `browser`.
+
+### Browser tests
+
+`-Pcommons.test.browser` also runs the tests tagged `browser`. The machine needs the browser.
+
+### Random order, time zone and encoding
+
+Test classes and methods run in a random order, so that a test that depends on another one fails in some run. Each run prints its seed at the start and after a failure. Run the same order again with `-Pcommons.test.seed=N`.
+
+Test JVMs use the UTC time zone and UTF-8. They do not get `GITHUB_TOKEN`, `GH_TOKEN` or the Actions runtime tokens.
 
 ### Test dependency credentials
 
@@ -58,22 +68,32 @@ The first start downloads the images. Oracle and Db2 take several minutes to bec
 
 ### Run the tests
 
-The property `commons.test.db.product` picks the server; without it the tests run on PostgreSQL. The build downloads the JDBC driver of that product. Run the following from inside `java/`:
+The property `commons.test.dbms` picks the server; without it the tests run on PostgreSQL. The build downloads the JDBC driver of that product. The defaults are in `java/gradle.properties`. Run the following from inside `java/`:
 
 | Product | Command | Port |
 |---|---|---|
 | PostgreSQL 18 | `./gradlew databaseTest` | 55450 |
-| Oracle Database 23ai Free | `./gradlew databaseTest -Pcommons.test.db.product=oracle` | 55451 |
-| IBM Db2 (LUW) 12.1 Community | `./gradlew databaseTest -Pcommons.test.db.product=db2` | 55452 |
-| SQL Server 2022 | `./gradlew databaseTest -Pcommons.test.db.product=sqlserver` | 55453 |
-| MariaDB 11.8 LTS | `./gradlew databaseTest -Pcommons.test.db.product=mariadb` | 55454 |
-| MySQL 8.4 LTS | `./gradlew databaseTest -Pcommons.test.db.product=mysql` | 55455 |
+| Oracle Database 23ai Free | `./gradlew databaseTest -Pcommons.test.dbms=oracle` | 55451 |
+| IBM Db2 (LUW) 12.1 Community | `./gradlew databaseTest -Pcommons.test.dbms=db2` | 55452 |
+| SQL Server 2022 | `./gradlew databaseTest -Pcommons.test.dbms=sqlserver` | 55453 |
+| MariaDB 11.8 LTS | `./gradlew databaseTest -Pcommons.test.dbms=mariadb` | 55454 |
+| MySQL 8.4 LTS | `./gradlew databaseTest -Pcommons.test.dbms=mysql` | 55455 |
 
-Run one `databaseTest` at a time on one server: the tests drop and create what is in its database.
+To use another database:
 
-To use another server or driver, give the settings that differ: `-Pcommons.test.db.url=<JDBC URL>`, `-Pcommons.test.db.user=<account>`, `-Pcommons.test.db.passwordFile=<file whose first line is the password>`, `-Pcommons.test.db.driverPath=<driver jar or folder>`. Use an account and a database that hold nothing but test data.
+- Instead of the default PostgreSQL: give all three of `-Pcommons.test.database.url=<JDBC URL>`, `.user=<account>` and `.passwordFile=<file whose first line is the password>`. `-Pcommons.test.database.driverPath=<driver jar or folder>` names another driver.
+- Instead of the server of a product: `-Pcommons.test.dbms=<product>` with `-Pcommons.test.dbms.url`, `.user`, `.passwordFile` or `.driverPath`.
 
-A server that does not answer fails the tests. They are never skipped.
+Use an account and a database that hold nothing but test data: the tests drop and create what is in it. A server that does not answer fails the tests. They are never skipped.
+
+### Database leases
+
+Each test takes a `DatabaseLease` (`commons-test-database`): one database that only that test reads and writes.
+
+- On PostgreSQL, with an account that may create databases (`CREATEDB`), a lease is a copy of a migrated template database, and tests run side by side.
+- Otherwise the configured database is leased to one test at a time, also across JVMs, and is emptied and migrated again for each.
+- The pools of a lease have auto-commit off, so a write without a commit is lost.
+- `-Pcommons.test.database.connections=<number>` limits the connections that all leases of a test JVM hold.
 
 ### Clean up
 
@@ -82,3 +102,7 @@ docker compose -f dev/test-db/compose.yaml --profile dbms down -v
 ```
 
 This removes the containers, the network and the anonymous volumes of this Compose project, and with them all test data.
+
+## Pull request checks
+
+The workflow `.github/workflows/ci.yml` runs for pull requests to `develop` and `main`, and on request. It builds and tests on Ubuntu and Windows, including the browser tests, and runs `databaseTest` on each of the six database products. It keeps the test reports as artifacts.
