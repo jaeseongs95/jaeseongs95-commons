@@ -34,11 +34,11 @@ class FilesContractTest {
         assertEquals("old", Files.readString(target));
 
         UserPrincipal owner = OwnerOnly.ownerOfNewFiles(work.resolve("any"), PREFIX);
-        OwnerOnly protection = new OwnerOnly(AccessPolicy.ownedBy(owner));
+        OwnerOnly protection = new OwnerOnly(AccessPolicy.ownedBy(owner, AccessPolicy.OwnerCheck.ONE_OF_OWNERS), OwnerOnly.AdministratorEntries.KEEP_EXISTING);
         Path folder = Files.createDirectory(work.resolve("private"), protection.creation(work, true));
         Path file = Files.createFile(folder.resolve("secret"), protection.creation(folder, false));
-        assertEquals(java.util.List.of(), protection.inspect(folder));
-        assertEquals(java.util.List.of(), protection.inspect(file));
+        assertEquals(java.util.List.of(), protection.inspect(folder, true));
+        assertEquals(java.util.List.of(), protection.inspect(file, false));
 
         assertEquals(Reason.OUTSIDE_ROOT, assertThrows(PortablePathException.class, () -> PortablePath.relativize(folder, folder.resolve("..").resolve("state"))).reason());
         assertThrows(PortablePathException.class, () -> PortablePath.parse("../state"));

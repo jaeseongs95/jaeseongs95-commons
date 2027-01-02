@@ -12,6 +12,7 @@ dependencies {
     implementation(project(":commons-process"))
     implementation(libs.jna)
     testImplementation(project(":commons-test"))
+    testImplementation(project(":commons-test-rules"))
 }
 
 tasks.withType<Test>().configureEach {

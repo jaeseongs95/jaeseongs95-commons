@@ -6,13 +6,17 @@ package io.github.jaeseongs95.commons.securefiles;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.io.IOException;
+import java.lang.reflect.Modifier;
 import java.nio.file.FileSystems;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.ArrayList;
 import java.util.List;
-import java.util.regex.Pattern;
-import java.util.stream.Stream;
+import java.util.Set;
+import java.util.function.Predicate;
+import java.util.stream.Collectors;
+
+import com.tngtech.archunit.core.domain.JavaClass;
+import com.tngtech.archunit.core.domain.JavaClasses;
 
 import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.Test;
@@ -20,15 +24,15 @@ import org.junit.jupiter.api.io.TempDir;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 
+import io.github.jaeseongs95.commons.files.OwnerOnly;
 import io.github.jaeseongs95.commons.files.AccessPolicy;
 import io.github.jaeseongs95.commons.process.ProcessAccount;
 import io.github.jaeseongs95.commons.test.ChildJvm;
+import io.github.jaeseongs95.commons.test.rules.ArchitectureRules;
 
 /** Where JNA may be used, and that a host without ACLs never loads it. */
 @VeridgerKind("CLI")
 class NativeBoundaryTest {
-
-    private static final Path SOURCES = Path.of("src", "main", "java", "io", "github", "jaeseongs95", "commons", "securefiles");
 
     /** Uses every class of the module as a host without ACLs does. */
     public static final class Uses {
@@ -36,7 +40,7 @@ class NativeBoundaryTest {
         public static void main(String[] arguments) throws IOException {
             Path folder = Path.of(arguments[0]).toRealPath();
             FileProtection protection = FileProtection.select(folder,
-                    (fileSystem, _) -> AccessPolicy.ownedBy(ProcessAccount.principal(fileSystem))).orElseThrow();
+                    (fileSystem, _) -> AccessPolicy.ownedBy(ProcessAccount.principal(fileSystem), AccessPolicy.OwnerCheck.ONE_OF_OWNERS), OwnerOnly.AdministratorEntries.KEEP_EXISTING).orElseThrow();
             PrivateFolder.ensure(folder.resolve("private"), protection);
             Path file = PrivateTemp.file(folder.resolve("private"), "child-", ".tmp");
             OwnedPath.require(file);
@@ -51,29 +55,52 @@ class NativeBoundaryTest {
         }
     }
 
-    private static List<String> sourcesWith(String word) throws IOException {
-        Pattern pattern = Pattern.compile("^(?!\\s*(?:\\*|/)).*\\b" + word, Pattern.MULTILINE);
-        List<String> found = new ArrayList<>();
-        try (Stream<Path> files = Files.list(SOURCES)) {
-            for (Path file : files.toList()) {
-                if (pattern.matcher(Files.readString(file)).find()) {
-                    found.add(file.getFileName().toString());
-                }
-            }
-        }
-        return found;
+    private static final JavaClasses MODULE = ArchitectureRules.productionClasses("io.github.jaeseongs95.commons.securefiles");
+
+    /** The top level classes of the module, other than those that {@code targeted} itself accepts, that depend on a class it accepts. */
+    private static Set<String> dependingOn(Predicate<JavaClass> targeted) {
+        return MODULE.stream().filter(type -> !targeted.test(type))
+                .filter(type -> type.getDirectDependenciesFromSelf().stream()
+                        .anyMatch(dependency -> targeted.test(dependency.getTargetClass().getBaseComponentType())))
+                .map(NativeBoundaryTest::topLevelName).collect(Collectors.toSet());
+    }
+
+    private static String topLevelName(JavaClass type) {
+        String name = type.getName().substring(type.getPackageName().length() + 1);
+        int nested = name.indexOf('$');
+        return nested < 0 ? name : name.substring(0, nested);
+    }
+
+    private static Predicate<JavaClass> ownClass(String topLevelName) {
+        return type -> type.getPackageName().equals(NativeBoundaryTest.class.getPackageName()) && topLevelName(type).equals(topLevelName);
     }
 
     @Test
     @VeridgerCase("CF-TC-CLI-0009")
-    void jnaStaysBehindTheBoundary() throws IOException {
-        assertThat(sourcesWith("com\\.sun\\.jna")).containsExactlyInAnyOrder("WindowsAccountNames.java", "WindowsPinnedDirectory.java");
-        assertThat(sourcesWith("WindowsAccountNames\\b"))
-                .containsExactlyInAnyOrder("WindowsAccountNames.java", "WellKnownAccounts.java");
-        assertThat(sourcesWith("WindowsPinnedDirectory\\b"))
-                .containsExactlyInAnyOrder("WindowsPinnedDirectory.java", "PinnedDirectory.java", "AclAccess.java");
-        assertThat(Files.readString(SOURCES.resolve("WindowsAccountNames.java"))).contains("\nfinal class WindowsAccountNames");
-        assertThat(Files.readString(SOURCES.resolve("WindowsPinnedDirectory.java"))).contains("\nfinal class WindowsPinnedDirectory");
+    void jnaStaysBehindTheBoundary() {
+        assertThat(dependingOn(type -> type.getPackageName().startsWith("com.sun.jna")))
+                .containsExactlyInAnyOrder("WindowsAccountNames", "WindowsPinnedDirectory");
+        assertThat(dependingOn(ownClass("WindowsAccountNames"))).containsExactlyInAnyOrder("WellKnownAccounts");
+        assertThat(dependingOn(ownClass("WindowsPinnedDirectory"))).containsExactlyInAnyOrder("PinnedDirectory", "AclAccess");
+        for (Class<?> boundary : List.of(WellKnownAccounts.class.getPackageName() + ".WindowsAccountNames",
+                WellKnownAccounts.class.getPackageName() + ".WindowsPinnedDirectory").stream().map(NativeBoundaryTest::load).toList()) {
+            assertThat(Modifier.isFinal(boundary.getModifiers())).as(boundary.getName()).isTrue();
+            assertThat(Modifier.isPublic(boundary.getModifiers())).as(boundary.getName()).isFalse();
+        }
+    }
+
+    private static Class<?> load(String name) {
+        try {
+            return Class.forName(name, false, NativeBoundaryTest.class.getClassLoader());
+        } catch (ClassNotFoundException missing) {
+            throw new AssertionError(name, missing);
+        }
+    }
+
+    // TODO-CASE No class of the module calls native code through java.lang.foreign.
+    @Test
+    void theForeignFunctionInterfaceIsNotUsed() {
+        assertThat(dependingOn(type -> type.getPackageName().startsWith("java.lang.foreign"))).isEmpty();
     }
 
     @Test

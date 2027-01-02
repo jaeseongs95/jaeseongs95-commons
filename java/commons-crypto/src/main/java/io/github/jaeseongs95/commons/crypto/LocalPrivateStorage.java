@@ -118,7 +118,7 @@ public final class LocalPrivateStorage implements PrivateStorage {
             throw refusal(SecretStorageFailure.PRIVATE_STORAGE_NOT_PLAIN, folder);
         }
         if (check == ReadCheck.REFUSE) {
-            requireNoExposure(folder);
+            requireNoExposure(folder, true);
         }
     }
 
@@ -162,14 +162,15 @@ public final class LocalPrivateStorage implements PrivateStorage {
      * Takes away what the protection finds open in an existing folder or file ({@link PathProtection#repair}). No other call of this class does so.
      *
      * @param path the folder or file to fix
+     * @param directory whether it is meant to be a folder; a file otherwise
      * @return what was removed
-     * @throws SecretStorageException when the path is a link, or something stays open
+     * @throws SecretStorageException when the path is a link or of the other kind, or something stays open
      * @throws IOException when the path is not there or its access cannot be read or written
      */
-    public PathProtection.Settlement repair(Path path) throws IOException {
+    public PathProtection.Settlement repair(Path path, boolean directory) throws IOException {
         Objects.requireNonNull(path, "path");
         try {
-            return protection.repair(path);
+            return protection.repair(path, directory);
         } catch (PathGuards.LinkException link) {
             throw new SecretStorageException(SecretStorageFailure.PRIVATE_STORAGE_NOT_PLAIN, path, link);
         } catch (ExposedPathException exposed) {
@@ -182,7 +183,7 @@ public final class LocalPrivateStorage implements PrivateStorage {
         if (!attributes.isRegularFile()) {
             throw refusal(SecretStorageFailure.PRIVATE_STORAGE_NOT_PLAIN, file);
         }
-        requireNoExposure(file);
+        requireNoExposure(file, false);
         if (attributes.size() > maxBytes) {
             throw refusal(SecretStorageFailure.PRIVATE_STORAGE_TOO_LARGE, file);
         }
@@ -219,8 +220,8 @@ public final class LocalPrivateStorage implements PrivateStorage {
         }
     }
 
-    private void requireNoExposure(Path path) throws IOException {
-        List<Exposure> found = protection.inspect(path);
+    private void requireNoExposure(Path path, boolean directory) throws IOException {
+        List<Exposure> found = protection.inspect(path, directory);
         if (!found.isEmpty()) {
             throw refusal(path, new ExposedPathException(path, found));
         }
@@ -254,6 +255,8 @@ public final class LocalPrivateStorage implements PrivateStorage {
         SecretStorageFailure failure = SecretStorageFailure.PRIVATE_STORAGE_EXPOSED;
         if (found.stream().anyMatch(Exposure.Unprotectable.class::isInstance)) {
             failure = SecretStorageFailure.PRIVATE_STORAGE_UNSUPPORTED;
+        } else if (found.stream().anyMatch(Exposure.WrongKind.class::isInstance)) {
+            failure = SecretStorageFailure.PRIVATE_STORAGE_NOT_PLAIN;
         } else if (found.stream().anyMatch(Exposure.NotOwner.class::isInstance)) {
             failure = SecretStorageFailure.PRIVATE_STORAGE_NOT_OWNED;
         }

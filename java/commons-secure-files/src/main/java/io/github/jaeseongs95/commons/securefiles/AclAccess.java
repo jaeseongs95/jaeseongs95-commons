@@ -145,17 +145,16 @@ public final class AclAccess {
     }
 
     /**
-     * How a protection writes an ACL: the list replaces the one of the path, and the path takes nothing from the folders above,
-     * a file as well as a folder.
+     * How a protection writes an ACL: the list replaces the one of the path, and a folder takes nothing from the folders above. A
+     * file goes on taking what they give, as with {@link #set(Path, List)}.
      *
-     * @return the writer of {@link OwnerOnly} that blocks inheritance
+     * @return the writer of {@link OwnerOnly} that blocks the inheritance of folders
      */
     public static OwnerOnly.AclWriter keepingOutInherited() {
         return new OwnerOnly.AclWriter() {
             @Override
             public void write(Path path, List<AclEntry> entries) throws IOException {
-                PathGuards.requireNotLink(path);
-                AclAccess.write(requireView(path), path, true, entries);
+                AclAccess.set(path, entries);
             }
 
             @Override

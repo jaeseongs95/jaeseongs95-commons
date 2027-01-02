@@ -125,7 +125,7 @@ public final class OwnedPath {
                 others.add(principal);
             }
         }
-        List<Exposure> found = new AccessPolicy(own, others, Set.of()).judge(owner, acl, true);
+        List<Exposure> found = new AccessPolicy(own, others, Set.of(), AccessPolicy.OwnerCheck.ONE_OF_OWNERS).judge(owner, acl, true);
         if (found.isEmpty()) {
             return null;
         }

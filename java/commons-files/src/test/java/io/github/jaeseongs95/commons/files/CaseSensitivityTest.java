@@ -280,4 +280,23 @@ class CaseSensitivityTest {
             assertEquals(CaseSensitivity.Verdict.INSENSITIVE, probe.probe(folder));
         }
     }
+
+    // TODO-CASE A folder with another identity of the given keys is asked again, whatever its creation time, and one with the same identity is not.
+    @Test
+    void theGivenKeysTellAFolderMadeAnewFromTheOneThatWasAsked() {
+        AtomicInteger asked = new AtomicInteger();
+        AtomicInteger identity = new AtomicInteger(1);
+        CaseSensitivity probe = new CaseSensitivity(_ -> {
+            asked.incrementAndGet();
+            return Verdict.SENSITIVE;
+        }, (_, _) -> identity.get());
+
+        probe.probe(work);
+        probe.probe(work);
+        assertEquals(1, asked.get());
+        identity.set(2);
+        probe.probe(work);
+
+        assertEquals(2, asked.get());
+    }
 }

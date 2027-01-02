@@ -37,6 +37,7 @@ public final class NormalizationSensitivity {
 
     private final Map<CaseSensitivity.FolderKey, Verdict> remembered = new ConcurrentHashMap<>();
     private final Function<Path, Verdict> folderProbe;
+    private final PathGuards.@Nullable FileKeys folderKeys;
 
     /**
      * A probe with a memory of its own. A program keeps one instance for its whole run, so that each folder is asked once.
@@ -48,11 +49,27 @@ public final class NormalizationSensitivity {
     public NormalizationSensitivity(String probeFilePrefix) {
         String prefix = ProbeFiles.validatePrefix(probeFilePrefix);
         this.folderProbe = folder -> probeFolder(folder, prefix);
+        this.folderKeys = null;
+    }
+
+    /**
+     * As {@link #NormalizationSensitivity(String)}, telling a folder from one made anew under its name by {@code folderKeys}, for a file system that gives no file key.
+     *
+     * @param probeFilePrefix the start of the name of the probe file, as for {@link #NormalizationSensitivity(String)}
+     * @param folderKeys the identity of a folder; where it answers {@code null} the folder is told apart as without it
+     * @throws NullPointerException when an argument is {@code null}
+     * @throws IllegalArgumentException when the prefix is not usable
+     */
+    public NormalizationSensitivity(String probeFilePrefix, PathGuards.FileKeys folderKeys) {
+        String prefix = ProbeFiles.validatePrefix(probeFilePrefix);
+        this.folderProbe = folder -> probeFolder(folder, prefix);
+        this.folderKeys = Objects.requireNonNull(folderKeys, "folderKeys");
     }
 
     /** For the tests: what one folder's file system is asked with is given. */
     NormalizationSensitivity(Function<Path, Verdict> folderProbe) {
         this.folderProbe = Objects.requireNonNull(folderProbe, "folderProbe");
+        this.folderKeys = null;
     }
 
     /**
@@ -63,7 +80,7 @@ public final class NormalizationSensitivity {
      * @return the normalization-sensitivity {@link Verdict}
      */
     public Verdict probe(Path location) {
-        return CaseSensitivity.probeRemembered(location, remembered, folderProbe);
+        return CaseSensitivity.probeRemembered(location, remembered, folderProbe, folderKeys);
     }
 
     /**

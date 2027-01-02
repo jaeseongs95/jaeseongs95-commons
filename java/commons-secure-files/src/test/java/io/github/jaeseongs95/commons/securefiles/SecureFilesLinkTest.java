@@ -24,6 +24,7 @@ import org.junit.jupiter.api.io.TempDir;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 
+import io.github.jaeseongs95.commons.files.OwnerOnly;
 import io.github.jaeseongs95.commons.files.AccessPolicy;
 import io.github.jaeseongs95.commons.files.FileKind;
 import io.github.jaeseongs95.commons.process.ProcessAccount;
@@ -35,7 +36,7 @@ import io.github.jaeseongs95.commons.test.LinkFixtures;
 class SecureFilesLinkTest {
 
     private static FileProtection ownerOnly() throws IOException {
-        return new FileProtection.Restricted(AccessPolicy.ownedBy(ProcessAccount.principal(FileSystems.getDefault())));
+        return new FileProtection.Restricted(AccessPolicy.ownedBy(ProcessAccount.principal(FileSystems.getDefault()), AccessPolicy.OwnerCheck.ONE_OF_OWNERS), OwnerOnly.AdministratorEntries.KEEP_EXISTING);
     }
 
     private static void openToEveryone(Path target) throws IOException {
@@ -75,7 +76,7 @@ class SecureFilesLinkTest {
         List<AclEntry> before = AclAccess.read(target);
 
         assertRefusedAndTargetUnchanged(target, () -> AclAccess.read(link),
-                () -> AclAccess.set(link, AccessPolicy.ownedBy(Files.getOwner(target)).entries(true)),
+                () -> AclAccess.set(link, AccessPolicy.ownedBy(Files.getOwner(target), AccessPolicy.OwnerCheck.ONE_OF_OWNERS).entries(true)),
                 () -> AclAccess.restore(link, before));
     }
 
@@ -98,8 +99,8 @@ class SecureFilesLinkTest {
         Path link = link(temp, "linked-parent", open);
         FileProtection protection = ownerOnly();
 
-        assertThat(protection.inspect(PrivateTemp.file(open, "temp-", ".tmp"))).isEmpty();
-        assertThat(protection.inspect(PrivateTemp.directory(open, "temp-dir"))).isEmpty();
+        assertThat(protection.inspect(PrivateTemp.file(open, "temp-", ".tmp"), false)).isEmpty();
+        assertThat(protection.inspect(PrivateTemp.directory(open, "temp-dir"), true)).isEmpty();
         try (Stream<Path> listing = Files.list(open)) {
             assertThat(listing).hasSize(2);
         }

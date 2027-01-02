@@ -45,7 +45,7 @@ class DirectConnectionTest {
     }
 
     private static DataSourceFactory factory(JdbcDrivers drivers) {
-        return new DataSourceFactory(drivers, Isolation.DEFAULT, new LocalPrivateStorage(new OwnerOnly(AccessPolicy.ownedBy(() -> "nobody")), LocalPrivateStorage.ReadCheck.NONE, 1024),
+        return new DataSourceFactory(drivers, Isolation.DEFAULT, new LocalPrivateStorage(new OwnerOnly(AccessPolicy.ownedBy(() -> "nobody", AccessPolicy.OwnerCheck.ONE_OF_OWNERS), OwnerOnly.AdministratorEntries.KEEP_EXISTING), LocalPrivateStorage.ReadCheck.NONE, 1024),
                 new DataSourceFactory.PoolSettings("direct-pool", Duration.ofSeconds(2), Duration.ofSeconds(10)));
     }
 

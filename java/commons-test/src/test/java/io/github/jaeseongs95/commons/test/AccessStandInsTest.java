@@ -28,7 +28,7 @@ class AccessStandInsTest {
     @VeridgerCase("CF-TC-SEC-0033")
     void aPrivateFileIsOwnerOnlyAndAnOpenedOneIsNot() throws IOException {
         Path file = work.resolve("private");
-        new LocalPrivateStorage(new OwnerOnly(AccessPolicy.ownedBy(OwnerOnly.ownerOfNewFiles(file, ".probe-"))), LocalPrivateStorage.ReadCheck.NONE, 1024).createFile(file);
+        new LocalPrivateStorage(new OwnerOnly(AccessPolicy.ownedBy(OwnerOnly.ownerOfNewFiles(file, ".probe-"), AccessPolicy.OwnerCheck.ONE_OF_OWNERS), OwnerOnly.AdministratorEntries.KEEP_EXISTING), LocalPrivateStorage.ReadCheck.NONE, 1024).createFile(file);
         assertTrue(ForeignAccess.isOwnerOnly(file));
 
         ForeignAccess.grant(file);

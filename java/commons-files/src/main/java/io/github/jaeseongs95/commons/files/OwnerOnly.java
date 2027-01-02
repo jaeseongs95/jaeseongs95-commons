@@ -12,8 +12,8 @@ import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.attribute.AclEntry;
+import java.nio.file.attribute.AclEntryType;
 import java.nio.file.attribute.AclFileAttributeView;
-import java.nio.file.attribute.BasicFileAttributes;
 import java.nio.file.attribute.FileAttribute;
 import java.nio.file.attribute.FileOwnerAttributeView;
 import java.nio.file.attribute.FileTime;
@@ -36,7 +36,9 @@ import org.jspecify.annotations.Nullable;
  * cannot be protected and is refused.
  *
  * <p>The JDK writes an access list without stopping the entries of the folder above from coming back ({@link PathProtection.Settlement#inheritanceBlocked()} is {@code false}). An
- * implementation that can stop it gives its own {@link AclWriter} and reuses everything else.
+ * implementation that can stop it for a folder gives its own {@link AclWriter} and reuses everything else.
+ *
+ * <p>What becomes of the entries of the administrators when a list is written is the caller's choice ({@link AdministratorEntries}).
  *
  * <p>The owner of a new file, where the policy cannot name it, is learnt by {@link #ownerOfNewFiles}, the only call that makes a file.
  */
@@ -55,13 +57,21 @@ public final class OwnerOnly implements PathProtection {
         void write(Path path, List<AclEntry> entries) throws IOException;
 
         /**
-         * Whether {@link #write} also keeps the entries of the folders above out of the path.
+         * Whether {@link #write} also keeps the entries of the folders above out of a folder. A file goes on taking them.
          *
-         * @return {@code true} when nothing is inherited after a write
+         * @return {@code true} when a folder inherits nothing after a write
          */
         default boolean blocksInheritance() {
             return false;
         }
+    }
+
+    /** What becomes of the entries that the administrators of the policy have on a path whose access list is written. */
+    public enum AdministratorEntries {
+        /** They stay beside the entries of the policy, with the rights they hold. */
+        KEEP_EXISTING,
+        /** Only the entries of the policy stay. A path where an administrator holds rights that show content or change it is written for that reason alone. */
+        REPLACE_WITH_POLICY
     }
 
     /** The probe could not be made because no folder of the path exists, so the owner of a new file cannot be learnt. */
@@ -84,14 +94,16 @@ public final class OwnerOnly implements PathProtection {
 
     private final AccessPolicy policy;
     private final AclWriter writer;
+    private final AdministratorEntries administratorEntries;
 
     /**
      * The protection of {@code policy}, writing access lists as the JDK does.
      *
      * @param policy who may use the paths
+     * @param administratorEntries what becomes of the entries of the administrators when a list is written
      */
-    public OwnerOnly(AccessPolicy policy) {
-        this(policy, OwnerOnly::setAcl);
+    public OwnerOnly(AccessPolicy policy, AdministratorEntries administratorEntries) {
+        this(policy, OwnerOnly::setAcl, administratorEntries);
     }
 
     /**
@@ -99,10 +111,12 @@ public final class OwnerOnly implements PathProtection {
      *
      * @param policy who may use the paths
      * @param writer how an access list is written
+     * @param administratorEntries what becomes of the entries of the administrators when a list is written
      */
-    public OwnerOnly(AccessPolicy policy, AclWriter writer) {
+    public OwnerOnly(AccessPolicy policy, AclWriter writer, AdministratorEntries administratorEntries) {
         this.policy = Objects.requireNonNull(policy, "policy");
         this.writer = Objects.requireNonNull(writer, "writer");
+        this.administratorEntries = Objects.requireNonNull(administratorEntries, "administratorEntries");
     }
 
     private static void setAcl(Path path, List<AclEntry> entries) throws IOException {
@@ -123,8 +137,10 @@ public final class OwnerOnly implements PathProtection {
     }
 
     @Override
-    public List<Exposure> inspect(Path path) throws IOException {
-        BasicFileAttributes attributes = PathGuards.requireNotLink(path);
+    public List<Exposure> inspect(Path path, boolean directory) throws IOException {
+        if (PathGuards.requireNotLink(path).isDirectory() != directory) {
+            return List.of(new Exposure.WrongKind(directory));
+        }
         var kind = FileKind.of(path);
         if (kind.isEmpty()) {
             return List.of(new Exposure.Unprotectable());
@@ -134,68 +150,101 @@ public final class OwnerOnly implements PathProtection {
             return policy.judge(posix.owner(), posix.permissions());
         }
         AclFileAttributeView view = aclView(path);
-        return policy.judge(view.getOwner(), view.getAcl(), attributes.isDirectory());
+        return policy.judge(view.getOwner(), view.getAcl(), directory);
     }
 
     @Override
-    public Settlement repair(Path path) throws IOException {
-        List<Exposure> found = inspect(path);
-        if (found.stream().anyMatch(exposure -> exposure instanceof Exposure.NotOwner || exposure instanceof Exposure.Unprotectable)) {
-            throw new ExposedPathException(path, found);
-        }
+    public Settlement repair(Path path, boolean directory) throws IOException {
+        return fix(path, directory, false);
+    }
+
+    @Override
+    public Settlement enforce(Path path, boolean directory) throws IOException {
+        return fix(path, directory, true);
+    }
+
+    private Settlement fix(Path path, boolean directory, boolean always) throws IOException {
+        List<Exposure> found = inspect(path, directory);
+        requireChangeable(path, found);
         if (kind(path) == FileKind.POSIX) {
             if (!found.isEmpty()) {
                 PosixFileAttributeView view = Files.getFileAttributeView(path, PosixFileAttributeView.class, LinkOption.NOFOLLOW_LINKS);
                 Set<PosixFilePermission> bits = AccessPolicy.ownerBits();
                 bits.retainAll(view.readAttributes().permissions());
                 view.setPermissions(bits);
-                requireClosed(path);
+                requireClosed(path, directory);
             }
             return new Settlement(found, true);
         }
-        if (found.isEmpty() && !writer.blocksInheritance()) {
-            return new Settlement(found, false);
-        }
-        writeEntries(path);
-        requireClosed(path);
-        return new Settlement(found, writer.blocksInheritance());
+        return writeAccessList(path, directory, found, always);
     }
 
     @Override
     public Settlement settleNew(Path justMade) throws IOException {
-        PathGuards.requireNotLink(justMade);
-        if (kind(justMade) == FileKind.POSIX) {
-            // Permission bits were given at creation; a change by path here could reach a file that took its place.
-            requireClosed(justMade);
-            return new Settlement(List.of(), true);
-        }
-        FileOwnerAttributeView owner = Files.getFileAttributeView(justMade, FileOwnerAttributeView.class, LinkOption.NOFOLLOW_LINKS);
-        if (owner != null && !policy.owners().isEmpty() && !policy.owners().contains(owner.getOwner())) {
-            owner.setOwner(policy.owners().iterator().next());
-        }
-        List<Exposure> found = inspect(justMade);
-        if (!found.isEmpty() || writer.blocksInheritance()) {
-            writeEntries(justMade);
-            requireClosed(justMade);
-        }
-        return new Settlement(found, writer.blocksInheritance());
+        return settle(justMade, true);
     }
 
-    /** The list of the policy, followed by the entries that the administrators already had. */
-    private void writeEntries(Path path) throws IOException {
-        boolean directory = PathGuards.requireNotLink(path).isDirectory();
-        List<AclEntry> entries = new ArrayList<>(policy.entries(directory));
-        for (AclEntry entry : aclView(path).getAcl()) {
-            if (policy.administrators().contains(entry.principal()) && !policy.owners().contains(entry.principal())
-                    && !policy.readers().contains(entry.principal())) {
-                entries.add(entry);
+    @Override
+    public Settlement settleNewKeepingOwner(Path justMade) throws IOException {
+        return settle(justMade, false);
+    }
+
+    private Settlement settle(Path justMade, boolean takeOwnership) throws IOException {
+        boolean directory = PathGuards.requireNotLink(justMade).isDirectory();
+        if (kind(justMade) == FileKind.POSIX) {
+            // Permission bits were given at creation; a change by path here could reach a file that took its place.
+            requireClosed(justMade, directory);
+            return new Settlement(List.of(), true);
+        }
+        if (takeOwnership) {
+            FileOwnerAttributeView owner = Files.getFileAttributeView(justMade, FileOwnerAttributeView.class, LinkOption.NOFOLLOW_LINKS);
+            if (owner != null && !policy.owners().isEmpty() && !policy.owners().contains(owner.getOwner())) {
+                owner.setOwner(policy.owners().iterator().next());
             }
+        }
+        List<Exposure> found = inspect(justMade, directory);
+        requireChangeable(justMade, found);
+        return writeAccessList(justMade, directory, found, false);
+    }
+
+    /** Writes the list of the policy when the path needs it, or always, and reads the path again. */
+    private Settlement writeAccessList(Path path, boolean directory, List<Exposure> found, boolean always) throws IOException {
+        if (!always && found.isEmpty() && !holdsAnEntryToReplace(path)) {
+            return new Settlement(found, false);
+        }
+        writeEntries(path, directory);
+        requireClosed(path, directory);
+        return new Settlement(found, directory && writer.blocksInheritance());
+    }
+
+    private static void requireChangeable(Path path, List<Exposure> found) throws ExposedPathException {
+        if (found.stream().anyMatch(exposure -> exposure instanceof Exposure.NotOwner || exposure instanceof Exposure.Unprotectable
+                || exposure instanceof Exposure.WrongKind)) {
+            throw new ExposedPathException(path, found);
+        }
+    }
+
+    private boolean holdsAnEntryToReplace(Path path) throws IOException {
+        return administratorEntries == AdministratorEntries.REPLACE_WITH_POLICY && aclView(path).getAcl().stream()
+                .anyMatch(entry -> entry.type() == AclEntryType.ALLOW && !AccessPolicy.HARMLESS.containsAll(entry.permissions()) && onlyAnAdministrator(entry));
+    }
+
+    private boolean onlyAnAdministrator(AclEntry entry) {
+        return policy.administrators().contains(entry.principal()) && !policy.owners().contains(entry.principal())
+                && !policy.readers().contains(entry.principal());
+    }
+
+    /** The list of the policy, followed by the entries that the administrators already had where those are kept. */
+    private void writeEntries(Path path, boolean directory) throws IOException {
+        List<AclEntry> entries = new ArrayList<>(policy.entries(directory));
+        if (administratorEntries == AdministratorEntries.KEEP_EXISTING) {
+            aclView(path).getAcl().stream().filter(this::onlyAnAdministrator).forEach(entries::add);
         }
         writer.write(path, List.copyOf(entries));
     }
 
-    private void requireClosed(Path path) throws IOException {
-        List<Exposure> left = inspect(path);
+    private void requireClosed(Path path, boolean directory) throws IOException {
+        List<Exposure> left = inspect(path, directory);
         if (!left.isEmpty()) {
             throw new ExposedPathException(path, left);
         }

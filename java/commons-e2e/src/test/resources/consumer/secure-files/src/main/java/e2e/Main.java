@@ -18,8 +18,8 @@ public final class Main {
     public static void main(String[] args) throws IOException {
         Path work = Files.createDirectories(Path.of("work")).toRealPath();
         UserPrincipal owner = OwnerOnly.ownerOfNewFiles(work.resolve("probe"), "e2e-owner-");
-        AccessPolicy policy = AccessPolicy.ownedBy(owner);
-        FileProtection protection = FileProtection.select(work, (_, _) -> policy).orElseThrow();
+        AccessPolicy policy = AccessPolicy.ownedBy(owner, AccessPolicy.OwnerCheck.ONE_OF_OWNERS);
+        FileProtection protection = FileProtection.select(work, (_, _) -> policy, OwnerOnly.AdministratorEntries.KEEP_EXISTING).orElseThrow();
 
         Path folder = work.resolve("private");
         PrivateFolder.ensure(folder, protection);
@@ -31,8 +31,8 @@ public final class Main {
         OwnedPath.require(folder);
         OwnedPath.require(file);
 
-        System.out.println("e2e.folder.exposures=" + protection.inspect(folder));
-        System.out.println("e2e.file.exposures=" + protection.inspect(file));
-        System.out.println("e2e.inheritance.blocked=" + protection.repair(folder).inheritanceBlocked());
+        System.out.println("e2e.folder.exposures=" + protection.inspect(folder, true));
+        System.out.println("e2e.file.exposures=" + protection.inspect(file, false));
+        System.out.println("e2e.inheritance.blocked=" + protection.enforce(folder, true).inheritanceBlocked());
     }
 }

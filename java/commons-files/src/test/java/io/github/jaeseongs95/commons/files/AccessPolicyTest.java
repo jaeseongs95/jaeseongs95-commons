@@ -26,8 +26,8 @@ import org.veridger.adapter.junit5.VeridgerKind;
 class AccessPolicyTest {
     private static final UserPrincipal OWNER = () -> "owner";
     private static final UserPrincipal OTHER = () -> "other";
-    private static final AccessPolicy ALONE = AccessPolicy.ownedBy(OWNER);
-    private static final AccessPolicy WITH_READER = new AccessPolicy(Set.of(OWNER), Set.of(OTHER), Set.of());
+    private static final AccessPolicy ALONE = AccessPolicy.ownedBy(OWNER, AccessPolicy.OwnerCheck.ONE_OF_OWNERS);
+    private static final AccessPolicy WITH_READER = new AccessPolicy(Set.of(OWNER), Set.of(OTHER), Set.of(), AccessPolicy.OwnerCheck.ONE_OF_OWNERS);
 
     private static AclEntry allow(UserPrincipal who, Set<AclEntryPermission> permissions) {
         return AclEntry.newBuilder().setType(AclEntryType.ALLOW).setPrincipal(who).setPermissions(permissions).build();
@@ -63,7 +63,7 @@ class AccessPolicyTest {
         assertEquals(AccessPolicy.READ_FILE, file.get(1).permissions());
         assertTrue(!AccessPolicy.READ_FILE.contains(AclEntryPermission.EXECUTE));
         assertEquals(Set.of(), file.get(1).flags());
-        assertEquals(ALONE.entries(true), new AccessPolicy(Set.of(OWNER), Set.of(OWNER), Set.of()).entries(true));
+        assertEquals(ALONE.entries(true), new AccessPolicy(Set.of(OWNER), Set.of(OWNER), Set.of(), AccessPolicy.OwnerCheck.ONE_OF_OWNERS).entries(true));
     }
 
     @Test
@@ -83,7 +83,7 @@ class AccessPolicyTest {
     @VeridgerCase("CF-TC-UNIT-0216")
     void anInstalledEntrySetIsAccepted() {
         UserPrincipal system = () -> "system";
-        AccessPolicy installed = new AccessPolicy(Set.of(OWNER), Set.of(OTHER), Set.of(system));
+        AccessPolicy installed = new AccessPolicy(Set.of(OWNER), Set.of(OTHER), Set.of(system), AccessPolicy.OwnerCheck.ONE_OF_OWNERS);
 
         assertEquals(List.of(), installed.judge(OWNER, List.of(fullControl(OWNER), allow(OTHER, AccessPolicy.READ_FILE), fullControl(system)), false));
         assertEquals(List.of(), installed.judge(OWNER, List.of(fullControl(OWNER), allow(OTHER, AccessPolicy.READ_FOLDER), fullControl(system)), true));
@@ -93,7 +93,7 @@ class AccessPolicyTest {
     @Test
     @VeridgerCase("CF-TC-UNIT-0217")
     void anAdministratorMayOwnAPathWithAnAccessList() {
-        AccessPolicy policy = new AccessPolicy(Set.of(OWNER), Set.of(), Set.of(OTHER));
+        AccessPolicy policy = new AccessPolicy(Set.of(OWNER), Set.of(), Set.of(OTHER), AccessPolicy.OwnerCheck.ONE_OF_OWNERS);
 
         assertEquals(List.of(), policy.judge(OTHER, List.of(fullControl(OWNER)), true));
         assertEquals(List.of(new Exposure.NotOwner("other")), policy.judge(OTHER, PosixFilePermissions.fromString("rwx------")));
@@ -109,8 +109,22 @@ class AccessPolicyTest {
         for (String mode : List.of("rw-r-----", "rw--w----", "rw---x---", "rw----r--", "rw-----w-", "rwx-----x")) {
             assertEquals(List.of(new Exposure.Mode(PosixFilePermissions.fromString(mode))), WITH_READER.judge(OWNER, PosixFilePermissions.fromString(mode)), mode);
         }
-        assertEquals(List.of(new Exposure.NotOwner("owner")), new AccessPolicy(Set.of(), Set.of(), Set.of()).judge(OWNER, Set.of()));
-        assertThrows(IllegalStateException.class, () -> new AccessPolicy(Set.of(), Set.of(), Set.of()).entries(false));
+        assertEquals(List.of(new Exposure.NotOwner("owner")), new AccessPolicy(Set.of(), Set.of(), Set.of(), AccessPolicy.OwnerCheck.ONE_OF_OWNERS).judge(OWNER, Set.of()));
+        assertThrows(IllegalStateException.class, () -> new AccessPolicy(Set.of(), Set.of(), Set.of(), AccessPolicy.OwnerCheck.ONE_OF_OWNERS).entries(false));
+    }
+
+    // TODO-CASE With any owner accepted both judgments leave the owner out and still find open bits and entries.
+    @Test
+    void anyOwnerLeavesTheOwnerOutOfBothJudgments() {
+        AccessPolicy any = AccessPolicy.ownedBy(OWNER, AccessPolicy.OwnerCheck.ANY);
+
+        assertEquals(List.of(), any.judge(OTHER, List.of(fullControl(OWNER)), false));
+        assertEquals(List.of(), any.judge(OTHER, PosixFilePermissions.fromString("rw-------")));
+        assertEquals(List.of(new Exposure.Principal("other", EnumSet.allOf(AclEntryPermission.class))),
+                any.judge(OTHER, List.of(fullControl(OWNER), fullControl(OTHER)), false));
+        assertEquals(List.of(new Exposure.Mode(PosixFilePermissions.fromString("rw-r-----"))),
+                any.judge(OTHER, PosixFilePermissions.fromString("rw-r-----")));
+        assertEquals(List.of(new Exposure.NotOwner("other")), ALONE.judge(OTHER, PosixFilePermissions.fromString("rw-------")));
     }
 
     @Test

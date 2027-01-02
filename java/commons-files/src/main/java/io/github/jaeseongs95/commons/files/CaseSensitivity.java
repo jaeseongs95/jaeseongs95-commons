@@ -35,6 +35,9 @@ import org.jspecify.annotations.Nullable;
  * <p>A probe that cannot answer (an unreadable folder, a read-only volume with no letter in any name) is {@link Verdict#UNKNOWN}, never a guess, and it is not remembered, so a later
  * call may answer. {@link #distinguishesCase(Path)} reads {@code UNKNOWN} as "does not distinguish", the conservative default when checking whether two paths might collide. A definite
  * answer is remembered for the folder, as long as the probe is kept, so repeated comparisons ask each folder once.
+ *
+ * <p>A remembered answer belongs to the folder that was asked, not to its name. Where the file system gives no file key (Windows), a folder is told apart by the identity of the
+ * {@link PathGuards.FileKeys} the probe was made with, and without one by its time of creation, which NTFS gives again to a folder made anew under a name just deleted.
  */
 public final class CaseSensitivity {
     /** What a probe found about two forms of one name: two cases here, two Unicode spellings in {@link NormalizationSensitivity}. */
@@ -75,14 +78,18 @@ public final class CaseSensitivity {
     private static final int MAX_REMEMBERED_FOLDERS = 4096;
 
     /**
-     * A folder as it was when it was asked: a folder that was removed and made again under the same name is another one and may have another rule. Where the file system gives no file
-     * key, the time of creation tells them apart.
+     * A folder as it was when it was asked: a folder that was removed and made again under the same name is another one and may have another rule. The identity is the one of the
+     * given keys, else the file key of the file system, else the time of creation.
      */
     record FolderKey(Path folder, @Nullable Object identity) {
-        static FolderKey of(Path folder) {
+        static FolderKey of(Path folder, PathGuards.@Nullable FileKeys keys) {
             try {
                 BasicFileAttributes attributes = Files.readAttributes(folder, BasicFileAttributes.class);
-                Object key = attributes.fileKey();
+                // The attributes are those of what the name leads to, so the keys are asked about that folder too.
+                Object key = keys == null ? null : keys.of(folder.toRealPath(), attributes);
+                if (key == null) {
+                    key = attributes.fileKey();
+                }
                 return new FolderKey(folder, key != null ? key : attributes.creationTime());
             } catch (IOException unreadable) {
                 log().log(System.Logger.Level.DEBUG, "The attributes of a folder cannot be read ({0})", unreadable.getClass().getSimpleName());
@@ -93,6 +100,7 @@ public final class CaseSensitivity {
 
     private final Map<FolderKey, Verdict> rememberedFolders = new ConcurrentHashMap<>();
     private final Function<Path, Verdict> folderProbe;
+    private final PathGuards.@Nullable FileKeys folderKeys;
 
     /**
      * A probe with a memory of its own. A program keeps one instance for its whole run, so that each folder is asked once.
@@ -104,11 +112,33 @@ public final class CaseSensitivity {
     public CaseSensitivity(String probeFilePrefix) {
         String prefix = ProbeFiles.validatePrefix(probeFilePrefix);
         this.folderProbe = folder -> probeFolder(folder, prefix);
+        this.folderKeys = null;
+    }
+
+    /**
+     * As {@link #CaseSensitivity(String)}, telling a folder from one made anew under its name by {@code folderKeys}, for a file system that gives no file key.
+     *
+     * @param probeFilePrefix the start of the name of the probe file, as for {@link #CaseSensitivity(String)}
+     * @param folderKeys the identity of a folder; where it answers {@code null} the folder is told apart as without it
+     * @throws NullPointerException when an argument is {@code null}
+     * @throws IllegalArgumentException when the prefix is not usable
+     */
+    public CaseSensitivity(String probeFilePrefix, PathGuards.FileKeys folderKeys) {
+        String prefix = ProbeFiles.validatePrefix(probeFilePrefix);
+        this.folderProbe = folder -> probeFolder(folder, prefix);
+        this.folderKeys = Objects.requireNonNull(folderKeys, "folderKeys");
     }
 
     /** For the tests: what one folder's file system is asked with is given. */
     CaseSensitivity(Function<Path, Verdict> folderProbe) {
         this.folderProbe = Objects.requireNonNull(folderProbe, "folderProbe");
+        this.folderKeys = null;
+    }
+
+    /** For the tests: as the one above, with the identities of the folders given. */
+    CaseSensitivity(Function<Path, Verdict> folderProbe, PathGuards.FileKeys folderKeys) {
+        this.folderProbe = Objects.requireNonNull(folderProbe, "folderProbe");
+        this.folderKeys = Objects.requireNonNull(folderKeys, "folderKeys");
     }
 
     /**
@@ -119,20 +149,21 @@ public final class CaseSensitivity {
      * @return the case-sensitivity {@link Verdict}
      */
     public Verdict probe(Path location) {
-        return probeRemembered(location, rememberedFolders, folderProbe);
+        return probeRemembered(location, rememberedFolders, folderProbe, folderKeys);
     }
 
     /**
      * The answer of the probe for the nearest existing folder at or above the location, from {@code remembered} when it has one. A definite answer is kept there; {@code UNKNOWN}
      * is not. {@link NormalizationSensitivity} asks and remembers in the same way.
      */
-    static Verdict probeRemembered(Path location, Map<FolderKey, Verdict> remembered, Function<Path, Verdict> folderProbe) {
+    static Verdict probeRemembered(Path location, Map<FolderKey, Verdict> remembered, Function<Path, Verdict> folderProbe,
+            PathGuards.@Nullable FileKeys keys) {
         Objects.requireNonNull(location, "location");
         Path folder = nearestExistingFolder(location);
         if (folder == null) {
             return Verdict.UNKNOWN;
         }
-        FolderKey key = FolderKey.of(folder);
+        FolderKey key = FolderKey.of(folder, keys);
         Verdict known = remembered.get(key);
         if (known != null) {
             return known;

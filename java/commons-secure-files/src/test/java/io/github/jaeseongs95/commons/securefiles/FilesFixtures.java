@@ -72,12 +72,22 @@ final class FilesFixtures {
         }
 
         @Override
-        default List<Exposure> inspect(Path path) {
+        default Settlement settleNewKeepingOwner(Path justMade) throws IOException {
+            return settleNew(justMade);
+        }
+
+        @Override
+        default List<Exposure> inspect(Path path, boolean directory) {
             throw new UnsupportedOperationException("a new file is only settled");
         }
 
         @Override
-        default Settlement repair(Path path) {
+        default Settlement repair(Path path, boolean directory) {
+            throw new UnsupportedOperationException("a new file is only settled");
+        }
+
+        @Override
+        default Settlement enforce(Path path, boolean directory) {
             throw new UnsupportedOperationException("a new file is only settled");
         }
     }

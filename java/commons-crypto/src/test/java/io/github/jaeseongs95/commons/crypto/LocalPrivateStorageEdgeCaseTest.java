@@ -97,7 +97,7 @@ class LocalPrivateStorageEdgeCaseTest {
     @VeridgerCase("CF-TC-SEC-0205")
     void unsupportedFileStoreRefusesCreation() throws Exception {
         try (FileSystem fs = Jimfs.newFileSystem(Configuration.unix())) {
-            LocalPrivateStorage storage = new LocalPrivateStorage(new OwnerOnly(new AccessPolicy(Set.of(), Set.of(), Set.of())),
+            LocalPrivateStorage storage = new LocalPrivateStorage(new OwnerOnly(new AccessPolicy(Set.of(), Set.of(), Set.of(), AccessPolicy.OwnerCheck.ONE_OF_OWNERS), OwnerOnly.AdministratorEntries.KEEP_EXISTING),
                     LocalPrivateStorage.ReadCheck.NONE, TestStorages.MAX_BYTES);
             Path dir = fs.getPath("/only-basic/sub");
             SecretStorageException dirError = assertThrows(SecretStorageException.class, () -> storage.createFolder(dir));
@@ -167,8 +167,8 @@ class LocalPrivateStorageEdgeCaseTest {
     }
 
     private static LocalPrivateStorage refusing(Set<UserPrincipal> owners, Installed installed) {
-        AccessPolicy policy = new AccessPolicy(owners, Set.of(installed.first(), installed.second(), installed.system()), Set.of());
-        return new LocalPrivateStorage(new OwnerOnly(policy), LocalPrivateStorage.ReadCheck.REFUSE, TestStorages.MAX_BYTES);
+        AccessPolicy policy = new AccessPolicy(owners, Set.of(installed.first(), installed.second(), installed.system()), Set.of(), AccessPolicy.OwnerCheck.ONE_OF_OWNERS);
+        return new LocalPrivateStorage(new OwnerOnly(policy, OwnerOnly.AdministratorEntries.KEEP_EXISTING), LocalPrivateStorage.ReadCheck.REFUSE, TestStorages.MAX_BYTES);
     }
 
     private static SimulatedAclFs withAcl(FileSystem base, List<AclEntry> entries, List<List<AclEntry>> written) {

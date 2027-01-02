@@ -24,9 +24,9 @@ import io.github.jaeseongs95.commons.files.PathProtection;
 /**
  * The folder of a program that only the accounts of its protection can reach, for the files with a secret in them. The kind of the
  * volume decides what is done with a folder that is there ({@link FileKind}, never the name of the operating system): where there
- * are permission bits it is only looked at, and refused when group or others can reach it or another account owns it; where there
- * are ACLs it is repaired, so that only the named accounts reach it, and refused when its owner is none of them, since an owner can
- * open it again at any time. A volume with neither is refused, as a private file cannot be made on it. Symbolic links, reparse
+ * are permission bits it is only looked at, and refused when the protection finds it open; where there are ACLs the list of the
+ * protection is written ({@link PathProtection#enforce}), so that only the named accounts reach it, and it is refused, unchanged,
+ * when the protection does not accept its owner. A volume with neither is refused, as a private file cannot be made on it. Symbolic links, reparse
  * points and non-directories are always refused.
  */
 @NoArgsConstructor(access = AccessLevel.PRIVATE)
@@ -34,12 +34,12 @@ public final class PrivateFolder {
 
     /**
      * Creates {@code directory} when it is not there and makes certain it is private. Nothing of a refused folder is changed. A
-     * folder that this call created and that could not be made private is deleted again, so that no later run finds it and takes it
-     * for a prepared one; a folder that was there stays.
+     * folder that this call created and that could not be made private, whatever the failure, is deleted again, so that no later run
+     * finds it and takes it for a prepared one; a folder that was there stays.
      *
      * @param directory  the folder; its parent must be there
      * @param protection who may use it
-     * @throws ExposedPathException when the folder stays open to another account, or another account owns it
+     * @throws ExposedPathException when the folder stays open to another account, or its owner is not accepted
      * @throws IOException          when the volume has neither permission bits nor ACLs, the path or a folder above it is a link,
      *                              the path is no folder, or a change fails
      */
@@ -54,9 +54,9 @@ public final class PrivateFolder {
                 throw new FileSystemException(directory.toString(), null, "not a directory");
             }
             if (kind == FileKind.ACL) {
-                protection.repair(directory);
+                protection.enforce(directory, true);
             } else {
-                List<Exposure> open = protection.inspect(directory);
+                List<Exposure> open = protection.inspect(directory, true);
                 if (!open.isEmpty()) {
                     throw new ExposedPathException(directory, open);
                 }
@@ -64,15 +64,12 @@ public final class PrivateFolder {
             return;
         }
         Files.createDirectory(directory, protection.creation(directory, true));
-        try {
+        try (PendingCleanup cleanup = new PendingCleanup(directory)) {
             protection.settleNew(directory);
-        } catch (IOException failure) {
-            try {
-                PinnedDirectory.discard(directory);
-            } catch (IOException cleanup) {
-                failure.addSuppressed(cleanup);
+            if (kind == FileKind.ACL) {
+                protection.enforce(directory, true);
             }
-            throw failure;
+            cleanup.keep();
         }
     }
 }

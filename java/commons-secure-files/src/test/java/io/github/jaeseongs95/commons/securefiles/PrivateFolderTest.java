@@ -27,6 +27,7 @@ import org.junit.jupiter.api.io.TempDir;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 
+import io.github.jaeseongs95.commons.files.OwnerOnly;
 import io.github.jaeseongs95.commons.files.AccessPolicy;
 import io.github.jaeseongs95.commons.files.ExposedPathException;
 import io.github.jaeseongs95.commons.files.Exposure;
@@ -52,11 +53,11 @@ class PrivateFolderTest {
     private static final Account SYSTEM = new Account("HOST\\System");
 
     private static PathProtection protection(UserPrincipal... owners) {
-        return new FileProtection.Restricted(new AccessPolicy(new LinkedHashSet<>(List.of(owners)), Set.of(), Set.of()));
+        return new FileProtection.Restricted(new AccessPolicy(new LinkedHashSet<>(List.of(owners)), Set.of(), Set.of(), AccessPolicy.OwnerCheck.ONE_OF_OWNERS), OwnerOnly.AdministratorEntries.KEEP_EXISTING);
     }
 
     private static List<AclEntry> entries(UserPrincipal owner) {
-        return AccessPolicy.ownedBy(owner).entries(true);
+        return AccessPolicy.ownedBy(owner, AccessPolicy.OwnerCheck.ONE_OF_OWNERS).entries(true);
     }
 
     @Test
@@ -123,7 +124,7 @@ class PrivateFolderTest {
     void aFolderOfAnAdministratorOfThePolicyIsUsed() throws IOException {
         try (InMemoryFileSystem files = new InMemoryFileSystem(InMemoryFileSystem.ACL)) {
             PathProtection protection = new FileProtection.Restricted(
-                    new AccessPolicy(Set.of(ACCOUNT), Set.of(), Set.of(SYSTEM, ADMINISTRATORS)));
+                    new AccessPolicy(Set.of(ACCOUNT), Set.of(), Set.of(SYSTEM, ADMINISTRATORS), AccessPolicy.OwnerCheck.ONE_OF_OWNERS), OwnerOnly.AdministratorEntries.KEEP_EXISTING);
             for (Account owner : new Account[] {SYSTEM, ADMINISTRATORS}) {
                 Path folder = files.path("C:/" + owner.name().substring("HOST\\".length()));
                 Node node = files.add(folder, true);
@@ -191,12 +192,12 @@ class PrivateFolderTest {
     @VeridgerCase("CF-TC-UNIT-0436")
     void aMissingFolderOfTheHost(@TempDir Path temp) throws IOException {
         Path folder = temp.resolve("schema-update");
-        FileProtection protection = new FileProtection.Restricted(AccessPolicy.ownedBy(ProcessAccount.principal(FileSystems.getDefault())));
+        FileProtection protection = new FileProtection.Restricted(AccessPolicy.ownedBy(ProcessAccount.principal(FileSystems.getDefault()), AccessPolicy.OwnerCheck.ONE_OF_OWNERS), OwnerOnly.AdministratorEntries.KEEP_EXISTING);
 
         PrivateFolder.ensure(folder, protection);
 
         assertThat(folder).isDirectory();
-        assertThat(protection.inspect(folder)).isEmpty();
+        assertThat(protection.inspect(folder, true)).isEmpty();
         if (FilesFixtures.hostKind() == FileKind.POSIX) {
             assertThat(PosixFilePermissions.toString(Files.getPosixFilePermissions(folder))).isEqualTo(FileModes.PRIVATE_DIRECTORY);
         }
@@ -207,11 +208,11 @@ class PrivateFolderTest {
     void anExistingFolderOfAnAclHost(@TempDir Path temp) throws IOException {
         Assumptions.assumeTrue(FilesFixtures.hostKind() == FileKind.ACL, "ACLs are replaced on a file system with ACLs only");
         Path folder = Files.createDirectory(temp.resolve("schema-update"));
-        FileProtection protection = new FileProtection.Restricted(AccessPolicy.ownedBy(Files.getOwner(folder)));
+        FileProtection protection = new FileProtection.Restricted(AccessPolicy.ownedBy(Files.getOwner(folder), AccessPolicy.OwnerCheck.ONE_OF_OWNERS), OwnerOnly.AdministratorEntries.KEEP_EXISTING);
 
         PrivateFolder.ensure(folder, protection);
 
-        assertThat(protection.inspect(folder)).isEmpty();
+        assertThat(protection.inspect(folder, true)).isEmpty();
         assertThat(AclAccess.keepsOutInherited(folder)).isTrue();
     }
 
@@ -223,7 +224,7 @@ class PrivateFolderTest {
         Files.setPosixFilePermissions(open, PosixFilePermissions.fromString("rwxr-xr-x"));
         Path closed = Files.createDirectory(temp.resolve("closed"));
         Files.setPosixFilePermissions(closed, PosixFilePermissions.fromString(FileModes.PRIVATE_DIRECTORY));
-        PathProtection protection = new FileProtection.Restricted(AccessPolicy.ownedBy(Files.getOwner(temp)));
+        PathProtection protection = new FileProtection.Restricted(AccessPolicy.ownedBy(Files.getOwner(temp), AccessPolicy.OwnerCheck.ONE_OF_OWNERS), OwnerOnly.AdministratorEntries.KEEP_EXISTING);
 
         assertThatThrownBy(() -> PrivateFolder.ensure(open, protection)).isInstanceOf(ExposedPathException.class)
                 .satisfies(failure -> assertThat(failure).hasMessageContaining("rwxr-xr-x"));
@@ -297,6 +298,27 @@ class PrivateFolderTest {
             assertThatThrownBy(() -> PrivateFolder.ensure(existing, protection(ACCOUNT))).isInstanceOf(IOException.class);
 
             assertThat(closed.nodePaths()).containsExactly("/existing");
+        }
+    }
+
+    // TODO-CASE A new folder is deleted again also when its settlement fails with an unchecked exception or an error.
+    @Test
+    void aNewFolderIsGoneAgainAfterEveryFailure() {
+        for (Throwable failure : List.of(new IllegalStateException("unchecked"), new AssertionError("error"))) {
+            try (InMemoryFileSystem files = new InMemoryFileSystem(InMemoryFileSystem.ACL)) {
+                PathProtection failing = new FilesFixtures.TestProtection() {
+                    @Override
+                    public void settle(Path created) {
+                        if (failure instanceof RuntimeException unchecked) {
+                            throw unchecked;
+                        }
+                        throw (Error) failure;
+                    }
+                };
+
+                assertThatThrownBy(() -> PrivateFolder.ensure(files.path("/new"), failing)).isSameAs(failure);
+                assertThat(files.nodePaths()).isEmpty();
+            }
         }
     }
 }
