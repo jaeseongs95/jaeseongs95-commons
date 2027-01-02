@@ -50,10 +50,11 @@ public final class JdbcUrlPassword {
     /** The password of a trust store guards the integrity of public certificates, so {@link #carriedBy} does not judge it. */
     private static final List<String> INTEGRITY_NAME_ENDS = List.of("truststorepassword", "trustcertificatekeystorepassword");
     /**
-     * Names that only end like a secret and hold none: {@code passcodeInPassword} of Snowflake says where the passcode is, {@code bypass} is a switch. {@link #carriedBy} alone
+     * Names that only end like a secret and hold none: {@code passcodeInPassword} of Snowflake says where the passcode is, {@code bypass} is a switch,
+     * {@code clientCorrelationToken} of Db2 names a client's work in its traces. {@link #carriedBy} alone
      * passes them; {@link #possiblyCarriedBy} and {@link #mask} still take their values for secrets.
      */
-    private static final List<String> NO_SECRET_NAME_ENDS = List.of("passcodeinpassword", "bypass");
+    private static final List<String> NO_SECRET_NAME_ENDS = List.of("passcodeinpassword", "bypass", "clientcorrelationtoken");
     private static final String BETWEEN_WORDS = "_-.";
     /** What can stand before a parameter name; only the first three say where its value ends. */
     private static final String BEFORE_A_NAME = "?&;(,=";

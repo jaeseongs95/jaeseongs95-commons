@@ -10,6 +10,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.NullAndEmptySource;
 import org.junit.jupiter.params.provider.ValueSource;
 
@@ -217,5 +218,91 @@ class JdbcUrlPasswordTest {
         assertFalse(JdbcUrlPassword.carriedBy(url));
         assertTrue(JdbcUrlPassword.possiblyCarriedBy(url));
         assertTrue(JdbcUrlPassword.mask(url).contains("***"));
+    }
+
+    /**
+     * The properties of the seven drivers whose name has a word of a secret, as the drivers list them (PostgreSQL 42.7, MariaDB 4.0, MySQL 26.10, Oracle 23.26, SQL Server
+     * 13.6, Db2 12.1, H2 2.6): a path, a switch, a trust store password or an identifier is no secret of a setting.
+     */
+    // TODO-CASE 일곱 드라이버 속성 이름의 비밀 판정표
+    @ParameterizedTest
+    @CsvSource({
+            "jdbc:postgresql://h/db?password=v, true",
+            "jdbc:postgresql://h/db?sslpassword=v, true",
+            "jdbc:postgresql://h/db?sslpasswordcallback=v, false",
+            "jdbc:postgresql://h/db?sslkey=v, false",
+            "jdbc:postgresql://h/db?pemKeyAlgorithm=v, false",
+            "jdbc:postgresql://h/db?gssUseDefaultCreds=v, false",
+            "jdbc:mariadb://h/db?password=v, true",
+            "jdbc:mariadb://h/db?keyPassword=v, true",
+            "jdbc:mariadb://h/db?keyStorePassword=v, true",
+            "jdbc:mariadb://h/db?trustStorePassword=v, false",
+            "jdbc:mariadb://h/db?allowPublicKeyRetrieval=v, false",
+            "jdbc:mariadb://h/db?credentialType=v, false",
+            "jdbc:mariadb://h/db?disconnectOnExpiredPasswords=v, false",
+            "jdbc:mariadb://h/db?fallbackToSystemKeyStore=v, false",
+            "jdbc:mariadb://h/db?keyStore=v, false",
+            "jdbc:mariadb://h/db?keyStoreType=v, false",
+            "jdbc:mariadb://h/db?metaExportedKeys=v, false",
+            "jdbc:mariadb://h/db?serverRsaPublicKeyFile=v, false",
+            "jdbc:mysql://h/db?password1=v, true",
+            "jdbc:mysql://h/db?password2=v, true",
+            "jdbc:mysql://h/db?password3=v, true",
+            "jdbc:mysql://h/db?clientCertificateKeyStorePassword=v, true",
+            "jdbc:mysql://h/db?trustCertificateKeyStorePassword=v, false",
+            "jdbc:mysql://h/db?passwordCharacterEncoding=v, false",
+            "jdbc:mysql://h/db?KeyManagerFactoryProvider=v, false",
+            "jdbc:mysql://h/db?clientCertificateKeyStoreUrl=v, false",
+            "jdbc:mysql://h/db?compensateOnDuplicateKeyUpdateCounts=v, false",
+            "jdbc:mysql://h/db?dontCheckOnDuplicateKeyUpdateInSQL=v, false",
+            "jdbc:mysql://h/db?keyStoreProvider=v, false",
+            "jdbc:oracle:thin:@//h:1521/svc?javax.net.ssl.keyStorePassword=v, true",
+            "jdbc:oracle:thin:@//h:1521/svc?javax.net.ssl.trustStorePassword=v, false",
+            "jdbc:oracle:thin:@//h:1521/svc?oracle.jdbc.accessToken=v, true",
+            "jdbc:oracle:thin:@//h:1521/svc?oracle.jdbc.azureCredentials=v, true",
+            "jdbc:oracle:thin:@//h:1521/svc?oracle.jdbc.clientCertificatePassword=v, true",
+            "jdbc:oracle:thin:@//h:1521/svc?oracle.jdbc.clientSecret=v, true",
+            "jdbc:oracle:thin:@//h:1521/svc?oracle.jdbc.newPassword=v, true",
+            "jdbc:oracle:thin:@//h:1521/svc?oracle.jdbc.ons.walletpassword=v, true",
+            "jdbc:oracle:thin:@//h:1521/svc?oracle.jdbc.passwordAuthentication=v, false",
+            "jdbc:oracle:thin:@//h:1521/svc?oracle.jdbc.provider.accessToken=v, true",
+            "jdbc:oracle:thin:@//h:1521/svc?oracle.jdbc.provider.password=v, true",
+            "jdbc:oracle:thin:@//h:1521/svc?oracle.jdbc.tokenAuthentication=v, false",
+            "jdbc:oracle:thin:@//h:1521/svc?oracle.jdbc.tokenLocation=v, true",
+            "jdbc:oracle:thin:@//h:1521/svc?oracle.net.ldap.security.credentials=v, true",
+            "jdbc:oracle:thin:@//h:1521/svc?oracle.net.ldap.ssl.keyStorePassword=v, true",
+            "jdbc:oracle:thin:@//h:1521/svc?oracle.net.ldap.ssl.trustStorePassword=v, false",
+            "jdbc:oracle:thin:@//h:1521/svc?oracle.net.ldap.ssl.walletPassword=v, true",
+            "jdbc:oracle:thin:@//h:1521/svc?oracle.net.seps_wallet_password=v, true",
+            "jdbc:oracle:thin:@//h:1521/svc?oracle.net.ssl_pem_private_key_index=v, false",
+            "jdbc:oracle:thin:@//h:1521/svc?oracle.net.wallet_password=v, true",
+            "jdbc:oracle:thin:@//h:1521/svc?oracle.net.websocketPassword=v, true",
+            "jdbc:oracle:thin:@//h:1521/svc?ssl.keyManagerFactory.algorithm=v, false",
+            "jdbc:sqlserver://h:1433;AADSecurePrincipalSecret=v, true",
+            "jdbc:sqlserver://h:1433;accessTokenCallbackClass=v, false",
+            "jdbc:sqlserver://h:1433;clientKey=v, false",
+            "jdbc:sqlserver://h:1433;clientKeyPassword=v, true",
+            "jdbc:sqlserver://h:1433;keyStoreAuthentication=v, false",
+            "jdbc:sqlserver://h:1433;keyStoreLocation=v, false",
+            "jdbc:sqlserver://h:1433;keyStorePrincipalId=v, false",
+            "jdbc:sqlserver://h:1433;keyStoreSecret=v, true",
+            "jdbc:sqlserver://h:1433;keyVaultProviderClientId=v, false",
+            "jdbc:sqlserver://h:1433;keyVaultProviderClientKey=v, true",
+            "jdbc:sqlserver://h:1433;trustStorePassword=v, false",
+            "jdbc:sqlserver://h:1433;useDefaultGSSCredential=v, false",
+            "jdbc:db2://h:50000/db:accessToken=v;, true",
+            "jdbc:db2://h:50000/db:accessTokenType=v;, false",
+            "jdbc:db2://h:50000/db:apiKey=v;, true",
+            "jdbc:db2://h:50000/db:appTokenGen=v;, false",
+            "jdbc:db2://h:50000/db:clientCorrelationToken=v;, false",
+            "jdbc:db2://h:50000/db:gSSCredential=v;, false",
+            "jdbc:db2://h:50000/db:keyUsage=v;, false",
+            "jdbc:db2://h:50000/db:sslKeyStorePassword=v;, true",
+            "jdbc:db2://h:50000/db:sslTrustStorePassword=v;, false",
+            "jdbc:db2://h:50000/db:useIdentityValLocalForAutoGeneratedKeys=v;, false",
+            "jdbc:h2:mem:x;PASSWORD=v, true",
+            "jdbc:h2:mem:x;PASSWORD_HASH=v, false"})
+    void thePropertiesOfTheDriversAreJudgedByWhatTheyHold(String url, boolean secret) {
+        assertEquals(secret, JdbcUrlPassword.carriedBy(url));
     }
 }
