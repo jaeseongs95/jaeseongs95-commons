@@ -27,6 +27,8 @@ public final class MigrationException extends RuntimeException {
     private final @Nullable String recordedDigest;
     /** The digest of the script as it is, or null. */
     private final @Nullable String expectedDigest;
+    /** The other number the failure is about, or null. */
+    private final @Nullable Long relatedVersion;
 
     /**
      * Creates a migration exception with a fixed reason code and message.
@@ -51,7 +53,13 @@ public final class MigrationException extends RuntimeException {
 
     MigrationException(MigrationCode code, String message, @Nullable Long version, @Nullable String file, @Nullable String recordedDigest,
             @Nullable String expectedDigest, @Nullable Throwable cause) {
+        this(code, message, version, file, recordedDigest, expectedDigest, cause, null);
+    }
+
+    private MigrationException(MigrationCode code, String message, @Nullable Long version, @Nullable String file, @Nullable String recordedDigest,
+            @Nullable String expectedDigest, @Nullable Throwable cause, @Nullable Long relatedVersion) {
         super(message, cause);
+        this.relatedVersion = relatedVersion;
         this.code = code;
         this.version = version;
         this.file = file;
@@ -61,6 +69,11 @@ public final class MigrationException extends RuntimeException {
 
     static MigrationException of(MigrationCode code, String message, long version, @Nullable String file) {
         return new MigrationException(code, message, version, file, null, null, null);
+    }
+
+    /** A failure of one script that is about a second number, {@link #relatedVersion}. */
+    static MigrationException related(MigrationCode code, String message, long version, String file, long relatedVersion) {
+        return new MigrationException(code, message, version, file, null, null, null, relatedVersion);
     }
 
     /**
@@ -79,6 +92,16 @@ public final class MigrationException extends RuntimeException {
      */
     public OptionalLong version() {
         return version == null ? OptionalLong.empty() : OptionalLong.of(version);
+    }
+
+    /**
+     * The second number a failure is about: for {@link MigrationCode#GAP} the number that was expected, for {@link MigrationCode#OUT_OF_ORDER} the lowest number applied above
+     * the script.
+     *
+     * @return the other number, empty for every other failure
+     */
+    public OptionalLong relatedVersion() {
+        return relatedVersion == null ? OptionalLong.empty() : OptionalLong.of(relatedVersion);
     }
 
     /**

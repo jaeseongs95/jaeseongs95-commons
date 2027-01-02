@@ -102,6 +102,36 @@ class ScriptTranslatorTest {
         assertEquals(spelled, translator(DatabaseProduct.POSTGRESQL).translate(written));
     }
 
+    // TODO-CASE a default that is a call keeps its parentheses when it is moved before NOT NULL on every product
+    @ParameterizedTest
+    @EnumSource
+    void aDefaultWithParenthesesKeepsThem(DatabaseProduct product) {
+        String timestamp = product.columnTypes().timestampType();
+        assertEquals("at " + timestamp + " DEFAULT now() NOT NULL, b " + timestamp + " DEFAULT CURRENT_TIMESTAMP(6) NOT NULL",
+                translator(product).translate("at TIMESTAMP NOT NULL DEFAULT now(), b TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP(6)"));
+        assertEquals("a X DEFAULT uuid () NOT NULL", translator(product).translate("a X NOT NULL DEFAULT uuid ()"));
+    }
+
+    // TODO-CASE a default of which more follows than the pattern takes is left where it is
+    @ParameterizedTest
+    @ValueSource(strings = {"a X NOT NULL DEFAULT lower(trim('A'))", "a X NOT NULL DEFAULT coalesce(lower('A'), 'b')", "a X NOT NULL DEFAULT (1 + 1)",
+        "a X NOT NULL DEFAULT _utf8'A'"})
+    void aDefaultThatIsNotReadWholeIsNotMoved(@Untainted String written) {
+        assertEquals(written, translator(DatabaseProduct.POSTGRESQL).translate(written));
+    }
+
+    // TODO-CASE a literal with a prefix or a type word is moved whole
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', quoteCharacter = '"', textBlock = """
+            a X NOT NULL DEFAULT N'x' | a X DEFAULT N'x' NOT NULL
+            a X NOT NULL DEFAULT X'0A' | a X DEFAULT X'0A' NOT NULL
+            a X NOT NULL DEFAULT TIMESTAMP '2026-01-01 00:00:00' | a X DEFAULT TIMESTAMP '2026-01-01 00:00:00' NOT NULL
+            a X NOT NULL DEFAULT NULL | a X DEFAULT NULL NOT NULL
+            """)
+    void aLiteralWithAPrefixIsMovedWhole(@Untainted String written, String spelled) {
+        assertEquals(spelled, translator(DatabaseProduct.POSTGRESQL).translate(written));
+    }
+
     @ParameterizedTest
     @CsvSource(delimiter = '|', quoteCharacter = '"', textBlock = """
             POSTGRESQL | BIGINT     | a = ''
@@ -198,9 +228,10 @@ class ScriptTranslatorTest {
         String longPositionSql = "SELECT POSITION(" + longLiteral + " IN body) FROM t;";
         assertEquals(longPositionSql, pg.translate(longPositionSql));
 
-        String manyOpenPlaceholders = "SELECT '" + "${".repeat(40_000) + "' FROM t;";
+        // A scan of quadratic time takes minutes over this many; the limit only ends a run that does not come back.
+        String manyOpenPlaceholders = "SELECT '" + "${".repeat(400_000) + "' FROM t;";
         assertTimeoutPreemptively(
-                Duration.ofSeconds(10),
+                Duration.ofSeconds(120),
                 () -> assertEquals(manyOpenPlaceholders, pg.translate(manyOpenPlaceholders)),
                 "Expected linear placeholder scan");
 

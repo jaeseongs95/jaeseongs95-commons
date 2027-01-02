@@ -59,15 +59,20 @@ final class StepwiseAttempt implements ScriptStatements {
     }
 
     @Override
-    public void run() {
+    public @Untainted String sql() {
+        return text;
+    }
+
+    @Override
+    public void run(@Untainted String part) {
         ScriptTranslator translator = new ScriptTranslator(sqlTarget);
         Map<Integer, ScriptTranslator.TableChange> changes = spelling == ScriptSpelling.AS_WRITTEN ? Map.of()
-                : TableChanges.of(translator, text).stream().collect(Collectors.toMap(ScriptTranslator.TableChange::start, Function.identity()));
-        for (ScriptTranslator.Sentence sentence : ScriptTranslator.sentences(text)) {
+                : TableChanges.of(translator, part).stream().collect(Collectors.toMap(ScriptTranslator.TableChange::start, Function.identity()));
+        for (ScriptTranslator.Sentence sentence : ScriptTranslator.sentences(part)) {
             switch (changes.get(sentence.start())) {
                 case null -> {
-                    @Untainted String statement = sentence.terminated() ? text.substring(sentence.start(), sentence.end() + 1)
-                            : text.substring(sentence.start(), sentence.end());
+                    @Untainted String statement = sentence.terminated() ? part.substring(sentence.start(), sentence.end() + 1)
+                            : part.substring(sentence.start(), sentence.end());
                     unit(() -> TableChanges.populate(transaction.connection(), script.file(), statement));
                 }
                 // One column at a time: each removal commits by itself, and a column that is gone cannot be named again.

@@ -85,6 +85,10 @@ final class TableRebuild {
                     + "|SYS_GUID\\(\\s*\\)"
                     + "|RANDOM_UUID\\(\\s*\\)"
                     + ")$");
+    private static final Pattern ON_UPDATE = Pattern.compile(
+            "(?i)\\bon update (?:CURRENT_TIMESTAMP|NOW|LOCALTIMESTAMP|LOCALTIME)(?:\\(\\s*([0-6]?)\\s*\\))?");
+    /** {@code microsoft.sql.Types.DATETIMEOFFSET}, which the SQL Server driver reports instead of a JDBC type. */
+    private static final int SQL_SERVER_DATETIMEOFFSET = -155;
     private static final Pattern TYPED_TEMPORAL_PREFIX = Pattern.compile("(?i)^(DATE|TIME|TIMESTAMP)\\s+(?=')");
     private static final Pattern POSTGRES_NEXTVAL = Pattern.compile("(?i)^nextval\\('[A-Za-z0-9_.$\"]+'(?:::(?:regclass|text))?\\)$");
 
@@ -519,7 +523,7 @@ final class TableRebuild {
                     continue;
                 }
                 SchemaMetadata.checkIdentifier(name, "column");
-                String type = typeOf(rows, types);
+                String type = typeOf(rows, types, schema.metadata);
                 StringBuilder definition = new StringBuilder(type);
                 boolean noNulls = rows.getInt("NULLABLE") == DatabaseMetaData.columnNoNulls;
                 String catalogDefault = rows.getString("COLUMN_DEF");
@@ -677,7 +681,48 @@ final class TableRebuild {
         return statements;
     }
 
-    private static String typeOf(ResultSet rows, ColumnTypes types) throws SQLException {
+    /** The {@code ON UPDATE} clause of a definition, from what the catalog says of the column; refused when it says something else. */
+    static @Untainted String onUpdate(String catalog) {
+        Matcher clause = ON_UPDATE.matcher(catalog);
+        if (!clause.find()) {
+            throw new IllegalArgumentException("Unsupported ON UPDATE clause in database metadata.");
+        }
+        String digits = clause.group(1);
+        return digits == null || digits.isEmpty() ? " ON UPDATE CURRENT_TIMESTAMP" : " ON UPDATE CURRENT_TIMESTAMP(" + Integer.parseInt(digits) + ')';
+    }
+
+    /**
+     * The type of a column of times as the catalog has it, with the digits the column keeps: the type a script would be given for a new column may keep fewer, or be another type.
+     * The MariaDB driver gives no decimal digits, but a size that holds them.
+     */
+    private static String temporalType(ResultSet rows, String name, int size, DatabaseMetaData metadata) throws SQLException {
+        checkSafeTypeName(name);
+        String type = name.strip();
+        if (type.indexOf('(') >= 0) {
+            return type;
+        }
+        int space = type.indexOf(' ');
+        String base = space < 0 ? type : type.substring(0, space);
+        String rest = space < 0 ? "" : type.substring(space);
+        String lower = base.toLowerCase(Locale.ROOT);
+        String product = String.valueOf(metadata.getDatabaseProductName());
+        // SQL Server's old types take no digits; MySQL's DATETIME does.
+        if ("smalldatetime".equals(lower) || "datetime".equals(lower) && "Microsoft SQL Server".equals(product)) {
+            return type;
+        }
+        int digits = rows.getInt("DECIMAL_DIGITS");
+        if (rows.wasNull()) {
+            // A time is "-838:59:59." and a date with a time "yyyy-mm-dd hh:mm:ss." before the first digit of a second's fraction.
+            digits = Math.max(0, size - ("time".equals(lower) ? 11 : 20));
+        }
+        // Db2's TIME has no fraction and takes no number.
+        if (digits == 0 && "time".equals(lower) && product.startsWith("DB2")) {
+            return type;
+        }
+        return base + '(' + digits + ')' + rest;
+    }
+
+    private static String typeOf(ResultSet rows, ColumnTypes types, DatabaseMetaData metadata) throws SQLException {
         int type = rows.getInt("DATA_TYPE");
         String name = rows.getString("TYPE_NAME");
         int size = rows.getInt("COLUMN_SIZE");
@@ -702,7 +747,8 @@ final class TableRebuild {
                 yield "DECIMAL(" + size + ", " + digits + ')';
             }
             case Types.DATE -> types.dateType();
-            case Types.TIMESTAMP -> types.timestampType();
+            case Types.TIMESTAMP -> name == null ? types.timestampType() : temporalType(rows, name, size, metadata);
+            case Types.TIME, Types.TIME_WITH_TIMEZONE, Types.TIMESTAMP_WITH_TIMEZONE, SQL_SERVER_DATETIMEOFFSET -> temporalType(rows, name, size, metadata);
             case Types.BOOLEAN -> types.booleanType();
             default -> {
                 checkSafeTypeName(name);

@@ -37,7 +37,7 @@ final class HistoryTable {
     @Untainted String createHistory(ScriptTranslator translator, @Untainted String timestampType, Timestamps precision) {
         @Untainted String table = translator.translate("CREATE TABLE " + history
                 + " (version BIGINT NOT NULL, attempt INTEGER NOT NULL, script VARCHAR(255) NOT NULL, digest CHAR(64) NOT NULL, "
-                + "applied_at applied_at_type NOT NULL, outcome VARCHAR(10) NOT NULL, PRIMARY KEY (version, attempt))");
+                + "applied_at applied_at_type NOT NULL, outcome VARCHAR(10) NOT NULL, CONSTRAINT pk_" + target.table() + " PRIMARY KEY (version, attempt))");
         return table.replace("applied_at_type", widened(timestampType, precision));
     }
 
@@ -56,11 +56,12 @@ final class HistoryTable {
 
     @Untainted String createProgress(ScriptTranslator translator) {
         return translator.translate("CREATE TABLE " + progress
-                + " (version BIGINT NOT NULL, attempt INTEGER NOT NULL, digest CHAR(64) NOT NULL, done_statements INTEGER NOT NULL, PRIMARY KEY (version))");
+                + " (version BIGINT NOT NULL, attempt INTEGER NOT NULL, digest CHAR(64) NOT NULL, done_statements INTEGER NOT NULL, CONSTRAINT pk_" + target.progressName()
+                + " PRIMARY KEY (version))");
     }
 
     MigrationHistory read(JdbcClient jdbc) {
-        return new MigrationHistory(jdbc.sql("SELECT version, attempt, script, digest, applied_at, outcome FROM " + history + " ORDER BY version, attempt")
+        return new MigrationHistory(target.location(), jdbc.sql("SELECT version, attempt, script, digest, applied_at, outcome FROM " + history + " ORDER BY version, attempt")
                 .query((resultSet, _) -> {
                     long version = resultSet.getLong("version");
                     int attempt = resultSet.getInt("attempt");
@@ -68,20 +69,20 @@ final class HistoryTable {
                     String digest = resultSet.getString("digest");
                     LocalDateTime appliedAt = Objects.requireNonNull(resultSet.getObject("applied_at", LocalDateTime.class), "applied_at");
                     String outcome = resultSet.getString("outcome");
-                    return new HistoryRow(version, attempt, script, digest, Timestamps.toInstant(appliedAt), outcome(version, attempt, outcome));
+                    return new HistoryRow(version, attempt, script, digest, Timestamps.toInstant(appliedAt), outcome(version, attempt, script, outcome));
                 })
                 .list());
     }
 
     /** The outcome column is a text, so a name that is none of {@link Outcome} means the history cannot be read. */
-    private Outcome outcome(long version, int attempt, String text) {
+    private Outcome outcome(long version, int attempt, String script, String text) {
         for (Outcome known : Outcome.values()) {
             if (known.name().equals(text)) {
                 return known;
             }
         }
         throw MigrationException.of(MigrationCode.FAILED, "The history (" + target.location() + ") cannot be read: version " + version + ", attempt " + attempt
-                + " has the outcome '" + text + "', which is none of " + Arrays.toString(Outcome.values()) + "; nothing was applied.", version, null);
+                + " has the outcome '" + text + "', which is none of " + Arrays.toString(Outcome.values()) + "; nothing was applied.", version, script);
     }
 
     /** The first statement of an attempt: its row, as FAILED. The key is what a second runner of the same number waits on. */

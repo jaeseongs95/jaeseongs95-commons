@@ -10,6 +10,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -29,6 +30,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.jdbc.datasource.embedded.EmbeddedDatabase;
 import org.springframework.jdbc.datasource.embedded.EmbeddedDatabaseBuilder;
@@ -111,6 +113,69 @@ class SchemaMetadataTest {
 
         SchemaMetadata catalogMeta = SchemaMetadata.forCurrentSchema(mysqlLike);
         assertEquals("appdb", catalogMeta.resolvedSchema());
+    }
+
+    // TODO-CASE the current schema is searched with the letters the catalog stores, not folded once more
+    @Test
+    void theCurrentSchemaIsTakenAsTheCatalogStoresIt() throws SQLException {
+        Connection mockConn = mock(Connection.class);
+        DatabaseMetaData meta = mock(DatabaseMetaData.class);
+        ResultSet rows = mock(ResultSet.class);
+        when(mockConn.getMetaData()).thenReturn(meta);
+        when(mockConn.getSchema()).thenReturn("MySchema");
+        when(meta.supportsSchemasInTableDefinitions()).thenReturn(true);
+        when(meta.storesLowerCaseIdentifiers()).thenReturn(true);
+        when(meta.getTables(any(), any(), anyString(), any())).thenReturn(rows);
+
+        for (SchemaMetadata current : List.of(SchemaMetadata.forCurrentSchema(mockConn), SchemaMetadata.forCurrentSchema(mockConn, PostgresDdl.INSTANCE))) {
+            assertEquals("MySchema", current.resolvedSchema());
+            current.hasTable("Note");
+        }
+
+        verify(meta, times(2)).getTables(any(), eq("MySchema"), eq("note"), any());
+    }
+
+    // TODO-CASE a column of times that is restated keeps the type and the digits the catalog has for it
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', textBlock = """
+            MySQL                | DATETIME       | 93   | 26 | 6  | DATETIME(6)
+            MySQL                | TIMESTAMP      | 93   | 26 | 6  | TIMESTAMP(6)
+            MySQL                | TIME           | 92   | 17 | 6  | TIME(6)
+            MariaDB              | DATETIME       | 93   | 26 |    | DATETIME(6)
+            MariaDB              | DATETIME       | 93   | 19 |    | DATETIME(0)
+            MariaDB              | TIME           | 92   | 17 |    | TIME(6)
+            Microsoft SQL Server | datetime2      | 93   | 27 | 7  | datetime2(7)
+            Microsoft SQL Server | datetime       | 93   | 23 | 3  | datetime
+            Microsoft SQL Server | smalldatetime  | 93   | 16 | 0  | smalldatetime
+            Microsoft SQL Server | time           | 92   | 8  | 0  | time(0)
+            Microsoft SQL Server | datetimeoffset | -155 | 30 | 3  | datetimeoffset(3)
+            DB2/LINUXX8664       | TIME           | 92   | 8  | 0  | TIME
+            DB2/LINUXX8664       | TIMESTAMP      | 93   | 32 | 12 | TIMESTAMP(12)
+            """)
+    void aColumnOfTimesKeepsItsTypeAndDigits(String product, String typeName, int jdbcType, int size, @Nullable Integer digits, String expected) throws SQLException {
+        Connection mockConn = mock(Connection.class);
+        DatabaseMetaData meta = mock(DatabaseMetaData.class);
+        when(mockConn.getMetaData()).thenReturn(meta);
+        when(meta.getDatabaseProductName()).thenReturn(product);
+        when(meta.supportsSchemasInTableDefinitions()).thenReturn(true);
+        ResultSet column = singleColumnResultSet("at", jdbcType, typeName, size, null);
+        when(column.getInt("DECIMAL_DIGITS")).thenReturn(digits == null ? 0 : digits);
+        when(column.wasNull()).thenReturn(digits == null);
+        when(meta.getColumns(any(), any(), anyString(), anyString())).thenReturn(column);
+
+        SchemaMetadata schema = new SchemaMetadata(mockConn, "app", PostgresDdl.INSTANCE);
+
+        assertEquals(expected, TableRebuild.columnsOf(schema, "t", DatabaseProduct.MYSQL.columnTypes(), null).getFirst().column().type());
+    }
+
+    // TODO-CASE the ON UPDATE clause the catalog reports is written again with its digits and another clause is refused
+    @Test
+    void theOnUpdateClauseOfTheCatalogIsWrittenAgain() {
+        assertEquals(" ON UPDATE CURRENT_TIMESTAMP(6)", TableRebuild.onUpdate("DEFAULT_GENERATED on update CURRENT_TIMESTAMP(6)"));
+        assertEquals(" ON UPDATE CURRENT_TIMESTAMP(3)", TableRebuild.onUpdate("on update current_timestamp(3)"));
+        assertEquals(" ON UPDATE CURRENT_TIMESTAMP", TableRebuild.onUpdate("on update current_timestamp()"));
+        assertEquals(" ON UPDATE CURRENT_TIMESTAMP", TableRebuild.onUpdate("on update CURRENT_TIMESTAMP"));
+        assertThrows(IllegalArgumentException.class, () -> TableRebuild.onUpdate("on update something_else()"));
     }
 
     @Test

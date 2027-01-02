@@ -51,17 +51,7 @@ public final class SchemaMetadata {
      * @throws IllegalArgumentException if {@code name} is not a valid unquoted SQL identifier
      */
     public SchemaMetadata(Connection connection, String name) throws SQLException {
-        @Untainted String safeName = requireIdentifier(name, "schema");
-        metadata = connection.getMetaData();
-        boolean schemas = metadata.supportsSchemasInTableDefinitions();
-        @Untainted String storedName = storedUntainted(safeName);
-        catalog = schemas ? connection.getCatalog() : storedName;
-        schema = schemas ? storedName : null;
-        resolvedName = storedName;
-        Optional<@Untainted String> query = defaultBackslashEscapesQuery(metadata.getDatabaseProductName());
-        boolean dialectDefault = query.isPresent();
-        backslashEscapes = dialectDefault && usesBackslashEscapesSession(connection, query.get());
-        literalBackslashInPatterns = dialectDefault && !backslashEscapes && "\\".equals(metadata.getSearchStringEscape());
+        this(connection, (DdlSyntax) null, storedAs(connection.getMetaData(), requireIdentifier(name, "schema")));
     }
 
     /**
@@ -75,16 +65,25 @@ public final class SchemaMetadata {
      * @throws NullPointerException if {@code ddl} is {@code null}
      */
     public SchemaMetadata(Connection connection, String name, DdlSyntax ddl) throws SQLException {
-        Objects.requireNonNull(ddl, "ddl");
-        @Untainted String safeName = requireIdentifier(name, "schema");
+        this(connection, Objects.requireNonNull(ddl, "ddl"), storedAs(connection.getMetaData(), requireIdentifier(name, "schema")));
+    }
+
+    /** Takes the name as the catalog stores it; without a {@code ddl} the product name says how the product reads a string literal. */
+    private SchemaMetadata(Connection connection, @Nullable DdlSyntax ddl, @Untainted String storedName) throws SQLException {
         metadata = connection.getMetaData();
         boolean schemas = metadata.supportsSchemasInTableDefinitions();
-        @Untainted String storedName = storedUntainted(safeName);
         catalog = schemas ? connection.getCatalog() : storedName;
         schema = schemas ? storedName : null;
         resolvedName = storedName;
-        boolean dialectDefault = ddl.escapesBackslashInStringLiterals();
-        backslashEscapes = dialectDefault && usesBackslashEscapesSession(connection, ddl);
+        boolean dialectDefault;
+        if (ddl == null) {
+            Optional<@Untainted String> query = defaultBackslashEscapesQuery(metadata.getDatabaseProductName());
+            dialectDefault = query.isPresent();
+            backslashEscapes = dialectDefault && usesBackslashEscapesSession(connection, query.get());
+        } else {
+            dialectDefault = ddl.escapesBackslashInStringLiterals();
+            backslashEscapes = dialectDefault && usesBackslashEscapesSession(connection, ddl);
+        }
         literalBackslashInPatterns = dialectDefault && !backslashEscapes && "\\".equals(metadata.getSearchStringEscape());
     }
 
@@ -161,7 +160,7 @@ public final class SchemaMetadata {
      */
     public static SchemaMetadata forCurrentSchema(Connection connection) throws SQLException {
         Objects.requireNonNull(connection, "connection");
-        return new SchemaMetadata(connection, currentSchemaName(connection));
+        return new SchemaMetadata(connection, (DdlSyntax) null, currentSchemaName(connection));
     }
 
     /**
@@ -177,20 +176,27 @@ public final class SchemaMetadata {
     public static SchemaMetadata forCurrentSchema(Connection connection, DdlSyntax ddl) throws SQLException {
         Objects.requireNonNull(connection, "connection");
         Objects.requireNonNull(ddl, "ddl");
-        return new SchemaMetadata(connection, currentSchemaName(connection), ddl);
+        return new SchemaMetadata(connection, ddl, currentSchemaName(connection));
     }
 
-    private static String currentSchemaName(Connection connection) throws SQLException {
+    /**
+     * The current schema as the catalog stores it. The name the driver gives for a schema is the stored one and is taken as it is: a schema made with a quoted name keeps its
+     * letters. A catalog name comes from the connection as it was written, and a user name stands in for a driver that gives neither, so those two are folded.
+     */
+    private static @Untainted String currentSchemaName(Connection connection) throws SQLException {
         DatabaseMetaData meta = connection.getMetaData();
-        String current = meta.supportsSchemasInTableDefinitions() ? connection.getSchema() : connection.getCatalog();
+        boolean schemas = meta.supportsSchemasInTableDefinitions();
+        String current = schemas ? connection.getSchema() : connection.getCatalog();
+        boolean stored = schemas;
         if (current == null || current.isBlank()) {
             current = meta.getUserName();
+            stored = false;
         }
         if (current == null || current.isBlank()) {
             throw new SQLException("The connection has no current schema.");
         }
-        checkIdentifier(current, "schema");
-        return current;
+        @Untainted String name = requireIdentifier(current, "schema");
+        return stored ? name : storedAs(meta, name);
     }
 
     /** The resolved schema name in the product's stored identifier case. */
@@ -371,6 +377,10 @@ public final class SchemaMetadata {
 
     /** An unquoted validated name as the product stores it, preserving {@link Untainted}. */
     @Untainted String storedUntainted(@Untainted String name) throws SQLException {
+        return storedAs(metadata, name);
+    }
+
+    private static @Untainted String storedAs(DatabaseMetaData metadata, @Untainted String name) throws SQLException {
         if (metadata.storesUpperCaseIdentifiers()) {
             return name.toUpperCase(Locale.ROOT);
         }

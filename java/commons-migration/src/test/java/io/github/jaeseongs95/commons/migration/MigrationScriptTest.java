@@ -72,21 +72,57 @@ class MigrationScriptTest {
         assertEquals(Digests.sha256Hex(SQL), withRoot(() -> load("db/crlf")).getFirst().digest());
     }
 
-    /** The order is the one of the numbers, not of the names (10 comes after 2); a folder inside the folder is not read. */
+    /** The order is the one of the numbers, not of the names (10 comes after 2); the folders inside the folder are read, and share the numbering. */
     @Test
     void theScriptsOfALocationAreLoadedInTheOrderOfTheirNumbers() throws IOException {
         write("db/order/V10__last.sql", SQL);
         write("db/order/V2__second.sql", SQL);
         write("db/order/V1__first.sql", SQL);
         write("db/order/modules/V3__inside.sql", SQL);
-        assertEquals(List.of("V1__first.sql", "V2__second.sql", "V10__last.sql"), withRoot(() -> load("db/order")).stream().map(MigrationScript::file).toList());
+        write("db/order/modules/identity/V4__deeper.sql", SQL);
+        assertEquals(List.of("V1__first.sql", "V2__second.sql", "V3__inside.sql", "V4__deeper.sql", "V10__last.sql"),
+                withRoot(() -> load("db/order")).stream().map(MigrationScript::file).toList());
         assertEquals(10, withRoot(() -> MigrationScript.latestVersion(new PathMatchingResourcePatternResolver(), "classpath:db/order/")));
+    }
+
+    // TODO-CASE two scripts of one number in different folders are refused
+    @Test
+    void oneNumberInTwoFoldersIsRefused() throws IOException {
+        write("db/split/V1__first.sql", SQL);
+        write("db/split/modules/V1__second.sql", SQL);
+        MigrationException refused = assertThrows(MigrationException.class, () -> withRoot(() -> load("db/split")));
+        assertEquals(MigrationCode.DUPLICATE_VERSION, refused.code());
+        assertEquals(1, refused.version().orElseThrow());
+    }
+
+    // TODO-CASE a file with no script name in a folder inside the location is refused by its name
+    @Test
+    void aFileWithoutAScriptNameInAFolderInsideIsRefused() throws IOException {
+        write("db/inner/V1__first.sql", SQL);
+        write("db/inner/modules/notes.txt", SQL);
+        MigrationException refused = assertThrows(MigrationException.class, () -> withRoot(() -> load("db/inner")));
+        assertEquals(MigrationCode.FILE_NAME, refused.code());
+        assertEquals("notes.txt", refused.file().orElseThrow());
+    }
+
+    // TODO-CASE a location without the slash at its end is the same folder and what stands beside it is not read
+    @Test
+    void aLocationWithoutTheSlashAtItsEndIsTheSameFolder() throws IOException {
+        write("db/slash/V1__first.sql", SQL);
+        write("db/slash.txt", "not a script");
+        String slashed = root.resolve("db/slash").toUri().toString();
+        assertTrue(slashed.endsWith("/"), slashed);
+        List<MigrationScript> scripts = load(slashed.substring(0, slashed.length() - 1));
+        assertEquals(load(slashed), scripts);
+        assertEquals(1, scripts.size());
+        assertEquals(List.of("V1__first.sql"), withRoot(() -> load("db/slash")).stream().map(MigrationScript::file).toList());
     }
 
     @ParameterizedTest
     @VeridgerCase("CF-TC-MIG-0027")
     @ValueSource(strings = {"Vnext__draft.sql", "V0__zero.sql", "V01__zero_led.sql", "V9999999999999999999999999__huge.sql", "V2__Upper.sql", "V2_one_line.sql",
-        "V2__second.sql.bak", "notes.txt"})
+        "V2__second.sql.bak", "notes.txt", "NOTES",
+        "v2__x.sql", "V2x.sql", "V2__x.txt", "V1000000000__x.sql"})
     void aFileThatIsNoScriptIsRefusedByItsName(String file) throws IOException {
         write("db/named/V1__first.sql", SQL);
         write("db/named/" + file, SQL);

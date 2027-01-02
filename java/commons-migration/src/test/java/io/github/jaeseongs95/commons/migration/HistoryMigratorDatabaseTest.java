@@ -331,6 +331,67 @@ class HistoryMigratorDatabaseTest {
         assertThrows(DataAccessException.class, () -> jdbc.sql("INSERT INTO commons_test.mig_ident_nn (note) VALUES (NULL)").update());
     }
 
+    /** The name, type, size and digits of each column, as the catalog has them. */
+    private List<String> columnTypes(String table) throws SQLException {
+        var metadata = connection.getMetaData();
+        String name = new SchemaMetadata(connection, SCHEMA).stored(table);
+        String schema = new SchemaMetadata(connection, SCHEMA).stored(SCHEMA);
+        boolean schemas = metadata.supportsSchemasInTableDefinitions();
+        List<String> columns = new java.util.ArrayList<>();
+        try (var rows = metadata.getColumns(schemas ? connection.getCatalog() : schema, schemas ? SchemaMetadata.pattern(metadata, schema) : null,
+                SchemaMetadata.pattern(metadata, name), "%")) {
+            while (rows.next()) {
+                if (name.equals(rows.getString("TABLE_NAME"))) {
+                    columns.add(rows.getString("COLUMN_NAME").toLowerCase(Locale.ROOT) + " " + rows.getString("TYPE_NAME") + " " + rows.getInt("COLUMN_SIZE") + " "
+                            + rows.getInt("DECIMAL_DIGITS"));
+                }
+            }
+        }
+        columns.sort(java.util.Comparator.naturalOrder());
+        return columns;
+    }
+
+    // TODO-CASE setting NOT NULL leaves the type and the digits of every column of times as they were
+    @Test
+    void setNotNullKeepsTheTypesOfTheColumnsOfTimes() throws SQLException {
+        String definitions = switch (lease.product()) {
+            case POSTGRESQL -> "a TIMESTAMP(6), b TIMESTAMP(0), c TIME(6)";
+            case H2 -> "a TIMESTAMP(9), b TIMESTAMP(0), c TIME(6)";
+            case ORACLE -> "a TIMESTAMP(9), b TIMESTAMP(0)";
+            case DB2 -> "a TIMESTAMP(12), b TIMESTAMP(0), c TIME";
+            case SQLSERVER -> "a DATETIME2(7), b DATETIME, c SMALLDATETIME, d TIME(0), e DATETIMEOFFSET(3)";
+            case MARIADB, MYSQL -> "a DATETIME(6), b DATETIME, c TIMESTAMP(6) NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6), d TIME(6)";
+        };
+        MigrationTarget target = target("mig_times_history");
+        StringBuilder changes = new StringBuilder();
+        for (String definition : definitions.split(", ")) {
+            changes.append("ALTER TABLE commons_test.mig_times ALTER COLUMN ").append(definition, 0, definition.indexOf(' ')).append(" SET NOT NULL;\n");
+        }
+        List<MigrationScript> scripts = List.of(script(1, "CREATE TABLE commons_test.mig_times (" + definitions + ");"), script(2, changes.toString()));
+
+        assertEquals(1, run(target, List.of(scripts.getFirst())));
+        List<String> before = columnTypes("mig_times");
+        assertEquals(1, run(target, scripts));
+
+        assertEquals(before, columnTypes("mig_times"));
+        if (lease.product() == DatabaseProduct.MYSQL || lease.product() == DatabaseProduct.MARIADB) {
+            assertEquals(1, jdbc.sql("SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = 'commons_test' AND TABLE_NAME = 'mig_times' "
+                    + "AND COLUMN_NAME = 'c' AND LOWER(EXTRA) LIKE '%on update %'").query(Integer.class).single(), "the column is still set at a change of its row");
+        }
+    }
+
+    // TODO-CASE a last statement of several lines without its semicolon runs on the database of the run
+    @Test
+    void anUnterminatedStatementOfSeveralLinesApplies() throws SQLException {
+        MigrationTarget target = target("mig_open_history");
+        List<MigrationScript> scripts = List.of(script(1,
+                "CREATE TABLE commons_test.mig_open (amount INTEGER NOT NULL);\nINSERT INTO commons_test.mig_open (amount)\nVALUES (1)\n-- no semicolon"));
+
+        assertEquals(1, run(target, scripts));
+
+        assertEquals(List.of(1), jdbc.sql("SELECT amount FROM commons_test.mig_open").query(Integer.class).list());
+    }
+
     @Test
     void mysqlNoBackslashEscapesPreservesLiteralBackslashDefaultDuringSetNotNull() throws SQLException {
         if (lease.product() != DatabaseProduct.MYSQL && lease.product() != DatabaseProduct.MARIADB) {

@@ -25,6 +25,8 @@ import java.sql.DatabaseMetaData;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
+import java.time.LocalDateTime;
+import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -33,6 +35,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import org.h2.api.ErrorCode;
+import org.checkerframework.checker.tainting.qual.Untainted;
 import org.h2.jdbcx.JdbcDataSource;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -163,12 +166,15 @@ class HistoryMigratorTest {
     @CsvSource({"FAILED, true", "SUCCEEDED, false"})
     void aNumberThatAnotherRunnerTookWithoutApplyingThisScriptStopsTheRun(String outcome, boolean sameText) {
         String digest = sameText ? SCRIPT.digest() : Digests.sha256Hex("another text");
-        assertEquals(MigrationCode.FAILED, assertThrows(MigrationException.class, () -> run(List.of(SCRIPT), sql -> {
+        MigrationException stopped = assertThrows(MigrationException.class, () -> run(List.of(SCRIPT), sql -> {
             if (sql.startsWith("INSERT INTO app.history")) {
                 onOther.sql("INSERT INTO app.history (version, attempt, script, digest, applied_at, outcome) VALUES (1, 1, 'V1__init.sql', ?, TIMESTAMP '2026-06-01 10:00:00', ?)")
                         .params(digest, outcome).update();
             }
-        })).code());
+        }));
+        assertEquals(MigrationCode.FAILED, stopped.code());
+        assertEquals(1, stopped.version().orElseThrow());
+        assertEquals(SCRIPT.file(), stopped.file().orElseThrow());
         assertEquals(List.of("1/1 " + outcome), attempts());
         assertEquals(List.of(), madeTables());
     }
@@ -297,6 +303,92 @@ class HistoryMigratorTest {
         assertEquals(List.of("1/1 FAILED", "1/2 SUCCEEDED"), attempts());
         assertEquals(List.of("history", "t"),
                 texts("SELECT LOWER(table_name) FROM information_schema.tables WHERE LOWER(table_schema) = 'app' ORDER BY 1"));
+    }
+
+    /** One statement of a script and what is run in its place, with the time of the attempt bound. */
+    private record Binding(String written, @Untainted String bound) {
+    }
+
+    /** Runs the scripts with each bound statement in its place; refused before anything runs when the script does not hold one of them exactly once. */
+    private int runBinding(MigrationScript script, List<Binding> bindings, Before before) throws SQLException {
+        try (Connection connection = database.getConnection()) {
+            SingleConnectionDataSource own = new SingleConnectionDataSource(watched(Connection.class, connection, before), true);
+            JdbcClient jdbc = JdbcClient.create(own);
+            return Migrators.over(own, Migrators.OPTIONS).migrate(TARGET, List.of(script), (attempt, statements) -> {
+                @Untainted String sql = statements.sql();
+                int[] starts = new int[bindings.size()];
+                int done = 0;
+                for (int i = 0; i < starts.length; i++) {
+                    String written = bindings.get(i).written();
+                    starts[i] = sql.indexOf(written, done);
+                    if (starts[i] < 0 || sql.indexOf(written, starts[i] + written.length()) >= 0) {
+                        throw new MigrationException(MigrationCode.CHANGED, "The script does not hold the statement to bind exactly once.");
+                    }
+                    done = starts[i] + written.length();
+                }
+                done = 0;
+                for (int i = 0; i < starts.length; i++) {
+                    Binding binding = bindings.get(i);
+                    statements.run(sql.substring(done, starts[i]));
+                    statements.unit(() -> jdbc.sql(binding.bound()).param(LocalDateTime.ofInstant(attempt.appliedAt(), ZoneOffset.UTC)).update());
+                    done = starts[i] + binding.written().length();
+                }
+                statements.run(sql.substring(done));
+            }).size();
+        }
+    }
+
+    /** The statement that takes the time of the attempt has to be in the script exactly once; otherwise the script is not the one the body was written for, and nothing is tried. */
+    // TODO-CASE a script that does not hold the statement to bind exactly once is refused with no attempt
+    @ParameterizedTest
+    @ValueSource(strings = {"CREATE TABLE app.t (id INTEGER);", "INSERT INTO app.t VALUES (1); INSERT INTO app.t VALUES (1);"})
+    void aScriptWithoutTheOneStatementToBindIsRefusedWithoutAnAttempt(String sql) {
+        Binding binding = new Binding("INSERT INTO app.t VALUES (1);", "INSERT INTO app.t VALUES (?)");
+        assertEquals(MigrationCode.CHANGED, assertThrows(MigrationException.class, () -> runBinding(script(sql), List.of(binding), _ -> { })).code());
+        assertEquals(List.of(), attempts());
+    }
+
+    /**
+     * Statements that are bound one after the other leave only a line break, or a comment, between them: that part holds no statement and the script applies, each bound statement
+     * with the time of the attempt.
+     */
+    // TODO-CASE statements bound one after the other apply with the time of the attempt and a part with no statement runs nothing
+    @ParameterizedTest
+    @ValueSource(strings = {"\n", "\n-- the next row\n"})
+    void boundStatementsWithNoStatementBetweenThemApply(String between) throws SQLException {
+        String first = "INSERT INTO app.t (id, at) VALUES (1, CURRENT_TIMESTAMP);";
+        String second = "INSERT INTO app.t (id, at) VALUES (2, CURRENT_TIMESTAMP);";
+        List<Binding> bindings = List.of(new Binding(first, "INSERT INTO app.t (id, at) VALUES (1, ?)"), new Binding(second, "INSERT INTO app.t (id, at) VALUES (2, ?)"));
+        MigrationScript adjacent = script("CREATE TABLE app.t (id INTEGER, at TIMESTAMP);\n" + first + between + second + "\n");
+
+        assertEquals(1, runBinding(adjacent, bindings, _ -> { }));
+
+        assertEquals(List.of("1/1 SUCCEEDED"), attempts());
+        assertEquals(List.of("1 2026-06-01 10:00:00", "2 2026-06-01 10:00:00"), texts("SELECT id || ' ' || FORMATDATETIME(at, 'yyyy-MM-dd HH:mm:ss') FROM app.t ORDER BY id"));
+    }
+
+    // TODO-CASE an attempt run in parts goes on after the last finished statement of any part
+    @Test
+    void aScriptRunInPartsGoesOnAfterItsLastFinishedStatement() throws SQLException {
+        String written = "INSERT INTO app.t (id, at) VALUES (1, CURRENT_TIMESTAMP);";
+        List<Binding> bindings = List.of(new Binding(written, "INSERT INTO app.t (id, at) VALUES (1, ?)"));
+        MigrationScript parts = script("CREATE TABLE app.t (id INTEGER, at TIMESTAMP);\n" + written + "\nCREATE TABLE app.b (id INTEGER);\n");
+        Before stop = failingOnceAt("CREATE TABLE app.b");
+        assertThrows(MigrationException.class, () -> runBinding(parts, bindings, stop));
+
+        assertEquals(1, runBinding(parts, bindings, _ -> { }));
+
+        assertEquals(List.of("1/1 FAILED", "1/2 SUCCEEDED"), attempts());
+        assertEquals(List.of("1"), texts("SELECT id FROM app.t"));
+        assertEquals(List.of("b", "t"), madeTables().stream().sorted().toList());
+    }
+
+    // TODO-CASE where DDL is part of the transaction a last statement of several lines without its semicolon is run as it is
+    @Test
+    void anUnterminatedStatementOfSeveralLinesAppliesWhereDdlIsTransactional() throws SQLException {
+        assertEquals(1, runAsPostgres(List.of(script(
+                "CREATE TABLE app.tc (id INTEGER PRIMARY KEY);\nINSERT INTO app.tc (id)\nVALUES (1)\n-- trailing comment without semicolon"))));
+        assertEquals(List.of("1"), texts("SELECT id FROM app.tc"));
     }
 
     @Test

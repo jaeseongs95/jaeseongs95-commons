@@ -80,7 +80,8 @@ final class TableChanges {
         List<DdlSyntax.Column> current = List.of();
         boolean alreadyNotNull = false;
         if (needColumns) {
-            String storedSchema = table.stored(schema);
+            // The metadata holds the schema as the catalog stores it; folding it once more would lose the letters of a quoted current schema.
+            String storedSchema = table.resolvedSchema();
             String storedTable = table.stored(name);
             Optional<Map<String, String>> defaults = ddl.columnDefaultsQuery().map(query -> {
                 Map<String, String> found = new HashMap<>();
@@ -88,6 +89,7 @@ final class TableChanges {
                 return found;
             });
             List<TableRebuild.TableColumn> metadataColumns = TableRebuild.columnsOf(table, name, sqlTarget.columnTypes(), defaults.orElse(null));
+            Map<String, String> onUpdate = onUpdateClauses(jdbc, ddl, storedSchema, storedTable);
             if (rebuilds && change instanceof ScriptTranslator.NotNull required) {
                 DdlSyntax.Column targetColumn = DdlSyntax.columnNamed(qualifiedTable, table.stored(required.column()),
                         metadataColumns.stream().map(TableRebuild.TableColumn::column).toList());
@@ -106,6 +108,10 @@ final class TableChanges {
                     @Untainted String restarted = at < 0 ? def
                             : def.substring(0, after) + " (START WITH " + next + ")" + def.substring(after);
                     column = new DdlSyntax.Column(column.name(), restarted, column.type());
+                }
+                String clause = onUpdate.get(column.name());
+                if (clause != null) {
+                    column = new DdlSyntax.Column(column.name(), column.definition() + TableRebuild.onUpdate(clause), column.type());
                 }
                 built.add(column);
             }
@@ -126,6 +132,14 @@ final class TableChanges {
             }
         };
         statements.forEach(statement -> jdbc.sql(statement).update());
+    }
+
+    /** The clause of each column that the database sets anew at a change of its row, where the product has such columns: a restated definition that leaves it out drops it. */
+    private static Map<String, String> onUpdateClauses(JdbcClient jdbc, DdlSyntax ddl, String schema, String table) {
+        Map<String, String> clauses = new HashMap<>();
+        ddl.columnOnUpdateQuery().ifPresent(
+                query -> jdbc.sql(query).params(schema, table).query((RowCallbackHandler) row -> clauses.put(row.getString(1), row.getString(2))));
+        return clauses;
     }
 
     /**

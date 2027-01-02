@@ -11,7 +11,6 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
-import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -124,7 +123,7 @@ public final class HistoryMigrator {
      */
     public MigrationHistory verify(MigrationTarget target, List<MigrationScript> scripts) {
         Objects.requireNonNull(scripts, "scripts");
-        MigrationHistory history = readHistory(target).orElseGet(() -> new MigrationHistory(List.of()));
+        MigrationHistory history = readHistory(target).orElseGet(() -> new MigrationHistory(target.location(), List.of()));
         history.requireUpToDate(scripts, options.acceptedDigests());
         return history;
     }
@@ -343,8 +342,7 @@ public final class HistoryMigrator {
         List<MigrationScript> apply() {
             State state = read();
             state.history().requireApplicable(scripts, options.acceptedDigests());
-            List<MigrationScript> pending = scripts.stream().filter(script -> !state.history().applied(script, options.acceptedDigests()))
-                    .sorted(Comparator.comparingLong(MigrationScript::version)).toList();
+            List<MigrationScript> pending = state.history().pending(scripts, options.acceptedDigests());
             requireSameStatements(pending, state.unfinished());
             // Every pending script is spelled before the first one runs: a script that cannot be spelled stops the run while nothing of it is applied.
             Map<Long, @Untainted String> texts = new HashMap<>();
@@ -381,7 +379,8 @@ public final class HistoryMigrator {
                 }
                 return translator.translate(filled);
             } catch (IllegalArgumentException failure) {
-                throw new MigrationException(MigrationCode.FAILED, "Migration script " + script.file() + " could not be translated.", failure);
+                throw new MigrationException(MigrationCode.FAILED, "Migration script " + script.file() + " (" + target.location() + ") could not be translated.",
+                        script.version(), script.file(), null, null, failure);
             }
         }
 
@@ -416,7 +415,7 @@ public final class HistoryMigrator {
                 transaction = AttemptTransaction.begin(transactionManager, dataSource, "migration V" + script.version());
             } catch (DataAccessException | TransactionException failure) {
                 throw new MigrationException(MigrationCode.FAILED, "No transaction could be begun for " + script.file() + " (" + target.location()
-                        + "); it was not applied.", failure);
+                        + "); it was not applied.", script.version(), script.file(), null, null, failure);
             }
             if (!claim(transaction, script, number, appliedAt)) {
                 return false;
@@ -437,6 +436,7 @@ public final class HistoryMigrator {
                 throw failure;
             }
             commit(transaction, script, number);
+            LOG.info("applied V{} {} (attempt {})", script.version(), script.file(), number);
             return true;
         }
 
@@ -451,7 +451,7 @@ public final class HistoryMigrator {
             } catch (DataAccessException failure) {
                 transaction.rollbackAfter(failure);
                 throw new MigrationException(MigrationCode.FAILED, "The attempt of " + script.file() + " could not be claimed (" + target.location()
-                        + "); it was not applied.", failure);
+                        + "); it was not applied.", script.version(), script.file(), null, null, failure);
             } catch (Throwable failure) {
                 transaction.rollbackAfter(failure);
                 throw failure;
@@ -465,11 +465,16 @@ public final class HistoryMigrator {
         private ScriptStatements whole(AttemptTransaction transaction, MigrationScript script, @Untainted String sql) {
             return new ScriptStatements() {
                 @Override
-                public void run() {
+                public @Untainted String sql() {
+                    return sql;
+                }
+
+                @Override
+                public void run(@Untainted String part) {
                     if (options.spelling() == ScriptSpelling.AS_WRITTEN) {
-                        TableChanges.populate(transaction.connection(), script.file(), sql);
+                        TableChanges.populate(transaction.connection(), script.file(), part);
                     } else {
-                        TableChanges.runText(transaction.connection(), jdbc, script.file(), sql, translator, dialect);
+                        TableChanges.runText(transaction.connection(), jdbc, script.file(), part, translator, dialect);
                     }
                 }
 
@@ -494,7 +499,8 @@ public final class HistoryMigrator {
             }
             if (!winner.applied(script, options.acceptedDigests())) {
                 throw new MigrationException(MigrationCode.FAILED,
-                        "The migration " + script.file() + " (" + target.location() + ") was taken by another runner and it did not succeed there.", taken);
+                        "The migration " + script.file() + " (" + target.location() + ") was taken by another runner and it did not succeed there.",
+                        script.version(), script.file(), null, null, taken);
             }
             LOG.debug("Another runner has applied the migration {} ({}).", script.file(), target.location(), taken);
         }
