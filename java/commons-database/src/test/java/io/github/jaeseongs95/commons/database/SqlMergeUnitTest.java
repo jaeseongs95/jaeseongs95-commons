@@ -68,7 +68,9 @@ class SqlMergeUnitTest {
             assertThrows(IllegalArgumentException.class, () -> SqlMerge.into(DatabaseProduct.H2, table), table);
         }
         SqlMerge merge = SqlMerge.into(DatabaseProduct.H2, "t").key("id", 1);
-        assertThrows(IllegalArgumentException.class, () -> merge.set("a.b", 1));
+        for (String column : new String[] {"a.b", "kind code", ":next_no", "next_no\"", "1next"}) {
+            assertThrows(IllegalArgumentException.class, () -> merge.set(column, 1), column);
+        }
         assertThrows(IllegalArgumentException.class, () -> merge.set("ID", 1));
         assertThrows(IllegalArgumentException.class, () -> merge.increment("id", 1));
     }

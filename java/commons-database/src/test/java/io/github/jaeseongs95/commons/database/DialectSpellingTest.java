@@ -3,6 +3,7 @@
 
 package io.github.jaeseongs95.commons.database;
 
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -198,12 +199,13 @@ class DialectSpellingTest {
         for (String parameter : new String[] {"?", ":limit", ":pageSize_2", "10", "999999999"}) {
             assertEquals("SELECT a FROM t ORDER BY a " + product.dialect().rowLimit(parameter), product.dialect().applyLimit("SELECT a FROM t ORDER BY a", parameter));
         }
-        for (String parameter : new String[] {"0", "-1", "1000000000", "1; DROP TABLE t", ":", "??", "a"}) {
+        for (String parameter : new String[] {"", " ", "0", "-1", "1000000000", "1; DROP TABLE t", ":", "??", "a"}) {
             assertThrows(IllegalArgumentException.class, () -> product.dialect().applyLimit("SELECT a FROM t ORDER BY a", parameter), parameter);
         }
         for (String query : new String[] {"SELECT a FROM t", "SELECT a FROM (SELECT a FROM t ORDER BY a) s", "SELECT 'ORDER BY' FROM t", "SELECT a FROM t -- ORDER BY a",
-                "SELECT a FROM t /* ORDER BY a */"}) {
+                "SELECT a FROM t /* ORDER BY a */", "SELECT ROW_NUMBER() OVER (ORDER BY a) AS n FROM t", "SELECT a FROM t WHERE a = 'it''s ORDER BY'"}) {
             assertThrows(IllegalArgumentException.class, () -> product.dialect().applyLimit(query, "1"), query);
+            assertDoesNotThrow(() -> product.dialect().applyLimit(query + "\nORDER BY id", "1"), query);
         }
     }
 
