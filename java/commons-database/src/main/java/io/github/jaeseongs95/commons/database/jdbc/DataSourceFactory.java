@@ -72,7 +72,8 @@ public class DataSourceFactory {
      *
      * @param validationTimeoutMillis connection liveness validation timeout in milliseconds (at least 250)
      * @param maxLifetimeMillis maximum connection lifetime in milliseconds ({@code 0} for infinite)
-     * @param keepaliveTimeMillis idle connection keepalive interval in milliseconds ({@code 0} to disable)
+     * @param keepaliveTimeMillis idle connection keepalive interval in milliseconds ({@code 0} to disable, else at least 30 seconds: HikariCP turns a shorter one off
+     *     with a warning)
      * @param minimumIdle desired minimum idle connections, or {@link #FILL_TO_MAXIMUM} ({@code -1}) to match the pool size
      * @param emptyTextAsNull whether an empty text is written as {@code NULL} ({@link EmptyTextAsNullDataSource}) on a product other than Oracle, which always does: Oracle
      *     takes an empty text for {@code NULL} itself and its long texts are bound as {@code Clob}
@@ -117,8 +118,8 @@ public class DataSourceFactory {
             if (maxLifetimeMillis < 0L) {
                 throw new IllegalArgumentException("maxLifetimeMillis must not be negative.");
             }
-            if (keepaliveTimeMillis < 0L) {
-                throw new IllegalArgumentException("keepaliveTimeMillis must not be negative.");
+            if (keepaliveTimeMillis != 0L && keepaliveTimeMillis < 30_000L) {
+                throw new IllegalArgumentException("keepaliveTimeMillis must be 0 or at least 30000.");
             }
             if (minimumIdle < FILL_TO_MAXIMUM) {
                 throw new IllegalArgumentException("minimumIdle must be >= -1.");

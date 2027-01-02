@@ -5,7 +5,7 @@ plugins {
     id("io.github.jaeseongs95.commons.library")
 }
 
-description = "Spring support: catalog message sources, settings file loaders, an Accept-Encoding resolver, the locale of a request, the source of randomness and validation constraints."
+description = "Spring support: catalog message sources, settings file loaders, an Accept-Encoding resolver, the rule for link addresses, the command line options that name a secret, the locale of a request, the source of randomness and validation constraints."
 
 dependencies {
     implementation(project(":commons-base"))
@@ -14,7 +14,9 @@ dependencies {
     api("jakarta.validation:jakarta.validation-api")
     api("tools.jackson.core:jackson-databind")
     implementation("org.slf4j:slf4j-api")
-    // Each is needed by one part alone, so an application that uses that part has it already: the Accept-Encoding resolver (Web MVC and the servlet API) and the YAML loader.
+    // Each is needed by one part alone, so an application that uses that part has it already: the Accept-Encoding resolver (Web MVC and the servlet API), the link
+    // addresses (spring-web) and the YAML loader.
+    compileOnly("org.springframework:spring-web")
     compileOnly("org.springframework:spring-webmvc")
     compileOnly("jakarta.servlet:jakarta.servlet-api")
     compileOnly("org.yaml:snakeyaml")
