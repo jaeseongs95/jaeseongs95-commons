@@ -77,12 +77,7 @@ public final class DetachedProcess {
      * @return the starter
      */
     public static Starter system() {
-        return new Starter() {
-            @Override
-            public Started start(List<String> command, Map<String, String> environment, Path directory, Path logFile) throws IOException {
-                return DetachedProcess.start(command, environment, directory, logFile);
-            }
-        };
+        return DetachedProcess::start;
     }
 
     /**

@@ -132,7 +132,7 @@ public record LauncherScript(Kind kind, String marker, List<String> earlierMarke
         }
     }
 
-    /** {@link String#getBytes} puts a question mark for what the charset cannot say, which would give the script another path. */
+    /** {@link String#getBytes(Charset)} puts a question mark for what the charset cannot say, which would give the script another path. */
     private byte[] encoded(Charset charset) throws IOException {
         CharsetEncoder encoder = charset.newEncoder().onMalformedInput(CodingErrorAction.REPORT).onUnmappableCharacter(CodingErrorAction.REPORT);
         try {

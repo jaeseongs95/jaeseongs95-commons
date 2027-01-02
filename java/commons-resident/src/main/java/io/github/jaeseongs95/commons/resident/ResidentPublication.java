@@ -11,7 +11,6 @@ import java.nio.file.Path;
 import java.util.Objects;
 import java.util.Optional;
 
-import org.jspecify.annotations.Nullable;
 
 import io.github.jaeseongs95.commons.files.FileLocks;
 import io.github.jaeseongs95.commons.files.PathProtection;
@@ -78,7 +77,7 @@ public final class ResidentPublication<A extends ProgramAddress> implements Clos
             OwnerFolders.create(folder, protection);
         }
         FileChannel channel = OwnerFolders.openLockFile(instanceLock, protection);
-        @Nullable FileLock lock = null;
+        FileLock lock = null;
         try {
             lock = FileLocks.tryLock(channel);
         } finally {

@@ -125,7 +125,7 @@ public final class ProgramCopy {
                 return true;
             }
         }
-        @Nullable Path draft = null;
+        Path draft = null;
         try {
             draft = draft(source, copy);
             // without ATOMIC_MOVE, which not every file system has
