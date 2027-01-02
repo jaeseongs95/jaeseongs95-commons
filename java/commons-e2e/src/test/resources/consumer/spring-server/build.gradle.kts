@@ -15,6 +15,7 @@ java {
 
 dependencies {
     implementation(platform("org.springframework.boot:spring-boot-dependencies:${providers.gradleProperty("springBootVersion").get()}"))
+    implementation("io.github.jaeseongs95.commons:commons-crypto:$commonsVersion")
     implementation("io.github.jaeseongs95.commons:commons-spring:$commonsVersion")
     implementation("io.github.jaeseongs95.commons:commons-spring-database:$commonsVersion")
     implementation("io.github.jaeseongs95.commons:commons-server:$commonsVersion")

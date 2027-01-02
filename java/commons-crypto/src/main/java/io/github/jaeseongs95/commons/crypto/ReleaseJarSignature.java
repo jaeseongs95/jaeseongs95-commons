@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright (C) 2026 Jaeseong Song
 
-package io.github.jaeseongs95.commons.server;
+package io.github.jaeseongs95.commons.crypto;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -15,6 +15,7 @@ import java.util.Enumeration;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
@@ -28,7 +29,7 @@ import org.jspecify.annotations.Nullable;
 /**
  * The signature of a release jar, read with the JDK's jar verifier (<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/jar/JarFile.html">JarFile</a>): every
  * entry is read to its end, which is when its digest is checked and its signers are known. The verifier alone accepts an unsigned or partly signed jar, so the signers are asked for
- * here: one certificate, the same, signs every entry. An update is taken only when that certificate is the one of the running release, so no fingerprint is built in.
+ * here: one certificate, the same, signs every entry. Nor does it miss an entry that was taken out of a signed jar, so every entry that the manifest has a digest of is asked for. An update is taken only when that certificate is the one of the running release, so no fingerprint is built in.
  */
 public final class ReleaseJarSignature {
     private static final String META_INF = "META-INF/";
@@ -46,7 +47,7 @@ public final class ReleaseJarSignature {
      *
      * @param jar the path to the jar file
      * @return the DER form of the one certificate that signed every entry; empty when no entry is signed
-     * @throws JarSignatureException {@link JarSignatureException.Refusal#NOT_SIGNED} when some entries are unsigned, when entries differ in their signer or have more than one,
+     * @throws JarSignatureException {@link JarSignatureException.Refusal#NOT_SIGNED} when some entries are unsigned or missing, when entries differ in their signer or have more than one,
      *     when duplicate entries, non-empty directory entries, or unmatched/extra signature metadata exist, or when an entry does not match its signature
      * @throws IOException when the jar cannot be read
      * @throws NullPointerException when {@code jar} is null
@@ -168,7 +169,21 @@ public final class ReleaseJarSignature {
                 || !sfStems.getFirst().equals(blockStems.getFirst())) {
             throw notSigned("The jar contains unverified or unmatched signature metadata.", null);
         }
+        requireListedEntries(file.getManifest(), seen);
         return Optional.of(certificate);
+    }
+
+    /** The verifier checks the entries that are there, so one that was removed after signing is found only by asking for each that the manifest lists with a digest. */
+    private static void requireListedEntries(@Nullable Manifest manifest, Set<String> present) throws JarSignatureException {
+        if (manifest == null) {
+            throw notSigned("The jar has no manifest that lists its entries.", null);
+        }
+        for (Map.Entry<String, Attributes> listed : manifest.getEntries().entrySet()) {
+            boolean digested = listed.getValue().keySet().stream().anyMatch(name -> name.toString().toUpperCase(Locale.ROOT).endsWith("-DIGEST"));
+            if (digested && !present.contains(listed.getKey())) {
+                throw notSigned("The signed entry " + listed.getKey() + " is missing from the jar.", null);
+            }
+        }
     }
 
     private static @Nullable String directMetaInfChild(String entryName) {

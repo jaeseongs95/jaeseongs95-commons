@@ -5,11 +5,10 @@ plugins {
     id("io.github.jaeseongs95.commons.library")
 }
 
-description = "Server security and transport building blocks: attempt limits, stateless challenges, Ed25519 signature verification, JWT decoding, security headers, body limits, signed jar checks and loopback binding."
+description = "Server security and transport building blocks: attempt limits, stateless challenges, JWT decoding, security headers, body limits and loopback binding."
 
 dependencies {
     api(project(":commons-base"))
-    implementation(project(":commons-crypto"))
     implementation(project(":commons-http"))
     api("org.springframework.security:spring-security-web")
     api("org.springframework.security:spring-security-oauth2-jose")

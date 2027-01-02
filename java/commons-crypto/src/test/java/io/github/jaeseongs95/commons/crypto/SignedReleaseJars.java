@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright (C) 2026 Jaeseong Song
 
-package io.github.jaeseongs95.commons.server;
+package io.github.jaeseongs95.commons.crypto;
 
 import java.io.IOException;
 import java.io.OutputStream;
