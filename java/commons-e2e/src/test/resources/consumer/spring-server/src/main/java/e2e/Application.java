@@ -5,7 +5,6 @@ package e2e;
 
 import java.io.IOException;
 import java.security.InvalidKeyException;
-import java.util.Set;
 
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
@@ -127,10 +126,7 @@ public class Application {
 
     @Bean
     static FilterRegistrationBean<BodyGuardFilter> bodyGuard() {
-        FilterRegistrationBean<BodyGuardFilter> registration = new FilterRegistrationBean<>(new BodyGuardFilter(32, Set.of(), (_, response, status, reason) -> {
-            response.setStatus(status.value());
-            response.setHeader("X-Refusal", reason.name());
-        }));
+        FilterRegistrationBean<BodyGuardFilter> registration = new FilterRegistrationBean<>(BodyGuardFilter.of(BodyGuardFilter.Settings.json(32), (_, response, _, reason, _) -> response.setHeader("X-Refusal", reason.name())));
         registration.setOrder(Ordered.HIGHEST_PRECEDENCE + 1);
         return registration;
     }

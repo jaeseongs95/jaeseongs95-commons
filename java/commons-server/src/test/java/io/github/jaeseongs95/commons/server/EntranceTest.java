@@ -20,11 +20,16 @@ import java.util.Optional;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
 
+import com.nimbusds.jose.JWSAlgorithm;
+import com.nimbusds.jose.JWSHeader;
+import com.nimbusds.jose.crypto.ECDSASigner;
 import com.nimbusds.jose.jwk.Curve;
 import com.nimbusds.jose.jwk.ECKey;
 import com.nimbusds.jose.jwk.JWKSet;
 import com.nimbusds.jose.jwk.gen.ECKeyGenerator;
 import com.nimbusds.jose.jwk.source.ImmutableJWKSet;
+import com.nimbusds.jwt.JWTClaimsSet;
+import com.nimbusds.jwt.SignedJWT;
 import org.junit.jupiter.api.Test;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.AuthenticationException;
@@ -34,6 +39,7 @@ import org.springframework.security.oauth2.jose.jws.SignatureAlgorithm;
 import org.springframework.security.oauth2.jwt.BadJwtException;
 import org.springframework.security.oauth2.jwt.JwsHeader;
 import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.security.oauth2.jwt.JwtTypeValidator;
 import org.springframework.security.oauth2.jwt.JwtClaimsSet;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
 import org.springframework.security.oauth2.jwt.JwtEncoderParameters;
@@ -70,7 +76,7 @@ class EntranceTest {
     @Test
     void onlyATokenOfThisServerThatHasNotExpiredIsDecoded() throws Exception {
         ECKey key = signingKey();
-        JwtDecoder decoder = AccessTokens.decoder(new ImmutableJWKSet<>(new JWKSet(key.toPublicJWK())), SignatureAlgorithm.ES256, SERVER, Clock.fixed(START, ZoneOffset.UTC));
+        JwtDecoder decoder = AccessTokens.decoder(new ImmutableJWKSet<>(new JWKSet(key.toPublicJWK())), SignatureAlgorithm.ES256, JwtTypeValidator.jwt(), SERVER, Clock.fixed(START, ZoneOffset.UTC));
 
         assertEquals("p1", decoder.decode(token(_ -> {
         }, key).getTokenValue()).getSubject());
@@ -94,6 +100,7 @@ class EntranceTest {
         JwtDecoder decoder = AccessTokens.decoder(
                 new ImmutableJWKSet<>(new JWKSet(es384Key.toPublicJWK())),
                 SignatureAlgorithm.ES384,
+                JwtTypeValidator.jwt(),
                 issuer,
                 audience,
                 Clock.fixed(START, ZoneOffset.UTC));
@@ -103,6 +110,37 @@ class EntranceTest {
 
         Jwt wrongAudience = token(claims -> claims.issuer(issuer).audience(List.of(issuer)), es384Key, SignatureAlgorithm.ES384);
         assertThrows(BadJwtException.class, () -> decoder.decode(wrongAudience.getTokenValue()));
+    }
+
+    // TODO-CASE A JWT of another use is not accepted as an access token: the typ header is judged by the validator given.
+    @Test
+    void onlyATokenOfTheExpectedTypeIsDecoded() throws Exception {
+        ECKey key = signingKey();
+        ImmutableJWKSet<com.nimbusds.jose.proc.SecurityContext> publicKeys = new ImmutableJWKSet<>(new JWKSet(key.toPublicJWK()));
+        Clock clock = Clock.fixed(START, ZoneOffset.UTC);
+        String idToken = tokenOfType("id+jwt", key);
+
+        assertThrows(BadJwtException.class, () -> AccessTokens.decoder(publicKeys, SignatureAlgorithm.ES256, new JwtTypeValidator("at+jwt"), SERVER, clock).decode(idToken));
+        assertThrows(BadJwtException.class, () -> AccessTokens.decoder(publicKeys, SignatureAlgorithm.ES256, JwtTypeValidator.jwt(), SERVER, clock).decode(idToken));
+        assertEquals("p1", AccessTokens.decoder(publicKeys, SignatureAlgorithm.ES256, new JwtTypeValidator("at+jwt"), SERVER, clock).decode(tokenOfType("at+jwt", key)).getSubject());
+    }
+
+    // TODO-CASE A signed token without any claim is a bad token (401), not a fault of the server.
+    @Test
+    void aTokenWithoutClaimsIsABadToken() throws Exception {
+        ECKey key = signingKey();
+        SignedJWT empty = new SignedJWT(new JWSHeader.Builder(JWSAlgorithm.ES256).keyID(key.getKeyID()).build(), new JWTClaimsSet.Builder().build());
+        empty.sign(new ECDSASigner(key));
+        JwtDecoder decoder = AccessTokens.decoder(new ImmutableJWKSet<>(new JWKSet(key.toPublicJWK())), SignatureAlgorithm.ES256, JwtTypeValidator.jwt(), SERVER,
+                Clock.fixed(START, ZoneOffset.UTC));
+
+        assertThrows(BadJwtException.class, () -> decoder.decode(empty.serialize()));
+    }
+
+    private static String tokenOfType(String type, ECKey key) {
+        JwtClaimsSet claims = JwtClaimsSet.builder().issuer(SERVER).audience(List.of(SERVER)).subject("p1").issuedAt(START).expiresAt(START.plusSeconds(60)).build();
+        return new NimbusJwtEncoder(new ImmutableJWKSet<>(new JWKSet(key)))
+                .encode(JwtEncoderParameters.from(JwsHeader.with(SignatureAlgorithm.ES256).keyId(key.getKeyID()).type(type).build(), claims)).getTokenValue();
     }
 
     @Test
@@ -132,22 +170,22 @@ class EntranceTest {
         ImmutableJWKSet<com.nimbusds.jose.proc.SecurityContext> publicKeys = new ImmutableJWKSet<>(new JWKSet(key.toPublicJWK()));
         Clock clock = Clock.fixed(START, ZoneOffset.UTC);
 
-        assertThrows(NullPointerException.class, () -> AccessTokens.decoder(publicKeys, SignatureAlgorithm.ES256, issuer, audience, clock, nullValue()));
-        assertThrows(IllegalArgumentException.class, () -> AccessTokens.decoder(publicKeys, SignatureAlgorithm.ES256, issuer, audience, clock, Duration.ofMillis(-1)));
-        assertThrows(IllegalArgumentException.class, () -> AccessTokens.decoder(publicKeys, SignatureAlgorithm.ES256, SERVER, clock, Duration.ofMillis(-1)));
+        assertThrows(NullPointerException.class, () -> AccessTokens.decoder(publicKeys, SignatureAlgorithm.ES256, JwtTypeValidator.jwt(), issuer, audience, clock, nullValue()));
+        assertThrows(IllegalArgumentException.class, () -> AccessTokens.decoder(publicKeys, SignatureAlgorithm.ES256, JwtTypeValidator.jwt(), issuer, audience, clock, Duration.ofMillis(-1)));
+        assertThrows(IllegalArgumentException.class, () -> AccessTokens.decoder(publicKeys, SignatureAlgorithm.ES256, JwtTypeValidator.jwt(), SERVER, clock, Duration.ofMillis(-1)));
 
         Jwt justExpired = token(claims -> claims.issuer(issuer).audience(List.of(audience)).issuedAt(START.minusSeconds(120)).expiresAt(START.minusSeconds(5)), key);
         Jwt tooOld = token(claims -> claims.issuer(issuer).audience(List.of(audience)).issuedAt(START.minusSeconds(120)).expiresAt(START.minusSeconds(15)), key);
 
-        JwtDecoder strict = AccessTokens.decoder(publicKeys, SignatureAlgorithm.ES256, issuer, audience, clock);
+        JwtDecoder strict = AccessTokens.decoder(publicKeys, SignatureAlgorithm.ES256, JwtTypeValidator.jwt(), issuer, audience, clock);
         assertThrows(BadJwtException.class, () -> strict.decode(justExpired.getTokenValue()));
 
-        JwtDecoder skewed = AccessTokens.decoder(publicKeys, SignatureAlgorithm.ES256, issuer, audience, clock, Duration.ofSeconds(10));
+        JwtDecoder skewed = AccessTokens.decoder(publicKeys, SignatureAlgorithm.ES256, JwtTypeValidator.jwt(), issuer, audience, clock, Duration.ofSeconds(10));
         assertEquals("p1", skewed.decode(justExpired.getTokenValue()).getSubject());
         assertThrows(BadJwtException.class, () -> skewed.decode(tooOld.getTokenValue()));
 
         Jwt serverJustExpired = token(claims -> claims.issuedAt(START.minusSeconds(120)).expiresAt(START.minusSeconds(5)), key);
-        JwtDecoder serverSkewed = AccessTokens.decoder(publicKeys, SignatureAlgorithm.ES256, SERVER, clock, Duration.ofSeconds(10));
+        JwtDecoder serverSkewed = AccessTokens.decoder(publicKeys, SignatureAlgorithm.ES256, JwtTypeValidator.jwt(), SERVER, clock, Duration.ofSeconds(10));
         assertEquals("p1", serverSkewed.decode(serverJustExpired.getTokenValue()).getSubject());
 
         assertThrows(NullPointerException.class, () -> AccessTokens.authentication(jwt -> Optional.ofNullable(jwt.getSubject()), nullValue()));
@@ -181,8 +219,7 @@ class EntranceTest {
         assertTrue(now.read(challenge, "token").isPresent());
         assertFalse(now.read(challenge, "enroll").isPresent());
         assertFalse(new Challenges(Clock.fixed(START, ZoneOffset.UTC), Duration.ofMinutes(2)).read(challenge, "token").isPresent(), "a key of another process");
-        Challenges ended = new Challenges(Clock.fixed(START, ZoneOffset.UTC), Duration.ZERO);
-        assertFalse(ended.read(ended.issue("token"), "token").isPresent());
+        assertThrows(IllegalArgumentException.class, () -> new Challenges(Clock.fixed(START, ZoneOffset.UTC), Duration.ZERO));
     }
 
     @Test
@@ -215,7 +252,7 @@ class EntranceTest {
 
     @Test
     void attemptsBeyondTheWindowAreRefused() {
-        AttemptLimiter limiter = new AttemptLimiter(Clock.fixed(START, ZoneOffset.UTC), 2, Duration.ofMinutes(1), 100);
+        AttemptLimiter limiter = new AttemptLimiter(() -> 0L, 2, Duration.ofMinutes(1), 100);
 
         assertTrue(limiter.tryAcquire("a"));
         assertTrue(limiter.tryAcquire("a"));

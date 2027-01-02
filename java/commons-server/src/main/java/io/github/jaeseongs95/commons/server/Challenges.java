@@ -31,6 +31,8 @@ public final class Challenges {
     private static final int NONCE = 16;
     private static final int MAC = 32;
     private static final String ALGORITHM = "HmacSHA256";
+    /** The length of the one text of a challenge: the base64url of the sealed bytes, without padding. */
+    private static final int TEXT_LENGTH = (NONCE + Long.BYTES + MAC) * 4 / 3 + 1;
 
     private final SecretKeySpec key;
     private final SecureRandom random;
@@ -41,9 +43,9 @@ public final class Challenges {
      * Creates a stateless challenge issuer and verifier with a fresh process-local HMAC key backed by a default {@link SecureRandom}.
      *
      * @param clock the clock used to stamp and validate challenge expiration
-     * @param lifetime how long an issued challenge remains valid; must not be negative
+     * @param lifetime how long an issued challenge remains valid; at least one second, and counted in whole seconds
      * @throws NullPointerException when {@code clock} or {@code lifetime} is null
-     * @throws IllegalArgumentException when {@code lifetime} is negative
+     * @throws IllegalArgumentException when {@code lifetime} is shorter than one second
      */
     public Challenges(Clock clock, Duration lifetime) {
         this(clock, lifetime, new SecureRandom());
@@ -53,16 +55,17 @@ public final class Challenges {
      * Creates a stateless challenge issuer and verifier with a fresh process-local HMAC key generated from {@code random}.
      *
      * @param clock the clock used to stamp and validate challenge expiration
-     * @param lifetime how long an issued challenge remains valid; must not be negative
+     * @param lifetime how long an issued challenge remains valid; at least one second, and counted in whole seconds
      * @param random the cryptographic random generator used for the HMAC key and challenge nonces
      * @throws NullPointerException when {@code clock}, {@code lifetime}, or {@code random} is null
-     * @throws IllegalArgumentException when {@code lifetime} is negative
+     * @throws IllegalArgumentException when {@code lifetime} is shorter than one second
      */
     public Challenges(Clock clock, Duration lifetime, SecureRandom random) {
         this.clock = Objects.requireNonNull(clock, "clock");
         this.lifetime = Objects.requireNonNull(lifetime, "lifetime");
-        if (lifetime.isNegative()) {
-            throw new IllegalArgumentException("Challenge lifetime is not negative: " + lifetime);
+        // The end is kept in whole seconds: a shorter life would end some challenges before they are read.
+        if (lifetime.compareTo(Duration.ofSeconds(1)) < 0) {
+            throw new IllegalArgumentException("Challenge lifetime is at least one second: " + lifetime);
         }
         this.random = Objects.requireNonNull(random, "random");
         byte[] secret = new byte[MAC];
@@ -106,6 +109,10 @@ public final class Challenges {
     public Optional<Challenge> read(String text, String purpose) {
         Objects.requireNonNull(text, "text");
         Objects.requireNonNull(purpose, "purpose");
+        // Judged before it is decoded, so that a long text costs nothing.
+        if (text.length() != TEXT_LENGTH) {
+            return Optional.empty();
+        }
         byte[] sealed;
         try {
             sealed = Base64.getUrlDecoder().decode(text);
@@ -113,7 +120,8 @@ public final class Challenges {
             LOG.debug("A challenge that is no Base64 text is none of this server's", notBase64);
             return Optional.empty();
         }
-        if (sealed.length != NONCE + Long.BYTES + MAC) {
+        // Only the text that issue writes: the spare bits of the last character would give the same bytes a second text.
+        if (sealed.length != NONCE + Long.BYTES + MAC || !Base64.getUrlEncoder().withoutPadding().encodeToString(sealed).equals(text)) {
             return Optional.empty();
         }
         byte[] body = Arrays.copyOf(sealed, NONCE + Long.BYTES);

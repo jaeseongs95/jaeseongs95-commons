@@ -19,7 +19,6 @@ import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Set;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
@@ -29,6 +28,7 @@ import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.security.oauth2.jose.jws.SignatureAlgorithm;
 import org.springframework.security.oauth2.jwt.BadJwtException;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
+import org.springframework.security.oauth2.jwt.JwtTypeValidator;
 
 import com.nimbusds.jose.JOSEException;
 import com.nimbusds.jose.jwk.Curve;
@@ -54,7 +54,7 @@ class EntranceRefusalTest {
     @VeridgerCase("CF-TC-SEC-0002")
     void anOversizedOrStalledBodyAndAnUnsignedTokenAreRefused() throws IOException, ServletException, JOSEException {
         List<BodyGuardFilter.Reason> refused = new ArrayList<>();
-        BodyGuardFilter filter = new BodyGuardFilter(LIMIT, Set.of(), (_, _, _, reason) -> refused.add(reason));
+        BodyGuardFilter filter = BodyGuardFilter.of(BodyGuardFilter.Settings.json(LIMIT), (_, _, _, reason, _) -> refused.add(reason));
         for (boolean chunked : new boolean[] {false, true}) {
             MockHttpServletRequest request = new MockHttpServletRequest("POST", "/api") {
                 @Override
@@ -90,6 +90,7 @@ class EntranceRefusalTest {
         JwtDecoder decoder = AccessTokens.decoder(
                 new ImmutableJWKSet<>(new JWKSet(new ECKeyGenerator(Curve.P_256).keyID("k").generate().toPublicJWK())),
                 SignatureAlgorithm.ES256,
+                JwtTypeValidator.jwt(),
                 server,
                 Clock.fixed(Instant.parse("2026-01-01T00:00:00Z"), ZoneOffset.UTC));
         String unsigned = new PlainJWT(new JWTClaimsSet.Builder().issuer(server).audience(server).subject("p1").build()).serialize();
