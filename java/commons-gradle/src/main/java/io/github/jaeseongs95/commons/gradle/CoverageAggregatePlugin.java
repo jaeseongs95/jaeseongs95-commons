@@ -41,7 +41,7 @@ public abstract class CoverageAggregatePlugin implements Plugin<Project> {
         CoverageAggregateExtension extension = project.getExtensions().create(EXTENSION, CoverageAggregateExtension.class);
         ConsumerSettings settings = new ConsumerSettings(project.getProviders());
         // Only the paths of the other projects are read, which isolated projects allow.
-        List<String> modules = CoveragePlugin.modules(settings, project.getSubprojects().stream().map(each -> each.getIsolated().getPath()).toList());
+        List<String> modules = CoveragePlugin.modules(settings, project.getSubprojects().stream().map(Project::getPath).toList());
         if (modules.isEmpty()) {
             throw new GradleException(REPORT + " has no module to report: this project has none below it, or " + settings.name("coverage.modules") + " and "
                     + settings.name("coverage.excludedModules") + " leave none");

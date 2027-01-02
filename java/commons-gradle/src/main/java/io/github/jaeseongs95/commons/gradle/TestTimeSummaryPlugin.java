@@ -28,11 +28,11 @@ public abstract class TestTimeSummaryPlugin implements Plugin<Project> {
             summary.getReport().set(project.getLayout().getBuildDirectory().file("reports/test-times/summary.txt"));
         });
         project.getAllprojects().forEach(each -> {
-            var module = each.getIsolated();
-            String path = module.getPath();
+            // The path and the folder of another project are read, which isolated projects allow.
+            String path = each.getPath();
             paths.add(path);
             String label = path.equals(":") ? "." : path.substring(1);
-            String folder = module.getProjectDirectory().getAsFile().getAbsolutePath();
+            String folder = each.getProjectDir().getAbsolutePath();
             task.configure(summary -> summary.getModules().put(label, folder));
         });
         var tested = ModuleOutputs.take(project, "testTimeSummaryTasks", ModuleOutputs.TEST_TASKS, paths);
