@@ -3,8 +3,11 @@
 
 package io.github.jaeseongs95.commons.oauth;
 
+import java.io.Serial;
+
 /** A sign-in that did not give an access token. The message names the kind only: no address and no token. */
 public final class OAuthLoginException extends RuntimeException {
+    @Serial
     private static final long serialVersionUID = 1L;
 
     /** What failed. */

@@ -86,10 +86,10 @@ public final class EdDsaAccessTokens {
         Objects.requireNonNull(audience, "audience");
         Objects.requireNonNull(now, "now");
         Objects.requireNonNull(keys, "keys");
-        if (token == null || !Ed25519Jws.looksLikeCompactJws(token, maxTokenChars)) {
+        if (!Ed25519Jws.looksLikeCompactJws(token, maxTokenChars)) {
             return Optional.empty();
         }
-        AtomicReference<String> found = new AtomicReference<>();
+        AtomicReference<@Nullable String> found = new AtomicReference<>();
         Ed25519Jws.Verified verified;
         try {
             verified = Ed25519Jws.verify(token, maxTokenChars, header -> {

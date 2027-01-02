@@ -235,14 +235,17 @@ public final class TokenCache {
                 return null;
             }
             try {
-                // the JSON text null is read as no index at all
-                @Nullable Index index = json.readerFor(Index.class).readValue(bytes.get());
-                return index == null || blank(index.clientId()) ? null : index.clientId();
+                return namedClient(json.readerFor(Index.class).readValue(bytes.get()));
             } catch (JacksonException damaged) {
                 return null;
             } finally {
                 Arrays.fill(bytes.get(), (byte) 0);
             }
+        }
+
+        /** The JSON text null is read as no index at all. */
+        private @Nullable String namedClient(@Nullable Index index) {
+            return index == null || blank(index.clientId()) ? null : index.clientId();
         }
 
         private @Nullable StoredEntry readEntry(String name) throws IOException {
