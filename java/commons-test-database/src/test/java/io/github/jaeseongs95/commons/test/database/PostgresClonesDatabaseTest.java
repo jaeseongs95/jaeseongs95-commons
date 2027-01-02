@@ -6,6 +6,7 @@ package io.github.jaeseongs95.commons.test.database;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -13,9 +14,11 @@ import java.sql.Connection;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.HexFormat;
 import java.util.List;
+import java.util.Objects;
 import java.util.OptionalInt;
 import java.util.UUID;
 import java.util.regex.Matcher;
@@ -29,6 +32,7 @@ import org.veridger.adapter.junit5.VeridgerKind;
 
 import io.github.jaeseongs95.commons.database.DatabaseProduct;
 import io.github.jaeseongs95.commons.test.LogCapture;
+import io.github.jaeseongs95.commons.test.Parallel;
 
 /**
  * Who owns a copied database. Each test names a database of its own as the base of the copies, so no other test and no other JVM makes or sweeps databases of these names. Two
@@ -274,6 +278,85 @@ class PostgresClonesDatabaseTest {
                 assertThrows(IllegalArgumentException.class, () -> databases.keepCopy(source, refused), refused);
             }
             assertEquals(List.of(), base.query("SELECT datname FROM pg_database WHERE datname IN ('another_tpl_000000000000', 'with-a-dash')"));
+        }
+    }
+
+    // TODO-CASE copyOfKept의 임대는 남긴 DB의 행을 가지며 임대에 쓴 것과 닫기는 남긴 DB를 바꾸지 않음
+    @Test
+    @EnabledOnDatabase(value = DatabaseProduct.POSTGRESQL, reason = "only PostgreSQL copies databases")
+    void aKeptDatabaseIsLentAsACopyThatLeavesItAsItIs(DatabaseLease probe) throws SQLException {
+        String table = LeaseTestProfile.SCHEMA + "." + LeaseTestProfile.FIRST_TABLE;
+        try (Base base = new Base(probe)) {
+            String kept = base.name + "_kept";
+            try (TestDatabases databases = base.databases(); DatabaseLease source = databases.newDatabase()) {
+                TestSql.client(source.owner()).sql("INSERT INTO " + table + " (id, amount) VALUES (1, 0)").update();
+                source.closePools();
+                databases.keepCopy(source, kept);
+            }
+
+            try (TestDatabases databases = base.databases()) {
+                String lent;
+                try (DatabaseLease copy = databases.copyOfKept(kept)) {
+                    lent = databaseOf(copy);
+                    assertNotEquals(kept, lent);
+                    assertEquals(1, TestSql.client(copy.owner()).sql("SELECT COUNT(*) FROM " + table).query(Integer.class).single());
+                    TestSql.client(copy.owner()).sql("INSERT INTO " + table + " (id, amount) VALUES (2, 0)").update();
+                }
+                assertTrue(base.query("SELECT datname FROM pg_database WHERE datname = '" + Base.plain(lent) + "'").isEmpty());
+                try (DatabaseLease again = databases.copyOfKept(kept)) {
+                    assertEquals(1, TestSql.client(again.owner()).sql("SELECT COUNT(*) FROM " + table).query(Integer.class).single());
+                }
+            }
+            assertEquals(List.of(kept), base.query("SELECT datname FROM pg_database WHERE datname = '" + Base.plain(kept) + "'"));
+        }
+    }
+
+    // TODO-CASE copyOfKept는 없는 이름과 누가 접속 중인 원본을 이름을 적어 거절하고 원본을 두며, keepCopy가 거절하는 이름을 거절함
+    @Test
+    @EnabledOnDatabase(value = DatabaseProduct.POSTGRESQL, reason = "only PostgreSQL copies databases")
+    void aKeptDatabaseThatCannotBeCopiedIsNamed(DatabaseLease probe) throws SQLException {
+        try (Base base = new Base(probe); TestDatabases databases = base.databases()) {
+            String missing = base.name + "_none";
+            String refusal = assertThrows(IllegalStateException.class, () -> databases.copyOfKept(missing)).getMessage();
+            assertTrue(refusal.contains(missing), refusal);
+
+            String used = base.name + "_used";
+            base.execute("CREATE DATABASE " + Base.plain(used));
+            try (Connection open = databases.factory().direct(databases.config(base.settings.urlOf(used), 1)).getConnection()) {
+                String busy = assertThrows(IllegalStateException.class, () -> databases.copyOfKept(used)).getMessage();
+                assertTrue(busy.contains(used), busy);
+                assertTrue(open.isValid(0));
+            }
+            assertEquals(List.of(used), base.query("SELECT datname FROM pg_database WHERE datname = '" + Base.plain(used) + "'"));
+
+            for (String refused : List.of(base.name + "_c0000000000000001", "another_tpl_000000000000", "with-a-dash", "quo\"ted", "", "n".repeat(64))) {
+                assertThrows(IllegalArgumentException.class, () -> databases.copyOfKept(refused), refused);
+            }
+        }
+    }
+
+    // TODO-CASE 두 청소가 겹쳐도 서로 실패하지 않고 남은 DB를 하나도 빠짐없이 한 번씩만 지움
+    @Test
+    @EnabledOnDatabase(value = DatabaseProduct.POSTGRESQL, reason = "only PostgreSQL copies databases")
+    void twoSweepsAtOnceDoNotFailEachOther(DatabaseLease probe) throws SQLException, InterruptedException {
+        try (Base base = new Base(probe); TestDatabases one = base.databases(); TestDatabases other = base.databases();
+                LogCapture log = LogCapture.of(Level.WARN, PostgresClones.class)) {
+            // The first sweep of each also decides how it leases; it is made before there is anything to drop.
+            one.sweep();
+            other.sweep();
+            List<String> orphans = new ArrayList<>();
+            for (int i = 1; i <= 8; i++) {
+                String orphan = base.name + "_c000000000000000" + i;
+                base.execute("CREATE DATABASE " + Base.plain(orphan));
+                orphans.add(orphan);
+            }
+
+            List<List<String>> dropped = Parallel.values(Parallel.all(List.of(one::sweep, other::sweep), Duration.ofSeconds(120))).stream()
+                    .map(Objects::requireNonNull).toList();
+
+            assertEquals(orphans, dropped.stream().flatMap(List::stream).sorted().toList());
+            assertTrue(base.query("SELECT datname FROM pg_database WHERE datname LIKE '" + base.name.replace("_", "!_") + "!_c%' ESCAPE '!'").isEmpty());
+            assertTrue(log.messages().stream().noneMatch(message -> message.contains(base.name)), log.messages().toString());
         }
     }
 

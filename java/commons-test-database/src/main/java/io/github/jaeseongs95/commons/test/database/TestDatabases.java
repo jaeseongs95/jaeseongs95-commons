@@ -222,6 +222,25 @@ public final class TestDatabases implements AutoCloseable {
         }
     }
 
+    /**
+     * A lease on a copy of a database that is named: one that {@link #keepCopy} left, or one that was restored outside of these databases, such as from a dump. The database of
+     * the name is neither dropped nor changed, and every lease is a copy of its own. The account of the settings has to be allowed to copy it (it owns it, or is a superuser),
+     * and nothing may be connected to it while it is copied.
+     *
+     * @param name the database to copy: a name that {@link #keepCopy} takes
+     * @return the lease of the copy
+     * @throws IllegalStateException if the leases are not copies, or the server refuses the copy: there is no database of that name, or something is connected to it (the
+     *     message names it)
+     * @throws IllegalArgumentException if the name is refused
+     */
+    public DatabaseLease copyOfKept(String name) {
+        PostgresClones.requireKeptName(Objects.requireNonNull(name, "name"));
+        return lease(copies -> {
+            PostgresClones copying = copying(copies);
+            return reserved(() -> copying.copyOf(name));
+        });
+    }
+
     private Lease ownLease(DatabaseLease source) {
         Objects.requireNonNull(source, "source");
         if (!(source instanceof Lease origin) || !origin.isOf(this)) {

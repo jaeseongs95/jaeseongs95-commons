@@ -8,9 +8,11 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.sql.SQLException;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.Callable;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -112,6 +114,51 @@ class OverlapDatabaseTest {
             assertFalse(behind.isDone());
             holder.commit();
             assertEquals(1, behind.get(LIMIT.toSeconds(), TimeUnit.SECONDS));
+        }
+    }
+
+    // TODO-CASE startBehind는 부른 쪽 트랜잭션의 잠금을 기다리는 것을 보고 돌아오며 커밋 뒤에 일이 끝남
+    @Test
+    void aTaskStartedBehindTheTransactionOfTheCallerGoesOnAfterIt() throws Exception {
+        DataSource owner = lease.owner();
+        List<Future<Integer>> behind = new ArrayList<>();
+
+        new TransactionTemplate(new DatabaseTransactionManager(owner)).executeWithoutResult(_ -> {
+            write(owner);
+            behind.add(start(owner, () -> write(owner)));
+            assertFalse(behind.getFirst().isDone());
+        });
+
+        assertEquals(1, behind.getFirst().get(LIMIT.toSeconds(), TimeUnit.SECONDS));
+        assertEquals(2, TestSql.client(owner).sql("SELECT amount FROM " + TABLE + " WHERE id = 1").query(Integer.class).single());
+    }
+
+    // TODO-CASE startBehind는 기다리지 않고 끝난 일을 그 답과 함께 실패로 알림
+    @Test
+    void aTaskThatDoesNotWaitForTheCallerFails() {
+        DataSource owner = lease.owner();
+
+        new TransactionTemplate(new DatabaseTransactionManager(owner)).executeWithoutResult(_ -> {
+            AssertionError failure = assertThrows(AssertionError.class, () -> lease.lockWaits().startBehind(owner, () -> 42, LIMIT));
+            assertTrue(failure.getMessage().contains("without waiting") && failure.getMessage().contains("42"), failure.getMessage());
+        });
+    }
+
+    // TODO-CASE startBehind는 트랜잭션 밖에서 일을 시작하지 않고 실패함
+    @Test
+    void nothingIsStartedOutsideATransaction() {
+        AtomicInteger started = new AtomicInteger();
+
+        assertThrows(IllegalStateException.class, () -> lease.lockWaits().startBehind(lease.owner(), started::incrementAndGet, LIMIT));
+
+        assertEquals(0, started.get());
+    }
+
+    private Future<Integer> start(DataSource transactional, Callable<Integer> task) {
+        try {
+            return lease.lockWaits().startBehind(transactional, task, LIMIT);
+        } catch (SQLException | InterruptedException failure) {
+            throw new AssertionError(failure);
         }
     }
 

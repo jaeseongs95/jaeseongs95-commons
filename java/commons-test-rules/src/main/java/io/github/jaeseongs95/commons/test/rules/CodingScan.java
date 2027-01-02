@@ -43,7 +43,8 @@ public final class CodingScan {
      * caught again on every way through it, or keeps it in the failure that the method throws, hides nothing: it may catch any of
      * these.
      *
-     * @param broadAllowedFiles   the names of the files that may catch a broad type
+     * @param broadAllowedFiles   the files that may catch a broad type, each by its path below the deepest folder that holds every root,
+     *                            with {@code /} on every system (the file name when the root is its folder)
      * @param sqlAllowedDirectory the folder name in whose files SQLException may be caught, or null for none
      * @param sqlAdvice           what a finding of SQLException tells the reader to do instead, empty for nothing
      * @param roots               the folders of the sources
@@ -60,7 +61,7 @@ public final class CodingScan {
      * The same rule for the code of tests, which prepares and reads a test database over JDBC itself: SQLException may be caught
      * anywhere to say in another failure what the statement was for, for with the caught one as its cause nothing is hidden.
      *
-     * @param broadAllowedFiles the names of the files that may catch a broad type
+     * @param broadAllowedFiles the files that may catch a broad type, by their paths as {@link #catchProblems} takes them
      * @param roots             the folders of the sources
      * @return one text per finding, which begins with the file and the line
      * @throws IllegalArgumentException when the roots hold no Java file or a file cannot be parsed
@@ -73,9 +74,11 @@ public final class CodingScan {
     private static List<String> scanCatches(Set<String> broadAllowedFiles, BiPredicate<Path, Caught> sqlAllowed, String sqlAdvice,
             Path... roots) {
         List<String> problems = new ArrayList<>();
-        for (JavaTrees.Source source : JavaTrees.parse(SourceFiles.requiredJavaUnder(roots))) {
+        List<Path> files = SourceFiles.requiredJavaUnder(roots);
+        Path base = SourceFiles.commonFolder(roots);
+        for (JavaTrees.Source source : JavaTrees.parse(files)) {
             Path file = source.file();
-            boolean broadAllowed = broadAllowedFiles.contains(file.getFileName().toString());
+            boolean broadAllowed = broadAllowedFiles.contains(SourceFiles.key(base, file));
             for (Caught caught : CaughtFailures.in(source)) {
                 String place = file + ":" + caught.line();
                 if (caught.empty()) {

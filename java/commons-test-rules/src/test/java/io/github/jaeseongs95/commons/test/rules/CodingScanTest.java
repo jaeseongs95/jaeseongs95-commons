@@ -34,6 +34,20 @@ class CodingScanTest {
         return CodingScan.catchProblems(Set.of("Boundary.java"), "driver", ADVICE, root);
     }
 
+    // TODO-CASE a file that may catch a broad type is named by its path, so a file of the same name elsewhere may not
+    @Test
+    void aBroadBoundaryIsNamedByItsPath() throws IOException {
+        String source = "class Boundary {\n    void run() {\n        try { a(); } catch (Exception e) { log(e); }\n    }\n}\n";
+        Files.writeString(Files.createDirectories(root.resolve("one")).resolve("Boundary.java"), source);
+        Path other = Files.writeString(Files.createDirectories(root.resolve("two")).resolve("Boundary.java"), source);
+
+        assertThat(CodingScan.catchProblems(Set.of("one/Boundary.java"), "driver", ADVICE, root))
+                .singleElement().asString().startsWith(other + ":3");
+        assertThat(CodingScan.catchProblemsOfTests(Set.of("one/Boundary.java"), root.resolve("one"), root.resolve("two")))
+                .singleElement().asString().startsWith(other + ":3");
+        assertThat(CodingScan.catchProblems(Set.of("Boundary.java"), "driver", ADVICE, root)).hasSize(2);
+    }
+
     @ParameterizedTest
     @VeridgerCase("CF-TC-UNIT-0084")
     @ValueSource(strings = {

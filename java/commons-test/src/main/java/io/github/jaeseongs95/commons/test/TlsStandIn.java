@@ -28,6 +28,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Function;
+import java.util.regex.Pattern;
 
 import javax.net.ssl.KeyManagerFactory;
 import javax.net.ssl.SSLContext;
@@ -45,7 +46,9 @@ import org.jspecify.annotations.Nullable;
  * retries cannot hide it.
  */
 public final class TlsStandIn implements AutoCloseable {
-    private static final String PASSWORD = "changeit";
+    private static final String DEFAULT_PASSWORD = "changeit";
+    /** Six or more characters, as {@code keytool} asks; printable ASCII without quote and backslash, which every command line hands on as they are. */
+    private static final Pattern STORE_PASSWORD = Pattern.compile("[\\x20-\\x7E&&[^\"\\\\]]{6,}");
 
     /**
      * One HTTP request captured by {@link TlsStandIn}.
@@ -91,6 +94,7 @@ public final class TlsStandIn implements AutoCloseable {
     private final ExecutorService requests = Executors.newVirtualThreadPerTaskExecutor();
     private final byte[] certificate;
     private final Path trustStore;
+    private final String password;
     private final List<Throwable> failures = new CopyOnWriteArrayList<>();
     /** Requests received by this server in arrival order. */
     public final List<Received> received = new CopyOnWriteArrayList<>();
@@ -120,11 +124,33 @@ public final class TlsStandIn implements AutoCloseable {
      */
     public TlsStandIn(Path folder, List<String> subjectAlternativeNames, Function<Received, Reply> answers)
             throws IOException, GeneralSecurityException, InterruptedException {
+        this(folder, subjectAlternativeNames, DEFAULT_PASSWORD, answers);
+    }
+
+    /**
+     * As {@link #TlsStandIn(Path, List, Function)} with a password of the test for the key store, such as one of its own that the test then looks for in what a program logged.
+     *
+     * @param folder where the key store of the certificate is made
+     * @param subjectAlternativeNames the names of the certificate as {@code keytool} takes them; at least one
+     * @param storePassword the password of {@link #trustStore()}: six or more printable ASCII characters without quote and backslash; a test value, it is on the command line of {@code keytool}
+     * @param answers handler producing a {@link Reply} for each {@link Received} request
+     * @throws IOException if certificate generation, key store reading, or server startup fails
+     * @throws GeneralSecurityException if TLS context initialization fails
+     * @throws InterruptedException if interrupted while waiting for {@code keytool}
+     * @throws IllegalArgumentException if there is no name, or the password is not one that {@code keytool} takes
+     */
+    public TlsStandIn(Path folder, List<String> subjectAlternativeNames, String storePassword, Function<Received, Reply> answers)
+            throws IOException, GeneralSecurityException, InterruptedException {
         Objects.requireNonNull(folder, "folder");
         Objects.requireNonNull(answers, "answers");
         if (subjectAlternativeNames.isEmpty()) {
             throw new IllegalArgumentException("the certificate needs at least one name");
         }
+        if (!STORE_PASSWORD.matcher(storePassword).matches()) {
+            // The value is not in the message.
+            throw new IllegalArgumentException("the password of the key store is six or more printable ASCII characters, without quote and backslash");
+        }
+        this.password = storePassword;
         HttpsServer started = null;
         try {
             // keytool gets the name and not the path: a path with a letter outside the code page of the machine is not taken from its command line.
@@ -133,7 +159,7 @@ public final class TlsStandIn implements AutoCloseable {
             this.trustStore = store;
             Process keytool = new ProcessBuilder(keytoolExecutable().toString(), "-genkeypair", "-keyalg", "EC", "-groupname", "secp256r1",
                     "-alias", "server", "-dname", "CN=localhost", "-ext", "SAN=" + String.join(",", subjectAlternativeNames), "-validity", "2", "-storetype", "PKCS12", "-keystore", storeName,
-                    "-storepass", PASSWORD, "-keypass", PASSWORD).directory(folder.toFile()).redirectErrorStream(true).redirectOutput(folder.resolve("keytool.out").toFile()).start();
+                    "-storepass", password, "-keypass", password).directory(folder.toFile()).redirectErrorStream(true).redirectOutput(folder.resolve("keytool.out").toFile()).start();
             try {
                 if (!keytool.waitFor(60, TimeUnit.SECONDS) || keytool.exitValue() != 0) {
                     keytool.destroyForcibly();
@@ -146,11 +172,11 @@ public final class TlsStandIn implements AutoCloseable {
             }
             KeyStore keys = KeyStore.getInstance("PKCS12");
             try (InputStream in = Files.newInputStream(store)) {
-                keys.load(in, PASSWORD.toCharArray());
+                keys.load(in, password.toCharArray());
             }
             certificate = keys.getCertificate("server").getEncoded();
             KeyManagerFactory managers = KeyManagerFactory.getInstance(KeyManagerFactory.getDefaultAlgorithm());
-            managers.init(keys, PASSWORD.toCharArray());
+            managers.init(keys, password.toCharArray());
             SSLContext context = SSLContext.getInstance("TLS");
             context.init(managers.getKeyManagers(), null, null);
             started = HttpsServer.create(new InetSocketAddress(InetAddress.getByName("127.0.0.1"), 0), 0);
@@ -215,7 +241,7 @@ public final class TlsStandIn implements AutoCloseable {
      * @return the password
      */
     public char[] trustStorePassword() {
-        return PASSWORD.toCharArray();
+        return password.toCharArray();
     }
 
     /**

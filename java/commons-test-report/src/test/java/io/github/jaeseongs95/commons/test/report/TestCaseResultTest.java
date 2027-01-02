@@ -204,6 +204,10 @@ class TestCaseResultTest {
         assertThat(part(null, null, TestOutcome.PASS).key()).isEqualTo("24032616673e69812384bb8056e8a6ab48e152caa4ac967a5fe28e1a2c4835c6");
         assertThat(part("linux", "[1]", TestOutcome.PASS).key()).isEqualTo("7c9ee9cb94654f991501b72d4e50bd9990bc3f7a1ff4ac2f8b395be0c3014813");
         assertThat(part(null, "\uD800", TestOutcome.PASS).key()).isEqualTo("12c3aef3518001aa539269ee3e1fec69a5bcf4367300007d40b1b1f54a49dce5");
+        assertThat(part("linux", "a[1]", TestOutcome.PASS).key()).isEqualTo("cb5d2ee1a8dfc19528ea4c4ddbc028242a37c4104e3a818225d67d1e98f8dc3a");
+        assertThat(part("", "", TestOutcome.PASS).key()).isEqualTo("19faf1f3cd7a18cd49d3e41071ee951c2636188dfa6f0b5e95f6aeb25d8b3113");
+        assertThat(part(null, "\uD83D\uDE00", TestOutcome.PASS).key()).isEqualTo("728f6c5891a77b3dc6b9e359f95cefecabf19302f2ad0a2f501327be08bbffc5");
+        assertThat(part(null, "\uDC00", TestOutcome.PASS).key()).isEqualTo("c056f6a292c4e2a35953351ee8e55439eff54f9052b2c7fc9efec50d24a80117");
     }
 
     // TODO-CASE a result that contradicts itself is refused
