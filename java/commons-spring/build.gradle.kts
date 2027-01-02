@@ -5,7 +5,7 @@ plugins {
     id("io.github.jaeseongs95.commons.library")
 }
 
-description = "Spring support: catalog message sources and nested message arguments, settings file loaders, warnings about deprecated settings, an Accept-Encoding resolver, the rule for link addresses, the command line options that name a secret, the locale of a request, the source of randomness, validation constraints and an object made once per bean factory."
+description = "Spring support: catalog message sources and nested message arguments, settings file loaders, warnings about deprecated settings, an Accept-Encoding resolver, the rule for link addresses, the command line options that name a secret, the locale of a request, the source of randomness, an environment with the settings of one call alone, validation constraints and an object made once per bean factory."
 
 dependencies {
     // The types of commons-base are in the signatures of the deprecation warnings and of the nested arguments.
