@@ -153,4 +153,26 @@ public final class MySqlDdl implements DdlSyntax {
     public @Untainted String dropForeignKey(@Untainted String table, @Untainted String key) {
         return "ALTER TABLE " + table + " DROP FOREIGN KEY " + key;
     }
+
+    // https://dev.mysql.com/doc/refman/8.4/en/create-database.html
+    @Override
+    public Optional<@Untainted String> databaseDefaultsQuery() {
+        return Optional.of("SELECT default_character_set_name, default_collation_name FROM information_schema.schemata WHERE schema_name = DATABASE()");
+    }
+
+    @Override
+    public Optional<@Untainted String> createDatabase(@Untainted String name, @Untainted String characterSet, @Untainted String collation) {
+        return Optional.of("CREATE DATABASE " + name + " CHARACTER SET " + characterSet + " COLLATE " + collation);
+    }
+
+    // https://dev.mysql.com/doc/refman/8.4/en/drop-database.html
+    @Override
+    public List<@Untainted String> dropDatabase(@Untainted String name) {
+        return List.of("DROP DATABASE " + name);
+    }
+
+    @Override
+    public Optional<@Untainted String> databaseNamesQuery() {
+        return Optional.of("SELECT schema_name FROM information_schema.schemata");
+    }
 }

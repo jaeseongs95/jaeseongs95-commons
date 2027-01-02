@@ -179,6 +179,17 @@ public class MySqlDialect extends JdbcMySqlDialect implements SqlDialect {
                 + "JOIN performance_schema.data_locks l ON l.engine_transaction_id = w.blocking_engine_transaction_id "
                 + "AND l.lock_type = 'TABLE' "
                 + "JOIN performance_schema.threads b ON b.thread_id = l.thread_id "
-                + "WHERE b.processlist_id = " + holder + " AND r.thread_id <> b.thread_id";
+                + "WHERE b.processlist_id = " + holder + " AND r.thread_id <> b.thread_id" + namedLockWaiters(holder);
+    }
+
+    @Override
+    public Optional<@Untainted String> trySessionLockQuery(long key) {
+        return Optional.of("SELECT GET_LOCK('session-lock:" + Long.toHexString(key) + "', 0)");
+    }
+
+    /** The sessions that wait for a lock of a name that the holder has: found by the name in the statement of {@link #sessionLockQuery}, which alone shows it. */
+    private static @Untainted String namedLockWaiters(long holder) {
+        return " UNION SELECT id FROM information_schema.processlist WHERE state = 'User lock' AND info LIKE 'SELECT GET!_LOCK(%' ESCAPE '!'"
+                + " AND IS_USED_LOCK(SUBSTRING_INDEX(SUBSTRING_INDEX(info, , 2), , -1)) = " + holder;
     }
 }

@@ -71,7 +71,11 @@ public final class LockWaits {
      * @throws SQLException if querying the session id fails
      */
     public long backendOf(Connection connection) throws SQLException {
-        try (Statement statement = connection.createStatement(); ResultSet rows = statement.executeQuery(product().dialect().sessionIdQuery())) {
+        return sessionOf(connection, product());
+    }
+
+    static long sessionOf(Connection connection, DatabaseProduct product) throws SQLException {
+        try (Statement statement = connection.createStatement(); ResultSet rows = statement.executeQuery(product.dialect().sessionIdQuery())) {
             assertTrue(rows.next(), "the database gave no session id");
             return rows.getLong(1);
         }

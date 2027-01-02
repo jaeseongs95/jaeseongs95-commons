@@ -825,4 +825,45 @@ public interface DdlSyntax {
     default Optional<@Untainted String> closeMemoryDatabase() {
         return Optional.empty();
     }
+
+    /**
+     * A query of one row about the current database: its character set ({@code NULL} where a database has only a collation) and its collation, which a database made beside it
+     * is given.
+     *
+     * @return the query, or empty where the library does not make databases
+     */
+    default Optional<@Untainted String> databaseDefaultsQuery() {
+        return Optional.empty();
+    }
+
+    /**
+     * The statement that makes a database, run outside a transaction.
+     *
+     * @param name a plain name
+     * @param characterSet a plain character set name, ignored where a database has only a collation
+     * @param collation a plain collation name
+     * @return the statement, or empty where the library does not make databases
+     */
+    default Optional<@Untainted String> createDatabase(@Untainted String name, @Untainted String characterSet, @Untainted String collation) {
+        return Optional.empty();
+    }
+
+    /**
+     * The statements that drop a database, also one that other sessions are connected to, run outside a transaction.
+     *
+     * @param name a plain name
+     * @return the statements, in order; empty where the library does not make databases
+     */
+    default List<@Untainted String> dropDatabase(@Untainted String name) {
+        return List.of();
+    }
+
+    /**
+     * A query of one column, the names of the databases of the server that the session may see.
+     *
+     * @return the query, or empty where the library does not make databases
+     */
+    default Optional<@Untainted String> databaseNamesQuery() {
+        return Optional.empty();
+    }
 }

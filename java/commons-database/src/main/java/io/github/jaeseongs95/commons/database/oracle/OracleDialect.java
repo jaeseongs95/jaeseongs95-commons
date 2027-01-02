@@ -125,4 +125,13 @@ public class OracleDialect extends JdbcOracleDialect implements SqlDialect {
     public @Untainted String blockedSessionsQuery(long holder) {
         return "SELECT sid FROM v$session WHERE blocking_session = " + holder;
     }
+
+    // https://docs.oracle.com/en/database/oracle/oracle-database/19/arpls/DBMS_LOCK.html : REQUEST takes an id from 0 to 1073741823, answers 0 for the lock and 4 when the
+    // session has it, and a lock that is not released on commit ends with the session. The account needs EXECUTE on DBMS_LOCK. The function is declared in the query
+    // (https://docs.oracle.com/en/database/oracle/oracle-database/23/sqlrf/SELECT.html, plsql_declarations), since its BOOLEAN argument exists in PL/SQL alone.
+    @Override
+    public Optional<@Untainted String> sessionLockQuery(long key) {
+        return Optional.of("WITH FUNCTION session_lock RETURN NUMBER IS BEGIN RETURN CASE WHEN DBMS_LOCK.REQUEST(" + Math.floorMod(key, 1_073_741_824L)
+                + ", DBMS_LOCK.X_MODE, DBMS_LOCK.MAXWAIT, FALSE) IN (0, 4) THEN 1 ELSE 0 END; END; SELECT session_lock FROM dual");
+    }
 }
