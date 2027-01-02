@@ -10,10 +10,10 @@ import java.lang.reflect.Modifier;
 import java.nio.file.FileSystems;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.List;
 import java.util.Set;
 import java.util.function.Predicate;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 import com.tngtech.archunit.core.domain.JavaClass;
 import com.tngtech.archunit.core.domain.JavaClasses;
@@ -37,7 +37,7 @@ class NativeBoundaryTest {
     /** Uses every class of the module as a host without ACLs does. */
     public static final class Uses {
 
-        public static void main(String[] arguments) throws IOException {
+        static void main(String[] arguments) throws IOException {
             Path folder = Path.of(arguments[0]).toRealPath();
             FileProtection protection = FileProtection.select(folder,
                     (fileSystem, _) -> AccessPolicy.ownedBy(ProcessAccount.principal(fileSystem), AccessPolicy.OwnerCheck.ONE_OF_OWNERS), OwnerOnly.AdministratorEntries.KEEP_EXISTING).orElseThrow();
@@ -82,8 +82,8 @@ class NativeBoundaryTest {
                 .containsExactlyInAnyOrder("WindowsAccountNames", "WindowsPinnedDirectory");
         assertThat(dependingOn(ownClass("WindowsAccountNames"))).containsExactlyInAnyOrder("WellKnownAccounts");
         assertThat(dependingOn(ownClass("WindowsPinnedDirectory"))).containsExactlyInAnyOrder("PinnedDirectory", "AclAccess");
-        for (Class<?> boundary : List.of(WellKnownAccounts.class.getPackageName() + ".WindowsAccountNames",
-                WellKnownAccounts.class.getPackageName() + ".WindowsPinnedDirectory").stream().map(NativeBoundaryTest::load).toList()) {
+        for (Class<?> boundary : Stream.of(WellKnownAccounts.class.getPackageName() + ".WindowsAccountNames",
+                WellKnownAccounts.class.getPackageName() + ".WindowsPinnedDirectory").map(NativeBoundaryTest::load).toList()) {
             assertThat(Modifier.isFinal(boundary.getModifiers())).as(boundary.getName()).isTrue();
             assertThat(Modifier.isPublic(boundary.getModifiers())).as(boundary.getName()).isFalse();
         }

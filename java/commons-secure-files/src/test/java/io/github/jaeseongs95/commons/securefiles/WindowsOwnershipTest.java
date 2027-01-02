@@ -17,6 +17,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.OptionalInt;
 
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.veridger.adapter.junit5.VeridgerKind;
@@ -29,9 +30,10 @@ class WindowsOwnershipTest {
 
     private static final Duration SECOND = Duration.ofSeconds(1);
 
-    private static ToolProcess.Result result(OptionalInt code, String error, boolean timedOut) {
-        return new ToolProcess.Result(code, new ToolProcess.Captured(new byte[0], false),
-                new ToolProcess.Captured(error.getBytes(StandardCharsets.UTF_8), false), timedOut, false, true, List.of());
+    /** What a run ended with: the exit code of the tool, or {@code null} when it did not end in time. */
+    private static ToolProcess.Result result(@Nullable Integer code, String error) {
+        return new ToolProcess.Result(code == null ? OptionalInt.empty() : OptionalInt.of(code), new ToolProcess.Captured(new byte[0], false),
+                new ToolProcess.Captured(error.getBytes(StandardCharsets.UTF_8), false), code == null, false, true, List.of());
     }
 
     private static void give(Path path, ToolRunner runner, Map<String, String> environment) throws IOException {
@@ -46,7 +48,7 @@ class WindowsOwnershipTest {
 
         give(file, command -> {
             run.add(command);
-            return result(OptionalInt.of(0), "", false);
+            return result(0, "");
         }, Map.of("SystemRoot", temp.toString()));
 
         assertThat(run).singleElement().satisfies(command -> {
@@ -72,22 +74,23 @@ class WindowsOwnershipTest {
     void aFailingToolIsReported(@TempDir Path temp) {
         Map<String, String> environment = Map.of("SystemRoot", temp.toString());
 
-        assertThatThrownBy(() -> give(temp.resolve("file"), _ -> result(OptionalInt.of(1), " no right \n", false), environment))
+        assertThatThrownBy(() -> give(temp.resolve("file"), _ -> result(1, " no right \n"), environment))
                 .isInstanceOf(AccessDeniedException.class).hasMessageEndingWith("no right");
-        assertThatThrownBy(() -> give(temp.resolve("file"), _ -> result(OptionalInt.empty(), "", true), environment))
+        assertThatThrownBy(() -> give(temp.resolve("file"), _ -> result(null, ""), environment))
                 .isInstanceOf(IOException.class).hasMessageContaining("in time");
     }
 
     // TODO-CASE An interrupted run is an interrupted input or output and the thread stays interrupted.
     @Test
     void anInterruptionIsKept(@TempDir Path temp) {
+        boolean interrupted;
         try {
             assertThatThrownBy(() -> give(temp.resolve("file"), _ -> {
                 throw new InterruptedException();
             }, Map.of("SystemRoot", temp.toString()))).isInstanceOf(InterruptedIOException.class);
-            assertThat(Thread.currentThread().isInterrupted()).isTrue();
         } finally {
-            Thread.interrupted();
+            interrupted = Thread.interrupted();
         }
+        assertThat(interrupted).isTrue();
     }
 }

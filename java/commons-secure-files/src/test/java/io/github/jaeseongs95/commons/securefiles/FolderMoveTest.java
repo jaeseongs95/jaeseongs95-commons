@@ -194,11 +194,10 @@ class FolderMoveTest {
         assertThat(target).doesNotExist();
     }
 
-    // TODO-CASE when the former folder can be neither removed nor restored, both places are named and the new one holds every file
-    @Test
-    void aFailedRestoreNamesTheCompleteCopy() throws IOException {
+    /** The other volume where the second removal fails and nothing is copied back to the former folder. */
+    private FolderMove.FileOps failingTheRemovalAndTheRestore() {
         AtomicInteger removals = new AtomicInteger();
-        FolderMove.FileOps broken = new OtherVolume() {
+        return new OtherVolume() {
             @Override
             public void delete(Path path) throws IOException {
                 if (removals.incrementAndGet() == 2) {
@@ -215,6 +214,12 @@ class FolderMoveTest {
                 super.copy(source, to);
             }
         };
+    }
+
+    // TODO-CASE when the former folder can be neither removed nor restored, both places are named and the new one holds every file
+    @Test
+    void aFailedRestoreNamesTheCompleteCopy() throws IOException {
+        FolderMove.FileOps broken = failingTheRemovalAndTheRestore();
 
         assertThatThrownBy(() -> FolderMove.move(former, target, SUFFIX, broken))
                 .isInstanceOfSatisfying(FolderMove.RestoreFailedException.class, refused -> {

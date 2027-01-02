@@ -38,10 +38,6 @@ final class FilesFixtures {
         return AclEntry.newBuilder().setType(AclEntryType.ALLOW).setPrincipal(who).setPermissions(permissions).build();
     }
 
-    static AclEntry deny(UserPrincipal who, AclEntryPermission permission) {
-        return AclEntry.newBuilder().setType(AclEntryType.DENY).setPrincipal(who).setPermissions(permission).build();
-    }
-
     static AclEntry fullControl(UserPrincipal who) {
         return allow(who, EnumSet.allOf(AclEntryPermission.class));
     }

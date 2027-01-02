@@ -78,32 +78,33 @@ class PinnedDirectoryEntriesTest {
             Path folder = Files.createDirectory(files.getPath("/pinned"));
             Path target = folder.resolve("target.txt");
             BasicFileAttributes itself = Files.readAttributes(folder, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS);
-            DirectoryStream<Path> opened = Files.newDirectoryStream(folder);
-            AtomicInteger looks = new AtomicInteger();
-            // the name is looked at before the file is written and again before it gets the name; what follows is the last look at the draft
-            SecureDirectoryStream<Path> stream = (PathStream) Proxy.newProxyInstance(PathStream.class.getClassLoader(),
-                    new Class<?>[] {PathStream.class}, (_, method, args) -> {
-                        if ("getFileAttributeView".equals(method.getName()) && args.length > 1) {
-                            String name = args[0].toString();
-                            if ("target.txt".equals(name)) {
-                                looks.incrementAndGet();
-                            } else if (looks.get() == 2 && name.startsWith("..pinned-") && Files.notExists(target)) {
-                                Files.writeString(target, "theirs");
+            try (DirectoryStream<Path> opened = Files.newDirectoryStream(folder)) {
+                AtomicInteger looks = new AtomicInteger();
+                // the name is looked at before the file is written and again before it gets the name; what follows is the last look at the draft
+                SecureDirectoryStream<Path> stream = (PathStream) Proxy.newProxyInstance(PathStream.class.getClassLoader(),
+                        new Class<?>[] {PathStream.class}, (_, method, args) -> {
+                            if ("getFileAttributeView".equals(method.getName()) && args.length > 1) {
+                                String name = args[0].toString();
+                                if ("target.txt".equals(name)) {
+                                    looks.incrementAndGet();
+                                } else if (looks.get() == 2 && name.startsWith("..pinned-") && Files.notExists(target)) {
+                                    Files.writeString(target, "theirs");
+                                }
                             }
-                        }
-                        try {
-                            return method.invoke(opened, args);
-                        } catch (InvocationTargetException failed) {
-                            throw failed.getCause();
-                        }
-                    });
-            try (PinnedDirectory pinned = SecureDirectoryStreamPinnedDirectory.create(folder, itself, stream)) {
-                assertThatThrownBy(() -> pinned.writeAtomic("target.txt", NewFile.of(NewFileMode.PRIVATE).over(AtomicFiles.Existing.NOTHING),
-                        out -> out.write(1))).isInstanceOf(FileAlreadyExistsException.class);
-            }
+                            try {
+                                return method.invoke(opened, args);
+                            } catch (InvocationTargetException failed) {
+                                throw failed.getCause();
+                            }
+                        });
+                try (PinnedDirectory pinned = SecureDirectoryStreamPinnedDirectory.create(folder, itself, stream)) {
+                    assertThatThrownBy(() -> pinned.writeAtomic("target.txt", NewFile.of(NewFileMode.PRIVATE).over(AtomicFiles.Existing.NOTHING),
+                            out -> out.write(1))).isInstanceOf(FileAlreadyExistsException.class);
+                }
 
-            assertThat(target).hasContent("theirs");
-            assertThat(names(folder)).containsExactly("target.txt");
+                assertThat(target).hasContent("theirs");
+                assertThat(names(folder)).containsExactly("target.txt");
+            }
         }
     }
 

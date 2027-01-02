@@ -1306,18 +1306,20 @@ class PinnedDirectoryTest {
             HandleState state = handles.get(Pointer.nativeValue(hFile));
             int error = switch (fileInformationClass) {
                 case WindowsPinnedDirectory.FILE_DISPOSITION_INFO -> dispose(state, lpFileInformation, dwBufferSize);
-                case WindowsPinnedDirectory.FILE_END_OF_FILE_INFO -> empty(state, lpFileInformation, dwBufferSize);
+                case WindowsPinnedDirectory.FILE_END_OF_FILE_INFO -> {
+                    empty(state, lpFileInformation, dwBufferSize);
+                    yield 0;
+                }
                 default -> rename(state, fileInformationClass, lpFileInformation, dwBufferSize);
             };
             Native.setLastError(error);
             return error == 0 ? 1 : 0;
         }
 
-        private int empty(HandleState state, Pointer endOfFile, int size) {
+        private void empty(HandleState state, Pointer endOfFile, int size) {
             assertThat(size).isEqualTo(8);
             assertThat(endOfFile.getLong(0)).isZero();
             entries.get(state.key).data = new byte[0];
-            return 0;
         }
 
         private int dispose(HandleState state, Pointer disposition, int size) {
