@@ -1,0 +1,173 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright (C) 2027 Jaeseong Song
+
+package io.github.jaeseongs95.commons.securefiles;
+
+import static io.github.jaeseongs95.commons.securefiles.FilesFixtures.OTHER;
+import static io.github.jaeseongs95.commons.securefiles.FilesFixtures.OWNER;
+import static io.github.jaeseongs95.commons.securefiles.FilesFixtures.allow;
+import static io.github.jaeseongs95.commons.securefiles.FilesFixtures.fullControl;
+import static org.assertj.core.api.Assertions.assertThatCode;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import java.nio.file.FileSystemException;
+import java.nio.file.NoSuchFileException;
+import java.nio.file.Path;
+import java.nio.file.attribute.AclEntryPermission;
+import java.nio.file.attribute.PosixFilePermissions;
+import java.nio.file.attribute.UserPrincipal;
+import java.util.EnumSet;
+import java.util.List;
+import java.util.Set;
+
+import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.veridger.adapter.junit5.VeridgerKind;
+
+import io.github.jaeseongs95.commons.files.AccessPolicy;
+import io.github.jaeseongs95.commons.files.PathGuards;
+import io.github.jaeseongs95.commons.test.InMemoryFileSystem;
+import io.github.jaeseongs95.commons.test.InMemoryFileSystem.Account;
+import io.github.jaeseongs95.commons.test.InMemoryFileSystem.Node;
+
+/** A path that is already there is used only when it is the account's own and no other account can change it. */
+@VeridgerKind("UNIT")
+class OwnedPathTest {
+
+    private static final Account ADMINISTRATORS = new Account("HOST\\Administrators");
+    private static final Account SYSTEM = new Account("HOST\\System");
+    private static final WellKnownAccounts HOST = account -> switch (account) {
+        case SYSTEM -> SYSTEM.name();
+        case ADMINISTRATORS -> ADMINISTRATORS.name();
+        default -> throw new IllegalArgumentException("not asked for: " + account);
+    };
+
+    private final InMemoryFileSystem posix = new InMemoryFileSystem(InMemoryFileSystem.POSIX);
+    private final InMemoryFileSystem acl = new InMemoryFileSystem(InMemoryFileSystem.ACL);
+
+    private static Node owned(InMemoryFileSystem files, Path path, UserPrincipal owner) {
+        Node node = files.add(path, true);
+        node.owner = owner;
+        return node;
+    }
+
+    private static void assertRefused(ThrowingCallable check, String reason) {
+        assertThatThrownBy(check).isInstanceOf(FileSystemException.class).hasMessageContaining(reason);
+    }
+
+    // TODO-CASE POSIX: a path of the account that others can at most read is accepted
+    @ParameterizedTest
+    @ValueSource(strings = {"rwx------", "rwxr-xr-x"})
+    void anOwnPathWithAModeIsAccepted(String mode) {
+        Path path = posix.path("/state");
+        owned(posix, path, OWNER).permissions = PosixFilePermissions.fromString(mode);
+
+        assertThatCode(() -> OwnedPath.require(path, OWNER.name(), Set.of(), HOST)).doesNotThrowAnyException();
+    }
+
+    // TODO-CASE POSIX: a path that the group or others can write to is refused
+    @ParameterizedTest
+    @ValueSource(strings = {"rwx-w----", "rwx----w-"})
+    void aModeThatLetsOthersWriteIsRefused(String mode) {
+        Path path = posix.path("/state");
+        owned(posix, path, OWNER).permissions = PosixFilePermissions.fromString(mode);
+
+        assertRefused(() -> OwnedPath.require(path, OWNER.name(), Set.of(), HOST), "another account can change it");
+    }
+
+    // TODO-CASE POSIX: a path of another account is refused, however closed it is
+    @Test
+    void aForeignPathWithAModeIsRefused() {
+        Path path = posix.path("/state");
+        owned(posix, path, OTHER).permissions = PosixFilePermissions.fromString("rwx------");
+
+        assertRefused(() -> OwnedPath.require(path, OWNER.name(), Set.of(), HOST), "does not belong to the account");
+    }
+
+    // TODO-CASE ACL: a path of the account is accepted when another account can only read it, and when the system and the administrators can do everything
+    @Test
+    void anOwnPathWithAnAclIsAccepted() {
+        Path path = acl.path("/state");
+        owned(acl, path, OWNER).acl.addAll(List.of(fullControl(OWNER), fullControl(SYSTEM), fullControl(ADMINISTRATORS),
+                allow(OTHER, AccessPolicy.READ_FOLDER)));
+
+        assertThatCode(() -> OwnedPath.require(path, OWNER.name(), Set.of(), HOST)).doesNotThrowAnyException();
+    }
+
+    // TODO-CASE ACL: a path that belongs to the group of the administrators is accepted, as a program with their rights leaves it
+    @Test
+    void aPathOfTheAdministratorsIsAccepted() {
+        Path path = acl.path("/state");
+        owned(acl, path, ADMINISTRATORS).acl.add(fullControl(OWNER));
+
+        assertThatCode(() -> OwnedPath.require(path, OWNER.name(), Set.of(), HOST)).doesNotThrowAnyException();
+    }
+
+    // TODO-CASE ACL: a path that another account can change in any way is refused
+    @ParameterizedTest
+    @EnumSource(value = AclEntryPermission.class,
+            names = {"WRITE_DATA", "APPEND_DATA", "DELETE", "DELETE_CHILD", "WRITE_ACL", "WRITE_OWNER"})
+    void anEntryThatLetsAnotherAccountChangeItIsRefused(AclEntryPermission permission) {
+        Path path = acl.path("/state");
+        owned(acl, path, OWNER).acl.addAll(List.of(fullControl(OWNER), allow(OTHER, EnumSet.of(permission))));
+
+        assertRefused(() -> OwnedPath.require(path, OWNER.name(), Set.of(), HOST), "another account can change it");
+    }
+
+    // TODO-CASE ACL: a path of another account is refused, although its entries name the account of the program only
+    @Test
+    void aForeignPathWithAnAclIsRefused() {
+        Path path = acl.path("/state");
+        owned(acl, path, OTHER).acl.add(fullControl(OWNER));
+
+        assertRefused(() -> OwnedPath.require(path, OWNER.name(), Set.of(), HOST), "does not belong to the account");
+    }
+
+    // TODO-CASE where the account of the program is not known, no path counts as its own
+    @Test
+    void withoutAnAccountNothingIsOwn() {
+        Path path = posix.path("/state");
+        owned(posix, path, OWNER);
+
+        assertRefused(() -> OwnedPath.require(path, null, Set.of(), HOST), "does not belong to the account");
+    }
+
+    // TODO-CASE a link and a reparse point are refused as such, and a path that is not there is told as missing
+    @Test
+    void aLinkIsRefusedAndAMissingPathIsMissing() {
+        Path link = posix.path("/link");
+        owned(posix, link, OWNER).link = true;
+        Path junction = acl.path("/junction");
+        owned(acl, junction, OWNER).other = true;
+
+        assertThatThrownBy(() -> OwnedPath.require(link, OWNER.name(), Set.of(), HOST)).isInstanceOf(PathGuards.LinkException.class);
+        assertThatThrownBy(() -> OwnedPath.require(junction, OWNER.name(), Set.of(), HOST)).isInstanceOf(PathGuards.LinkException.class);
+        assertThatThrownBy(() -> OwnedPath.require(posix.path("/absent"), OWNER.name(), Set.of(), HOST)).isInstanceOf(NoSuchFileException.class);
+    }
+
+    // TODO-CASE ACL: a path of an account that the caller counts as its own is accepted, with all that it may do
+    @Test
+    void anAccountThatCountsAsOnesOwnIsAccepted() {
+        Path path = acl.path("/state");
+        owned(acl, path, OTHER).acl.add(fullControl(OTHER));
+
+        assertThatCode(() -> OwnedPath.require(path, Set.of(OTHER))).doesNotThrowAnyException();
+    }
+
+    // TODO-CASE on a volume without permissions and ACLs, which answers with made-up ones or none, a path is accepted
+    @Test
+    void aVolumeWithoutProtectionIsAccepted() {
+        InMemoryFileSystem stick = new InMemoryFileSystem(InMemoryFileSystem.ACL).withStoreViews(Set.of("basic"));
+        Path madeUp = stick.path("/state");
+        owned(stick, madeUp, OTHER);
+        InMemoryFileSystem plain = new InMemoryFileSystem(Set.of("basic"));
+        Path none = plain.path("/state");
+        owned(plain, none, OTHER);
+
+        assertThatCode(() -> OwnedPath.require(madeUp, OWNER.name(), Set.of(), HOST)).doesNotThrowAnyException();
+        assertThatCode(() -> OwnedPath.require(none, OWNER.name(), Set.of(), HOST)).doesNotThrowAnyException();
+    }
+}
