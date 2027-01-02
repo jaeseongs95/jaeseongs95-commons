@@ -21,8 +21,8 @@ dev/test-db/                  # 모든 언어가 공유하는 6종 시험 DB Doc
 docs/                         # 공통 가이드·시험·발행·새 언어 추가 절차(영·한)
 java/                         # Java 공통 프레임워크 독립 루트
   gradlew, gradlew.bat        # Gradle 9.9.4 래퍼
-  settings.gradle.kts         # Java 모듈 목록(발행 모듈 17개, 모듈은 여기에만 추가)
-  build.gradle.kts            # 통합 커버리지 보고서(testCodeCoverageReport)
+  settings.gradle.kts         # Java 모듈 목록(발행 모듈 26개, 모듈은 여기에만 추가)
+  build.gradle.kts            # 통합 커버리지 보고서(jacocoAggregateReport)
   gradle.properties           # Java 전체 버전(SemVer)과 group
   gradle/libs.versions.toml   # Spring Boot BOM 밖의 버전만
   lombok.config               # Lombok 설정

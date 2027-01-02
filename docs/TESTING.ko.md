@@ -33,6 +33,19 @@ cd java
 
 위 설정이 없으면 불투명한 Maven Central 404 오류 대신 위 해결 방법을 안내하며 즉시 실패한다.
 
+## 커버리지
+
+```sh
+cd java
+./gradlew test jacocoAggregateReport
+```
+
+`jacocoAggregateReport`(`coverage-aggregate` 플러그인)는 모든 모듈의 커버리지를 합쳐 `java/build/reports/jacoco/jacocoAggregateReport`에 XML과 HTML로 씁니다. 시험을 시작하지 않고 앞서 돈 시험 작업의 데이터를 읽으므로, 데이터베이스 시험까지 세려면 먼저 `databaseTest`를 돌립니다. `commons-e2e`는 뺍니다.
+
+## 소비자 빌드
+
+`./gradlew :commons-e2e:test`는 모든 모듈을 `java/commons-e2e/build/e2e-repository`에 발행하고 `commons-e2e/src/test/resources/consumer`의 프로그램을 그 산출물만으로 빌드합니다. 새로 발행하는 모듈에는 여기에 소비자가 있어야 합니다.
+
 ## 지원 데이터베이스 버전
 
 | DBMS | 최소 지원 버전 | 시험 서버 (`dev/test-db/compose.yaml`) |

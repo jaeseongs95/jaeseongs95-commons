@@ -33,6 +33,19 @@ Running `cd java && ./gradlew build` or any test task resolves the test-only dep
 
 Without one of these configured, test classpath resolution fails immediately with instructions instead of an opaque Maven Central 404 error.
 
+## Coverage
+
+```sh
+cd java
+./gradlew test jacocoAggregateReport
+```
+
+`jacocoAggregateReport` (the `coverage-aggregate` plugin) adds up the coverage of all modules in `java/build/reports/jacoco/jacocoAggregateReport`, as XML and HTML. It starts no test: it reads the data of the test tasks that ran before it, so run `databaseTest` first to count the database tests too. `commons-e2e` is left out.
+
+## Consumer builds
+
+`./gradlew :commons-e2e:test` publishes every module to `java/commons-e2e/build/e2e-repository` and builds the programs in `commons-e2e/src/test/resources/consumer` from those artifacts alone. A new published module needs a consumer there.
+
 ## Supported database versions
 
 | DBMS | Minimum Supported Version | Test Server (`dev/test-db/compose.yaml`) |

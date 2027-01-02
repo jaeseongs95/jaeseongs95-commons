@@ -67,9 +67,11 @@ plugins {
 | Plugin | What it does | Settings |
 |---|---|---|
 | `java-conventions` | Toolchain, BOMs, compiler options and test JVM settings. Applies `heap-ledger`, `requested-poms`, `test-isolation`, `coverage` and `compiler-checks` | `<prefix>.java.*`, `<prefix>.test.timeZone`, `<prefix>.test.seed`, `<prefix>.test.concurrentClasses` |
+| `test-conventions` | The test settings alone, for a build that configures Java itself: JUnit platform, random order, time zone, encoding, test summary | `testSuites` extension, `<prefix>.test.*` |
 | `test-isolation` | Own home and temporary folders for each `Test` task, no pipeline tokens, no cached results | `testSuites` extension, `<prefix>.test.withheldEnvironment` |
 | `compiler-checks` | `checkManagedVersions` and `checkCompilerWarnings` in `check` | |
 | `coverage` | JaCoCo data of a module, shared with other modules' reports | `<prefix>.coverage.modules`, `<prefix>.coverage.excludedModules` |
+| `coverage-aggregate` | `jacocoAggregateReport`, one report of the coverage of all modules. It starts no test | `<prefix>.coverage.modules`, `<prefix>.coverage.excludedModules`, `coverageAggregate.executionData` |
 | `test-time-summary` | `testTimeSummary` writes `build/reports/test-times/summary.txt` | |
 | `third-party-notices` | `checkThirdPartyNotices` in `check` | `<prefix>.notices.license`, `.file`, `.ownGroups` |
 | `trusted-artifacts` | `verifyTrustedArtifactsOffClasspath` in `check`; needs `gradle/verification-metadata.xml` | |
@@ -79,6 +81,8 @@ plugins {
 | `database-tests` | `test` and `databaseTest` tasks; see `databaseTests` extension | `<prefix>.test.database.*`, `<prefix>.test.dbms.*` |
 | `mutation-testing` | PIT, only for a run that asks for `pitest` or passes `-Ppitest=true`. Add `id("info.solidsoft.pitest") version "..." apply false` yourself | `mutationTesting` extension, `<prefix>.pitest.classes`, `<prefix>.pitest.excludedTags` |
 
+`testSuites.suite("integrationTest")` adds a suite with its source set `src/integrationTest` and its task in `check`. `testSuites.split("test", "slowTest", "slow") { }` runs the tests tagged `slow` of the suite `test` in a task of their own; `alone()` in its block keeps that task from running beside others. `-P<prefix>.test.forks` sets the number of test JVMs of a task.
+
 ## Building and testing
 
 Run Gradle commands from inside `java/` (in IntelliJ IDEA or other IDEs, open or link `java/` as the Gradle project root):
@@ -86,7 +90,7 @@ Run Gradle commands from inside `java/` (in IntelliJ IDEA or other IDEs, open or
 ```sh
 cd java
 ./gradlew build
-./gradlew testCodeCoverageReport
+./gradlew test jacocoAggregateReport
 ```
 
 Start the shared test databases from the repository root before running `databaseTest`:
@@ -102,8 +106,8 @@ See [docs/TESTING.md](../docs/TESTING.md) for all six DBMS servers and [docs/REL
 
 ## Layout
 
-- `settings.gradle.kts` — module list (17 published modules + `commons-e2e`)
-- `build.gradle.kts` — combined JaCoCo report (`testCodeCoverageReport`)
+- `settings.gradle.kts` — module list (26 published modules + `commons-e2e`)
+- `build.gradle.kts` — combined JaCoCo report (`jacocoAggregateReport`, plugin `coverage-aggregate`)
 - `gradle.properties` — shared Java SemVer `version` and `group`
 - `gradle/libs.versions.toml` — dependency versions outside the Spring Boot BOM
 - `build-logic/` — convention plugin `io.github.jaeseongs95.commons.library`

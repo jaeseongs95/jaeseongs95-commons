@@ -16,17 +16,23 @@ Each language root owns its build, test, and publish configuration. The reposito
 
 ## Java modules (`java/`)
 
-There are 17 published modules. Maven coordinates (`io.github.jaeseongs95.commons:commons-<area>:<version>`) and Java package names remain unchanged under `java/`.
+There are 26 published modules. Maven coordinates (`io.github.jaeseongs95.commons:commons-<area>:<version>`) and Java package names remain unchanged under `java/`.
 
 | Artifact | What it provides |
 |---|---|
 | `commons-base` | Secret values that never leak into logs, digests, canonical JSON text, timestamps, frozen values, release versions, visible text, web addresses, JDBC URL passwords, safe failure summaries |
 | `commons-files` | Atomic file publication, owner-only files and access policies, path guards, portable paths and globs, case and Unicode normalization probes, file locks, sorted walks |
 | `commons-secure-files` | Owner-only and shared files and folders, pinned folders, access lists, private temporary folders |
+| `commons-segment-store` | An append-only store of encrypted files |
 | `commons-crypto` | Sealing of stored secrets (AES-GCM with a key file), a private secret storage, segment encryption, Ed25519 and compact JWS, SSH signature and signed jar checks |
 | `commons-process` | Running OS tools with deadlines and output limits, process trees, process identity, program lookup |
 | `commons-json` | Jackson 3 mappers: shared, strict, canonical JSON with digest, immutable JSON |
 | `commons-http` | One deadline per exchange, bounded downloads, pinned GET requests, public address checks |
+| `commons-oauth` | Sign-in with PKCE, a token cache, remote keys and token verification outside a servlet container |
+| `commons-mcp` | MCP over Streamable HTTP: server transport, tool schemas, argument binding and the parts of a client |
+| `commons-cli` | A frame for command line programs: commands, options, messages and exit codes |
+| `commons-resident` | A program that stays running for one user: single instance, local connection, installed copies, start at sign-in |
+| `commons-install` | Installing a service on Windows and Linux: service definitions, managed files, backups, AOT caches and health checks |
 | `commons-database` | SQL dialects and `SqlTarget` abstraction for PostgreSQL, Oracle, MySQL, MariaDB, SQL Server, Db2 and H2 on Spring Data JDBC; closed ANSI SQL compiler (`CommonSql`), cross-DBMS index DDL, statement assembly, checked connections, pinned drivers, transactions, concurrent writes, error translation, encrypted columns |
 | `commons-migration` | History-based migration of SQL scripts translated to the connected product's dialect |
 | `commons-spring` | Catalog message sources, validation constraints, settings file loaders, random generator beans, resources by accepted encoding |
@@ -36,7 +42,10 @@ There are 17 published modules. Maven coordinates (`io.github.jaeseongs95.common
 | `commons-test-database` | A database of its own for each test, lock waits, overlapping transactions |
 | `commons-test-browser` | Headless Chrome, Chromium, Edge and Firefox |
 | `commons-test-rules` | ArchUnit and source rules |
-| `commons-gradle` | Gradle plugins: Java conventions, compiler checks, test isolation, coverage, test time summary, third-party notices, trust rules, run time class path, heap ledger, mutation testing, jar signing, database test lanes |
+| `commons-test-spring` | Test tools for servlets and Spring applications |
+| `commons-test-report` | Reading JUnit XML and coverage reports, and merging the results of a case |
+| `commons-java-source` | Reading Java source without compiling it: declarations and tests |
+| `commons-gradle` | Gradle plugins: Java conventions, test suites, compiler checks, test isolation, coverage of one and of all modules, test time summary, third-party notices, trust rules, run time class path, heap ledger, mutation testing, jar signing, database test lanes |
 
 ## Quick start
 
