@@ -281,6 +281,9 @@ class ConsumerBuildTest {
         assertThat(byMetadata.keySet()).containsExactlyInAnyOrder(publishedModules().split(","));
         assertThat(byPom.keySet()).containsExactlyInAnyOrderElementsOf(byMetadata.keySet());
         assertThat(byMetadata.get("commons-base")).noneMatch(component -> component.contains("jackson"));
+        // The constraints on test results compile against the validation API and bring none of it at run time.
+        assertThat(byMetadata.get("commons-test-report")).anyMatch(component -> component.startsWith(COMMONS + "commons-base:"))
+                .noneMatch(component -> component.contains("jackson") || component.startsWith("org.springframework") || component.startsWith("jakarta."));
         // A POM has no place for a dependency of compiling alone, so the annotations of Jackson are listed there; the library itself is not.
         assertThat(byPom.get("commons-base")).noneMatch(component -> component.contains("jackson-core") || component.contains("jackson-databind"));
         for (Map<String, List<String>> brought : List.of(byMetadata, byPom)) {
