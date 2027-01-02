@@ -14,6 +14,7 @@ import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
 import java.util.HexFormat;
+import java.util.List;
 
 import org.junit.jupiter.api.Test;
 import org.veridger.adapter.junit5.VeridgerCase;
@@ -82,5 +83,23 @@ class DigestsTest {
         byte[] id = "session-1".getBytes(StandardCharsets.UTF_8);
         byte[] joined = "claude\0session-1".getBytes(StandardCharsets.UTF_8);
         assertArrayEquals(Digests.hmacSha256(key, joined), Digests.hmacSha256(key, host, new byte[] {0}, id));
+    }
+
+    // TODO-CASE texts that differ only in unpaired surrogates have digests and tags of their own
+    @Test
+    void textsWithUnpairedSurrogatesKeepDigestsOfTheirOwn() {
+        List<String> texts = List.of("a\uD800", "a\uD801", "a\uDC00", "a?", "a\uFFFD", "a\uD800\uDC00", "a\uDC00\uD800");
+        SecretValue key = SecretValue.of("key");
+
+        assertEquals(texts.size(), texts.stream().map(Digests::sha256Hex).distinct().count());
+        assertEquals(texts.size(), texts.stream().map(text -> Digests.hmacSha256Hex(key, text)).distinct().count());
+    }
+
+    // TODO-CASE the bytes of a text are its UTF-8, with three bytes for a surrogate that stands alone
+    @Test
+    void theBytesOfATextAreItsUtf8AndThreeForALoneSurrogate() {
+        assertArrayEquals("a한\uD83D\uDE00".getBytes(StandardCharsets.UTF_8), Digests.textBytes("a한\uD83D\uDE00"));
+        assertArrayEquals(new byte[] {'a', (byte) 0xED, (byte) 0xA0, (byte) 0x80, 'b'}, Digests.textBytes("a\uD800b"));
+        assertArrayEquals(new byte[] {(byte) 0xED, (byte) 0xBF, (byte) 0xBF}, Digests.textBytes("\uDFFF"));
     }
 }

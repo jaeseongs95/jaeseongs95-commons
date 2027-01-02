@@ -7,7 +7,13 @@ import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
+import java.time.Duration;
 import java.time.Instant;
+import java.time.LocalDate;
+import java.time.Month;
+import java.time.OffsetDateTime;
+import java.util.Arrays;
+import java.util.Date;
 import java.util.List;
 
 import org.junit.jupiter.api.Test;
@@ -89,5 +95,30 @@ class StrictJsonTest {
         } else {
             assertDoesNotThrow(() -> mapper.readValue(json, Input.class));
         }
+    }
+
+    private record Times(Instant instant, OffsetDateTime offset, LocalDate day, Duration duration, Month month, Date date, List<Instant> instants) {
+    }
+
+    // TODO-CASE a date or time is read from a JSON text alone, never from a number, an array, an object or a boolean
+    @ParameterizedTest
+    @ValueSource(strings = {
+        "{\"instant\":5}", "{\"instant\":1.5}", "{\"instant\":[]}", "{\"instant\":{}}", "{\"offset\":5}", "{\"day\":5}", "{\"day\":[2026,1,2]}",
+        "{\"duration\":5}", "{\"month\":5}", "{\"date\":5}", "{\"date\":true}", "{\"instants\":[5]}"})
+    void aDateOrTimeIsReadFromATextAlone(String json) {
+        assertThrows(JacksonException.class, () -> STRICT.readValue(json, Times.class));
+    }
+
+    // TODO-CASE the texts of dates and times are read as before, and a mapper without the refusal still takes numbers
+    @Test
+    void theTextsOfDatesAndTimesAreRead() {
+        Times read = STRICT.readValue("{\"instant\":\"2026-01-02T03:04:05Z\",\"offset\":\"2026-01-02T03:04:05+09:00\",\"day\":\"2026-01-02\","
+                + "\"duration\":\"PT1S\",\"month\":\"JANUARY\",\"date\":\"2026-01-02T03:04:05Z\",\"instants\":[\"2026-01-02T03:04:05Z\",null]}", Times.class);
+        Instant instant = Instant.parse("2026-01-02T03:04:05Z");
+
+        assertEquals(new Times(instant, OffsetDateTime.parse("2026-01-02T03:04:05+09:00").withOffsetSameInstant(read.offset().getOffset()),
+                LocalDate.of(2026, 1, 2), Duration.ofSeconds(1), Month.JANUARY, Date.from(instant), Arrays.asList(instant, null)), read);
+        JsonMapper lenient = StrictJson.of(JsonMapper.builder().build(), new StrictJson.Strictness(true, true, false));
+        assertEquals(Instant.ofEpochSecond(5), lenient.readValue("{\"instant\":5}", Times.class).instant());
     }
 }

@@ -3,14 +3,26 @@
 
 package io.github.jaeseongs95.commons.json;
 
+import java.util.Calendar;
+import java.util.Date;
 import java.util.Objects;
 
+import tools.jackson.core.JsonParser;
+import tools.jackson.core.JsonToken;
 import tools.jackson.core.StreamReadFeature;
+import tools.jackson.databind.BeanDescription;
+import tools.jackson.databind.DeserializationConfig;
+import tools.jackson.databind.DeserializationContext;
 import tools.jackson.databind.DeserializationFeature;
+import tools.jackson.databind.JavaType;
 import tools.jackson.databind.MapperFeature;
+import tools.jackson.databind.ValueDeserializer;
 import tools.jackson.databind.cfg.CoercionAction;
 import tools.jackson.databind.cfg.CoercionInputShape;
+import tools.jackson.databind.deser.ValueDeserializerModifier;
+import tools.jackson.databind.deser.std.DelegatingDeserializer;
 import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.module.SimpleModule;
 import tools.jackson.databind.type.LogicalType;
 
 /** A mapper that refuses what Jackson's defaults accept and change or drop; each kind of refusal is chosen on its own ({@link Strictness}). */
@@ -25,7 +37,8 @@ public final class StrictJson {
      * @param refuseUnknownProperties refuses a member that the bound type has no property for, and one that the type ignores
      * @param refuseDuplicateKeys refuses an object that has one name twice
      * @param refuseCoercion refuses a value of another JSON type than the member's, where Jackson's defaults turn a number into a text, a text into a number or a boolean,
-     *     a fraction into an integer, a number into an enum constant and a blank text into no value
+     *     a fraction into an integer, a number into an enum constant and a blank text into no value; a {@code java.time} value, a {@link Date} and a {@link Calendar}
+     *     are read from a JSON text alone, as Jackson takes a number for a timestamp whatever its coercion settings say
      */
     public record Strictness(boolean refuseUnknownProperties, boolean refuseDuplicateKeys, boolean refuseCoercion) {
         /** All three refusals: for a document whose record is what states its members and their types. */
@@ -69,6 +82,56 @@ public final class StrictJson {
                 .withCoercionConfig(LogicalType.Boolean, flag -> flag.setAcceptBlankAsEmpty(false))
                 .withCoercionConfig(LogicalType.DateTime, dt -> dt
                         .setAcceptBlankAsEmpty(false)
-                        .setCoercion(CoercionInputShape.EmptyString, CoercionAction.Fail));
+                        .setCoercion(CoercionInputShape.EmptyString, CoercionAction.Fail))
+                // The date and time deserializers read a number token without asking the coercion settings.
+                .addModule(new SimpleModule().setDeserializerModifier(new TextOnlyTimes()));
+    }
+
+    /** Puts every deserializer of a date or time behind {@link TextOnly}. */
+    private static final class TextOnlyTimes extends ValueDeserializerModifier {
+        @Override
+        public ValueDeserializer<?> modifyDeserializer(DeserializationConfig config, BeanDescription.Supplier bean, ValueDeserializer<?> deserializer) {
+            return guard(bean.getBeanClass(), deserializer);
+        }
+
+        @Override
+        public ValueDeserializer<?> modifyEnumDeserializer(DeserializationConfig config, JavaType type, BeanDescription.Supplier bean, ValueDeserializer<?> deserializer) {
+            return guard(type.getRawClass(), deserializer);
+        }
+
+        private static ValueDeserializer<?> guard(Class<?> type, ValueDeserializer<?> deserializer) {
+            boolean time = type.getName().startsWith("java.time.") || Date.class.isAssignableFrom(type) || Calendar.class.isAssignableFrom(type);
+            return time ? new TextOnly(deserializer) : deserializer;
+        }
+    }
+
+    /** Hands a JSON text to the deserializer it wraps and refuses every other token. */
+    private static final class TextOnly extends DelegatingDeserializer {
+        TextOnly(ValueDeserializer<?> delegate) {
+            super(delegate);
+        }
+
+        @Override
+        protected ValueDeserializer<?> newDelegatingInstance(ValueDeserializer<?> delegate) {
+            return new TextOnly(delegate);
+        }
+
+        @Override
+        public Object deserialize(JsonParser parser, DeserializationContext context) {
+            requireText(parser, context);
+            return super.deserialize(parser, context);
+        }
+
+        @Override
+        public Object deserialize(JsonParser parser, DeserializationContext context, Object intoValue) {
+            requireText(parser, context);
+            return super.deserialize(parser, context, intoValue);
+        }
+
+        private void requireText(JsonParser parser, DeserializationContext context) {
+            if (!parser.hasToken(JsonToken.VALUE_STRING)) {
+                context.reportInputMismatch(this, "a date or time is read from a JSON string only");
+            }
+        }
     }
 }

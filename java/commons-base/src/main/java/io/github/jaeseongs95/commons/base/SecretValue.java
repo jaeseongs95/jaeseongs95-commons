@@ -151,7 +151,7 @@ public final class SecretValue implements Destroyable {
     }
 
     /**
-     * Returns whether this secret holds no bytes (possible only for {@link #empty()}).
+     * Returns whether this secret holds no bytes (possible only for {@link #fromJson}).
      *
      * @return {@code true} when {@link #length()} is {@code 0}
      */

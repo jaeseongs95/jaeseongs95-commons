@@ -5,6 +5,8 @@ package io.github.jaeseongs95.commons.base;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.List;
@@ -85,5 +87,41 @@ class VisibleTextTest {
         assertEquals("\tACTIVE", VisibleText.token("\tACTIVE"));
         assertEquals("\u202EACTIVE", VisibleText.token("\u202EACTIVE"));
         assertEquals("\t", VisibleText.token("\t"), "a control character names no token, not even the empty one");
+    }
+
+    // TODO-CASE a text is cleaned in the order line breaks, dropped characters, NFC and edges, and is never cut
+    @Test
+    void cleanKeepsTheVisibleTextAndCutsNothing() {
+        assertNull(VisibleText.clean(null, false));
+        assertNull(VisibleText.clean("\u200B \u00A0" + Character.toString(0x3164), false));
+        assertEquals("abcdef", VisibleText.clean(" ".repeat(9) + "abcdef", false));
+        assertEquals("abc", VisibleText.clean("\u0007".repeat(9) + "abc", false));
+        assertEquals("abcd efg", VisibleText.clean("abcd efg", false));
+        assertEquals("é".repeat(6), VisibleText.clean("e\u0301".repeat(6), false));
+        assertEquals("é", VisibleText.clean("e\u200B\u0301", false));
+        assertEquals("a  b c", VisibleText.clean("a\r\nb\tc", false));
+        assertEquals("a\nb\nc\td", VisibleText.clean("a\r\nb\rc\td\u0000", true));
+        String longText = "\uD83D\uDE80".repeat(100_000);
+        assertEquals(longText, VisibleText.clean(longText, false));
+    }
+
+    // TODO-CASE a code point is named with at least four hex digits
+    @Test
+    void aCodePointIsNamedByItsHexDigits() {
+        assertEquals("U+0007", VisibleText.codePointName(7));
+        assertEquals("U+202E", VisibleText.codePointName(0x202E));
+        assertEquals("U+1F600", VisibleText.codePointName(0x1F600));
+    }
+
+    // TODO-CASE names that differ only in case, white space or compatibility forms have one key, names of other letters do not
+    @Test
+    void aNameKeyIgnoresCaseSpaceAndCompatibilityForms() {
+        assertEquals("abc def", VisibleText.nameKey(" \uFF21\uFF42\uFF43\u3000\u00A0\uFF24\uFF25\uFF26 "));
+        assertEquals("file 1", VisibleText.nameKey("\uFB01le\t\uFF11"));
+        assertEquals("a b", VisibleText.nameKey("a\u3164b"));
+        assertEquals("", VisibleText.nameKey(null));
+        assertEquals("", VisibleText.nameKey("\u00A0\u3164"));
+        assertEquals("", VisibleText.nameKey("\u0301"));
+        assertNotEquals(VisibleText.nameKey("a"), VisibleText.nameKey("\u0430"));
     }
 }

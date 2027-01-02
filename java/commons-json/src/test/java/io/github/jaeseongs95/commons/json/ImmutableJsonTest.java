@@ -23,6 +23,7 @@ import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 
 import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.node.ArrayNode;
 import tools.jackson.databind.node.MissingNode;
 import tools.jackson.databind.node.ObjectNode;
 import tools.jackson.databind.node.POJONode;
@@ -120,5 +121,24 @@ class ImmutableJsonTest {
     @VeridgerCase("CF-TC-UNIT-0526")
     void aMissingValueIsNone() {
         assertNull(ImmutableJson.freeze(MissingNode.getInstance()));
+    }
+
+    /** {@code levels} arrays around an empty one, built without recursion. */
+    private ArrayNode nested(int levels) {
+        ArrayNode tree = mapper.createArrayNode();
+        ArrayNode inner = tree;
+        for (int i = 0; i < levels; i++) {
+            inner = inner.addArray();
+        }
+        return tree;
+    }
+
+    // TODO-CASE a tree built deeper than the limit is refused as an argument and does not overflow the stack
+    @Test
+    void aTreeDeeperThanTheLimitIsRefused() {
+        assertNotNull(ImmutableJson.freeze(nested(256)));
+        assertThrows(IllegalArgumentException.class, () -> ImmutableJson.freeze(nested(257)));
+        assertThrows(IllegalArgumentException.class, () -> ImmutableJson.freeze(nested(100_000)));
+        assertThrows(IllegalArgumentException.class, () -> ImmutableJson.freezeMap(Map.of("tree", nested(100_000))));
     }
 }

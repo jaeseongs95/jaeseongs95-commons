@@ -11,6 +11,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 import org.jspecify.annotations.Nullable;
@@ -48,10 +49,15 @@ public final class JdbcUrlPassword {
     private static final List<String> SECRET_FILE_NAME_ENDS = List.of("passfile", "idtokenfile", "tokenlocation");
     /** The password of a trust store guards the integrity of public certificates, so {@link #carriedBy} does not judge it. */
     private static final List<String> INTEGRITY_NAME_ENDS = List.of("truststorepassword", "trustcertificatekeystorepassword");
+    /**
+     * Names that only end like a secret and hold none: {@code passcodeInPassword} of Snowflake says where the passcode is, {@code bypass} is a switch. {@link #carriedBy} alone
+     * passes them; {@link #possiblyCarriedBy} and {@link #mask} still take their values for secrets.
+     */
+    private static final List<String> NO_SECRET_NAME_ENDS = List.of("passcodeinpassword", "bypass");
     private static final String BETWEEN_WORDS = "_-.";
     /** What can stand before a parameter name; only the first three say where its value ends. */
     private static final String BEFORE_A_NAME = "?&;(,=";
-    private static final Pattern ORACLE_USER_SLASH_PASSWORD = Pattern.compile("(?i)^jdbc:oracle:[a-z0-9]+:\\s*(?:\"[^\"]+\"|[^/@\\s:]+)/[^@]+@");
+    private static final Pattern ORACLE_USER_SLASH_PASSWORD = Pattern.compile("(?i)jdbc:oracle:[a-z0-9]+:\\s*(?:\"[^\"]+\"|[^/@\\s:]+)/[^@]+@");
     /** One host of an authority: a name or a bracketed address, with its port if it has one. */
     private static final Pattern HOST = Pattern.compile("(?:\\[[^\\]]*\\])?[^\\[\\]:@,]*+(?::[0-9]*+)?");
 
@@ -130,10 +136,43 @@ public final class JdbcUrlPassword {
         return shown.append(url, copied, url.length()).toString();
     }
 
-    /** Whether the URL, once decoded and rid of control characters, shows a secret that it does not show as written. */
+    /**
+     * Whether the URL, once decoded and rid of control characters, shows a secret that it does not show as written. A user information that only the decoding makes does not
+     * count where the authority as written is a list of hosts without an encoded {@code @}: the {@code %40} then stands in a path or a parameter, and the colon that the
+     * decoded reading takes for the separator of a password is the one of a port.
+     */
     private static boolean hidesObfuscated(String url) {
         String reading = stripIsoControl(percentDecode(url));
-        return !reading.equals(url) && (parameters(reading).size() > parameters(url).size() || hasUserSecret(reading) && !hasUserSecret(url));
+        return !reading.equals(url) && (parameters(reading).size() > parameters(url).size()
+                || hasUserSecret(reading) && !hasUserSecret(url) && !hasPlainHosts(url));
+    }
+
+    private static boolean hasPlainHosts(String url) {
+        int from = authorityStart(url, start(url));
+        if (from < 0) {
+            return false;
+        }
+        String authority = url.substring(from, authorityEnd(url, from));
+        return !authority.contains("%40") && isHostList(authority);
+    }
+
+    /** Where an authority that starts at {@code from} ends. */
+    private static int authorityEnd(String url, int from) {
+        int end = from;
+        while (end < url.length() && "/?;#\r\n\u0000".indexOf(url.charAt(end)) < 0) {
+            end++;
+        }
+        return end;
+    }
+
+    /** Whether what stands behind the last {@code @} of an authority is a list of hosts. */
+    private static boolean isHostList(String authority) {
+        for (String host : authority.substring(authority.lastIndexOf('@') + 1).split(",", -1)) {
+            if (!HOST.matcher(host).matches()) {
+                return false;
+            }
+        }
+        return true;
     }
 
     private static boolean hasUserSecret(String url) {
@@ -141,7 +180,8 @@ public final class JdbcUrlPassword {
     }
 
     private static boolean certainly(String url) {
-        return namesASecret(url) || hasUserInformation(url) || hasUserInformationBeforeNoHost(url) || ORACLE_USER_SLASH_PASSWORD.matcher(url).find();
+        Matcher oracle = ORACLE_USER_SLASH_PASSWORD.matcher(url).region(start(url), url.length());
+        return namesASecret(url) || hasUserInformation(url) || hasUserInformationBeforeNoHost(url) || oracle.lookingAt();
     }
 
     private static boolean namesASecret(String url) {
@@ -150,7 +190,8 @@ public final class JdbcUrlPassword {
             char c = url.charAt(at);
             if (c == '=') {
                 String name = readName(url.substring(before + 1, at));
-                if (endsWithAny(name, SECRET_FILE_NAME_ENDS) || endsWithAny(name, SECRET_NAME_ENDS) && !endsWithAny(name, INTEGRITY_NAME_ENDS)) {
+                if (endsWithAny(name, SECRET_FILE_NAME_ENDS)
+                        || endsWithAny(name, SECRET_NAME_ENDS) && !endsWithAny(name, INTEGRITY_NAME_ENDS) && !endsWithAny(name, NO_SECRET_NAME_ENDS)) {
                     return true;
                 }
             }
@@ -204,20 +245,8 @@ public final class JdbcUrlPassword {
         if (from < 0) {
             return false;
         }
-        int end = from;
-        while (end < url.length() && "/?;#\r\n\u0000".indexOf(url.charAt(end)) < 0) {
-            end++;
-        }
-        if (url.indexOf('@', from) < 0) {
-            return false;
-        }
-        String authority = url.substring(from, end);
-        for (String host : authority.substring(authority.lastIndexOf('@') + 1).split(",", -1)) {
-            if (!HOST.matcher(host).matches()) {
-                return url.indexOf('@', end) >= 0;
-            }
-        }
-        return false;
+        int end = authorityEnd(url, from);
+        return !isHostList(url.substring(from, end)) && url.indexOf('@', end) >= 0;
     }
 
     /** Where the authority of {@code scheme://} starts, or -1. Oracle has none: a "//" behind its user name is not the one of an authority. */
