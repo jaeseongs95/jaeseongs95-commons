@@ -1,15 +1,16 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright (C) 2027 Jaeseong Song
 // A neutral sample console, opened as a browser opens one: from the page in the document, against a stand-in server.
-import { HttpCancelledError, type HttpClient, type VisitOptions } from "@inertiajs/core";
-import { createInertiaApp, http, router, usePage } from "@inertiajs/react";
-import { act, createEvent, fireEvent, screen, waitFor, within } from "@testing-library/react";
-import userEvent from "@testing-library/user-event";
+import type { VisitOptions } from "@inertiajs/core";
+import { createInertiaApp, router, usePage } from "@inertiajs/react";
+import { screen, within } from "@testing-library/react";
+import { Plus, X } from "lucide-react";
 import { type ComponentType, type ReactNode, useLayoutEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { takeFocusBack, usePageState } from "../src/core/page-state.js";
+import type { Device } from "../src/core/types.js";
 import { useConfirm } from "../src/inertia/confirm.js";
-import { Form, usePageForm } from "../src/inertia/form.js";
+import { Form, LeaveButton, usePageForm } from "../src/inertia/form.js";
 import { Link } from "../src/inertia/link.js";
 import { useOnce } from "../src/inertia/once.js";
 import { pageCode, type Pages } from "../src/inertia/page-code.js";
@@ -25,18 +26,17 @@ import { NotChecked, SessionExpired } from "../src/inertia/standing.js";
 import { startConsole } from "../src/inertia/start.js";
 import { RequestTrouble } from "../src/inertia/trouble.js";
 import { TypedConfirm } from "../src/inertia/typed-confirm.js";
+import { type PageData, pageHarness } from "../src/testing/harness.js";
+import { Button } from "../src/ui/button.js";
 import { Dialog } from "../src/ui/dialog.js";
 import { Field, Input } from "../src/ui/field.js";
+import { NoMatch } from "../src/ui/layout.js";
 import { Parts } from "../src/ui/parts.js";
 import { UiProvider } from "../src/ui/provider.js";
 import { texts } from "./texts.js";
 
-type Props = Record<string, unknown>;
-export interface PageData {
-  component: string;
-  url: string;
-  props: Props;
-}
+export { type Answer, held, type Opened, type PageData, type Sent, settled, withProps } from "../src/testing/harness.js";
+export { endComposition, enterAfterComposition } from "../src/testing/page.js";
 
 export const APP = {
   console: true,
@@ -44,7 +44,7 @@ export const APP = {
   owner: true,
   keep: true as boolean | undefined,
   locale: "en",
-  device: "desktop" as const,
+  device: "desktop" as Device,
   csrf: null as string | null,
   reauthSpent: false,
   reauthErrorKey: null as string | null,
@@ -91,7 +91,7 @@ function Frame({ children }: { children: ReactNode }) {
 }
 
 function Tasks() {
-  const { rows = [] } = useProps<{ rows?: string[] }>();
+  const { rows = [], q } = useProps<{ rows?: string[]; q?: string }>();
   return (
     <>
       <h1>Tasks</h1>
@@ -105,11 +105,15 @@ function Tasks() {
           <input name="q" aria-label="Find in list" />
         </form>
       </search>
-      <ul>
-        {rows.map((row) => (
-          <li key={row}>{row}</li>
-        ))}
-      </ul>
+      {q && rows.length === 0 ? (
+        <NoMatch onReset={() => router.get("/tasks")} />
+      ) : (
+        <ul>
+          {rows.map((row) => (
+            <li key={row}>{row}</li>
+          ))}
+        </ul>
+      )}
     </>
   );
 }
@@ -229,6 +233,91 @@ function Sensitive() {
   );
 }
 
+/** A list that the browser narrows, with a dialog that adds to it and a removal of each row that asks first. */
+function Entries() {
+  const { entries = [] } = useProps<{ entries?: string[] }>();
+  const [words, setWords] = useState("");
+  const [adding, setAdding] = useState(false);
+  const { ask, dialog: question } = useConfirm();
+  const form = usePageForm("/entries", { code: "" }, { onSaved: () => setAdding(false) });
+  const note = usePageForm("/entries/note", { note: "" });
+  const found = entries.filter((entry) => entry.includes(words));
+  return (
+    <>
+      <h1>Entries</h1>
+      <search>
+        <input aria-label="Narrow the entries" value={words} onChange={(event) => setWords(event.target.value)} />
+      </search>
+      {found.length === 0 ? (
+        <NoMatch onReset={() => setWords("")} />
+      ) : (
+        <ul>
+          {found.map((entry) => (
+            <li key={entry}>
+              {entry}
+              <Button
+                look="danger"
+                label={`Delete: ${entry}`}
+                icon={<X />}
+                onClick={() => ask({ title: "Delete the entry", body: entry, submit: "Delete", action: "/entries/delete", fields: { entry } })}
+              />
+            </li>
+          ))}
+        </ul>
+      )}
+      <Form form={note} save="Keep the note" extra={<LeaveButton then={() => note.setAll({ note: "" })} />}>
+        <Field label="Note on the list">{(control) => <Input {...control} {...note.bind("note")} />}</Field>
+      </Form>
+      <Button onClick={() => setAdding(true)}>Add entry</Button>
+      <Dialog open={adding} onClose={() => setAdding(false)} title="Add entry">
+        <Form form={form} save="Add">
+          <Field label="Code">{(control) => <Input {...control} {...form.bind("code")} />}</Field>
+        </Form>
+      </Dialog>
+      {question}
+    </>
+  );
+}
+
+/** A screen that breaks each rule of the walk once, so that a walk which finds nothing here looks at nothing. */
+function Careless() {
+  const [words, setWords] = useState("");
+  const [editing, setEditing] = useState(false);
+  const notes = ["first note", "second note"].filter((note) => note.includes(words));
+  return (
+    <>
+      <h1>Careless</h1>
+      <nav aria-label="parts">
+        <a href="/notes">Notes</a>
+      </nav>
+      <search>
+        <input aria-label="Narrow the notes" value={words} onChange={(event) => setWords(event.target.value)} />
+      </search>
+      {notes.length === 0 ? (
+        <div data-empty="">Nothing</div>
+      ) : (
+        <ul>
+          {notes.map((note) => (
+            <li key={note}>{note}</li>
+          ))}
+        </ul>
+      )}
+      <Button look="danger" onClick={() => router.post("/careless/delete")}>
+        Delete all
+      </Button>
+      <button type="button">
+        <Plus />
+      </button>
+      <Button onClick={() => setEditing(true)}>Edit note</Button>
+      <Dialog open={editing} onClose={() => setEditing(false)} title="Edit note">
+        <form>
+          <Field label="Note">{(control) => <Input {...control} name="note" />}</Field>
+        </form>
+      </Dialog>
+    </>
+  );
+}
+
 const plain = (heading: string) => () => <h1>{heading}</h1>;
 
 const COMPONENTS: Record<string, ComponentType> = {
@@ -241,6 +330,8 @@ const COMPONENTS: Record<string, ComponentType> = {
   settings: Settings,
   update: Update,
   sensitive: Sensitive,
+  entries: Entries,
+  careless: Careless,
   "sign-in": plain("Sign in"),
   error: plain("Error"),
 };
@@ -257,6 +348,8 @@ const SAMPLES: Record<string, PageData> = {
   update: { component: "update", url: "/update", props: { state: "WORKING", version: "1" } },
   sensitive: { component: "sensitive", url: "/sensitive", props: { stepUpMethod: "token", stepUpVerified: false, returnTo: "/sensitive" } },
   signIn: { component: "sign-in", url: "/login", props: {} },
+  entries: { component: "entries", url: "/entries", props: { entries: ["alpha entry", "beta entry"] } },
+  careless: { component: "careless", url: "/careless", props: {} },
 };
 
 /** The data of a sample page; each call gives a copy of its own. */
@@ -265,9 +358,6 @@ export function sample(name: string): PageData {
   if (!page) throw new Error(`there is no sample of the page ${name}`);
   return structuredClone(page);
 }
-
-/** The page with some of its properties replaced. */
-export const withProps = (page: PageData, props: Props): PageData => ({ ...page, props: { ...page.props, ...props } });
 
 const code = () => pageCode(PAGES, { layout: Frame });
 
@@ -292,92 +382,16 @@ export const sampleOptions = (): ConsoleOptions => ({
   pageNames: { signIn: "sign-in", error: "error" },
 });
 
-/** What the page sent: a form is told by its fields. */
-export interface Sent {
-  method: string;
-  url: string;
-  headers: Record<string, string>;
-  form: Record<string, string>;
-}
-export type Answer = { status?: number; page?: PageData; body?: string; headers?: Record<string, string> };
-
-const VERSION = "test";
-let stop: (() => void) | null = null;
-let visits = 0;
-let unwatch: (() => void)[] = [];
-/** A page of this file was drawn, so the router, which starts once for a document, has started. */
-let drawn = false;
-
-/** The page as the server writes it into the document or into an answer. */
-export const full = (page: PageData, info: Partial<App> = {}) => ({
-  errors: {},
-  version: VERSION,
-  clearHistory: false,
-  encryptHistory: false,
-  ...page,
-  props: { errors: {}, ...page.props, app: { ...APP, ...info } },
-});
-
-export interface Opened {
-  sent: Sent[];
-  answer: (how: (request: Sent) => Answer | Promise<Answer>) => void;
-  user: ReturnType<typeof userEvent.setup>;
-  /** The server has given every answer that it was asked for, and the page has taken them. */
-  answered: () => Promise<void>;
-}
-
-/** Opens a page, given as the name of a sample or as its data; `app` is what every page is told. */
-export async function openPage(what: string | PageData, options: { props?: Props; app?: Partial<App> } = {}): Promise<Opened> {
-  closePage();
-  await texts("en");
-  const page = typeof what === "string" ? sample(what) : what;
-  const info = options.app ?? {};
-  const shown = full({ ...page, props: { ...page.props, ...options.props } }, info);
-  const sent: Sent[] = [];
-  let how: (request: Sent) => Answer | Promise<Answer> = () => ({ page: shown });
-  const answers: Promise<unknown>[] = [];
-  http.setClient({
-    request(config) {
-      const response = reply(config);
-      answers.push(response);
-      return response;
-    },
-  });
-  async function reply(config: Parameters<HttpClient["request"]>[0]) {
-    const ready = await http.processRequest(config);
-    // a request handler called it off: a browser sends nothing then
-    if (ready.signal !== config.signal && ready.signal?.aborted) throw new HttpCancelledError("the request was called off", ready.url);
-    const headers = Object.fromEntries(Object.entries(ready.headers ?? {}).map(([name, value]) => [name, String(value)]));
-    const data = ready.data;
-    const form = Object.fromEntries(
-      data instanceof FormData ? [...data.entries()].map(([name, value]) => [name, String(value)]) : [...new URLSearchParams(typeof data === "string" ? data : "")],
-    );
-    const request = { method: ready.method.toUpperCase(), url: ready.url.replace(location.origin, ""), headers, form };
-    sent.push(request);
-    const answer = await how(request);
-    const body = answer.page ? JSON.stringify(full(answer.page, info)) : (answer.body ?? "");
-    return http.processResponse({
-      status: answer.status ?? 200,
-      data: body,
-      headers: { ...(answer.page && { "x-inertia": "true", "content-type": "application/json" }), ...answer.headers },
-    });
-  }
-  window.history.replaceState(null, "", shown.url);
-  const data = document.createElement("script");
-  data.type = "application/json";
-  data.dataset.page = "app";
-  data.textContent = JSON.stringify(shown);
-  const root = document.createElement("div");
-  root.id = "app";
-  document.body.replaceChildren(data, root);
-  document.documentElement.dataset.device = "desktop";
-  // the router stays on the page of the last test until it is given the next one
-  if (drawn) await act(() => new Promise<void>((done) => router.replace({ component: shown.component, url: shown.url, props: shown.props, onFinish: () => done() })));
-  unwatch = [router.on("start", () => void visits++), router.on("finish", () => void visits--)];
-  told.ended = 0;
-  told.removed = 0;
-  const consoleOptions = sampleOptions();
-  await act(async () => {
+const harness = pageHarness<App>({
+  sample,
+  app: APP,
+  cookies: [ROWS_COOKIE],
+  start: async (shown) => {
+    const { locale, device } = (shown.props as unknown as { app: App }).app;
+    await texts(locale);
+    told.ended = 0;
+    told.removed = 0;
+    const consoleOptions = sampleOptions();
     const stopConsole = startConsole(shown as unknown as FirstPage, consoleOptions);
     let unmount = () => {};
     await createInertiaApp({
@@ -385,72 +399,30 @@ export async function openPage(what: string | PageData, options: { props?: Props
         visitOptions: (href, visit) => keptVisit(href, visit) as VisitOptions,
         prefetch: { cacheFor: 5_000, hoverDelay: 75 },
       },
-      resolve: (name) => consoleOptions.code.load(name, "desktop") as Promise<ComponentType>,
+      resolve: (name) => consoleOptions.code.load(name, device) as Promise<ComponentType>,
       progress: { delay: 200, includeCSS: false, showSpinner: false },
       setup({ el, App: InertiaApp, props }) {
         if (!el) return;
         const app = createRoot(el);
         unmount = () => app.unmount();
         app.render(
-          <UiProvider link={Link} touch={false} sheet={false} rows={consoleStores().rows}>
+          <UiProvider link={Link} touch={device !== "desktop"} sheet={device === "phone"} rows={consoleStores().rows}>
             <InertiaApp {...props} />
             <RequestTrouble />
           </UiProvider>,
         );
       },
     });
-    stop = () => {
+    return () => {
       unmount();
       stopConsole();
     };
-  });
-  await waitFor(() => {
-    if (root.childElementCount === 0) throw new Error(`the page ${page.component} shows nothing`);
-  });
-  // the router tells of the first page of a document only
-  if (drawn) await act(async () => void document.dispatchEvent(new CustomEvent("inertia:navigate", { detail: { page: shown, type: "initial" } })));
-  drawn = true;
-  const answered = () => act(async () => void (await Promise.allSettled(answers)));
-  return { sent, answer: (next) => (how = next), user: userEvent.setup({ delay: null }), answered };
-}
+  },
+});
 
-/** Takes the open page down. */
-export function closePage(): void {
-  // a visit that is still on its way would put its page over that of the next test
-  router.cancelAll();
-  const end = stop;
-  stop = null;
-  if (end) act(end);
-  for (const off of unwatch.splice(0)) off();
-  visits = 0;
-  document.body.replaceChildren();
-  document.documentElement.removeAttribute("data-theme");
-  localStorage.clear();
-  sessionStorage.clear();
-  document.cookie = `${ROWS_COOKIE}=; Path=/; Max-Age=0`;
-}
-
-/** Every visit has ended and nothing is drawn as busy any more. */
-export const settled = () =>
-  waitFor(() => {
-    if (visits > 0 || document.querySelector('[aria-busy="true"]')) throw new Error("the page is still busy");
-  });
-
-export function held() {
-  let release!: (reply: Answer) => void;
-  const reply = new Promise<Answer>((resolve) => (release = resolve));
-  return { reply, release };
-}
+/** The page as the server writes it into the document or into an answer; a page is opened as the browser opens it. */
+export const { full, openPage, closePage } = harness;
 
 export const dialog = (name: string) => screen.findByRole("dialog", { name });
 export const heading = (name: string) => screen.findByRole("heading", { level: 1, name });
 export const menuLink = (name: string) => within(screen.getByRole("navigation", { name: "menu" })).getByRole("link", { name });
-
-// an Enter just after a composition is told by the times of the two events, so both get times of their own
-const COMPOSED_AT = 1_000;
-function at(event: Event, time: number): Event {
-  Object.defineProperty(event, "timeStamp", { value: time });
-  return event;
-}
-export const endComposition = (field: Element) => fireEvent(field, at(createEvent.compositionEnd(field), COMPOSED_AT));
-export const enterAfterComposition = (field: Element, after: number) => fireEvent(field, at(createEvent.keyDown(field, { key: "Enter" }), COMPOSED_AT + after));

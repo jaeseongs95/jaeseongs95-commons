@@ -12,7 +12,7 @@ const KEPT = 100;
 const MAX_AGE = 12 * 60 * 60 * 1000;
 const OPTIONS = { database: "sample-pages", kept: KEPT, maxAgeMs: MAX_AGE };
 
-let disk: ReturnType<typeof standIn>;
+let disk: ReturnType<typeof standIn<"pages" | "meta">>;
 let kept: ReturnType<typeof pageDisk>;
 let clearDisk: typeof kept.clearDisk;
 let generation: typeof kept.generation;
@@ -22,7 +22,7 @@ let writeDisk: typeof kept.writeDisk;
 beforeEach(() => {
   kept = pageDisk(OPTIONS);
   ({ clearDisk, generation, readDisk, writeDisk } = kept);
-  disk = standIn();
+  disk = standIn(["pages", "meta"]);
   Object.defineProperty(globalThis, "indexedDB", { configurable: true, value: disk });
 });
 
@@ -49,7 +49,7 @@ test("what is not wanted any more is deleted as it is read", async () => {
   await writeDisk("/old", { old: true }, generation());
 
   expect(await readDisk(() => false)).toEqual([]);
-  expect(disk.pages.size).toBe(0);
+  expect(disk.stores.pages.size).toBe(0);
 });
 
 // TODO-CASE a broken connection is opened again, and one that stays broken is tried again the next time
@@ -82,9 +82,9 @@ test("the disk holds no more than the number that is kept, and lets the oldest g
   const now = Date.now();
   for (let index = 0; index <= KEPT; index += 1) await writeDisk(`/p${index}`, { at: now - KEPT + index }, generation());
 
-  expect(disk.pages.size).toBe(KEPT);
-  expect(disk.pages.has("/p0")).toBe(false);
-  expect(disk.pages.has(`/p${KEPT}`)).toBe(true);
+  expect(disk.stores.pages.size).toBe(KEPT);
+  expect(disk.stores.pages.has("/p0")).toBe(false);
+  expect(disk.stores.pages.has(`/p${KEPT}`)).toBe(true);
 });
 
 // TODO-CASE a write takes out what is older than a sign-in session can live
@@ -92,7 +92,7 @@ test("a write takes out what is older than a sign-in session can live", async ()
   await writeDisk("/old", { at: Date.now() - MAX_AGE }, generation());
   await writeDisk("/new", { at: Date.now() }, generation());
 
-  expect([...disk.pages.keys()]).toEqual(["/new"]);
+  expect([...disk.stores.pages.keys()]).toEqual(["/new"]);
 });
 
 // TODO-CASE a database that another tab holds is not waited for, and its late connection is closed

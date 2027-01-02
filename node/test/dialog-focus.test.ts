@@ -4,9 +4,8 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import { veridgerKind } from "@jaeseongs95/veridger-test-adapter/veridger-sdk.js";
 import { expect, test, vi } from "vitest";
-import { t } from "../src/core/i18n.js";
 import { keepFocus } from "../src/ui/dialog-state.js";
-import { dialog, openPage } from "./page";
+import { dialog, openPage } from "./console-app.js";
 
 veridgerKind("UNIT");
 
@@ -34,10 +33,10 @@ test("a dialog that has closed leaves the focus alone while another one is on th
 
 // TODO-CASE a dialog keeps what it showed while it closes, takes no more input, and starts anew when it is opened again
 test("a dialog keeps what it showed while it closes, takes no more input, and starts anew when it is opened again", async () => {
-  const { user } = await openPage("codes");
-  const name = t("codes.modal.addTitle");
+  const { user } = await openPage("entries");
+  const name = "Add entry";
   const opener = screen.getByRole("button", { name });
-  const field = async () => within(await dialog(name)).getByRole<HTMLInputElement>("textbox", { name: t("codes.code") });
+  const field = async () => within(await dialog(name)).getByRole<HTMLInputElement>("textbox", { name: "Code" });
   await user.click(opener);
   await field();
 
