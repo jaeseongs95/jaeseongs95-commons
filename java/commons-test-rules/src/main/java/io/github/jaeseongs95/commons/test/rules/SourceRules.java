@@ -3,12 +3,14 @@
 
 package io.github.jaeseongs95.commons.test.rules;
 
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.TreeSet;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
@@ -34,6 +36,9 @@ public final class SourceRules {
     private static final Set<String> NOT_SOURCES = Set.of("node_modules", "__pycache__", ".pytest_cache");
 
     private static final Pattern INJECTION = Pattern.compile("@(?:.*\\.)?(?:Autowired|Inject)");
+
+    private static final Pattern PLAIN_ENVIRONMENT_CHANGE =
+            Pattern.compile("(?:.*\\.)?environment\\(\\)\\.(?:put|putAll|remove)");
 
     /**
      * The Java files under a folder, in the order of their paths.
@@ -134,6 +139,50 @@ public final class SourceRules {
             }
         }
         return problems;
+    }
+
+    /**
+     * No source changes the variables of a child process through the plain map of {@link ProcessBuilder#environment()}: where
+     * the names of variables have no case, a plain {@code put} adds a second variable beside an inherited one of another case and
+     * a plain {@code remove} leaves it. A {@code put}, {@code putAll} or {@code remove} straight on the map, called or handed on
+     * as a method reference, is found. A file that has to change the map itself is filtered from the answer by the caller.
+     *
+     * @param roots folders or single files
+     * @return one text per change, with its file and line
+     * @throws IllegalArgumentException when the roots hold no Java file or a file cannot be parsed
+     */
+    public static List<String> directEnvironmentChanges(Path... roots) {
+        List<String> problems = new ArrayList<>();
+        CodeUses.in(SourceFiles.requiredUnder(roots, ".java"), PLAIN_ENVIRONMENT_CHANGE)
+                .forEach((file, uses) -> uses.forEach(use -> problems.add(file + ":" + use)));
+        return problems;
+    }
+
+    /**
+     * The package folders under the source roots that hold a Java file and whose {@code package-info.java} is missing or does not
+     * carry the annotation in code; an annotation that only a comment names does not count.
+     *
+     * @param annotation  the fully qualified name of the annotation, such as {@code org.jspecify.annotations.NullMarked}
+     * @param sourceRoots the folders of the sources, such as {@code src/main/java}
+     * @return the folders without it, sorted
+     * @throws IllegalArgumentException when the name has no package, the roots hold no Java file or a file cannot be parsed
+     */
+    public static List<String> packagesWithoutAnnotation(String annotation, Path... sourceRoots) {
+        int dot = annotation.lastIndexOf('.');
+        if (dot < 1 || dot == annotation.length() - 1) {
+            throw new IllegalArgumentException("no fully qualified name: " + annotation);
+        }
+        Pattern written = Pattern.compile("@(?:" + Pattern.quote(annotation.substring(0, dot + 1)) + ")?"
+                + Pattern.quote(annotation.substring(dot + 1)));
+        Set<Path> packages = new TreeSet<>();
+        for (Path file : SourceFiles.requiredUnder(sourceRoots, ".java")) {
+            Path folder = file.getParent();
+            packages.add(folder == null ? Path.of("") : folder);
+        }
+        List<Path> infos = packages.stream().map(folder -> folder.resolve("package-info.java")).filter(Files::isRegularFile).toList();
+        Set<Path> marked = infos.isEmpty() ? Set.of() : CodeUses.in(infos, written).keySet();
+        return packages.stream().filter(folder -> !marked.contains(folder.resolve("package-info.java"))).map(Path::toString)
+                .toList();
     }
 
     private static String place(Path file, String text, int at) {

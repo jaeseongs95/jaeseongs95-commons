@@ -16,6 +16,7 @@ import com.tngtech.archunit.core.domain.JavaClass;
 import com.tngtech.archunit.core.domain.JavaCodeUnit;
 import com.tngtech.archunit.core.domain.JavaConstructor;
 import com.tngtech.archunit.core.domain.JavaConstructorCall;
+import com.tngtech.archunit.core.domain.JavaField;
 import com.tngtech.archunit.core.domain.JavaMethod;
 import com.tngtech.archunit.core.domain.JavaMethodCall;
 import com.tngtech.archunit.core.importer.ClassFileImporter;
@@ -25,11 +26,13 @@ import com.tngtech.archunit.lang.ArchCondition;
 import com.tngtech.archunit.lang.ArchRule;
 import com.tngtech.archunit.core.domain.JavaModifier;
 import com.tngtech.archunit.core.domain.JavaTypeVariable;
+import com.tngtech.archunit.core.domain.TryCatchBlock;
 import com.tngtech.archunit.core.domain.ReferencedClassObject;
 import com.tngtech.archunit.lang.ConditionEvents;
 import com.tngtech.archunit.lang.SimpleConditionEvent;
 import java.nio.file.Path;
 import java.time.Clock;
+import java.time.Instant;
 import java.util.Collections;
 import java.util.Date;
 import java.util.HashSet;
@@ -899,5 +902,189 @@ public final class ArchitectureRules {
                 .orShould().callMethod(java.util.Calendar.class, "getInstance")
                 .orShould().callMethod(System.class, "currentTimeMillis")
                 .orShould().dependOnClassesThat().haveFullyQualifiedName(Date.class.getName());
+    }
+
+    private static final Set<String> ERROR_ADVICE = Set.of("org.springframework.web.bind.annotation.ControllerAdvice",
+            "org.springframework.web.bind.annotation.RestControllerAdvice");
+    private static final String EXCEPTION_HANDLER = "org.springframework.web.bind.annotation.ExceptionHandler";
+    private static final String ENTITY_EXCEPTION_HANDLER =
+            "org.springframework.web.servlet.mvc.method.annotation.ResponseEntityExceptionHandler";
+
+    private static String[] requirePackages(String[] packages) {
+        if (packages.length == 0) {
+            throw new IllegalArgumentException("no package to check");
+        }
+        return packages;
+    }
+
+    /**
+     * The types of a package of models are records, enums or interfaces. A class that the compiler makes (a synthetic one, such as
+     * the switch table of an enum, or an anonymous one) is not a model type and is not judged.
+     *
+     * @param packages the package identifiers of the models, at least one
+     * @return the rule
+     * @throws IllegalArgumentException when no package is given
+     */
+    public static ArchRule typesAreRecordsEnumsOrInterfaces(String... packages) {
+        return classes().that().resideInAnyPackage(requirePackages(packages))
+                .should(new ArchCondition<JavaClass>("be a record, an enum or an interface") {
+                    @Override
+                    public void check(JavaClass type, ConditionEvents events) {
+                        if (!type.getModifiers().contains(JavaModifier.SYNTHETIC) && !type.isAnonymousClass()
+                                && !type.isRecord() && !type.isEnum() && !type.isInterface()) {
+                            events.add(SimpleConditionEvent.violated(type,
+                                    type.getName() + " is not a record, an enum or an interface"));
+                        }
+                    }
+                });
+    }
+
+    /**
+     * No class of the packages compares a text or bytes by the ordinary methods, whose time tells how much of a secret was right:
+     * {@code String.equals}, {@code equalsIgnoreCase}, {@code contentEquals}, {@code compareTo}, {@code Arrays.equals} and
+     * {@code Objects.equals}. {@code MessageDigest.isEqual} takes the same time for every content.
+     *
+     * @param packages the package identifiers whose classes hold secrets, at least one
+     * @return the rule
+     * @throws IllegalArgumentException when no package is given
+     */
+    public static ArchRule noPlainSecretComparison(String... packages) {
+        DescribedPredicate<JavaMethodCall> plain = DescribedPredicate.describe(
+                "compares a text or bytes without MessageDigest.isEqual", call -> {
+                    String owner = call.getTargetOwner().getName();
+                    String name = call.getTarget().getName();
+                    return "java.lang.String".equals(owner)
+                            && Set.of("equals", "equalsIgnoreCase", "contentEquals", "compareTo").contains(name)
+                            || "equals".equals(name)
+                            && ("java.util.Arrays".equals(owner) || "java.util.Objects".equals(owner));
+                });
+        return noClasses().that().resideInAnyPackage(requirePackages(packages)).should().callMethodWhere(plain);
+    }
+
+    /**
+     * No class of the packages writes a response body of a servlet itself: filters and security handlers hand a failure to the
+     * one place that writes bodies.
+     *
+     * @param packages the package identifiers, at least one
+     * @return the rule
+     * @throws IllegalArgumentException when no package is given
+     */
+    public static ArchRule noResponseBodyWrites(String... packages) {
+        DescribedPredicate<JavaMethodCall> writes = DescribedPredicate.describe(
+                "writes a response body (getWriter, getOutputStream)",
+                call -> call.getTargetOwner().isAssignableTo("jakarta.servlet.ServletResponse")
+                        && Set.of("getWriter", "getOutputStream").contains(call.getTarget().getName()));
+        return noClasses().that().resideInAnyPackage(requirePackages(packages)).should().callMethodWhere(writes);
+    }
+
+    /**
+     * There is one error advice, the given one: no other class is a controller advice, no other class declares an exception
+     * handler, and the advice extends {@code ResponseEntityExceptionHandler}. The rule fails when the advice is not among the
+     * classes.
+     *
+     * @param advice the one advice
+     * @return the rule
+     */
+    public static ArchRule oneErrorAdvice(Class<?> advice) {
+        String name = advice.getName();
+        return classes().should(new ArchCondition<JavaClass>("leave the handling of errors to " + name) {
+            private boolean seen;
+
+            @Override
+            public void init(java.util.Collection<JavaClass> all) {
+                seen = false;
+            }
+
+            @Override
+            public void check(JavaClass type, ConditionEvents events) {
+                boolean isAdvice = ERROR_ADVICE.stream().anyMatch(type::isAnnotatedWith);
+                if (type.getName().equals(name)) {
+                    seen = true;
+                    if (!isAdvice || !type.isAssignableTo(ENTITY_EXCEPTION_HANDLER)) {
+                        events.add(SimpleConditionEvent.violated(type,
+                                name + " is not a controller advice that extends ResponseEntityExceptionHandler"));
+                    }
+                    return;
+                }
+                if (isAdvice) {
+                    events.add(SimpleConditionEvent.violated(type, type.getName() + " is a second controller advice"));
+                }
+                type.getMethods().stream().filter(method -> method.isAnnotatedWith(EXCEPTION_HANDLER))
+                        .forEach(method -> events.add(SimpleConditionEvent.violated(method,
+                                method.getFullName() + " handles an exception outside " + name)));
+            }
+
+            @Override
+            public void finish(ConditionEvents events) {
+                if (!seen) {
+                    events.add(SimpleConditionEvent.violated(advice, "the advice " + name + " is not among the classes"));
+                }
+            }
+        });
+    }
+
+    /**
+     * A servlet filter is a component: its registration holds the URL pattern and the order only, and the container makes the
+     * filter.
+     *
+     * @return the rule
+     */
+    public static ArchRule filtersAreComponents() {
+        return classes().that().areAssignableTo("jakarta.servlet.Filter").and().areNotInterfaces().and()
+                .doNotHaveModifier(JavaModifier.ABSTRACT).should().beAnnotatedWith(COMPONENT);
+    }
+
+    /**
+     * No code catches the type outside the allowed packages, not even to throw it again. Only a catch of exactly this type is
+     * found.
+     *
+     * @param caught          the type that may not be caught
+     * @param allowedPackages the package identifiers that may catch it, such as the boundary of a driver
+     * @return the rule
+     */
+    public static ArchRule noCodeCatches(Class<? extends Throwable> caught, String... allowedPackages) {
+        String type = caught.getName();
+        return classes().that().resideOutsideOfPackages(allowedPackages)
+                .should(new ArchCondition<JavaClass>("not catch " + type) {
+                    @Override
+                    public void check(JavaClass item, ConditionEvents events) {
+                        for (JavaCodeUnit unit : item.getCodeUnits()) {
+                            for (TryCatchBlock block : unit.getTryCatchBlocks()) {
+                                if (block.getCaughtThrowables().stream().anyMatch(one -> type.equals(one.getName()))) {
+                                    events.add(SimpleConditionEvent.violated(unit, unit.getFullName() + " catches " + type));
+                                }
+                            }
+                        }
+                    }
+                });
+    }
+
+    /**
+     * Every time of a model is an {@link Instant}: a field of a {@code java.time} type, a {@code java.util.Date} or a
+     * {@code java.sql.Timestamp} is not, and neither is a field that is named {@code at} or ends with {@code At} and has
+     * another type.
+     *
+     * @param modelPackage the package identifier of the models
+     * @return the rule
+     * @throws IllegalArgumentException when the package is blank
+     */
+    public static ArchRule timesAreInstants(String modelPackage) {
+        if (modelPackage.isBlank()) {
+            throw new IllegalArgumentException("no package to check");
+        }
+        return fields().that().areDeclaredInClassesThat().resideInAPackage(modelPackage)
+                .should(new ArchCondition<JavaField>("hold a time as an Instant") {
+                    @Override
+                    public void check(JavaField field, ConditionEvents events) {
+                        JavaClass type = field.getRawType();
+                        boolean instant = type.isEquivalentTo(Instant.class);
+                        boolean otherTime = !instant && (type.getPackageName().equals("java.time")
+                                || type.isAssignableTo(Date.class));
+                        if (otherTime || !instant && field.getName().matches(".*At|at")) {
+                            events.add(SimpleConditionEvent.violated(field,
+                                    field.getFullName() + " holds a time as " + type.getName()));
+                        }
+                    }
+                });
     }
 }

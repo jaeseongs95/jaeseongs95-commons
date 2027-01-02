@@ -15,4 +15,7 @@ dependencies {
     testImplementation("org.springframework:spring-jdbc")
     testImplementation("org.springframework:spring-tx")
     testImplementation("tools.jackson.core:jackson-databind")
+    // Samples of the rules of the web layer: a controller advice and a servlet filter.
+    testImplementation("org.springframework:spring-webmvc")
+    testImplementation("jakarta.servlet:jakarta.servlet-api")
 }
