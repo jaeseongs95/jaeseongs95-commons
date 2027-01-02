@@ -14,7 +14,7 @@
   - `commons-secure-files`: 소유자 전용 파일과 폴더, 고정한 폴더, 접근 목록, 비공개 임시 폴더. `--enable-native-access=ALL-UNNAMED`로 실행합니다.
   - `commons-http`: 교환 하나의 기한, 상한이 있는 내려받기, 주소를 고정한 GET, 공개 주소 확인. `PinnedHttpGet`에는 직접 선언한 `httpclient5`가 필요합니다.
   - `commons-spring-database`: 데이터베이스가 필요한 Spring·Spring Data 부분. 전에는 `commons-spring`에 있었습니다.
-  - `commons-test-database`: 시험마다 자기 데이터베이스를 주는 데이터베이스 시험 지원. 전에는 `commons-test`에 있었습니다. H2는 임대할 수 없습니다.
+  - `commons-test-database`: 시험마다 자기 데이터베이스를 주는 데이터베이스 시험 지원. 전에는 `commons-test`에 있었습니다. 임대는 PostgreSQL에서는 템플릿 데이터베이스의 복제, MariaDB·MySQL·SQL Server에서 이를 요청한 프로필에는 새 데이터베이스, H2에서는 새 메모리 데이터베이스이며, 그 밖에는 설정한 데이터베이스를 한 번에 한 시험에 빌려줍니다.
   - `commons-test-browser`: 시험에서 쓰는 헤드리스 Chrome, Chromium, Edge, Firefox.
   - `commons-test-rules`: ArchUnit 규칙과 소스 규칙. 검사할 것이 없는 규칙은 실패합니다.
 - `commons-base`: `CanonicalText`, `NaturalOrder`, `VisibleText`, `WebAddress`, `Digests.stream`, `FrozenValues.shallowList`/`shallowMap`, `freeze`의 깊이 인자.
@@ -28,7 +28,8 @@
 - `commons-server`: `DelayBudget`, `LoopbackListener`, `SealedTickets`, `oauth2.CorrelatedAuthorizationRequestRepository`.
 - `commons-test`: 메모리 파일 시스템과 결함을 넣는 파일 시스템, 모의 OIDC 제공자, 소프트웨어 패스키, HTTP 대역, `LogCapture`(시험에 Logback 필요), `MutableClock`, `Parallel`, `ChildProcesses` 등.
 - `commons-gradle`: 플러그인 `test-isolation`, `compiler-checks`, `coverage`, `test-time-summary`, `third-party-notices`, `trusted-artifacts`, `runtime-classpath`. `database-tests`에 `maxParallelForks`, `maxParallelTasks`, `-P<prefix>.test.database.connections`. `mutation-testing`에 `mutationTesting` 확장.
-- 풀 리퀘스트를 Linux와 Windows에서 빌드하고, 데이터베이스 시험을 여섯 제품에서 돌립니다.
+- `commons-test-database`: `HeldTransaction.on(Connection)`, `HeldWork`(서비스 호출의 트랜잭션을 열어 둔 채 다른 호출이 그 잠금을 만나게 함), `DatabaseLease.dataSources(Isolation)`, `TestDatabases.copyOf`, `@EnabledOnDatabase`, `@DisabledOnDatabase`, `DefaultTestDatabaseProfile`.
+- 풀 리퀘스트를 Linux와 Windows에서 빌드하고, 데이터베이스 시험을 서버 제품 여섯 개와 H2에서 돌립니다.
 
 ### 바뀜
 
@@ -42,8 +43,9 @@
 - 검사 예외를 포함한 모든 예외에서 트랜잭션을 롤백합니다.
 - 새 풀은 auto-commit이 꺼져 있으므로 쓰기는 트랜잭션 안에서 합니다. 빈 글자를 `NULL`로 쓰는 것은 Oracle만입니다. 전처럼 하려면 `withAutoCommit(true)`와 `withEmptyTextAsNull(true)`를 씁니다.
 - 새 풀은 제품과 판, 인코딩, UTC를 검사합니다. JVM에 `-Duser.timezone=UTC`가 필요합니다.
+- `DatabaseTransactionConfiguration`을 쓰면, 트랜잭션 없이 실행될 `@Transactional` 메서드가 있을 때 기동이 실패합니다. private·static 메서드와, 클래스 기반 프록시가 없는 빈의 public이 아닌 메서드입니다.
 - `SqlStatement.limit`에는 `ORDER BY`와 정해진 모양의 매개변수가 필요합니다. 아니면 `IllegalArgumentException`입니다.
-- 마이그레이션 실행기는 자기 트랜잭션을 만들며, 트랜잭션 안에서 부르면 거절합니다. 한 폴더의 올바른 파일 이름만 받습니다. 파일이 없는데 실패 기록만 있는 판, 성공 뒤에 실패가 있는 판은 거절합니다. DDL이 바로 커밋되는 제품에는 `DataSourceTransactionManager`가 필요합니다. 기존 이력 표는 그대로 읽습니다.
+- 마이그레이션 실행기는 자기 트랜잭션을 만들며, 트랜잭션 안에서 부르면 거절합니다. 한 폴더의 올바른 파일 이름만 받습니다. 파일이 없는데 실패 기록만 있는 판, 성공 뒤에 실패가 있는 판은 거절합니다. 실행기가 `DataSource` 위에 자기 JDBC 트랜잭션 관리자를 만들므로, 다른 관리자를 쓰는 애플리케이션에서도 마이그레이션할 수 있습니다. 기존 이력 표는 그대로 읽습니다.
 - `CatalogMessageSource`는 번역할 수 있는 인자를 번역하고, 겹친 키, 글자가 아닌 값, 빈 파일을 거절합니다.
 - `commons-test` 시험 지원: `LinkFixtures`의 링크 메서드는 건너뛰지 않고 실패합니다(건너뛰려면 `...OrSkip`). `GitFixtures`는 git이 없으면 실패하고 `GIT_*` 변수를 넘기지 않습니다. `ChildJvm`은 자식에게서 `CLASSPATH`, `JAVA_TOOL_OPTIONS`, `_JAVA_OPTIONS`, `JDK_JAVA_OPTIONS`를 지웁니다. `TlsStandIn.close()`는 응답이 실패했으면 `AssertionError`를 던집니다.
 - Gradle: 시험은 무작위 차례(씨앗 `-P<prefix>.test.seed`)로, UTC와 UTF-8에서 돌며, 파이프라인 토큰을 받지 않습니다(`<prefix>.test.withheldEnvironment`). 시간대는 `<prefix>.test.timeZone`으로 바꿉니다.
@@ -101,18 +103,20 @@
 | `upsert(JdbcClient, bind)` | Spring 트랜잭션 안에서 `upsert(DataSource, bind)` |
 | `int insertIfAbsent(JdbcClient, bind)` | `boolean insertIfAbsent(DataSource, bind)` |
 | `new JdbcDrivers(name)` | `new JdbcDrivers(name, JarCopier.temporaryFiles())` |
-| 성분 6개인 `PoolOptions` | 성분 11개. `PoolOptions.defaults()`에서 시작 |
+| 성분 6개인 `PoolOptions` | 성분 10개. `verifyEncoding`은 집합 `checks`에 들어갔고 `connectionInitSql`이 마지막 성분. `PoolOptions.defaults()`에서 시작 |
 | `DataSourceFactory.verifyEncoding(Connection)` | `verifyEncoding(DataSource)`, `EncodingAnswer` 반환 |
 | `verifyPageSize(Connection, bytes)` | `verifyPageSize(DataSource, bytes)` |
 | `DatabaseClock.requireUtc(Connection, clock)` | `requireUtc(DataSource, clock[, tolerance])`, 기본 1분 |
 | `Optional<String> SqlDialect.databaseTimeProbe()` | `String` |
+| 직접 만든 `SqlDialect` 구현 | `sessionIdQuery`와 `blockedSessionsQuery`도 구현 |
+| `null`이 아니던 `DatabaseConnectionConfig.passwordFile()`, `driverPath()` | H2 메모리 데이터베이스를 위해 둘 다 `null`일 수 있음 |
 | `DatabaseFailure` | 추가: `DB_DRIVER_DIGEST_MISMATCH`, `DB_VERSION_TOO_OLD`, `DATABASE_COLLATION_INSENSITIVE` |
 
 **`commons-migration`**
 
 | 0.5.2 | 지금 |
 |---|---|
-| `new HistoryMigrator(clock, name[, overrides])` | `new HistoryMigrator(dataSource, transactionManager, clock, MigrationOptions.of(name, new Timestamps(ChronoUnit.MICROS)).withColumnTypes(overrides))` |
+| `new HistoryMigrator(clock, name[, overrides])` | `new HistoryMigrator(dataSource, clock, MigrationOptions.of(name, new Timestamps(ChronoUnit.MICROS)).withColumnTypes(overrides))` |
 | `run(connection, target, scripts)` | `migrate(target, scripts)`, 적용한 스크립트를 반환 |
 | `SqlTarget` 인자 | `options.withTarget(target)` |
 | `TimestampBindings`, guard, `ScriptExecutor`, `ClaimCheck` | `migrate(target, scripts, (attempt, statements) -> { check(); statements.run(); after(attempt.appliedAt()); })` |
@@ -195,11 +199,11 @@
 
 | 0.5.2 | 지금 |
 |---|---|
-| `TestDatabase.config()`, `config(n)`, `product()`, `dataSources()` | `lease.config()`, `config(n)`, `product()`, `dataSources()` |
+| `TestDatabase.config()`, `config(n)`, `product()`, `dataSources()`, `dataSources(isolation)` | `lease.config()`, `config(n)`, `product()`, `dataSources()`, `dataSources(isolation)` |
 | `TestDatabase.pool()` | `lease.owner()` 또는 `lease.application()`, `lease.newPool(size, initSql)` |
 | `LockWaits`의 정적 메서드 | `LockWaits.observing(dataSource)` 또는 `lease.lockWaits()` |
 | `ScarcePool.leaving(free)` | `lease.leaving(free)` |
-| `Overlap.of(manager, dataSource, ...)`, `queuedFor(...)` | `LockWaits`와 시간 제한도 전달 |
+| `Overlap.of(manager, dataSource, ...)`, `queuedFor(...)` | `LockWaits`와 시간 제한도 전달. 첫 호출이 실패하면 그 예외를 그대로 던지고, `queuedFor`는 행을 쓰는 잠금 문을 거절 |
 | `TestDatabaseProfile.keptTables`, `afterClear` | 삭제. 시험마다 마이그레이션한 데이터베이스를 받음 |
 
 ### 고침
@@ -207,6 +211,7 @@
 - 파일 이름 검사가 `CLOCK$`, 스트림 이름이 붙은 장치 이름, C1 제어 문자, 방향 제어 문자를 거절합니다.
 - 대소문자·정규화 판정을 폴더마다 합니다.
 - `commons-files`는 로거를 쓸 때 만듭니다.
+- 마이그레이션 실행기가 PostgreSQL의 달러 인용 문자열을 한 문장으로 둡니다.
 
 ### 보안
 

@@ -163,12 +163,12 @@ public final class CommonsLibraryPlugin implements Plugin<Project> {
                 .setToolVersion(libs.findVersion("jacoco").orElseThrow(() -> new IllegalStateException("gradle/libs.versions.toml has no version jacoco")).getRequiredVersion());
         TaskProvider<JacocoReport> report = project.getTasks().named("jacocoTestReport", JacocoReport.class, task -> {
             task.dependsOn(project.getTasks().named(JavaPlugin.TEST_TASK_NAME));
-            // Every file of this module's folder: the runs on the six servers and the builds the tests start add up.
+            // Every file of this module's folder: the runs on the database products and the builds the tests start add up.
             task.getExecutionData().setFrom(project.getLayout().getBuildDirectory().dir("jacoco").map(folder -> folder.getAsFileTree().matching(files -> files.include("*.exec"))));
             task.getReports().getXml().getRequired().set(true);
             task.getReports().getHtml().getRequired().set(true);
         });
-        // One coverage file per product, so that the runs on the six servers add up in the reports instead of the last one replacing the others. Set here, after the JaCoCo plugin:
+        // One coverage file per product, so that the runs on the database products add up in the reports instead of the last one replacing the others. Set here, after the JaCoCo plugin:
         // the action given to register runs before the plugin's configureEach has added the extension to the task.
         String product = project.getProviders().gradleProperty(DBMS_PROPERTY).getOrElse("postgresql");
         project.getTasks().named("databaseTest", Test.class).configure(test -> test.getExtensions().getByType(JacocoTaskExtension.class)

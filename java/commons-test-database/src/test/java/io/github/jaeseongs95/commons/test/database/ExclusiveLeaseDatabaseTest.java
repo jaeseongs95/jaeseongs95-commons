@@ -28,6 +28,7 @@ import io.github.jaeseongs95.commons.database.DatabaseProduct;
 
 /** The exclusive lease across two users of one database, which stand for two JVMs: the second waits for the lock of the database until the first lease is closed. */
 @DatabaseTest
+@DisabledOnDatabase(value = DatabaseProduct.H2, reason = "every lease of an H2 memory database is a new database, so none waits for another")
 @VeridgerKind("INT")
 class ExclusiveLeaseDatabaseTest {
     /** Only a failure reaches it. */

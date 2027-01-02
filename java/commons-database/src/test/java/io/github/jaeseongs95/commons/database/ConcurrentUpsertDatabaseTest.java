@@ -10,6 +10,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.sql.Connection;
 import java.sql.SQLException;
+import java.time.Duration;
 import java.util.List;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CompletableFuture;
@@ -36,16 +37,17 @@ import org.veridger.adapter.junit5.VeridgerKind;
 import io.github.jaeseongs95.commons.database.transaction.DatabaseTransactionManager;
 import io.github.jaeseongs95.commons.database.transaction.SqlErrors;
 import io.github.jaeseongs95.commons.test.database.DatabaseLease;
-import io.github.jaeseongs95.commons.test.database.TestSql;
-import java.time.Duration;
 import io.github.jaeseongs95.commons.test.database.DatabaseTest;
+import io.github.jaeseongs95.commons.test.database.DisabledOnDatabase;
 import io.github.jaeseongs95.commons.test.database.EnabledOnDatabase;
 import io.github.jaeseongs95.commons.test.database.Overlap;
+import io.github.jaeseongs95.commons.test.database.TestSql;
 
 /** Two {@link SqlMerge} writes of one new key at once: the database keeps one row, and the second call waits for the first and answers by how the first one ended. */
 @DatabaseTest
 @VeridgerKind("INT")
 class ConcurrentUpsertDatabaseTest {
+    private static final String H2_DUPLICATE_KEY = "H2 retries a duplicate of an uncommitted key of a unique index without waiting on its transaction, so the wait cannot be observed";
     private static final String TABLE = "concurrent_upsert";
     private static final String QUALIFIED = TestTables.SCHEMA + "." + TABLE;
 
@@ -92,6 +94,7 @@ class ConcurrentUpsertDatabaseTest {
 
     // TODO-CASE a second first write of one key that waits for a transaction that rolls back inserts its own row, by upsert and by insert-if-absent
     @Test
+    @DisabledOnDatabase(value = DatabaseProduct.H2, reason = H2_DUPLICATE_KEY)
     void theSecondOfTwoFirstWritesInsertsWhenTheFirstRollsBack() throws Exception {
         Integer upserted = afterRollbackOf(() -> upsert("first"), () -> upsert("second"));
         assertEquals(1, upserted);
@@ -153,6 +156,7 @@ class ConcurrentUpsertDatabaseTest {
 
     @Test
     @VeridgerCase("CF-TC-INT-0014")
+    @DisabledOnDatabase(value = DatabaseProduct.H2, reason = H2_DUPLICATE_KEY)
     void theSecondOfTwoFirstUpsertsUpdatesTheRowOfTheFirst() throws Exception {
         Overlap<Integer, Integer> outcome = overlap(() -> upsert("first"), () -> upsert("second"));
 
@@ -164,6 +168,7 @@ class ConcurrentUpsertDatabaseTest {
 
     @Test
     @VeridgerCase("CF-TC-INT-0015")
+    @DisabledOnDatabase(value = DatabaseProduct.H2, reason = H2_DUPLICATE_KEY)
     void theSecondOfTwoInsertsIfAbsentLeavesTheRowOfTheFirst() throws Exception {
         Overlap<Boolean, Boolean> outcome = overlap(() -> insertIfAbsent(merge("same", "first")), () -> insertIfAbsent(merge("same", "second")));
 

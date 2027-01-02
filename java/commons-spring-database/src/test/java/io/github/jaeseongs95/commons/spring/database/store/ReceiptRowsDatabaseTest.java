@@ -20,18 +20,21 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.veridger.adapter.junit5.VeridgerKind;
 
+import io.github.jaeseongs95.commons.database.DatabaseProduct;
 import io.github.jaeseongs95.commons.spring.database.work.IdempotentCalls;
 import io.github.jaeseongs95.commons.spring.database.work.ReceiptRefusals;
 import io.github.jaeseongs95.commons.spring.database.work.ReceiptStore;
 import io.github.jaeseongs95.commons.spring.database.work.ResponseFormat;
 import io.github.jaeseongs95.commons.test.database.DatabaseLease;
 import io.github.jaeseongs95.commons.test.database.DatabaseTest;
+import io.github.jaeseongs95.commons.test.database.DisabledOnDatabase;
 import io.github.jaeseongs95.commons.test.database.Overlap;
 
 /** {@link ReceiptRows}, alone and under {@link IdempotentCalls}, on the database of the run, over a table whose columns are not those of any product. */
 @DatabaseTest
 @VeridgerKind("INT")
 class ReceiptRowsDatabaseTest {
+    private static final String H2_DUPLICATE_KEY = "H2 retries a duplicate of an uncommitted key of a unique index without waiting on its transaction, so the wait cannot be observed";
     private StoreDatabase db;
     private String table;
     private ReceiptRows receipts;
@@ -81,6 +84,7 @@ class ReceiptRowsDatabaseTest {
 
     // TODO-CASE of two reservations of one key at once the second waits and is refused
     @Test
+    @DisabledOnDatabase(value = DatabaseProduct.H2, reason = H2_DUPLICATE_KEY)
     void theSecondReservationAtOnceIsRefused() throws Exception {
         Overlap<Boolean, Optional<String>> outcome = Overlap.of(db.lease.lockWaits(), db.manager(), db.lease.owner(), StoreDatabase.LIMIT,
                 () -> reserve("ann", "k", "first"), () -> db.tx(() -> {

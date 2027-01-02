@@ -7,7 +7,6 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
-import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import java.nio.charset.StandardCharsets;
 import java.sql.Connection;
@@ -37,6 +36,7 @@ import io.github.jaeseongs95.commons.base.Digests;
 import io.github.jaeseongs95.commons.database.DatabaseProduct;
 import io.github.jaeseongs95.commons.test.database.DatabaseLease;
 import io.github.jaeseongs95.commons.test.database.DatabaseTest;
+import io.github.jaeseongs95.commons.test.database.EnabledOnDatabase;
 import io.github.jaeseongs95.commons.test.database.TestSql;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
@@ -394,8 +394,8 @@ class HistoryMigratorDatabaseTest {
     // TODO-CASE setting NOT NULL on MariaDB and MySQL keeps the type, character set, collation, default, comment and other clauses of the column
     @ParameterizedTest
     @ValueSource(booleans = {false, true})
+    @EnabledOnDatabase(value = {DatabaseProduct.MARIADB, DatabaseProduct.MYSQL}, reason = "only MariaDB and MySQL restate a column to change it")
     void setNotNullKeepsWhatTheColumnWasDefinedWith(boolean backslashIsALetter) throws SQLException {
-        assumeTrue(lease.product() == DatabaseProduct.MYSQL || lease.product() == DatabaseProduct.MARIADB, "only MariaDB and MySQL restate a column to change it");
         String originalMode = jdbc.sql("SELECT @@SESSION.sql_mode").query(String.class).single();
         jdbc.sql("CREATE TABLE commons_test.mig_kept ("
                 + "name VARCHAR(20) CHARACTER SET latin1 COLLATE latin1_general_cs DEFAULT 'x' COMMENT 'it''s NOT NULL \\ here', "
@@ -441,8 +441,8 @@ class HistoryMigratorDatabaseTest {
     }
 
     @Test
+    @EnabledOnDatabase(value = {DatabaseProduct.MARIADB, DatabaseProduct.MYSQL}, reason = "NO_BACKSLASH_ESCAPES is a mode of MariaDB and MySQL")
     void mysqlNoBackslashEscapesPreservesLiteralBackslashDefaultDuringSetNotNull() throws SQLException {
-        assumeTrue(lease.product() == DatabaseProduct.MYSQL || lease.product() == DatabaseProduct.MARIADB, "NO_BACKSLASH_ESCAPES is a mode of MariaDB and MySQL");
         MigrationTarget target = target("mig_nbe_history");
         String originalMode = jdbc.sql("SELECT @@SESSION.sql_mode").query(String.class).single();
         jdbc.sql("SET SESSION sql_mode = CONCAT(@@SESSION.sql_mode, ',NO_BACKSLASH_ESCAPES')").update();

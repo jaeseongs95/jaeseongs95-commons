@@ -4,5 +4,5 @@ CREATE DATABASE commons_test CHARACTER SET utf8mb4 COLLATE utf8mb4_bin;
 GRANT ALL PRIVILEGES ON `commons\_test`.* TO 'commons_test'@'%';
 -- The databases that a lease makes beside it.
 GRANT ALL PRIVILEGES ON `commons\_test\_tl\_%`.* TO 'commons_test'@'%';
--- The tests read who waits for whom (commons-test-database SessionQueries).
+-- The tests read who waits for whom (the session queries of the SQL dialect).
 GRANT PROCESS ON *.* TO 'commons_test'@'%';

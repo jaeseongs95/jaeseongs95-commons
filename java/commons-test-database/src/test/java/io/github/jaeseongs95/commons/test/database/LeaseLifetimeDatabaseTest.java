@@ -8,7 +8,6 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
-import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -36,6 +35,7 @@ import io.github.jaeseongs95.commons.test.Awaiting;
 
 /** What a lease holds of the limits of the server and gives back, how closing meets the making of a lease, and copies of a filled database. */
 @DatabaseTest
+@EnabledOnDatabase(value = DatabaseProduct.POSTGRESQL, reason = "a database of its own is made and copied on PostgreSQL only")
 @VeridgerKind("INT")
 class LeaseLifetimeDatabaseTest {
     private static final String FIRST = LeaseTestProfile.SCHEMA + "." + LeaseTestProfile.FIRST_TABLE;
@@ -46,10 +46,6 @@ class LeaseLifetimeDatabaseTest {
     private static final Duration LIMIT = Duration.ofSeconds(60);
     /** The connections of one lease of the profile without an application account: three beside the pools and the owner pool. */
     private static final int ONE_LEASE = 3 + new LeaseTestProfile().poolSize();
-
-    private static void onPostgresql(DatabaseLease probe) {
-        assumeTrue(probe.product() == DatabaseProduct.POSTGRESQL, "a database of its own is made and copied on PostgreSQL only");
-    }
 
     private static TestDatabaseSettings ownerOnly(TestDatabaseSettings named) {
         return new TestDatabaseSettings(named.url(), named.user(), named.passwordFile(), named.driverPath(), Optional.empty(), Optional.empty());
@@ -62,7 +58,6 @@ class LeaseLifetimeDatabaseTest {
     @Test
     // TODO-CASE A test that waits for the exclusive database holds no connections, so the test that has it can still open a pool under a tight limit; that database is not copied.
     void aTestThatWaitsForTheExclusiveDatabaseHoldsNoConnections(DatabaseLease probe) throws Exception {
-        onPostgresql(probe);
         try (PostgresClonesDatabaseTest.Base base = new PostgresClonesDatabaseTest.Base(probe);
                 ExecutorService other = Executors.newSingleThreadExecutor();
                 TestDatabases databases = new TestDatabases(new LeaseTestProfile(), ownerOnly(base.settings), false,
@@ -84,7 +79,6 @@ class LeaseLifetimeDatabaseTest {
     @Test
     // TODO-CASE Closing the test databases waits for a lease that is being made, closes it and refuses it, also when it waits for what an open lease holds.
     void aLeaseThatIsMadeWhileTheDatabasesCloseIsClosedAndRefused(DatabaseLease probe) throws Exception {
-        onPostgresql(probe);
         try (PostgresClonesDatabaseTest.Base base = new PostgresClonesDatabaseTest.Base(probe);
                 ExecutorService other = Executors.newSingleThreadExecutor();
                 TestDatabases databases = new TestDatabases(new LeaseTestProfile(), base.settings, false, null)) {
@@ -104,8 +98,7 @@ class LeaseLifetimeDatabaseTest {
 
     @Test
     // TODO-CASE A pool of a lease gives its connections back when it is closed, and a pool that could not be opened keeps none.
-    void aClosedOrFailedPoolGivesItsConnectionsBack(DatabaseLease probe) {
-        onPostgresql(probe);
+    void aClosedOrFailedPoolGivesItsConnectionsBack() {
         TestDatabaseSettings named = ownerOnly(TestDatabaseSettings.from(new LeaseTestProfile()));
         try (TestDatabases databases = new TestDatabases(new LeaseTestProfile(), named, true, new ConnectionLimits(ONE_LEASE + 2, Integer.MAX_VALUE, Integer.MAX_VALUE));
                 DatabaseLease lease = databases.newDatabase()) {
@@ -121,7 +114,6 @@ class LeaseLifetimeDatabaseTest {
     @Test
     // TODO-CASE The connection limit of a database binds the leases that are on it and not the leases on copies of it.
     void theLimitOfTheConfiguredDatabaseBindsOnlyTheExclusiveLease(DatabaseLease probe) throws SQLException {
-        onPostgresql(probe);
         try (PostgresClonesDatabaseTest.Base base = new PostgresClonesDatabaseTest.Base(probe)) {
             base.limitConnections(5);
             try (TestDatabases copies = new TestDatabases(new LeaseTestProfile(), ownerOnly(base.settings))) {
@@ -137,8 +129,7 @@ class LeaseLifetimeDatabaseTest {
 
     @Test
     // TODO-CASE A lease that cannot connect says the account, the database and the settings that name them, and neither the URL nor the password.
-    void aRefusedConnectionNamesTheAccountTheDatabaseAndTheSettings(DatabaseLease probe, @TempDir Path folder) throws IOException {
-        onPostgresql(probe);
+    void aRefusedConnectionNamesTheAccountTheDatabaseAndTheSettings(@TempDir Path folder) throws IOException {
         TestDatabaseSettings named = TestDatabaseSettings.from(new LeaseTestProfile());
         Path wrong = Files.writeString(folder.resolve("password"), "not-the-password\n");
         TestDatabaseSettings refused = new TestDatabaseSettings(named.url(), named.user(), wrong, named.driverPath(), named.applicationUser(), named.applicationPasswordFile());
@@ -169,8 +160,7 @@ class LeaseLifetimeDatabaseTest {
 
     @Test
     // TODO-CASE A copy of a filled database holds its rows, and what a copy writes is in neither the source nor another copy.
-    void aCopyHoldsTheRowsOfItsSourceAndItsWritesStayInIt(DatabaseLease probe) {
-        onPostgresql(probe);
+    void aCopyHoldsTheRowsOfItsSourceAndItsWritesStayInIt() {
         try (TestDatabases databases = new TestDatabases(new LeaseTestProfile(), TestDatabaseSettings.from(new LeaseTestProfile()));
                 DatabaseLease source = databases.newDatabase()) {
             try (HikariDataSource filling = source.newPool(1, List.of())) {
@@ -188,8 +178,7 @@ class LeaseLifetimeDatabaseTest {
 
     @Test
     // TODO-CASE A database with an open pool is not copied.
-    void aSourceWithAnOpenPoolIsNotCopied(DatabaseLease probe) {
-        onPostgresql(probe);
+    void aSourceWithAnOpenPoolIsNotCopied() {
         try (TestDatabases databases = new TestDatabases(new LeaseTestProfile(), TestDatabaseSettings.from(new LeaseTestProfile()));
                 DatabaseLease source = databases.newDatabase()) {
             try (HikariDataSource _ = source.newPool(1, List.of())) {

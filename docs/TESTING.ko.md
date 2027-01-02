@@ -47,7 +47,7 @@ cd java
 
 ## 데이터베이스 시험
 
-`database` 태그가 붙은 시험은 `databaseTest` 작업에서 여섯 데이터베이스 제품 가운데 하나에 대해 돈다. 시험 서버는 [`dev/test-db/compose.yaml`](../dev/test-db/compose.yaml)에 있으며 Compose 2.30 이상의 Docker가 필요하다. 서버는 `127.0.0.1`에만 열리고, `dev/test-db/*.pw`의 비밀번호는 공개 시험용 값이다.
+`database` 태그가 붙은 시험은 `databaseTest` 작업에서 일곱 데이터베이스 제품(데이터베이스 서버 여섯 개와 메모리 H2) 가운데 하나에 대해 돈다. 시험 서버는 [`dev/test-db/compose.yaml`](../dev/test-db/compose.yaml)에 있으며 Compose 2.30 이상의 Docker가 필요하다. 서버는 `127.0.0.1`에만 열리고, `dev/test-db/*.pw`의 비밀번호는 공개 시험용 값이다.
 
 ### 시험 서버 띄우기
 
@@ -66,9 +66,11 @@ docker compose -f dev/test-db/compose.yaml --profile dbms up -d --wait
 
 처음에는 이미지를 내려받는다. Oracle과 Db2는 정상(healthy) 상태가 되기까지 몇 분 걸린다. Db2 컨테이너는 특권(privileged) 컨테이너다.
 
+계정과 권한은 빈 데이터 폴더에서 한 번만 만든다. `dev/test-db`의 스크립트가 바뀐 뒤에는 [정리](#정리)의 명령으로 이전 서버를 지우고 다시 띄운다.
+
 ### 시험 돌리기
 
-속성 `commons.test.dbms`로 서버를 고른다. 주지 않으면 PostgreSQL에서 돈다. 빌드가 그 제품의 JDBC 드라이버를 내려받는다. 기본값은 `java/gradle.properties`에 있다. 아래 명령은 `java/` 폴더 안에서 실행한다.
+속성 `commons.test.dbms`로 제품을 고른다. 주지 않으면 PostgreSQL에서 돈다. H2는 시험 JVM 안에서 돌며 서버가 필요 없다. 빌드가 그 제품의 JDBC 드라이버를 내려받는다. 기본값은 `java/gradle.properties`에 있다. 아래 명령은 `java/` 폴더 안에서 실행한다.
 
 | 제품 | 명령 | 포트 |
 |---|---|---|
@@ -78,6 +80,9 @@ docker compose -f dev/test-db/compose.yaml --profile dbms up -d --wait
 | SQL Server 2022 | `./gradlew databaseTest -Pcommons.test.dbms=sqlserver` | 55453 |
 | MariaDB 11.8 LTS | `./gradlew databaseTest -Pcommons.test.dbms=mariadb` | 55454 |
 | MySQL 8.4 LTS | `./gradlew databaseTest -Pcommons.test.dbms=mysql` | 55455 |
+| H2 2.x | `./gradlew databaseTest -Pcommons.test.dbms=h2` | 없음 |
+
+어떤 제품에서 확인할 것이 없는 시험은 이유를 적은 `@EnabledOnDatabase`나 `@DisabledOnDatabase`를 달며, 그 제품에서는 비활성으로 보고된다. H2에서는 다른 트랜잭션이 넣고 커밋하지 않은 키를 두고 쓰는 쪽이 기다리는 것을 보는 시험이 여기에 든다. H2는 그런 문장을 그 트랜잭션을 기다리지 않고 다시 시도하므로 `LockWaits`와 `Overlap`에 대기가 보이지 않는다.
 
 다른 데이터베이스를 쓰려면:
 
@@ -91,7 +96,10 @@ docker compose -f dev/test-db/compose.yaml --profile dbms up -d --wait
 시험마다 `DatabaseLease`(`commons-test-database`)를 받는다. 그 시험만 읽고 쓰는 데이터베이스 하나다.
 
 - PostgreSQL에서 데이터베이스를 만들 수 있는 계정(`CREATEDB`)이면 임대는 마이그레이션한 템플릿의 복제이며, 시험이 나란히 돈다.
+- MariaDB, MySQL, SQL Server에서 `leasesNewDatabases()`가 `true`인 프로필은, 계정이 데이터베이스를 만들 수 있으면 임대마다 새 데이터베이스를 받는다.
+- H2(`jdbc:h2:mem:`)에서는 임대마다 새 메모리 데이터베이스이며, 임대를 닫으면 사라진다. 시험 설정에 암호 파일과 드라이버 경로가 없어도 된다.
 - 그 밖에는 설정한 데이터베이스를 한 번에 한 시험에 빌려준다(JVM 사이에서도). 시험마다 비우고 다시 마이그레이션한다.
+- `application()`은 설정이 권한이 적은 계정을 지정한 때(`.applicationUser`, `.applicationPasswordFile`)의 그 계정 풀이다. PostgreSQL 시험 서버에 그런 계정이 있다.
 - 임대의 풀은 auto-commit이 꺼져 있어 커밋 없는 쓰기는 사라진다.
 - `-Pcommons.test.database.connections=<수>`로 시험 JVM의 모든 임대가 잡는 연결 수를 제한한다.
 
@@ -119,6 +127,6 @@ npm run e2e
 
 ## 풀 리퀘스트 검증
 
-워크플로 `.github/workflows/ci.yml`은 `develop`과 `main`으로 가는 풀 리퀘스트와 수동 요청에서 돈다. Ubuntu와 Windows에서 브라우저 시험까지 빌드·시험하고, 여섯 데이터베이스 제품마다 `databaseTest`를 돌린다. 시험 보고서는 artifact로 남긴다.
+워크플로 `.github/workflows/ci.yml`은 `develop`과 `main`으로 가는 풀 리퀘스트와 수동 요청에서 돈다. Ubuntu와 Windows에서 브라우저 시험까지 빌드·시험하고, 일곱 데이터베이스 제품마다 `databaseTest`를 돌린다. 시험 보고서는 artifact로 남긴다.
 
 워크플로 `.github/workflows/ci-node.yml`도 같은 때에 돈다. Ubuntu와 Windows에서 `node/`를 lint·타입 검사·시험하고 `npm run e2e`를 돌린다.
