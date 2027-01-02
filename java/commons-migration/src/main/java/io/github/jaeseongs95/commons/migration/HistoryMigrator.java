@@ -398,9 +398,9 @@ public final class HistoryMigrator {
 
         private @Untainted String text(MigrationScript script) {
             try {
-                @Untainted String filled = ScriptTranslator.fill(script.sql(), options.placeholders());
+                @Untainted String filled = ScriptTranslator.fill(script.sql(), options.placeholders(), dialect.ddl().dollarQuotes());
                 if (options.spelling() == ScriptSpelling.AS_WRITTEN) {
-                    ScriptTranslator.requireNoPlaceholders(filled);
+                    ScriptTranslator.requireNoPlaceholders(filled, dialect.ddl().dollarQuotes());
                     return filled;
                 }
                 return translator.translate(filled);
@@ -498,7 +498,7 @@ public final class HistoryMigrator {
                 @Override
                 public void run(@Untainted String part) {
                     if (options.spelling() == ScriptSpelling.AS_WRITTEN) {
-                        TableChanges.populate(transaction.connection(), script.file(), part);
+                        TableChanges.populate(transaction.connection(), script.file(), part, dialect.ddl().dollarQuotes());
                     } else {
                         TableChanges.runText(transaction.connection(), jdbc, script.file(), part, translator, dialect);
                     }

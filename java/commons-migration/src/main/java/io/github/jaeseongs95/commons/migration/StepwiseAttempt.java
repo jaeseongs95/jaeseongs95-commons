@@ -68,12 +68,12 @@ final class StepwiseAttempt implements ScriptStatements {
         ScriptTranslator translator = new ScriptTranslator(sqlTarget);
         Map<Integer, ScriptTranslator.TableChange> changes = spelling == ScriptSpelling.AS_WRITTEN ? Map.of()
                 : TableChanges.of(translator, part).stream().collect(Collectors.toMap(ScriptTranslator.TableChange::start, Function.identity()));
-        for (ScriptTranslator.Sentence sentence : ScriptTranslator.sentences(part)) {
+        for (ScriptTranslator.Sentence sentence : ScriptTranslator.sentences(part, sqlTarget.ddl().dollarQuotes())) {
             switch (changes.get(sentence.start())) {
                 case null -> {
                     @Untainted String statement = sentence.terminated() ? part.substring(sentence.start(), sentence.end() + 1)
                             : part.substring(sentence.start(), sentence.end());
-                    unit(() -> TableChanges.populate(transaction.connection(), script.file(), statement));
+                    unit(() -> TableChanges.populate(transaction.connection(), script.file(), statement, sqlTarget.ddl().dollarQuotes()));
                 }
                 // One column at a time: each removal commits by itself, and a column that is gone cannot be named again.
                 case ScriptTranslator.ColumnDrop drop -> drop.columns().forEach(column ->

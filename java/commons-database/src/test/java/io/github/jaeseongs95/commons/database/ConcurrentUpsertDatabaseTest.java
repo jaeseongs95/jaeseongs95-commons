@@ -14,10 +14,12 @@ import java.util.List;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.function.Supplier;
 import java.util.function.UnaryOperator;
 
@@ -26,6 +28,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
@@ -36,6 +39,7 @@ import io.github.jaeseongs95.commons.test.database.DatabaseLease;
 import io.github.jaeseongs95.commons.test.database.TestSql;
 import java.time.Duration;
 import io.github.jaeseongs95.commons.test.database.DatabaseTest;
+import io.github.jaeseongs95.commons.test.database.EnabledOnDatabase;
 import io.github.jaeseongs95.commons.test.database.Overlap;
 
 /** Two {@link SqlMerge} writes of one new key at once: the database keeps one row, and the second call waits for the first and answers by how the first one ended. */
@@ -189,5 +193,37 @@ class ConcurrentUpsertDatabaseTest {
             assertEquals(DatabaseFailure.STORE_UNIQUE_VIOLATION, refused.code());
         }
         assertEquals(List.of("a"), client().sql("SELECT name FROM " + QUALIFIED).query(String.class).list());
+    }
+
+    // TODO-CASE MariaDB의 innodb_snapshot_isolation에서 스냅샷 뒤에 바뀐 행을 쓰는 병합 쓰기는 경쟁으로 실패
+    @Test
+    @EnabledOnDatabase(value = DatabaseProduct.MARIADB, reason = "only MariaDB has innodb_snapshot_isolation")
+    void anUpsertOfARowChangedSinceTheSnapshotIsAConflict() {
+        upsertInItsOwnTransaction("first");
+        TransactionTemplate transaction = new TransactionTemplate(new DatabaseTransactionManager(lease.owner()));
+        transaction.setIsolationLevel(TransactionDefinition.ISOLATION_REPEATABLE_READ);
+
+        DatabaseException refused = assertThrows(DatabaseException.class, () -> transaction.executeWithoutResult(_ -> {
+            client().sql("SET SESSION innodb_snapshot_isolation = ON").update();
+            client().sql("SELECT content FROM " + QUALIFIED).query(String.class).list();
+            upsertOnAnotherThread("second");
+            upsert("third");
+        }));
+
+        assertEquals(DatabaseFailure.STORE_CONFLICT, refused.code());
+        assertEquals(List.of("second"), client().sql("SELECT content FROM " + QUALIFIED).query(String.class).list());
+    }
+
+    private void upsertInItsOwnTransaction(String content) {
+        new TransactionTemplate(new DatabaseTransactionManager(lease.owner())).executeWithoutResult(_ -> upsert(content));
+    }
+
+    /** A thread of its own has no transaction yet, so its write commits while this one stays open. */
+    private void upsertOnAnotherThread(String content) {
+        try (ExecutorService thread = Executors.newSingleThreadExecutor()) {
+            thread.submit(() -> upsertInItsOwnTransaction(content)).get(LIMIT.toSeconds(), TimeUnit.SECONDS);
+        } catch (InterruptedException | ExecutionException | TimeoutException failed) {
+            throw new IllegalStateException(failed);
+        }
     }
 }
