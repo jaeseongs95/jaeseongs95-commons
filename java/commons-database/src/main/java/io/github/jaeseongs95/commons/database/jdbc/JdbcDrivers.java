@@ -100,18 +100,16 @@ public final class JdbcDrivers implements AutoCloseable {
      * library of its own. No class is named: the {@code java.sql.Driver} service is asked.
      */
     static Driver onClassPath(String url) {
+        List<Driver> drivers;
         try {
-            for (Driver driver : ServiceLoader.load(Driver.class)) {
-                if (driver.acceptsURL(url)) {
-                    return driver;
-                }
-            }
+            drivers = ServiceLoader.load(Driver.class).stream().map(ServiceLoader.Provider::get).toList();
         } catch (ServiceConfigurationError broken) {
-            throw new DatabaseException(DatabaseFailure.DB_DRIVER_NOT_FOUND, "A JDBC driver of the class path could not be loaded.", broken);
-        } catch (SQLException failure) {
-            throw new DatabaseException(DatabaseFailure.DB_DRIVER_REJECTS_URL, "A JDBC driver of the class path could not tell whether it accepts the JDBC URL.", failure);
+            throw refused(DriverFailure.NOT_INSTANTIABLE, "A JDBC driver of the class path could not be loaded.", Map.of(), broken);
         }
-        throw notFound("No JDBC driver of the class path accepts the JDBC URL: name the driver's jar, or add the driver to the class path.", null);
+        if (drivers.isEmpty()) {
+            throw refused(DriverFailure.NO_SERVICE, "The class path announces no JDBC driver: name the driver's jar, or add the driver to the class path.", Map.of(), null);
+        }
+        return accepting(drivers, url);
     }
 
     /**

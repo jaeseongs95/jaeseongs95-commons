@@ -33,7 +33,7 @@ class NoMessageSourceTest {
         NoMessageSource source = new NoMessageSource();
 
         assertThat(source.getMessage(new DefaultMessageSourceResolvable(new String[] {"a", "b"}, "d"), Locale.ENGLISH)).isEqualTo("d");
-        assertThatThrownBy(() -> source.getMessage(new DefaultMessageSourceResolvable("first", "last"), null))
+        assertThatThrownBy(() -> source.getMessage(new DefaultMessageSourceResolvable(new String[] {"first", "last"}, null, null), null))
                 .isInstanceOf(NoSuchMessageException.class).hasMessageContaining("last");
     }
 }
