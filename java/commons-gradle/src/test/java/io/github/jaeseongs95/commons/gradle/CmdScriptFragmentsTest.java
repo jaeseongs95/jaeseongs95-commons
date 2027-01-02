@@ -13,11 +13,19 @@ import io.github.jaeseongs95.commons.test.LinkFixtures;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.nio.file.Path;
+import java.nio.file.attribute.AclFileAttributeView;
 import java.time.Duration;
+import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.TimeUnit;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -89,15 +97,22 @@ class CmdScriptFragmentsTest {
     }
 
     private Run checks(String action, String value, Map<String, String> environment) throws IOException, InterruptedException {
+        Map<String, String> all = new HashMap<>(environment);
+        all.put("TEST_STAGE", stage.toString());
+        all.put("TEST_VALUE", value);
+        return run(CHECKS, List.of("release-names", "release-verify", "plain-path"),
+                Map.of("SIGNER", SignedSums.SIGNER, "P", "T", "SCRIPT", "test.cmd"), all, action);
+    }
+
+    private Run run(String template, List<String> fragments, Map<String, String> values, Map<String, String> environment, String... arguments)
+            throws IOException, InterruptedException {
         var cmd = HostShells.cmd();
         Assumptions.assumeTrue(cmd.isPresent(), "no cmd.exe on this host");
-        Path script = Files.writeString(folder.resolve("test.cmd"), AssembleScriptTask.assembled(CHECKS, true,
-                List.of("release-names", "release-verify", "plain-path"), Map.of("SIGNER", SignedSums.SIGNER, "P", "T", "SCRIPT", "test.cmd")));
+        Path script = Files.writeString(folder.resolve("test.cmd"), AssembleScriptTask.assembled(template, true, fragments, values));
         Path output = folder.resolve("output");
-        ProcessBuilder builder = new ProcessBuilder(cmd.orElseThrow().toString(), "/d", "/c", script.toString(), action)
-                .directory(folder.toFile()).redirectErrorStream(true).redirectOutput(output.toFile());
-        builder.environment().put("TEST_STAGE", stage.toString());
-        builder.environment().put("TEST_VALUE", value);
+        var command = new ArrayList<>(List.of(cmd.orElseThrow().toString(), "/d", "/c", script.toString()));
+        command.addAll(List.of(arguments));
+        ProcessBuilder builder = new ProcessBuilder(command).directory(folder.toFile()).redirectErrorStream(true).redirectOutput(output.toFile());
         builder.environment().putAll(environment);
         try (ChildProcesses children = new ChildProcesses(LIMIT)) {
             Process process = children.start(builder);
@@ -218,5 +233,159 @@ class CmdScriptFragmentsTest {
     @CsvSource({"v1.2.3, 0", "v0.0.10, 0", "1.2.3, 1", "v1.2, 1", "v1.2.3.4, 1", "v01.2.3, 1", "v1.02.3, 1", "v1..3, 1", "v1.2.3-rc1, 1", "v1234567890.1.1, 1"})
     void aReleaseTagIsThreeNumbers(String value, int exit) throws Exception {
         assertEquals(exit, checks("tag", value, Map.of()).exit(), value);
+    }
+
+    private static final String DOWNLOAD = """
+            @echo off
+            setlocal EnableExtensions DisableDelayedExpansion
+            for /f "delims==" %%V in ('set T_ 2^>nul') do set "%%V="
+            set "T_CURL=%SystemRoot%\\System32\\curl.exe"
+            if defined TEST_CURL set "T_CURL=%TEST_CURL%"
+            set "T_STAGE=%TEST_STAGE%"
+            call :release_url "%~1" "%~2" || exit /b 1
+            call :fetch "%~3" %~4 || exit /b 1
+            exit /b 0
+            rem @include release-fetch
+            """;
+
+    private static final String STAGE = """
+            @echo off
+            setlocal EnableExtensions DisableDelayedExpansion
+            for /f "delims==" %%V in ('set T_ 2^>nul') do set "%%V="
+            set "T_FINDSTR=%SystemRoot%\\System32\\findstr.exe"
+            set "T_ICACLS=%SystemRoot%\\System32\\icacls.exe"
+            set "T_WHOAMI=%SystemRoot%\\System32\\whoami.exe"
+            rem A variable of this name replaces the numbers of the interpreter, so the name of the folder is known.
+            set "RANDOM=7"
+            set "SystemRoot=%TEST_WINDOWS%"
+            call :make_stage || goto :failed
+            echo inside> "%T_STAGE%\\file"
+            if defined TEST_LINK move "%TEST_LINK%" "%T_STAGE%\\link" >nul
+            if not defined TEST_KEEP call :remove_stage
+            exit /b 0
+            :failed
+            call :remove_stage
+            exit /b 1
+            rem @include plain-path
+            rem @include private-stage
+            """;
+
+    private static final String STAGE_FOLDER = "probe-stage-7-7-7";
+
+    private Run download(ReleaseServer server, String address, String version, String name, String most) throws IOException, InterruptedException {
+        Map<String, String> environment = new HashMap<>(server.environment());
+        environment.put("TEST_STAGE", stage.toString());
+        return run(DOWNLOAD, List.of("release-fetch"), Map.of("P", "T", "SCRIPT", "test.cmd"), environment, address, version, name, most);
+    }
+
+    // TODO-CASE the cmd fragment downloads a file of the asked release over HTTPS and fails for a failed, cut off or too large answer
+    @Test
+    void onlyAWholeAnswerIsADownload() throws Exception {
+        try (ReleaseServer server = new ReleaseServer(folder)) {
+            server.file("/releases/latest/download/a.jar", "newest");
+            server.file("/releases/download/v1.2.3/b.jar", "asked");
+            server.cutOff("/releases/latest/download/cut.jar", "half");
+
+            accepted(download(server, server.base(), "latest", "a.jar", "0"));
+            assertEquals("newest", Files.readString(stage.resolve("a.jar")));
+            accepted(download(server, server.base(), "v1.2.3", "b.jar", "5"));
+            assertEquals("asked", Files.readString(stage.resolve("b.jar")));
+            refused("failed to download none.jar", download(server, server.base(), "latest", "none.jar", "0"));
+            refused("failed to download cut.jar", download(server, server.base(), "latest", "cut.jar", "0"));
+            refused("failed to download a.jar", download(server, server.base(), "latest", "a.jar", "5"));
+        }
+    }
+
+    // TODO-CASE the cmd fragment asks nothing over plain HTTP, neither at the address given nor at one a redirect names
+    @Test
+    void nothingIsDownloadedInTheClear() throws Exception {
+        try (ReleaseServer server = new ReleaseServer(folder)) {
+            server.file("/moved", "moved");
+            server.redirect("/releases/latest/download/secure.jar", server.base() + "/moved");
+            server.redirect("/releases/latest/download/clear.jar", server.plainBase() + "/moved");
+
+            accepted(download(server, server.base(), "latest", "secure.jar", "0"));
+            refused("failed to download clear.jar", download(server, server.base(), "latest", "clear.jar", "0"));
+            refused("failed to download a.jar", download(server, server.plainBase(), "latest", "a.jar", "0"));
+            assertEquals(List.of(), server.askedInTheClear);
+        }
+    }
+
+    // TODO-CASE the cmd fragment says which curl is missing and downloads nothing
+    @Test
+    void curlHasToBeThere() throws Exception {
+        String none = folder.resolve("none.exe").toString();
+
+        refused("missing", run(DOWNLOAD, List.of("release-fetch"), Map.of("P", "T", "SCRIPT", "test.cmd"),
+                Map.of("TEST_CURL", none, "TEST_STAGE", stage.toString()), "https://127.0.0.1:1", "latest", "a.jar", "0"));
+    }
+
+    /**
+     * Runs the stage routines with a "Windows folder" that already has a folder of the name, so that the folder is made in
+     * LOCALAPPDATA: the one of the Windows folder admits only administrators.
+     */
+    private Run makeStage(Path localData, Map<String, String> more) throws IOException, InterruptedException {
+        Path windows = Files.createDirectories(folder.resolve("windows").resolve(STAGE_FOLDER)).getParent();
+        Map<String, String> environment = new HashMap<>(more);
+        environment.put("TEST_WINDOWS", windows.toString());
+        environment.put("LOCALAPPDATA", localData.toString());
+        return run(STAGE, List.of("plain-path", "private-stage"), Map.of("P", "T", "SCRIPT", "test.cmd", "STAGE_NAME", "probe-stage"), environment);
+    }
+
+    // TODO-CASE the cmd fragment makes a folder that only its user, the system and administrators may use and removes it
+    @Test
+    void thePrivateFolderIsClosedAndDoesNotOutliveTheScript() throws Exception {
+        Path local = Files.createDirectory(folder.resolve("local"));
+        Path outer = local.resolve(STAGE_FOLDER);
+
+        accepted(makeStage(local, Map.of("TEST_KEEP", "1")));
+        assertEquals("inside", Files.readString(outer.resolve("files").resolve("file")).strip());
+        AclFileAttributeView view = Files.getFileAttributeView(outer, AclFileAttributeView.class);
+        Set<String> principals = view.getAcl().stream().map(entry -> entry.principal().getName().toLowerCase(Locale.ROOT)).collect(Collectors.toSet());
+        assertEquals(3, principals.size(), principals.toString());
+        String user = System.getProperty("user.name").toLowerCase(Locale.ROOT);
+        assertTrue(principals.stream().anyMatch(name -> name.endsWith("\\" + user)), principals.toString());
+
+        Path second = Files.createDirectory(folder.resolve("second"));
+        accepted(makeStage(second, Map.of()));
+        assertTrue(Files.notExists(second.resolve(STAGE_FOLDER)));
+    }
+
+    // TODO-CASE the cmd fragment takes no folder or link that is already there and leaves it as it was
+    @Test
+    void aFolderThatIsAlreadyThereIsNeitherUsedNorRemoved() throws Exception {
+        Path local = Files.createDirectory(folder.resolve("local"));
+        Path kept = Files.writeString(Files.createDirectory(local.resolve(STAGE_FOLDER)).resolve("kept"), "content");
+
+        refused("could not create a staging directory", makeStage(local, Map.of()));
+        assertTrue(Files.exists(kept));
+
+        Path other = Files.createDirectory(folder.resolve("other"));
+        Path outside = Files.createDirectory(folder.resolve("outside"));
+        LinkFixtures.directoryLink(other.resolve(STAGE_FOLDER), outside);
+        refused("could not create a staging directory", makeStage(other, Map.of()));
+        assertTrue(Files.exists(other.resolve(STAGE_FOLDER)));
+        try (Stream<Path> entries = Files.list(outside)) {
+            assertEquals(List.of(), entries.toList());
+        }
+    }
+
+    // TODO-CASE the cmd fragment makes nothing through a linked folder and its removal does not follow a link
+    @Test
+    void aLinkIsNeverFollowed() throws Exception {
+        Path real = Files.createDirectory(folder.resolve("real"));
+        LinkFixtures.directoryLink(folder.resolve("linked"), real);
+
+        refused("crosses a link or junction", makeStage(folder.resolve("linked"), Map.of()));
+        assertTrue(Files.notExists(real.resolve(STAGE_FOLDER)));
+
+        Path outside = Files.createDirectory(folder.resolve("outside"));
+        Path kept = Files.writeString(outside.resolve("kept"), "content");
+        Path link = folder.resolve("link");
+        LinkFixtures.directoryLink(link, outside);
+        accepted(makeStage(real, Map.of("TEST_LINK", link.toString())));
+        assertTrue(Files.notExists(link, LinkOption.NOFOLLOW_LINKS));
+        assertTrue(Files.notExists(real.resolve(STAGE_FOLDER)));
+        assertTrue(Files.exists(kept));
     }
 }
