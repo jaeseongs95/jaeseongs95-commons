@@ -41,7 +41,7 @@ afterEach(() => {
 
 /** A disk for the kept pages, which jsdom does not have. */
 function withDisk() {
-  const disk = standIn();
+  const disk = standIn(["pages", "meta"]);
   Object.defineProperty(globalThis, "indexedDB", { configurable: true, value: disk });
   return disk;
 }
@@ -450,13 +450,13 @@ test.each<[string, () => Response, boolean]>([
   const disk = withDisk();
   await openedIssues();
   keepOne();
-  await vi.waitFor(() => expect(disk.pages.has("/kept-beside")).toBe(true));
+  await vi.waitFor(() => expect(disk.stores.pages.has("/kept-beside")).toBe(true));
   vi.spyOn(globalThis, "fetch").mockResolvedValue(response());
 
   await ask("/api/search?q=a");
 
   expect(stillKept()).toBe(stays);
-  await vi.waitFor(() => expect(disk.pages.has("/kept-beside")).toBe(stays));
+  await vi.waitFor(() => expect(disk.stores.pages.has("/kept-beside")).toBe(stays));
 });
 
 // TODO-CASE a page request that is refused without a page forgets the kept pages
@@ -475,13 +475,13 @@ test("a page request that is refused without a page forgets the kept pages", asy
 // TODO-CASE what was kept on the disk comes back only for the owner (%s)
 test.each([true, false])("what was kept on the disk comes back only for the owner (%s)", async (owner) => {
   const disk = withDisk();
-  disk.pages.set("/kept-before", { component: "tasks", url: "/kept-before", props: {}, keptAlong: {}, at: Date.now(), buster: "test en desktop" });
+  disk.stores.pages.set("/kept-before", { component: "tasks", url: "/kept-before", props: {}, keptAlong: {}, at: Date.now(), buster: "test en desktop" });
 
   await openPage("tasks", { app: { owner } });
 
   await vi.waitFor(() => {
     expect(keptPage("/kept-before") !== undefined).toBe(owner);
-    expect(disk.pages.has("/kept-before")).toBe(owner);
+    expect(disk.stores.pages.has("/kept-before")).toBe(owner);
   });
 });
 
@@ -514,7 +514,7 @@ test("beyond the number that is kept, the page used longest ago goes, from memor
   await openPage("tasks");
   const keep = (index: number) => keepPage(answerOf(`/many-${index}`, "tasks"), askedNow());
   for (let index = 0; index < KEPT; index += 1) keep(index);
-  await vi.waitFor(() => expect(disk.pages.size).toBe(KEPT));
+  await vi.waitFor(() => expect(disk.stores.pages.size).toBe(KEPT));
   expect(keptPage("/many-0")).toBeDefined();
 
   keep(KEPT);
@@ -522,8 +522,8 @@ test("beyond the number that is kept, the page used longest ago goes, from memor
   expect(keptPage("/many-1")).toBeUndefined();
   expect(keptPage("/many-0")).toBeDefined();
   await vi.waitFor(() => {
-    expect(disk.pages.has(`/many-${KEPT}`)).toBe(true);
-    expect(disk.pages.has("/many-1")).toBe(false);
+    expect(disk.stores.pages.has(`/many-${KEPT}`)).toBe(true);
+    expect(disk.stores.pages.has("/many-1")).toBe(false);
   });
 });
 
@@ -533,12 +533,12 @@ test("keeping a page takes out of the disk what has grown too old meanwhile", as
   await openPage("tasks");
   vi.useFakeTimers({ toFake: ["Date"] });
   keepPage(answerOf("/grows-old", "tasks"), askedNow());
-  await vi.waitFor(() => expect(disk.pages.has("/grows-old")).toBe(true));
+  await vi.waitFor(() => expect(disk.stores.pages.has("/grows-old")).toBe(true));
 
   vi.setSystemTime(Date.now() + MAX_AGE);
   keepPage(answerOf("/new", "tasks"), askedNow());
 
-  await vi.waitFor(() => expect([...disk.pages.keys()]).toEqual(["/new"]));
+  await vi.waitFor(() => expect([...disk.stores.pages.keys()]).toEqual(["/new"]));
 });
 
 // TODO-CASE a write that a page cannot take after its check failed is told as that, with the way to try again

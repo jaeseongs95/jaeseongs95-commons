@@ -2,24 +2,24 @@
 // Copyright (C) 2027 Jaeseong Song
 // A small stand-in for IndexedDB, which jsdom does not have.
 
-/** Stores in memory. A request ends in a later microtask, and its transaction once none is left. */
-export function standIn() {
-  const stores: Record<string, Map<unknown, unknown>> = { pages: new Map(), meta: new Map() };
+/** Object stores with these names, in memory. A request ends in a later microtask, and its transaction once none is left. */
+export function standIn<Name extends string>(names: readonly Name[]) {
+  const stores = Object.fromEntries(names.map((name) => [name, new Map<unknown, unknown>()])) as Record<Name, Map<unknown, unknown>>;
   let broken = 0;
   let held = false;
   let closed = 0;
   const blocked: { onsuccess?: () => void; onblocked?: () => void; result?: unknown }[] = [];
   const database = {
-    objectStoreNames: { contains: (name: string) => name in stores },
+    objectStoreNames: { contains: (name: string) => Object.hasOwn(stores, name) },
     close: () => void (closed += 1),
     transaction() {
       if (broken > 0) {
         broken -= 1;
         throw new Error("the connection is closed");
       }
-      const transaction: { oncomplete?: () => void; onabort?: () => void; objectStore: (name: string) => object } = {
+      const transaction: { oncomplete?: () => void; onabort?: () => void; objectStore: (name: Name) => object } = {
         objectStore: (name) => {
-          const store = stores[name]!;
+          const store = stores[name];
           return {
             get: (key: unknown) => request(() => store.get(key)),
             put: (value: unknown, key: unknown) => request(() => store.set(key, value)),
@@ -64,6 +64,7 @@ export function standIn() {
     /** How many connections were closed. */
     closed: () => closed,
     break: (times: number) => void (broken = times),
-    pages: stores["pages"]!,
+    /** What each store holds. */
+    stores,
   };
 }
