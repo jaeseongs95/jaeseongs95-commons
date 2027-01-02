@@ -5,15 +5,20 @@ package io.github.jaeseongs95.commons.test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.BufferedReader;
+import java.io.File;
+import java.io.IOException;
 import java.io.PrintStream;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicReference;
 
 import lombok.AccessLevel;
 import lombok.NoArgsConstructor;
@@ -35,6 +40,9 @@ class ChildJvmTest {
             out.println("dir=" + Path.of("").toAbsolutePath());
             out.println("env=" + System.getenv("COMMONS_CHILD_JVM_TEST"));
             out.println("unicode=가é");
+            out.println("path=" + System.getenv("PATH"));
+            out.println("tool=" + System.getenv("JAVA_TOOL_OPTIONS"));
+            out.println("option=" + System.getProperty("commons.test.option"));
             out.flush();
             err.println("on-stderr");
             err.flush();
@@ -100,6 +108,87 @@ class ChildJvmTest {
         } finally {
             child.destroyForcibly();
         }
+    }
+
+    /** Writes its process id to the file it is given and stays. */
+    @NoArgsConstructor(access = AccessLevel.PRIVATE)
+    public static final class Staying {
+        static void main(String[] args) throws IOException, InterruptedException {
+            Path file = Path.of(args[0]);
+            Path draft = file.resolveSibling(file.getFileName() + ".draft");
+            Files.writeString(draft, Long.toString(ProcessHandle.current().pid()));
+            Files.move(draft, file);
+            Thread.sleep(Duration.ofMinutes(5));
+        }
+    }
+
+    // TODO-CASE A class path longer than a Windows command line starts the child through an argument file.
+    @Test
+    void aClassPathLongerThanACommandLineStillStartsTheChild() throws Exception {
+        StringBuilder classpath = new StringBuilder(System.getProperty("java.class.path"));
+        while (classpath.length() < 40_000) {
+            classpath.append(File.pathSeparator).append(work.resolve("no-such-entry-" + classpath.length()));
+        }
+
+        ChildJvm.Result result = ChildJvm.running(Probe.class, PREFIX).classpath(classpath.toString()).arguments("one").run();
+
+        assertEquals(0, result.exitCode(), result.output());
+        assertTrue(result.output().contains("args=one"), result.output());
+    }
+
+    // TODO-CASE An argument file in the given folder carries the options and the class path, and the child reads them.
+    @Test
+    void anArgumentFileCarriesTheOptionsWithSpacesAndQuotes() throws Exception {
+        ChildJvm.Builder child = ChildJvm.running(Probe.class, PREFIX).argumentFileIn(work).jvmOptions("-Dcommons.test.option=a b \\ \"c\"");
+
+        ChildJvm.Result result = child.run();
+
+        assertEquals(0, result.exitCode(), result.output());
+        assertTrue(result.output().contains("option=a b \\ \"c\""), result.output());
+        try (var files = Files.list(work)) {
+            assertTrue(files.anyMatch(file -> file.getFileName().toString().endsWith(".args")));
+        }
+    }
+
+    // TODO-CASE The child gets no JVM option variable and none of the variables asked to be removed, whatever their case.
+    @Test
+    void removedVariablesDoNotReachTheChildWhateverTheirCase() throws Exception {
+        ChildJvm.Result result = ChildJvm.running(Probe.class, PREFIX).removeEnvironment("pAtH").run();
+
+        assertTrue(result.output().contains("path=null"), result.output());
+        assertTrue(result.output().contains("tool=null"), result.output());
+    }
+
+    // TODO-CASE An interrupted run kills the child instead of leaving it behind.
+    @Test
+    void anInterruptedRunKillsTheChild() throws Exception {
+        Path pidFile = work.resolve("pid");
+        AtomicReference<Throwable> ended = new AtomicReference<>();
+        Thread runner = Thread.ofPlatform().start(() -> {
+            try {
+                ChildJvm.running(Staying.class).arguments(pidFile.toString()).run();
+            } catch (Exception failure) {
+                ended.set(failure);
+            }
+        });
+        ProcessHandle child = ProcessHandle.of(Long.parseLong(Awaiting.textOf(pidFile, Duration.ofMinutes(1)))).orElseThrow();
+        try {
+            runner.interrupt();
+            runner.join(Duration.ofMinutes(1));
+
+            assertInstanceOf(InterruptedException.class, ended.get());
+            assertTrue(Awaiting.within(() -> !child.isAlive(), Duration.ofMinutes(1)), "the child is killed");
+        } finally {
+            child.destroyForcibly();
+        }
+    }
+
+    // TODO-CASE The paths of a coverage agent option are made absolute, so that it works in any folder.
+    @Test
+    void theCoverageAgentPathsAreAbsolute() {
+        String option = ChildJvm.absoluteAgentPaths("-javaagent:lib/jacocoagent.jar=destfile=build/jacoco.exec,append=true");
+
+        assertEquals("-javaagent:" + Path.of("lib/jacocoagent.jar").toAbsolutePath() + "=destfile=" + Path.of("build/jacoco.exec").toAbsolutePath() + ",append=true", option);
     }
 
     @Test

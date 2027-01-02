@@ -377,7 +377,7 @@ class LocalFileSealerTest {
         assertEquals(opened, ObservedFileSystem.describeAccess(file), "nothing is repaired");
     }
 
-    /** On every system that makes a symbolic link to a file; Windows without the privilege ends it with that assumption (LinkFixtures). */
+    /** On every system that makes a symbolic link to a file; Windows without the privilege fails it with that refusal (LinkFixtures). */
     @Test
     void aKeyFileThatIsASymbolicLinkIsFollowed() throws Exception {
         Path file = keyFile();

@@ -62,7 +62,7 @@ class KernelPathsTest {
     void aJunctionWhoseFolderIsGoneIsNoKnownPlace() throws IOException {
         Path ws = Files.createDirectories(temp.resolve("ws"));
         Path gone = Files.createDirectories(temp.resolve("outside").resolve("gone"));
-        LinkFixtures.junction(ws.resolve("j"), gone);
+        LinkFixtures.junctionOrSkip(ws.resolve("j"), gone);
         Files.delete(gone);
         assertTrue(Files.exists(ws.resolve("j"), LinkOption.NOFOLLOW_LINKS) && !Files.exists(ws.resolve("j")), "the junction is there and its folder is not");
         Path key = KernelPaths.physical(ws.resolve("j").resolve("f"));

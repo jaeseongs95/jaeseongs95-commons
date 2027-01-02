@@ -5,19 +5,25 @@ package io.github.jaeseongs95.commons.test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
+import java.io.InterruptedIOException;
 import java.lang.reflect.Proxy;
+import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.nio.file.Path;
+import java.nio.file.attribute.PosixFilePermissions;
 import java.util.List;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.opentest4j.TestAbortedException;
 
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
@@ -86,7 +92,7 @@ class LinkFixturesTest {
         Path target = Files.createDirectory(work.resolve("target"));
         Files.writeString(target.resolve("inside.txt"), "z");
 
-        Path link = LinkFixtures.junction(work.resolve("junction"), target);
+        Path link = LinkFixtures.junctionOrSkip(work.resolve("junction"), target);
 
         assertTrue(LinkFixtures.isLink(link));
         assertFalse(Files.isSymbolicLink(link));
@@ -95,7 +101,7 @@ class LinkFixturesTest {
 
     @ParameterizedTest
     @VeridgerCase("CF-TC-SEC-0015")
-    @ValueSource(strings = {"a&ver", "b&md,INJECTED", "%TEMP%", "!OS!", "c^d", "with spaces"})
+    @ValueSource(strings = {"a&ver", "b&md,INJECTED", "%TEMP%", "!OS!", "c^d", "a%PATH%", "a!b", "a^b", "with spaces"})
     void aJunctionHandlesShellMetacharactersWithoutCommandInjection(String folderName) throws IOException {
         Path injected = Path.of("INJECTED");
         boolean existedBefore = Files.exists(injected);
@@ -103,7 +109,7 @@ class LinkFixturesTest {
         Files.writeString(target.resolve("inside.txt"), "safe");
         Path link = work.resolve("link-" + folderName);
 
-        LinkFixtures.junction(link, target);
+        LinkFixtures.junctionOrSkip(link, target);
 
         assertTrue(LinkFixtures.isLink(link));
         assertFalse(Files.isSymbolicLink(link));
@@ -117,6 +123,67 @@ class LinkFixturesTest {
             Path fake = fakePath(bad);
             assertThrows(IllegalArgumentException.class, () -> LinkFixtures.requireSafeJunctionPath("link", fake));
         }
+    }
+
+    // TODO-CASE A refused symbolic link fails the test by default and skips only the methods that say so in their name.
+    @Test
+    void aRefusedSymbolicLinkFailsTheTestUnlessTheNameSaysItMaySkip() throws IOException {
+        Path file = Files.createFile(work.resolve("file"));
+        FaultFileSystem noLinks = new FaultFileSystem(work.getFileSystem());
+        Path link = noLinks.wrap(work.resolve("link"));
+
+        assertThrows(IOException.class, () -> LinkFixtures.symbolicLink(link, noLinks.wrap(file)));
+        assertThrows(TestAbortedException.class, () -> LinkFixtures.symbolicLinkOrSkip(link, noLinks.wrap(file)));
+        assertFalse(Files.exists(work.resolve("link"), LinkOption.NOFOLLOW_LINKS), "a refused link leaves nothing");
+    }
+
+    // TODO-CASE A link where a file already is, is a mistake of the test and is thrown, never skipped.
+    @Test
+    void aLinkWhereAFileIsIsAMistakeOfTheTest() throws IOException {
+        Path target = Files.createFile(work.resolve("target"));
+        // Where the machine refuses symbolic links, the refusal comes before the file that is in the way is looked at.
+        LinkFixtures.symbolicLinkOrSkip(work.resolve("probe"), target);
+        assertThrows(FileAlreadyExistsException.class, () -> LinkFixtures.symbolicLinkOrSkip(target, target));
+    }
+
+    // TODO-CASE When the junction fails too, the error keeps the refusal of the symbolic link as its cause and what the shell printed.
+    @Test
+    void aFailedJunctionKeepsBothReasons() throws IOException {
+        FaultFileSystem noLinks = new FaultFileSystem(work.getFileSystem());
+        Path target = noLinks.wrap(Files.createDirectory(work.resolve("target")));
+        String shell = shell("printed-by-the-shell", "exit /b 3", "exit 3").toString();
+
+        IOException failure = assertThrows(IOException.class, () -> LinkFixtures.directoryLink(shell, noLinks.wrap(work.resolve("link")), target, true));
+
+        assertTrue(failure.getMessage().contains("mklink /J failed (3)"), failure.getMessage());
+        assertTrue(failure.getMessage().contains("printed-by-the-shell"), failure.getMessage());
+        assertInstanceOf(UnsupportedOperationException.class, failure.getCause().getCause());
+    }
+
+    // TODO-CASE An interrupt while a junction is made is thrown with the interrupt status set, never turned into a skip.
+    @Test
+    void anInterruptedJunctionIsThrownAndNotSkipped() throws IOException {
+        FaultFileSystem noLinks = new FaultFileSystem(work.getFileSystem());
+        Path target = noLinks.wrap(Files.createDirectory(work.resolve("target")));
+        // Loops inside the shell itself, so that ending the shell ends everything.
+        String shell = shell("looping", "for /l %%i in (1,0,2) do @rem", "while :; do :; done").toString();
+
+        Thread.currentThread().interrupt();
+        try {
+            assertThrows(InterruptedIOException.class, () -> LinkFixtures.directoryLink(shell, noLinks.wrap(work.resolve("link")), target, true));
+            assertTrue(Thread.currentThread().isInterrupted(), "the interrupt is kept");
+        } finally {
+            Thread.interrupted();
+        }
+    }
+
+    /** A script that stands for cmd.exe, in the language of the shell this host has. */
+    private Path shell(String printed, String batch, String posix) throws IOException {
+        if (HostShells.cmd().isPresent()) {
+            return Files.writeString(work.resolve(printed + ".cmd"), "@echo off\r\necho " + printed + "\r\n" + batch + "\r\n");
+        }
+        Path script = Files.writeString(work.resolve(printed + ".sh"), "#!/bin/sh\necho " + printed + "\n" + posix + "\n");
+        return Files.setPosixFilePermissions(script, PosixFilePermissions.fromString("rwx------"));
     }
 
     private static Path fakePath(String text) {

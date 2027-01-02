@@ -58,9 +58,9 @@ class FixtureContractTest {
 
     @Test
     void aNameTheJvmCannotMakeEndsTheTestAsAnAssumptionThatNamesIt() {
-        FileNames.assumeMakeable("plain.txt");
+        MakeableNames.assumeMakeable("plain.txt");
 
-        TestAbortedException aborted = assertThrows(TestAbortedException.class, () -> FileNames.assumeMakeable("nul\u0000name"));
+        TestAbortedException aborted = assertThrows(TestAbortedException.class, () -> MakeableNames.assumeMakeable("nul\u0000name"));
 
         assertTrue(aborted.getMessage().contains("cannot make a file name"), aborted.getMessage());
         assertThrows(InvalidPathException.class, () -> Path.of("nul\u0000name"), "control: the JDK refuses the name");

@@ -83,7 +83,7 @@ class FileNamesTest {
     @Test
     void aNameOutsideAsciiIsTakenWhereTheMachineCanMakeIt(@TempDir Path directory) throws Exception {
         String name = "가나다";
-        io.github.jaeseongs95.commons.test.FileNames.assumeMakeable(name);
+        io.github.jaeseongs95.commons.test.MakeableNames.assumeMakeable(name);
         assertTrue(FileNames.acceptedByFileSystem(name));
         assertEquals(name, Files.createFile(directory.resolve(name)).getFileName().toString());
     }

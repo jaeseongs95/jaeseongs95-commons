@@ -4,6 +4,7 @@
 package io.github.jaeseongs95.commons.test;
 
 import java.io.IOException;
+import java.io.InterruptedIOException;
 import java.nio.ByteBuffer;
 import java.nio.charset.Charset;
 import java.nio.file.FileAlreadyExistsException;
@@ -26,10 +27,12 @@ import org.junit.jupiter.api.Assumptions;
  * to make one.
  *
  * <p>A symbolic link is made with {@link Files#createSymbolicLink}. A machine that does not allow it (Windows without the privilege or developer mode, a file system with no
- * symbolic links) ends the test with an explicit assumption that names the reason, never by passing with nothing asserted. A <em>directory</em> link has one more way: where
- * the symbolic link is refused, a junction (an NTFS directory alias that needs no privilege) is made with {@code mklink /J}, because the JDK has no call that makes one. That
- * program is started here and nowhere else, with a deadline, and only after the JDK call failed; on a machine where it cannot be started (every machine but Windows) the test
- * ends with the assumption. The same scenario therefore runs with a symbolic link on Linux and macOS and with whichever link the Windows account may make.
+ * symbolic links) fails the test with the refusal: a test of a protection against links must not pass with the link missing. A test for which a skipped case is acceptable says so in
+ * the name of the method it calls ({@code ...OrSkip}), which ends it with an assumption that names the reason. An interrupt is never a skip: it is thrown.
+ *
+ * <p>A <em>directory</em> link has one more way: where the symbolic link is refused, a junction (an NTFS directory alias that needs no privilege) is made with {@code mklink /J},
+ * because the JDK has no call that makes one. That program is started here and nowhere else, with a deadline, and only after the JDK call failed. The same scenario therefore runs with a
+ * symbolic link on Linux and macOS and with whichever link the Windows account may make.
  */
 public final class LinkFixtures {
     private LinkFixtures() {
@@ -44,83 +47,159 @@ public final class LinkFixtures {
     }
 
     private static final long MKLINK_SECONDS = 30;
+    private static final String CMD = "cmd.exe";
 
     /**
-     * Makes {@code link} an alias of the existing folder {@code target}: a symbolic link, or, where that is refused, a junction. Ends the test (assumption) when neither can be made.
+     * Makes {@code link} an alias of the existing folder {@code target}: a symbolic link, or, where that is refused, a junction.
      *
      * @param link path of the directory link to create
      * @param target existing target directory
      * @return the kind that was made
-     * @throws IOException if link creation fails due to an unexpected I/O error
+     * @throws IOException if neither can be made; the refusal of the symbolic link is the cause and the message says why there is no junction
      */
     public static Kind directoryLink(Path link, Path target) throws IOException {
         requireFolder(target);
-        IOException refused = trySymbolicLink(link, target);
-        if (refused == null) {
-            return Kind.SYMBOLIC_LINK;
-        }
-        String junctionFailure = tryJunction(link, target, true);
-        if (junctionFailure == null) {
-            return Kind.JUNCTION;
-        }
-        Assumptions.abort("this machine makes no link to a folder: symbolic link refused (" + refused.getClass().getSimpleName() + ": " + refused.getMessage() + "), junction: "
-                + junctionFailure);
-        throw new IllegalStateException("unreachable");
+        return directoryLink(CMD, link, target, true);
     }
 
     /**
-     * Makes {@code link} a symbolic link to {@code target} (a file or a folder, which need not exist: a dangling link is a legitimate fixture). Ends the test (assumption) when this
-     * machine does not allow symbolic links.
+     * {@link #directoryLink(Path, Path)} that skips the test (assumption) when neither kind can be made.
+     *
+     * @param link path of the directory link to create
+     * @param target existing target directory
+     * @return the kind that was made
+     * @throws IOException if link creation fails due to a mistake of the test or an interrupt
+     */
+    public static Kind directoryLinkOrSkip(Path link, Path target) throws IOException {
+        requireFolder(target);
+        try {
+            return directoryLink(CMD, link, target, true);
+        } catch (NoLinkException none) {
+            return skip(none);
+        }
+    }
+
+    /**
+     * Makes {@code link} a symbolic link to {@code target} (a file or a folder, which need not exist: a dangling link is a legitimate fixture).
      *
      * @param link path of the symbolic link to create
      * @param target target path of the symbolic link
      * @return {@code link}
-     * @throws IOException if creating the symbolic link fails due to an unexpected I/O error
+     * @throws IOException if this machine refuses symbolic links or creating the link fails otherwise
      */
     public static Path symbolicLink(Path link, Path target) throws IOException {
         IOException refused = trySymbolicLink(link, target);
         if (refused != null) {
-            Assumptions.abort("this machine makes no symbolic link: " + refused.getClass().getSimpleName() + ": " + refused.getMessage());
+            throw new NoLinkException("this machine makes no symbolic link: " + described(refused), refused);
         }
         return link;
+    }
+
+    /**
+     * {@link #symbolicLink(Path, Path)} that skips the test (assumption) when this machine refuses symbolic links.
+     *
+     * @param link path of the symbolic link to create
+     * @param target target path of the symbolic link
+     * @return {@code link}
+     * @throws IOException if creating the link fails due to a mistake of the test
+     */
+    public static Path symbolicLinkOrSkip(Path link, Path target) throws IOException {
+        try {
+            return symbolicLink(link, target);
+        } catch (NoLinkException none) {
+            return skip(none);
+        }
     }
 
     /**
      * Makes {@code link} a junction to the existing folder {@code target}, for a scenario about a junction itself (an NTFS reparse point that is not a symbolic link, which only
-     * Windows makes). Ends the test (assumption) where none can be made, with the reason.
+     * Windows makes).
      *
      * @param link path of the junction to create
      * @param target existing target directory
      * @return {@code link}
-     * @throws IOException if creating the junction fails due to an unexpected I/O error
+     * @throws IOException if no junction can be made, with the reason
      */
     public static Path junction(Path link, Path target) throws IOException {
         requireFolder(target);
-        String failure = tryJunction(link, target, true);
+        String failure = tryJunction(CMD, link, target, true);
         if (failure != null) {
-            Assumptions.abort("this machine makes no junction (an NTFS reparse point only Windows makes): " + failure);
+            throw new NoLinkException("this machine makes no junction (an NTFS reparse point only Windows makes): " + failure, null);
         }
         return link;
     }
 
     /**
+     * {@link #junction(Path, Path)} that skips the test (assumption) where no junction can be made.
+     *
+     * @param link path of the junction to create
+     * @param target existing target directory
+     * @return {@code link}
+     * @throws IOException if creating the junction fails due to a mistake of the test or an interrupt
+     */
+    public static Path junctionOrSkip(Path link, Path target) throws IOException {
+        try {
+            return junction(link, target);
+        } catch (NoLinkException none) {
+            return skip(none);
+        }
+    }
+
+    /**
      * Makes {@code link} a link to a folder that need not exist (a link to a folder that is gone, or one link of a loop): a symbolic link, or, where that is refused, a junction,
-     * which may name a missing folder too. Ends the test (assumption) when neither can be made.
+     * which may name a missing folder too.
      *
      * @param link path of the directory link to create
      * @param target target directory path, which need not exist
-     * @throws IOException if creating the link fails due to an unexpected I/O error
+     * @throws IOException if neither can be made, or creating the link fails otherwise
      */
     public static void danglingDirectoryLink(Path link, Path target) throws IOException {
+        directoryLink(CMD, link, target, false);
+    }
+
+    /**
+     * {@link #danglingDirectoryLink(Path, Path)} that skips the test (assumption) when neither kind can be made.
+     *
+     * @param link path of the directory link to create
+     * @param target target directory path, which need not exist
+     * @throws IOException if creating the link fails due to a mistake of the test or an interrupt
+     */
+    public static void danglingDirectoryLinkOrSkip(Path link, Path target) throws IOException {
+        try {
+            directoryLink(CMD, link, target, false);
+        } catch (NoLinkException none) {
+            skip(none);
+        }
+    }
+
+    /** Neither way made a link on this machine: the one failure the {@code OrSkip} methods turn into a skip. */
+    private static final class NoLinkException extends IOException {
+        private static final long serialVersionUID = 1L;
+
+        NoLinkException(String message, @Nullable Throwable cause) {
+            super(message, cause);
+        }
+    }
+
+    private static <T> T skip(NoLinkException none) {
+        Assumptions.abort(none.getMessage());
+        throw new IllegalStateException("unreachable");
+    }
+
+    private static String described(IOException refused) {
+        return refused.getClass().getSimpleName() + ": " + refused.getMessage();
+    }
+
+    static Kind directoryLink(String shell, Path link, Path target, boolean leads) throws IOException {
         IOException refused = trySymbolicLink(link, target);
         if (refused == null) {
-            return;
+            return Kind.SYMBOLIC_LINK;
         }
-        String junctionFailure = tryJunction(link, target, false);
-        if (junctionFailure != null) {
-            Assumptions.abort("this machine makes no link to a folder: symbolic link refused (" + refused.getClass().getSimpleName() + ": " + refused.getMessage()
-                    + "), junction: " + junctionFailure);
+        String junctionFailure = tryJunction(shell, link, target, leads);
+        if (junctionFailure == null) {
+            return Kind.JUNCTION;
         }
+        throw new NoLinkException("this machine makes no link to a folder: symbolic link refused (" + described(refused) + "), junction: " + junctionFailure, refused);
     }
 
     /** A target that is no folder is a mistake of the test itself: skipping the test would hide it. */
@@ -155,7 +234,7 @@ public final class LinkFixtures {
     }
 
     /** Makes a junction; returns why it could not be made, or {@code null} when it was. {@code leads}: the junction must lead to a folder (otherwise it only has to exist). */
-    private static @Nullable String tryJunction(Path link, Path target, boolean leads) throws IOException {
+    private static @Nullable String tryJunction(String shell, Path link, Path target, boolean leads) throws IOException {
         String linkText = requireSafeJunctionPath("link", Objects.requireNonNull(link, "link"));
         String targetText = requireSafeJunctionPath("target", Objects.requireNonNull(target, "target"));
         Path output = Files.createTempFile("mklink-", ".out");
@@ -164,7 +243,7 @@ public final class LinkFixtures {
             try {
                 // mklink is a command of cmd.exe, not a program of its own, and the JDK has no call for a junction: this is the one place of the tests that needs it.
                 // Both paths travel through environment variables expanded via delayed expansion (/v:on) so cmd.exe never interprets metacharacters (&, |, ^, %VAR%) in them.
-                ProcessBuilder builder = new ProcessBuilder("cmd.exe", "/d", "/v:on", "/c", "mklink", "/J", "\"!COMMONS_LINK!\"", "\"!COMMONS_TARGET!\"")
+                ProcessBuilder builder = new ProcessBuilder(shell, "/d", "/v:on", "/c", "mklink", "/J", "\"!COMMONS_LINK!\"", "\"!COMMONS_TARGET!\"")
                         .redirectErrorStream(true).redirectOutput(output.toFile());
                 Map<String, String> environment = builder.environment();
                 environment.keySet().removeIf(key -> key.equalsIgnoreCase("COMMONS_LINK") || key.equalsIgnoreCase("COMMONS_TARGET"));
@@ -172,21 +251,23 @@ public final class LinkFixtures {
                 environment.put("COMMONS_TARGET", targetText);
                 process = builder.start();
             } catch (IOException notStartable) {
-                return "cmd.exe cannot be started (" + notStartable.getMessage() + ")";
+                return shell + " cannot be started (" + notStartable.getMessage() + ")";
             }
             try {
                 if (!process.waitFor(MKLINK_SECONDS, TimeUnit.SECONDS)) {
-                    process.destroyForcibly();
+                    process.destroyForcibly().onExit().join();
                     return "mklink did not end in " + MKLINK_SECONDS + " seconds";
                 }
             } catch (InterruptedException interrupted) {
-                process.destroyForcibly();
+                process.destroyForcibly().onExit().join();
                 Thread.currentThread().interrupt();
-                return "interrupted while mklink ran";
+                InterruptedIOException stopped = new InterruptedIOException("interrupted while mklink ran");
+                stopped.initCause(interrupted);
+                throw stopped;
             }
             boolean made = leads ? Files.isDirectory(link) : Files.exists(link, LinkOption.NOFOLLOW_LINKS);
             if (process.exitValue() != 0 || !made) {
-                return "mklink /J exited " + process.exitValue() + ": " + nativeCharset().decode(ByteBuffer.wrap(Files.readAllBytes(output))).toString().strip();
+                return "mklink /J failed (" + process.exitValue() + "): " + nativeCharset().decode(ByteBuffer.wrap(Files.readAllBytes(output))).toString().strip();
             }
             return null;
         } finally {

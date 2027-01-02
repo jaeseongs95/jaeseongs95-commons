@@ -5,10 +5,14 @@ package io.github.jaeseongs95.commons.test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
 import java.io.InputStream;
+import java.net.InetSocketAddress;
+import java.net.ProxySelector;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -97,6 +101,50 @@ class TlsStandInTest {
 
         Path emptyDir = Files.createDirectory(work.resolve("bin-empty"));
         assertThrows(IllegalStateException.class, () -> TlsStandIn.keytoolExecutable(emptyDir));
+    }
+
+    // TODO-CASE An answer that throws is a server error for the client and fails the test when the server closes.
+    @Test
+    void anAnswerThatFailsIsAServerErrorAndFailsTheTestOnClose() throws Exception {
+        AssertionError told = new AssertionError("unexpected request");
+        TlsStandIn server = new TlsStandIn(work, _ -> {
+            throw told;
+        });
+        AssertionError failure;
+        try (HttpClient client = HttpClient.newBuilder().sslContext(server.trustingClient()).build()) {
+            HttpResponse<String> answer = client.send(HttpRequest.newBuilder(URI.create(server.base() + "/a")).build(), HttpResponse.BodyHandlers.ofString());
+            assertEquals(500, answer.statusCode());
+        } finally {
+            failure = assertThrows(AssertionError.class, server::close);
+        }
+        assertSame(told, failure.getCause());
+    }
+
+    // TODO-CASE The certificate carries the names asked for, so a client can reach the server by the name localhost.
+    @Test
+    void aClientReachesTheServerByTheNameInItsCertificate() throws Exception {
+        try (TlsStandIn server = new TlsStandIn(work, List.of("dns:localhost"), _ -> new TlsStandIn.Reply(200, "{}"));
+                HttpClient client = HttpClient.newBuilder().sslContext(server.trustingClient()).build()) {
+            HttpResponse<String> answer = client.send(HttpRequest.newBuilder(URI.create("https://localhost:" + server.port() + "/a")).build(), HttpResponse.BodyHandlers.ofString());
+
+            assertEquals(200, answer.statusCode());
+            assertTrue(Files.isRegularFile(server.trustStore()));
+            assertThrows(IOException.class, () -> client.send(HttpRequest.newBuilder(URI.create(server.base() + "/a")).build(), HttpResponse.BodyHandlers.ofString()),
+                    "an address the certificate does not name is refused");
+        }
+    }
+
+    // TODO-CASE A refusing proxy records the first request line and fails the caller that waits for a request that never comes.
+    @Test
+    void aRefusingProxyTellsWhatItWasAskedAndFailsWhenNothingCame() throws Exception {
+        try (RefusingProxy proxy = new RefusingProxy();
+                HttpClient client = HttpClient.newBuilder().proxy(ProxySelector.of(new InetSocketAddress("127.0.0.1", proxy.port()))).build()) {
+            assertThrows(IOException.class, () -> client.send(HttpRequest.newBuilder(URI.create("https://localhost:1/a")).build(), HttpResponse.BodyHandlers.ofString()));
+            assertTrue(proxy.asked(Duration.ofSeconds(30)).startsWith("CONNECT localhost:1 "));
+        }
+        try (RefusingProxy idle = new RefusingProxy()) {
+            assertThrows(AssertionError.class, () -> idle.asked(Duration.ofMillis(100)));
+        }
     }
 
     private static SSLContext trusting(Path pem) throws IOException, GeneralSecurityException {

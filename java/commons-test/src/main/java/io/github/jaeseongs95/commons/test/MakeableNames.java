@@ -16,8 +16,8 @@ import org.junit.jupiter.api.Assumptions;
  * {@link InvalidPathException}, and a child JVM given such a name would see another one. The JDK answers for its system, so no system is named here; a test ends with the
  * assumption where the name cannot be made, never by checking another name than the one it means.
  */
-public final class FileNames {
-    private FileNames() {
+public final class MakeableNames {
+    private MakeableNames() {
     }
 
     /**
