@@ -3,30 +3,24 @@
 
 package io.github.jaeseongs95.commons.test.database;
 
-import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.sql.Connection;
+import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
 import java.time.Duration;
 import java.util.concurrent.Callable;
-import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutionException;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
-import java.util.concurrent.TimeUnit;
-import java.util.concurrent.TimeoutException;
-import java.util.concurrent.atomic.AtomicBoolean;
-import java.util.concurrent.atomic.AtomicLong;
 import javax.sql.DataSource;
 
 import org.checkerframework.checker.tainting.qual.Untainted;
 import org.jspecify.annotations.Nullable;
 import org.springframework.transaction.PlatformTransactionManager;
-import org.springframework.transaction.support.TransactionTemplate;
+
+import io.github.jaeseongs95.commons.database.DatabaseProduct;
 
 /**
  * Two calls of a service on two connections, made to overlap by the database and not by chance: the first call has done its work in a transaction the test holds open when the second
@@ -86,59 +80,8 @@ public record Overlap<A, B>(A first, @Nullable B second, @Nullable Throwable fai
 
     private static <A, B> Overlap<A, B> held(LockWaits locks, PlatformTransactionManager manager, DataSource dataSource, Duration limit, Callable<A> first, Callable<B> second,
             boolean maybeBlocking) throws Exception {
-        CountDownLatch firstEnded = new CountDownLatch(1);
-        CountDownLatch mayCommit = new CountDownLatch(1);
-        AtomicBoolean holds = new AtomicBoolean();
-        AtomicLong backend = new AtomicLong();
-        ExecutorService pool = threads();
-        try {
-            Future<A> firstRun = pool.submit(() -> new TransactionTemplate(manager).execute(_ -> {
-                try {
-                    backend.set(locks.backendOfThisTransaction(dataSource));
-                } catch (SQLException failed) {
-                    firstEnded.countDown();
-                    throw new IllegalStateException("the first call's session could not be named", failed);
-                }
-                // Twice the limit: the call that waits for the second one must not give up before the wait for it does.
-                return runFirst(first, holds, firstEnded, mayCommit, limit.multipliedBy(2));
-            }));
-            Future<B> secondRun;
-            try {
-                await(firstEnded, limit);
-                if (!holds.get()) {
-                    get(firstRun, limit); // it failed: this throws what it ended with
-                }
-                secondRun = pool.submit(second);
-                if (locks.waiters(backend.get(), 1, limit, secondRun::isDone) == null) {
-                    if (!maybeBlocking) {
-                        throw endedWithoutWaiting("second", secondRun, limit);
-                    }
-                } else {
-                    assertFalse(secondRun.isDone(), "the second call waits for the first one's commit");
-                }
-            } finally {
-                mayCommit.countDown();
-            }
-            return ended(get(firstRun, limit), secondRun, limit);
-        } finally {
-            end(pool, limit);
-        }
-    }
-
-    static <A> A runFirst(Callable<A> first, AtomicBoolean holds, CountDownLatch firstEnded, CountDownLatch mayCommit, Duration limit) {
-        try {
-            A answer = first.call();
-            holds.set(true);
-            firstEnded.countDown();
-            await(mayCommit, limit);
-            return answer;
-        } catch (InterruptedException interrupted) {
-            Thread.currentThread().interrupt();
-            throw new IllegalStateException("the first call was interrupted", interrupted);
-        } catch (Exception failed) {
-            throw new IllegalStateException("the first call failed", failed);
-        } finally {
-            firstEnded.countDown();
+        try (HeldWork<A> work = HeldWork.holding(manager, dataSource, locks, limit, first)) {
+            return work.overlap(second, !maybeBlocking);
         }
     }
 
@@ -158,29 +101,31 @@ public record Overlap<A, B>(A first, @Nullable B second, @Nullable Throwable fai
      * @return the outcomes of both calls
      * @throws Exception if execution, locking, or rollback fails
      * @throws AssertionError if a call ends without waiting, or a wait passes the limit
+     * @throws IllegalStateException if the lock statement wrote a row
      */
     public static <A, B> Overlap<A, B> queuedFor(LockWaits locks, DataSource dataSource, @Untainted String lock, Duration limit, Callable<A> first, Callable<B> second)
             throws Exception {
-        ExecutorService pool = threads();
-        try (Connection gate = dataSource.getConnection()) {
+        String hint = "; does the lock statement lock a row that both calls write? It was: " + lock;
+        try (Calls calls = new Calls(limit); Connection gate = dataSource.getConnection()) {
             Future<A> firstRun;
             Future<B> secondRun;
             gate.setAutoCommit(false);
             Throwable primary = null;
             try (Statement statement = gate.createStatement()) {
                 statement.execute(lock);
+                requireNoRowWritten(gate, statement, lock);
                 long gateBackend = locks.backendOf(gate);
-                firstRun = pool.submit(first);
+                firstRun = calls.start(first);
                 var waiting = locks.waiters(gateBackend, 1, limit, firstRun::isDone);
                 if (waiting == null) {
-                    throw endedWithoutWaiting("first", firstRun, limit);
+                    throw endedWithoutWaiting(calls, "first", firstRun, hint);
                 }
                 assertTrue(waiting.size() == 1, () -> "one waiter was expected behind the gate, the database lists " + waiting);
-                secondRun = pool.submit(second);
+                secondRun = calls.start(second);
                 Future<A> holder = firstRun;
                 Future<B> behind = secondRun;
                 if (locks.waiters(waiting.getFirst(), 1, limit, () -> holder.isDone() || behind.isDone()) == null) {
-                    throw holder.isDone() ? endedWithoutWaiting("first", holder, limit) : endedWithoutWaiting("second", behind, limit);
+                    throw holder.isDone() ? endedWithoutWaiting(calls, "first", holder, hint) : endedWithoutWaiting(calls, "second", behind, hint);
                 }
             } catch (Throwable failure) {
                 primary = failure;
@@ -188,9 +133,24 @@ public record Overlap<A, B>(A first, @Nullable B second, @Nullable Throwable fai
             } finally {
                 releaseGate(gate, primary);
             }
-            return ended(get(firstRun, limit), secondRun, limit);
-        } finally {
-            end(pool, limit);
+            return HeldWork.outcome(calls, calls.answer(firstRun), secondRun);
+        }
+    }
+
+    /**
+     * A lock statement that writes a row leaves a new version of it, for which the two calls would race: it is refused. Every product counts the rows an update statement
+     * changed ({@code LOCK TABLE} counts none); PostgreSQL also counts what a query wrote.
+     */
+    private static void requireNoRowWritten(Connection gate, Statement statement, String lock) throws SQLException {
+        long written = statement.getUpdateCount();
+        if (written <= 0 && DatabaseProduct.ofProductName(gate.getMetaData().getDatabaseProductName()) == DatabaseProduct.POSTGRESQL) {
+            try (Statement count = gate.createStatement(); ResultSet rows = count.executeQuery(HeldWork.ROWS_WRITTEN)) {
+                SessionLock.requireRow(rows);
+                written = rows.getLong(1);
+            }
+        }
+        if (written > 0) {
+            throw new IllegalStateException("the lock statement wrote a row, so either of the two calls could go first; lock it with SELECT ... FOR UPDATE: " + lock);
         }
     }
 
@@ -224,20 +184,12 @@ public record Overlap<A, B>(A first, @Nullable B second, @Nullable Throwable fai
         }
     }
 
-    private static AssertionError endedWithoutWaiting(String which, Future<?> run, Duration limit) throws Exception {
+    static AssertionError endedWithoutWaiting(Calls calls, String which, Future<?> run, String hint) throws InterruptedException {
         try {
-            Object answer = get(run, limit);
-            return new AssertionError("the " + which + " call ended without waiting; it answered " + answer);
+            Object answer = calls.answer(run);
+            return new AssertionError("the " + which + " call ended without waiting; it answered " + answer + hint);
         } catch (ExecutionException failed) {
-            return new AssertionError("the " + which + " call failed without waiting: " + failed.getCause(), failed.getCause());
-        }
-    }
-
-    private static <A, B> Overlap<A, B> ended(A answer, Future<B> secondRun, Duration limit) throws Exception {
-        try {
-            return new Overlap<>(answer, get(secondRun, limit), null);
-        } catch (ExecutionException failed) {
-            return new Overlap<>(answer, null, failed.getCause());
+            return new AssertionError("the " + which + " call failed without waiting: " + failed.getCause() + hint, failed.getCause());
         }
     }
 
@@ -249,33 +201,5 @@ public record Overlap<A, B>(A first, @Nullable B second, @Nullable Throwable fai
     public @Nullable B answered() {
         assertNull(failure, () -> "the second call failed: " + failure);
         return second;
-    }
-
-    private static ExecutorService threads() {
-        // Platform threads, as in the shared parallel runner: a blocked JDBC call pins a virtual thread's carrier.
-        return Executors.newFixedThreadPool(2, Thread.ofPlatform().daemon().name("overlap-", 0).factory());
-    }
-
-    /** Interrupts what still runs and waits no longer than the limit: ExecutorService.close() would wait without an end. */
-    private static void end(ExecutorService pool, Duration limit) {
-        pool.shutdownNow();
-        try {
-            // Threads that do not end in time are daemons, the test has failed already and the lease closes their connections.
-            pool.awaitTermination(limit.toNanos(), TimeUnit.NANOSECONDS);
-        } catch (InterruptedException interrupted) {
-            Thread.currentThread().interrupt();
-        }
-    }
-
-    private static <T> T get(Future<T> run, Duration limit) throws Exception {
-        try {
-            return run.get(limit.toNanos(), TimeUnit.NANOSECONDS);
-        } catch (TimeoutException stuck) {
-            throw new AssertionError("a call did not end within " + limit, stuck);
-        }
-    }
-
-    private static void await(CountDownLatch latch, Duration limit) throws InterruptedException {
-        assertTrue(latch.await(limit.toNanos(), TimeUnit.NANOSECONDS), "the other call did not come this far");
     }
 }

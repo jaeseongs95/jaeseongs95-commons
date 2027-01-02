@@ -564,7 +564,8 @@ public interface SqlDialect extends JdbcDialect {
     }
 
     /**
-     * A query that answers, in one row of two numbers, the most connections the account and the database take ({@code -1} for no limit).
+     * A query that answers, in one row of three numbers, the most connections the account, a second account and the database take ({@code -1} for no limit). Its one parameter is
+     * the name of the second account; an account the server does not know, or a {@code null} name, answers {@code NULL} in the second place.
      *
      * @return the query, or empty where the product states no such limit to the account itself
      */

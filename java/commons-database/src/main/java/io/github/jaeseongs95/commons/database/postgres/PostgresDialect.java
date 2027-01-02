@@ -120,6 +120,7 @@ public class PostgresDialect extends JdbcPostgresDialect implements SqlDialect {
 
     @Override
     public Optional<@Untainted String> connectionLimitQuery() {
-        return Optional.of("SELECT (SELECT rolconnlimit FROM pg_roles WHERE rolname = current_user), (SELECT datconnlimit FROM pg_database WHERE datname = current_database())");
+        return Optional.of("SELECT (SELECT rolconnlimit FROM pg_roles WHERE rolname = current_user), (SELECT rolconnlimit FROM pg_roles WHERE rolname = ?),"
+                + " (SELECT datconnlimit FROM pg_database WHERE datname = current_database())");
     }
 }

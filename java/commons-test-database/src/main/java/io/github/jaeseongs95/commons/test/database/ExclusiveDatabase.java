@@ -4,12 +4,10 @@
 package io.github.jaeseongs95.commons.test.database;
 
 import java.sql.Connection;
-import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
 import java.util.ArrayList;
-import java.util.HexFormat;
 import java.util.List;
 import java.util.OptionalInt;
 import java.util.concurrent.Semaphore;
@@ -26,14 +24,12 @@ import io.github.jaeseongs95.commons.migration.SchemaMetadata;
  * database, across JVMs by a lock of the database that ends with the session holding it. The lease starts with the schema emptied and migrated anew, so it reads nothing an earlier
  * one wrote.
  *
- * <p>The lock is an advisory lock on PostgreSQL, {@code GET_LOCK} on MySQL and MariaDB (<a href="https://dev.mysql.com/doc/refman/8.4/en/locking-functions.html">Locking
- * Functions</a>) and elsewhere an exclusive lock on a table made for it, held by an open transaction
+ * <p>The lock is the product's lock of a name where its dialect has one ({@code SqlDialect#sessionLockQuery}: an advisory lock on PostgreSQL, {@code GET_LOCK} on MySQL and
+ * MariaDB, <a href="https://dev.mysql.com/doc/refman/8.4/en/locking-functions.html">Locking Functions</a>) and elsewhere an exclusive lock on a table made for it, held by an open
+ * transaction
  * (<a href="https://docs.oracle.com/en/database/oracle/oracle-database/19/sqlrf/LOCK-TABLE.html">LOCK TABLE</a>).
  */
 final class ExclusiveDatabase {
-    /** MariaDB refuses a negative timeout of GET_LOCK, so the wait without an end is a year. */
-    private static final int LOCK_SECONDS = 31_536_000;
-
     private final TestDatabases databases;
     private final Semaphore inThisJvm = new Semaphore(1, true);
     private volatile @Nullable Thread holder;
@@ -90,33 +86,24 @@ final class ExclusiveDatabase {
 
     private void lock(Connection connection, DatabaseProduct product) throws SQLException {
         @Untainted String schema = databases.schema();
-        switch (product) {
-            case POSTGRESQL -> SessionLock.acquire(connection, SessionLock.keyOf("exclusive:" + schema), false);
-            case MYSQL, MARIADB -> {
-                // A lock name is server-wide and at most 64 characters.
-                String name = "test-lease:" + HexFormat.of().formatHex(SessionLock.sha256(schema), 0, 16);
-                try (PreparedStatement statement = connection.prepareStatement("SELECT GET_LOCK(?, ?)")) {
-                    statement.setString(1, name);
-                    statement.setInt(2, LOCK_SECONDS);
-                    try (ResultSet row = statement.executeQuery()) {
-                        SessionLock.requireRow(row);
-                        if (row.getInt(1) != 1) {
-                            throw new SQLException("the lock of the test database was not obtained");
-                        }
-                    }
+        var named = product.dialect().sessionLockQuery(SessionLock.keyOf("exclusive:" + schema));
+        if (named.isPresent()) {
+            try (Statement statement = connection.createStatement(); ResultSet row = statement.executeQuery(named.orElseThrow())) {
+                SessionLock.requireRow(row);
+                if (row.getInt(1) != 1) {
+                    throw new SQLException("the lock of the test database was not obtained");
                 }
             }
-            default -> {
-                @Untainted String table = schema + "." + SchemaTables.LEASE_TABLE;
-                SchemaTables.createSchemaIfMissing(connection, product, schema);
-                makeLeaseTable(connection, schema, table);
-                String lock = product.dialect().lockTableExclusive(table)
-                        .orElseThrow(() -> new IllegalStateException("no lock for an exclusive lease on " + product));
-                connection.setAutoCommit(false);
-                try (Statement statement = connection.createStatement()) {
-                    statement.execute(lock);
-                }
-            }
+            return;
+        }
+        @Untainted String table = schema + "." + SchemaTables.LEASE_TABLE;
+        SchemaTables.createSchemaIfMissing(connection, product, schema);
+        makeLeaseTable(connection, schema, table);
+        String lock = product.dialect().lockTableExclusive(table)
+                .orElseThrow(() -> new IllegalStateException("no lock for an exclusive lease on " + product));
+        connection.setAutoCommit(false);
+        try (Statement statement = connection.createStatement()) {
+            statement.execute(lock);
         }
     }
 
@@ -138,8 +125,9 @@ final class ExclusiveDatabase {
     private void emptyAndMigrate(DatabaseProduct product, boolean empty, OptionalInt upTo) throws SQLException {
         DatabaseConnectionConfig config = databases.config(databases.settings().url(), databases.profile().poolSize());
         try (Connection connection = databases.factory().direct(config).getConnection()) {
-            if (product == DatabaseProduct.POSTGRESQL) {
-                SchemaTables.dropManagedSchemas(connection, databases.schema());
+            // A product that drops a schema with its contents drops the managed schemas; the others empty the one schema of the profile.
+            if (product.ddl().dropSchemaWithContents(databases.schema()).isPresent()) {
+                SchemaTables.dropManagedSchemas(connection, product, databases.schema());
             } else {
                 SchemaTables.createSchemaIfMissing(connection, product, databases.schema());
                 SchemaTables.dropTables(connection, product, databases.schema());

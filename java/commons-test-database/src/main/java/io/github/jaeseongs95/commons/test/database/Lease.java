@@ -12,6 +12,7 @@ import java.util.stream.Stream;
 import javax.sql.DataSource;
 
 import org.jspecify.annotations.Nullable;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.jdbc.datasource.SingleConnectionDataSource;
 
 import com.zaxxer.hikari.HikariDataSource;
@@ -96,6 +97,12 @@ final class Lease implements DatabaseLease {
     public synchronized ConfiguredDataSources dataSources() {
         requireOpen();
         return databases.factory();
+    }
+
+    @Override
+    public synchronized ConfiguredDataSources dataSources(Isolation isolation) {
+        requireOpen();
+        return databases.factory(isolation);
     }
 
     @Override

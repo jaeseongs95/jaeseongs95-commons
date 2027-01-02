@@ -126,20 +126,16 @@ class DatabaseLeaseDatabaseTest {
 
     @Test
     @VeridgerCase("CF-TC-INT-0033")
+    @EnabledOnDatabase(value = DatabaseProduct.POSTGRESQL, reason = "only PostgreSQL copies databases")
     void aCopyIsNotOpenToEveryAccount(DatabaseLease lease) {
-        if (lease.product() != DatabaseProduct.POSTGRESQL) {
-            return;
-        }
         assertEquals(0, TestSql.client(lease.owner()).sql("SELECT COUNT(*) FROM pg_database d, aclexplode(COALESCE(d.datacl, acldefault('d', d.datdba))) a"
                 + " WHERE d.datname = current_database() AND a.grantee = 0 AND a.privilege_type = 'CONNECT'").query(Integer.class).single());
     }
 
     @Test
     @VeridgerCase("CF-TC-INT-0034")
+    @EnabledOnDatabase(value = DatabaseProduct.POSTGRESQL, reason = "only PostgreSQL copies databases")
     void anUnknownApplicationAccountFailsTheLeaseAndLeavesNoDatabase(DatabaseLease probe) throws SQLException {
-        if (probe.product() != DatabaseProduct.POSTGRESQL) {
-            return;
-        }
         TestDatabaseSettings named = TestDatabaseSettings.from(new LeaseTestProfile());
         TestDatabaseSettings unknown = new TestDatabaseSettings(named.url(), named.user(), named.passwordFile(), named.driverPath(), Optional.of("no_such_test_account"),
                 Optional.of(named.passwordFile()));
@@ -158,14 +154,21 @@ class DatabaseLeaseDatabaseTest {
 
     @Test
     @VeridgerCase("CF-TC-INT-0035")
+    @EnabledOnDatabase(value = DatabaseProduct.POSTGRESQL, reason = "the statements are PostgreSQL session settings")
     void initialStatementsAreRunOnNewConnections(DatabaseLease lease) throws SQLException {
-        if (lease.product() != DatabaseProduct.POSTGRESQL) {
-            return;
-        }
         try (HikariDataSource pool = lease.newPool(1, List.of("SET TIME ZONE 'Asia/Seoul'"))) {
             assertEquals("Asia/Seoul", TestSql.client(pool).sql("SHOW TimeZone").query(String.class).single());
         }
         IllegalStateException refused = assertThrows(IllegalStateException.class, () -> lease.newPool(1, List.of("SELECT no_such_column")).close());
         assertInstanceOf(DatabaseException.class, refused.getCause());
+    }
+
+    // TODO-CASE 사본에는 application 계정이 접속함
+    @Test
+    @EnabledOnDatabase(value = DatabaseProduct.POSTGRESQL, reason = "the application account of the test server is made there")
+    void theApplicationAccountConnectsToACopy(DatabaseLease lease) {
+        String account = TestDatabaseSettings.from(new LeaseTestProfile()).applicationUser().orElseThrow();
+
+        assertEquals(account, TestSql.client(lease.application()).sql("SELECT current_user").query(String.class).single());
     }
 }

@@ -23,6 +23,7 @@ import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 
 import io.github.jaeseongs95.commons.database.DatabaseProduct;
+import io.github.jaeseongs95.commons.test.database.EnabledOnDatabase;
 import io.github.jaeseongs95.commons.test.database.DatabaseLease;
 import io.github.jaeseongs95.commons.test.database.DatabaseTest;
 
@@ -32,10 +33,8 @@ import io.github.jaeseongs95.commons.test.database.DatabaseTest;
 class DirectSchemaDatabaseTest {
     @Test
     @VeridgerCase("CF-TC-UNIT-0342")
+    @EnabledOnDatabase(value = DatabaseProduct.POSTGRESQL, reason = "the schema of a connection and its rollback are read from PostgreSQL")
     void theSchemaIsSetOnEveryConnectionAndKeptThroughARollback(DatabaseLease lease) throws SQLException {
-        if (lease.product() != DatabaseProduct.POSTGRESQL) {
-            return;
-        }
         SimpleDriverDataSource account = lease.dataSources().direct(lease.config(1));
         String password = Objects.requireNonNull(account.getPassword(), "the test account has a password");
         String schema = "direct_" + UUID.randomUUID().toString().replace("-", "");
