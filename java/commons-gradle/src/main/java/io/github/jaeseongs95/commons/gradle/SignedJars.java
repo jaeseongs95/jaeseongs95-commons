@@ -23,6 +23,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
+import java.util.jar.Attributes;
 import java.util.jar.JarEntry;
 import java.util.jar.JarFile;
 import java.util.jar.Manifest;
@@ -31,7 +32,7 @@ import org.jspecify.annotations.Nullable;
 
 /**
  * What a signed jar holds, read with the JDK's jar verifier. {@code jarsigner -verify} ends with 0 for a jar that is not signed or that has unsigned entries, so its exit code alone says
- * nothing about them (<a href="https://docs.oracle.com/en/java/javase/25/docs/specs/man/jarsigner.html">jarsigner reference</a>, exit codes and warnings): every entry is read and asked for its signer here.
+ * nothing about them; nor does reading the entries find one that was removed, so the entries the manifest lists with a digest are asked for (<a href="https://docs.oracle.com/en/java/javase/25/docs/specs/man/jarsigner.html">jarsigner reference</a>, exit codes and warnings): every entry is read and asked for its signer here.
  */
 public final class SignedJars {
     private static final String META_INF = "META-INF/";
@@ -50,18 +51,20 @@ public final class SignedJars {
     }
 
     /**
-     * Verifies that every content entry in {@code jar} is signed by the same single certificate and rejects duplicate entries, non-empty directory entries,
+     * Verifies that every content entry in {@code jar} is signed by the same single certificate, that no entry the manifest has a digest of is missing, and rejects duplicate entries, non-empty directory entries,
      * and unverified or unmatched signature metadata.
      *
      * @param jar path to the signed JAR file
      * @return the single signer of the JAR
-     * @throws GradleException if the JAR is unsigned, has duplicate or malformed entries, has unmatched signature metadata, is signed by multiple signers, or fails verification
+     * @throws GradleException if the JAR is unsigned, lacks a signed entry, has duplicate or malformed entries, has unmatched signature metadata, is signed by multiple signers, or fails verification
      */
     public static Signature signature(Path jar) {
         Set<Signature> signers = new LinkedHashSet<>();
         MetadataCounts metadata = new MetadataCounts();
+        Set<String> present = new HashSet<>();
         try (JarFile file = new JarFile(jar.toFile(), true)) {
             for (JarEntry entry : uniqueEntries(file, jar)) {
+                present.add(entry.getName());
                 if (entry.isDirectory()) {
                     requireEmptyDirectory(file, entry, jar);
                     continue;
@@ -75,6 +78,7 @@ public final class SignedJars {
                 }
                 recordSigners(jar, entry, signers);
             }
+            requireListedEntries(file.getManifest(), present, jar);
         } catch (SecurityException changed) {
             throw new GradleException(jar.getFileName() + " does not match its signature: " + changed.getMessage(), changed);
         } catch (IOException | CertificateEncodingException unreadable) {
@@ -191,6 +195,18 @@ public final class SignedJars {
         try (InputStream in = file.getInputStream(entry)) {
             if (in.read() != -1) {
                 throw new GradleException(jar.getFileName() + " has a non-empty directory entry: " + entry.getName());
+            }
+        }
+    }
+
+    private static void requireListedEntries(@Nullable Manifest manifest, Set<String> present, Path jar) {
+        if (manifest == null) {
+            return;
+        }
+        for (Map.Entry<String, Attributes> listed : manifest.getEntries().entrySet()) {
+            boolean digested = listed.getValue().keySet().stream().anyMatch(name -> name.toString().toUpperCase(Locale.ROOT).endsWith("-DIGEST"));
+            if (digested && !present.contains(listed.getKey())) {
+                throw new GradleException(jar.getFileName() + " lacks the signed entry " + listed.getKey());
             }
         }
     }

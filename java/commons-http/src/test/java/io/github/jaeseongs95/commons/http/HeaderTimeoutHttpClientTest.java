@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright (C) 2026 Jaeseong Song
 
-package io.github.jaeseongs95.commons.server;
+package io.github.jaeseongs95.commons.http;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -32,8 +32,6 @@ import javax.net.ssl.SSLParameters;
 import javax.net.ssl.SSLSession;
 
 import org.junit.jupiter.api.Test;
-import org.springframework.boot.http.client.HttpRedirects;
-import org.springframework.web.client.RestClient;
 
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
@@ -236,15 +234,6 @@ class HeaderTimeoutHttpClientTest {
                 }
             });
         }
-
-        assertThrows(NullPointerException.class, () -> HeaderTimeoutHttpClient.restClient(nullValue(), HttpRedirects.DONT_FOLLOW, ok, ok));
-        assertThrows(NullPointerException.class, () -> HeaderTimeoutHttpClient.restClient(RestClient.builder(), nullValue(), ok, ok));
-        assertThrows(NullPointerException.class, () -> HeaderTimeoutHttpClient.restClient(RestClient.builder(), HttpRedirects.DONT_FOLLOW, nullValue(), ok));
-        assertThrows(NullPointerException.class, () -> HeaderTimeoutHttpClient.restClient(RestClient.builder(), HttpRedirects.DONT_FOLLOW, ok, nullValue()));
-        assertThrows(IllegalArgumentException.class, () -> HeaderTimeoutHttpClient.restClient(RestClient.builder(), HttpRedirects.DONT_FOLLOW, Duration.ZERO, ok));
-        assertThrows(IllegalArgumentException.class, () -> HeaderTimeoutHttpClient.restClient(RestClient.builder(), HttpRedirects.DONT_FOLLOW, Duration.ofMillis(-1), ok));
-        assertThrows(IllegalArgumentException.class, () -> HeaderTimeoutHttpClient.restClient(RestClient.builder(), HttpRedirects.DONT_FOLLOW, ok, Duration.ZERO));
-        assertThrows(IllegalArgumentException.class, () -> HeaderTimeoutHttpClient.restClient(RestClient.builder(), HttpRedirects.DONT_FOLLOW, ok, Duration.ofMillis(-1)));
     }
 
     @Test

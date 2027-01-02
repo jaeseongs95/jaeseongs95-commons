@@ -25,7 +25,7 @@ import org.junit.jupiter.api.io.TempDir;
 
 /** Segments on disk: what is read back, and how a cut or damaged file is told before memory is asked for it. */
 class SegmentFilesTest {
-    private static final String STORAGE_KEY = "storage-key";
+    private static final byte[] STORAGE_KEY = SegmentCipher.aadPrefix("storage-key");
     private static final int MOST = 64;
 
     @TempDir

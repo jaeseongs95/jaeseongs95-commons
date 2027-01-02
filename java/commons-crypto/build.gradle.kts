@@ -5,11 +5,11 @@ plugins {
     id("io.github.jaeseongs95.commons.library")
 }
 
-description = "Sealing of stored secrets (AES-GCM with a key file), a private secret storage and segment encryption."
+description = "Sealing of stored secrets (AES-GCM with a key file), a private secret storage, segment encryption, Ed25519 signatures and signed jar checks."
 
 dependencies {
     api(project(":commons-base"))
-    implementation(project(":commons-files"))
+    api(project(":commons-files"))
     implementation("org.slf4j:slf4j-api")
     testImplementation(project(":commons-test"))
     testImplementation(libs.jimfs)

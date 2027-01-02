@@ -10,6 +10,8 @@ import java.nio.file.Path;
 import java.security.SecureRandom;
 import java.util.Map;
 
+import io.github.jaeseongs95.commons.files.OwnerOnly;
+import io.github.jaeseongs95.commons.files.AccessPolicy;
 import io.github.jaeseongs95.commons.crypto.LocalFileSealer;
 import io.github.jaeseongs95.commons.crypto.LocalPrivateStorage;
 import io.github.jaeseongs95.commons.crypto.SealedValue;
@@ -35,7 +37,8 @@ public final class Main {
         System.out.println("e2e.opened=" + new String(opened, StandardCharsets.UTF_8));
     }
 
-    private static LocalFileSealer sealer(Path keyFile) {
-        return new LocalFileSealer(keyFile, new SecureRandom(), new LocalPrivateStorage("e2e-owner-"), "e2e");
+    private static LocalFileSealer sealer(Path keyFile) throws IOException {
+        OwnerOnly ownerOnly = new OwnerOnly(AccessPolicy.ownedBy(OwnerOnly.ownerOfNewFiles(keyFile, "e2e-owner-")));
+        return new LocalFileSealer(keyFile, new SecureRandom(), new LocalPrivateStorage(ownerOnly, LocalPrivateStorage.ReadCheck.NONE, 1024), "e2e");
     }
 }

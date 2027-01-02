@@ -9,16 +9,12 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.Serial;
-import java.security.KeyPair;
-import java.security.KeyPairGenerator;
 import java.security.SecureRandom;
-import java.security.Signature;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.Arrays;
-import java.util.Base64;
 import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.atomic.AtomicReference;
@@ -215,25 +211,6 @@ class EntranceTest {
 
     private static <T> T nullValue() {
         return new AtomicReference<T>().get();
-    }
-
-    @Test
-    void aSignatureProvesOnlyItsOwnMessage() throws Exception {
-        KeyPair keys = KeyPairGenerator.getInstance("Ed25519").generateKeyPair();
-        Signature signer = Signature.getInstance("Ed25519");
-        signer.initSign(keys.getPrivate());
-        signer.update(new byte[] {1});
-        String signature = Base64.getEncoder().encodeToString(signer.sign());
-        String publicKey = Base64.getEncoder().encodeToString(keys.getPublic().getEncoded());
-
-        assertTrue(Ed25519Verifiers.verifies(publicKey, new byte[] {1}, signature));
-        assertFalse(Ed25519Verifiers.verifies(publicKey, new byte[] {2}, signature));
-        assertFalse(Ed25519Verifiers.verifies("not a key", new byte[] {1}, signature));
-        assertFalse(Ed25519Verifiers.verifies(Base64.getEncoder().encodeToString(new byte[] {1, 2, 3}), new byte[] {1}, signature));
-        assertFalse(Ed25519Verifiers.verifies(publicKey, new byte[] {1}, "not-base64!"));
-        assertThrows(NullPointerException.class, () -> Ed25519Verifiers.verifies(nullValue(), new byte[] {1}, signature));
-        assertThrows(NullPointerException.class, () -> Ed25519Verifiers.verifies(publicKey, nullValue(), signature));
-        assertThrows(NullPointerException.class, () -> Ed25519Verifiers.verifies(publicKey, new byte[] {1}, nullValue()));
     }
 
     @Test

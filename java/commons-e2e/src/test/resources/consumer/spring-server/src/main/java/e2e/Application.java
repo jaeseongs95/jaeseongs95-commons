@@ -4,6 +4,7 @@
 package e2e;
 
 import java.io.IOException;
+import java.security.InvalidKeyException;
 import java.util.Set;
 
 import jakarta.servlet.FilterChain;
@@ -28,11 +29,11 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.filter.OncePerRequestFilter;
 
+import io.github.jaeseongs95.commons.crypto.Ed25519;
 import io.github.jaeseongs95.commons.database.DatabaseProduct;
 import io.github.jaeseongs95.commons.database.syntax.ColumnTypeOverrides;
 import io.github.jaeseongs95.commons.database.transaction.DatabaseTransactionConfiguration;
 import io.github.jaeseongs95.commons.server.BodyGuardFilter;
-import io.github.jaeseongs95.commons.server.Ed25519Verifiers;
 import io.github.jaeseongs95.commons.server.SecurityHeaders;
 import io.github.jaeseongs95.commons.spring.RequestLocale;
 import io.github.jaeseongs95.commons.spring.database.GuardedWrite;
@@ -85,7 +86,12 @@ public class Application {
         String decimal = oracleTypes.decimalType(10, 2);
         String date = oracleTypes.dateType();
         String varbinary = oracleTypes.varbinaryType(16);
-        boolean invalidRejected = !Ed25519Verifiers.verifies("not-a-key", new byte[] {1}, "not-a-sig");
+        boolean invalidRejected = false;
+        try {
+            Ed25519.publicKey("not-a-key");
+        } catch (InvalidKeyException refused) {
+            invalidRejected = true;
+        }
         return one + "|" + varchar + "|" + decimal + "|" + date + "|" + varbinary + "|" + invalidRejected;
     }
 

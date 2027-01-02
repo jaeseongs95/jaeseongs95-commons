@@ -26,6 +26,7 @@ import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
+import io.github.jaeseongs95.commons.files.AtomicFiles;
 import io.github.jaeseongs95.commons.crypto.SecretStorageFailure;
 import io.github.jaeseongs95.commons.crypto.SecretStorageException;
 import io.github.jaeseongs95.commons.base.SecretValue;
@@ -149,6 +150,11 @@ class CredentialsTest {
             SecretValue value = inner.readSecret(path);
             read.add(value);
             return value;
+        }
+
+        @Override
+        public void writeSecret(Path path, byte[] content, AtomicFiles.Existing existing) throws IOException {
+            inner.writeSecret(path, content, existing);
         }
     }
 }

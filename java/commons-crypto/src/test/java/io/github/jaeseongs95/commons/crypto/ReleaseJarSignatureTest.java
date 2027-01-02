@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright (C) 2026 Jaeseong Song
 
-package io.github.jaeseongs95.commons.server;
+package io.github.jaeseongs95.commons.crypto;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
@@ -12,8 +12,10 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.jar.Attributes;
 import java.util.jar.JarEntry;
 import java.util.jar.JarOutputStream;
+import java.util.jar.Manifest;
 import java.util.zip.ZipFile;
 
 import org.junit.jupiter.api.BeforeAll;
@@ -52,6 +54,33 @@ class ReleaseJarSignatureTest {
         assertEquals(JarSignatureException.Refusal.NOT_SIGNED, refusal(plain, release.certificate()));
         assertEquals(JarSignatureException.Refusal.OTHER_SIGNER, refusal(jar, SignedReleaseJars.in(work.resolve("other")).certificate()));
         assertThrows(IOException.class, () -> ReleaseJarSignature.verify(jar, release.certificate(), "2.2.0"), "an older release under a newer name");
+    }
+
+    // TODO-CASE A signed jar from which an entry was taken out is refused.
+    @Test
+    void anEntryRemovedAfterSigningIsRefused(@TempDir Path work) throws Exception {
+        Path plain = work.resolve("two-entries.jar");
+        Manifest manifest = new Manifest();
+        manifest.getMainAttributes().put(Attributes.Name.MANIFEST_VERSION, "1.0");
+        manifest.getMainAttributes().put(Attributes.Name.IMPLEMENTATION_VERSION, "2.1.0");
+        try (JarOutputStream out = new JarOutputStream(Files.newOutputStream(plain), manifest)) {
+            SignedReleaseJars.entry(out, "a.txt", "content");
+            SignedReleaseJars.entry(out, "b.txt", "more content");
+        }
+        Path jar = release.signedAs(plain, "RELEASE");
+        assertDoesNotThrow(() -> ReleaseJarSignature.verify(jar, release.certificate(), "2.1.0"));
+        Path removed = work.resolve("removed.jar");
+        try (ZipFile source = new ZipFile(jar.toFile()); JarOutputStream out = new JarOutputStream(Files.newOutputStream(removed))) {
+            for (var entry : source.stream().filter(entry -> !"b.txt".equals(entry.getName())).toList()) {
+                out.putNextEntry(new JarEntry(entry.getName()));
+                source.getInputStream(entry).transferTo(out);
+                out.closeEntry();
+            }
+        }
+
+        assertEquals(JarSignatureException.Refusal.NOT_SIGNED, refusal(removed, release.certificate()));
+        JarSignatureException signer = assertThrows(JarSignatureException.class, () -> ReleaseJarSignature.signer(removed));
+        assertTrue(signer.getMessage().contains("b.txt"), signer.getMessage());
     }
 
     @Test
