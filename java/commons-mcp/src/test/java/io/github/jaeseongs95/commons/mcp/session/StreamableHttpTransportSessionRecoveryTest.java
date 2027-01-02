@@ -765,7 +765,7 @@ class StreamableHttpTransportSessionRecoveryTest {
             Caller auth) throws Exception {
         fixture.actAs(auth);
         try {
-            ServerRequest serverRequest = ServerRequest.create(postRequest(sessionId, body, auth),
+            ServerRequest serverRequest = ServerRequest.create(postRequest(sessionId, body),
                     List.of(new StringHttpMessageConverter()));
             HandlerFunction<ServerResponse> handler = target.getRouterFunction().route(serverRequest).orElseThrow();
             return handler.handle(serverRequest);
@@ -774,8 +774,7 @@ class StreamableHttpTransportSessionRecoveryTest {
         }
     }
 
-    private static MockHttpServletRequest postRequest(@Nullable String sessionId, String body,
-            Caller auth) {
+    private static MockHttpServletRequest postRequest(@Nullable String sessionId, String body) {
         MockHttpServletRequest request = new MockHttpServletRequest(HttpMethod.POST.name(), "/mcp");
         request.addHeader("Accept", MediaType.APPLICATION_JSON_VALUE + ", " + MediaType.TEXT_EVENT_STREAM_VALUE);
         if (sessionId != null) {

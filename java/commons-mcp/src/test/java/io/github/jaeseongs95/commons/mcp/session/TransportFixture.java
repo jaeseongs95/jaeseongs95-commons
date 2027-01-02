@@ -8,7 +8,6 @@ import java.security.SecureRandom;
 import java.time.Clock;
 import java.time.Duration;
 import java.util.Base64;
-import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
@@ -57,17 +56,18 @@ final class TransportFixture implements AfterEachCallback {
     }
 
     /** Tags a session ID with a MAC of the ID, the principal and the family. */
-    private static final class TaggedIds implements SessionIds {
+    private record TaggedIds(SecretKeySpec key) implements SessionIds {
 
-        private final byte[] key;
-
-        private TaggedIds(@Nullable String secret) {
+        /** With the key of {@code secret}, or a key of its own when there is none. */
+        static TaggedIds of(@Nullable String secret) {
+            byte[] bytes;
             if (secret == null || secret.isBlank()) {
-                key = new byte[32];
-                new SecureRandom().nextBytes(key);
+                bytes = new byte[32];
+                new SecureRandom().nextBytes(bytes);
             } else {
-                key = secret.getBytes(StandardCharsets.UTF_8);
+                bytes = secret.getBytes(StandardCharsets.UTF_8);
             }
+            return new TaggedIds(new SecretKeySpec(bytes, "HmacSHA256"));
         }
 
         @Override
@@ -84,7 +84,7 @@ final class TransportFixture implements AfterEachCallback {
         private String tag(String sessionId, Caller caller) {
             try {
                 Mac mac = Mac.getInstance("HmacSHA256");
-                mac.init(new SecretKeySpec(key, "HmacSHA256"));
+                mac.init(key);
                 mac.update((sessionId + '\0' + caller.principalKey() + '\0' + caller.family()).getBytes(StandardCharsets.UTF_8));
                 return Base64.getUrlEncoder().withoutPadding().encodeToString(java.util.Arrays.copyOf(mac.doFinal(), 16));
             } catch (java.security.GeneralSecurityException impossible) {
@@ -114,7 +114,7 @@ final class TransportFixture implements AfterEachCallback {
                 sessions, _ -> {
                     Caller current = caller.get();
                     return current == null ? new Caller("static:agent", null, null) : current;
-                }, check, new TaggedIds(secret));
+                }, check, TaggedIds.of(secret));
         families.put(transport, check);
         stores.put(transport, sessions);
         transport.start();
