@@ -48,7 +48,7 @@ public abstract class DatabaseTestsPlugin implements Plugin<Project> {
             return;
         }
         suites.suiteAndParts(TestSuites.DATABASE_TEST).configureEach(test -> test.useJUnitPlatform(platform -> platform.includeTags(TAG)));
-        suites.declareOnTestClasses(TestSuites.DATABASE_TEST, test -> {
+        suites.declareDatabaseTests(test -> {
             String property = "-P" + settings.name("test.database.");
             test.setDescription("Runs the tests tagged " + TAG + " on the database of the build's defaults, or on the one named by " + property + "url, .user and .passwordFile. "
                     + "The JDBC driver is found in " + property + "driverPath (a jar or a folder), by default the folder of the drivers this build copies.");

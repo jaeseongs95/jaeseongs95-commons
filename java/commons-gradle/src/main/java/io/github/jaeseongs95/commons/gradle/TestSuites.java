@@ -384,9 +384,9 @@ public abstract class TestSuites {
     }
 
     /** Declares a suite that runs the classes of the source set {@code test} and registers its task; {@code check} does not run it. */
-    void declareOnTestClasses(String name, Action<? super Test> action) {
-        suites.put(name, new Declared(SourceSet.TEST_SOURCE_SET_NAME, new SuiteSettings(project.getObjects().property(Integer.class))));
-        register(name, SourceSet.TEST_SOURCE_SET_NAME, action);
+    void declareDatabaseTests(Action<? super Test> action) {
+        suites.put(DATABASE_TEST, new Declared(SourceSet.TEST_SOURCE_SET_NAME, new SuiteSettings(project.getObjects().property(Integer.class))));
+        register(DATABASE_TEST, SourceSet.TEST_SOURCE_SET_NAME, action);
     }
 
     private Declared requireSuite(String caller, String suite) {
@@ -469,7 +469,7 @@ public abstract class TestSuites {
         FileCollection taken = sharedTests;
         if (taken == null) {
             // Only the paths of the other projects are read, which isolated projects allow.
-            List<String> modules = project.getRootProject().getAllprojects().stream().map(each -> each.getIsolated().getPath()).toList();
+            List<String> modules = project.getRootProject().getAllprojects().stream().map(Project::getPath).toList();
             var offered = ModuleOutputs.take(project, "allSharedTests", ModuleOutputs.SHARED_TESTS, modules);
             taken = offered.get().getIncoming().artifactView(view -> view.lenient(true)).getFiles();
             sharedTests = taken;

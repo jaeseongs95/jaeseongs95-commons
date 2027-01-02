@@ -3,6 +3,7 @@
 
 package io.github.jaeseongs95.commons.gradle;
 
+import java.io.Serial;
 import java.io.Serializable;
 import java.util.Optional;
 import java.util.concurrent.ThreadLocalRandom;
@@ -57,6 +58,7 @@ public final class RandomTestOrder {
 
     /** The seed of one run of a test task: chosen when the task runs, so that a kept configuration does not keep it. */
     private static final class Seed implements Action<Task>, TestListener, Serializable {
+        @Serial
         private static final long serialVersionUID = 1L;
 
         private final String property;

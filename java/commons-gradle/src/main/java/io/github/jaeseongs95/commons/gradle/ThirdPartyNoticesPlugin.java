@@ -7,6 +7,7 @@ import java.util.ArrayList;
 import java.util.List;
 import org.gradle.api.Plugin;
 import org.gradle.api.Project;
+import org.gradle.api.artifacts.component.ModuleComponentIdentifier;
 import org.gradle.api.plugins.JavaPlugin;
 
 /**
@@ -34,8 +35,8 @@ public abstract class ThirdPartyNoticesPlugin implements Plugin<Project> {
                 own.add(group);
             }
             task.getOwnGroups().set(own);
-            task.getRuntimeGroups().addAll(RuntimeComponents.external(project, JavaPlugin.RUNTIME_CLASSPATH_CONFIGURATION_NAME)
-                    .map(ids -> ids.stream().map(id -> id.getGroup()).toList()));
+            task.getRuntimeGroups().addAll(RuntimeComponents.external(project)
+                    .map(ids -> ids.stream().map(ModuleComponentIdentifier::getGroup).toList()));
         });
         project.getTasks().named("check", task -> task.dependsOn(check));
     }

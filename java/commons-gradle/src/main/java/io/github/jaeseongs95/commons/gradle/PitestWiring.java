@@ -75,7 +75,7 @@ final class PitestWiring {
             PitestTask pitest = (PitestTask) task;
             long main = HeapBudget.parseMiB(pitest.getMaxHeapSize() != null ? pitest.getMaxHeapSize() : execHeap);
             long minion = Math.addExact(HeapBudget.parseMiB(testHeap), Math.max(Math.multiplyExact(2L, HeapBudget.parseMiB(childHeap)), childrenFloorMiB));
-            return Math.addExact(main, Math.multiplyExact((long) Math.max(1, pitest.getThreads().getOrElse(1)), minion));
+            return Math.addExact(main, Math.multiplyExact(Math.max(1, pitest.getThreads().getOrElse(1)), minion));
         }
     }
 
