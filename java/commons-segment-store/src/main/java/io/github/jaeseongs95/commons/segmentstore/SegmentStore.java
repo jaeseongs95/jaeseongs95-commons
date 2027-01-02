@@ -397,11 +397,10 @@ public final class SegmentStore {
         Objects.requireNonNull(out, "out");
         Path file = pathOf(blob);
         byte[] prefix = blob.aadPrefix();
-        FileChannel opened = guarded(() -> {
+        try (FileChannel channel = guarded(() -> {
             requireStored(file);
             return files.openRead(file);
-        });
-        try (FileChannel channel = opened) {
+        })) {
             long size = guarded(channel::size);
             if (size == 0) {
                 throw SegmentStoreException.corrupted(null);
