@@ -193,7 +193,9 @@ public final class PageWalk {
             this.browsers = browsers;
             this.look = look;
             this.units = units;
-            this.queue = new ConcurrentLinkedQueue<>(IntStream.range(0, units.size()).boxed().toList());
+            // the navigation is the most there is to press on one screen: begun last, it would run on alone when all else is done
+            this.queue = new ConcurrentLinkedQueue<>(IntStream.range(0, units.size()).boxed()
+                    .sorted(Comparator.comparing(at -> !units.get(at).screen().equals(rules.navigationScreen()))).toList());
         }
 
         /** What one thread does: units from the one queue, until there is none. */
