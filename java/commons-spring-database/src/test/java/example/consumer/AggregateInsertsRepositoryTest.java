@@ -10,6 +10,9 @@ import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
 
+import jakarta.validation.Validation;
+import jakarta.validation.ValidatorFactory;
+
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.autoconfigure.AutoConfigurationPackage;
 import org.springframework.boot.autoconfigure.AutoConfigurations;
@@ -18,14 +21,17 @@ import org.springframework.boot.jdbc.autoconfigure.DataSourceAutoConfiguration;
 import org.springframework.boot.jdbc.autoconfigure.DataSourceTransactionManagerAutoConfiguration;
 import org.springframework.boot.jdbc.autoconfigure.JdbcTemplateAutoConfiguration;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
+import org.springframework.context.ApplicationContext;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.dao.DuplicateKeyException;
+import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.veridger.adapter.junit5.VeridgerCase;
 
 import io.github.jaeseongs95.commons.base.Timestamps;
 import io.github.jaeseongs95.commons.spring.database.UtcTimestampConversions;
+import io.github.jaeseongs95.commons.spring.database.ValidatingBeforeConvert;
 import org.veridger.adapter.junit5.VeridgerKind;
 
 /**
@@ -43,10 +49,9 @@ class AggregateInsertsRepositoryTest {
         }
     }
 
-    @Test
-    @VeridgerCase("CF-TC-INT-0062")
-    void aRepositoryOfAnotherPackageInsertsThroughTheFragment() {
-        new ApplicationContextRunner()
+    /** The application with a table of its own in a database of its own. */
+    private static ApplicationContextRunner application() {
+        return new ApplicationContextRunner()
                 .withUserConfiguration(Application.class)
                 .withPropertyValues("spring.datasource.generate-unique-name=true")
                 .withConfiguration(AutoConfigurations.of(
@@ -54,10 +59,20 @@ class AggregateInsertsRepositoryTest {
                         JdbcTemplateAutoConfiguration.class,
                         DataSourceTransactionManagerAutoConfiguration.class,
                         DataJdbcRepositoriesAutoConfiguration.class,
-                        UtcTimestampConversions.class))
+                        UtcTimestampConversions.class));
+    }
+
+    private static Receipts receipts(ApplicationContext context) {
+        context.getBean(JdbcTemplate.class).execute("CREATE TABLE RECEIPT (ID VARCHAR(16) PRIMARY KEY, RECEIVED_AT TIMESTAMP(6) NOT NULL, VERSION BIGINT NOT NULL)");
+        return context.getBean(Receipts.class);
+    }
+
+    @Test
+    @VeridgerCase("CF-TC-INT-0062")
+    void aRepositoryOfAnotherPackageInsertsThroughTheFragment() {
+        application()
                 .run(context -> {
-                    context.getBean(JdbcTemplate.class).execute("CREATE TABLE RECEIPT (ID VARCHAR(16) PRIMARY KEY, RECEIVED_AT TIMESTAMP(6) NOT NULL, VERSION BIGINT NOT NULL)");
-                    Receipts receipts = context.getBean(Receipts.class);
+                    Receipts receipts = receipts(context);
                     Instant received = Instant.parse("2026-11-05T10:00:00.123456Z");
 
                     Receipt first = receipts.insert(new Receipt("first", received, null));
@@ -70,5 +85,45 @@ class AggregateInsertsRepositoryTest {
                     assertThrows(DuplicateKeyException.class, () -> receipts.insert(new Receipt("first", received, null)));
                     assertEquals(3, receipts.count());
                 });
+    }
+
+    // TODO-CASE an update through the fragment writes over the stored version and refuses a stale one
+    @Test
+    void aRepositoryOfAnotherPackageUpdatesThroughTheFragment() {
+        application().run(context -> {
+            Receipts receipts = receipts(context);
+            Instant received = Instant.parse("2026-11-05T10:00:00.123456Z");
+            Receipt first = receipts.insert(new Receipt("first", received, null));
+
+            Receipt changed = receipts.update(new Receipt("first", received.plusSeconds(1), first.version()));
+
+            assertEquals(1L, changed.version());
+            assertEquals(changed, receipts.findById("first").orElseThrow());
+            assertThrows(OptimisticLockingFailureException.class, () -> receipts.update(first));
+            assertEquals(changed, receipts.findById("first").orElseThrow());
+        });
+    }
+
+    // TODO-CASE the validation before a write refuses an invalid aggregate of an insert and of an update before a row is written
+    @Test
+    void anInvalidAggregateIsNeverWritten() {
+        try (ValidatorFactory validation = Validation.buildDefaultValidatorFactory()) {
+            application()
+                    .withBean(ValidatingBeforeConvert.class, () -> new ValidatingBeforeConvert(validation::getValidator, violations -> new Refused()))
+                    .run(context -> {
+                        Receipts receipts = receipts(context);
+                        Instant received = Instant.parse("2026-11-05T10:00:00.123456Z");
+
+                        assertThrows(Refused.class, () -> receipts.insert(new Receipt(" ", received, null)));
+                        assertThrows(Refused.class, () -> receipts.update(new Receipt(" ", received, 0L)));
+                        assertEquals(0, receipts.count());
+                        receipts.insert(new Receipt("first", received, null));
+                        assertEquals(1, receipts.count());
+                    });
+        }
+    }
+
+    private static final class Refused extends RuntimeException {
+        private static final long serialVersionUID = 1L;
     }
 }

@@ -5,7 +5,7 @@ plugins {
     id("io.github.jaeseongs95.commons.library")
 }
 
-description = "Spring support: catalog message sources, settings file loaders, an Accept-Encoding resolver, the locale of a request, the source of randomness and validation constraints."
+description = "Spring support: catalog message sources, settings file loaders, an Accept-Encoding resolver, the locale of a request, the source of randomness, validation constraints and an object made once per bean factory."
 
 dependencies {
     implementation(project(":commons-base"))

@@ -5,7 +5,7 @@ plugins {
     id("io.github.jaeseongs95.commons.library")
 }
 
-description = "Spring Data JDBC support: UTC timestamp converters, insert-only repository fragments, guarded writes and column type settings."
+description = "Spring Data JDBC support: UTC timestamp converters, repository fragments that insert or update, converters of value types, validation before a write, guarded writes and column type settings."
 
 dependencies {
     api(project(":commons-spring"))
@@ -23,5 +23,7 @@ dependencies {
     testImplementation("org.springframework.boot:spring-boot-test")
     testImplementation("org.springframework.boot:spring-boot-data-jdbc")
     testImplementation("com.h2database:h2")
+    // The validation before a write is run by a validator in its tests.
+    testImplementation("org.springframework.boot:spring-boot-starter-validation")
     testRuntimeOnly("org.yaml:snakeyaml")
 }
