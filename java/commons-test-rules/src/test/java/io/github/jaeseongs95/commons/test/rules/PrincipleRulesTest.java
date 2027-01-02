@@ -18,6 +18,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.function.Predicate;
 import java.util.function.Function;
+import java.util.function.Supplier;
 import java.util.regex.Pattern;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -375,6 +376,17 @@ class PrincipleRulesTest {
                 .singleElement().asString().contains("C.c").contains("remove the entry");
     }
 
+    // TODO-CASE a rule of a build is named by its id and answers the findings that its allow list does not excuse
+    @Test
+    void aRuleOfABuildAnswersItsProblems() {
+        Supplier<List<Finding>> findings = () -> List.of(new Finding("A.a", "found a"));
+        PrincipleRules.Rule refused = new PrincipleRules.Rule("optional-stored", findings, Map.of());
+
+        assertThat(refused).hasToString("optional-stored");
+        assertThat(refused.problems()).singleElement().asString().contains("A.a").contains("found a");
+        assertThat(new PrincipleRules.Rule("optional-stored", findings, Map.of("A.a", "a reason")).problems()).isEmpty();
+    }
+
     @Test
     @VeridgerCase("CF-TC-UNIT-0188")
     void findingsNameTheFileAndLine() throws IOException {
@@ -390,7 +402,7 @@ class PrincipleRulesTest {
     @VeridgerCase("CF-TC-UNIT-0189")
     void aRuleWithoutAClassOrFileToReadFails() {
         JavaClasses none = ArchitectureRules.classesOf(Clean.Answer.class)
-                .that(DescribedPredicate.describe("are none", (JavaClass type) -> false));
+                .that(DescribedPredicate.describe("are none", (JavaClass _) -> false));
 
         assertThatThrownBy(() -> PrincipleRules.optionalStoredOrPassed(none)).isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(() -> PrincipleRules.optionalGet(none)).isInstanceOf(IllegalArgumentException.class);

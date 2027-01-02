@@ -121,6 +121,16 @@ class ScriptSourceTest {
         assertThat(new ScriptSource(script, Map.of("latest", "mine")).silentCatches()).isEmpty();
     }
 
+    // TODO-CASE the text without comments keeps its strings and its length, and every catch word of the code is counted once
+    @Test
+    void commentsAreBlankedAndCatchesCounted() {
+        String script = "load('a//b'); /* catch */ p.catch(f); try { g(); } catch (e) { say('catch'); }";
+        ScriptSource read = new ScriptSource(script);
+
+        assertThat(read.withoutComments()).isEqualTo(script.replace("/* catch */", " ".repeat("/* catch */".length())));
+        assertThat(read.catches()).isEqualTo(2);
+    }
+
     // TODO-CASE the handlers of a source with markup are read one by one
     @Test
     void handlersOfMarkupAreReadAlone() {
@@ -165,8 +175,12 @@ class ScriptSourceTest {
     // TODO-CASE the comments of a script that holds markup are taken out and the address of a link is kept
     @Test
     void commentsOfMarkupAreTakenOut() {
-        String source = "<a href=\"https://example.org\">x</a> // fetch(\"/a\")\n{/* <input name=\"b\" />\n */}\n"
-                + "const path = /\\//;\n";
+        String source = """
+                <a href="https://example.org">x</a> // fetch("/a")
+                {/* <input name="b" />
+                 */}
+                const path = /\\//;
+                """;
 
         assertThat(ScriptSource.withoutMarkupComments(source))
                 .isEqualTo("<a href=\"https://example.org\">x</a>  \n{ }\nconst path = /\\//;\n");
