@@ -49,42 +49,45 @@ function overlap(args) {
     const field = el.matches("input:not([type=checkbox], [type=radio]), select, textarea");
     targets.push({ el, name: el.outerHTML.replace(/\s+/g, " "), rects: () => field ? [written(el)] : [...el.getClientRects()] });
   }
+  /** Whether the element that is hit keeps a person from what it lies over. */
+  const covers = (hit, el) => {
+    if (el.contains(hit) || hit.contains(el) || !hit.checkVisibility({ opacityProperty: true })) return false;
+    const label = hit.closest("label");
+    if (label && (label.control === el || label.contains(el))) return false;
+    const layer = hit.closest(settings.popups);
+    if (layer && !layer.contains(el)) return false;
+    // with large text a table is scrolled sideways, and what is under its fixed column is scrolled out from under it
+    const stuck = hit.closest("td, th");
+    return !(stuck && parseFloat(getComputedStyle(document.documentElement).fontSize) >= settings.largeTextPixels
+        && getComputedStyle(stuck).position === "sticky" && stuck.closest("table") === el.closest("table")
+        && stuck.closest("table").parentElement.scrollWidth > stuck.closest("table").parentElement.clientWidth);
+  };
   const problems = new Set();
   for (const { el, name, rects } of targets) {
     if (!el.checkVisibility({ visibilityProperty: true, opacityProperty: true })
         || el.closest(settings.hidden + ", script, style, option")
         || el.offsetWidth === 1 || getComputedStyle(el).pointerEvents === "none") continue;
+    /** What lies over the line where it is now, and whether all of the line is in sight. */
+    const over = (line) => {
+      const rect = rects()[line];
+      const part = seen(el, rect);
+      const whole = part.width > rect.right - rect.left - 1 && part.height > rect.bottom - rect.top - 1;
+      if (part.width < 4 || part.height < 4) return { whole, hits: [] };
+      return { whole, hits: [0.25, 0.5, 0.75]
+        .map((at) => document.elementFromPoint(part.left + part.width * at, part.top + part.height / 2))
+        .filter((hit) => hit && covers(hit, el)) };
+    };
     const lines = rects().length;
     for (let line = 0; line < lines; line++) {
-      // a text of many lines is read line by line: each is brought between the bars before it is looked at. One that is whole
-      // and far from the bars stays where it is, as most do that follow another one.
-      const middle = () => (rects()[line].top + rects()[line].bottom) / 2;
-      const whole = () => {
-        const rect = rects()[line];
-        const part = seen(el, rect);
-        return rect.top > innerHeight / 4 && rect.bottom < innerHeight * 3 / 4
-            && part.width > rect.right - rect.left - 1 && part.height > rect.bottom - rect.top - 1;
-      };
-      if (!whole()) {
+      // a text of many lines is read line by line. One that is in sight where it is stays there, as most do that follow another
+      // one; any other is brought between the bars before it is judged.
+      let found = over(line);
+      if (!found.whole || found.hits.length > 0) {
         el.scrollIntoView({ block: "center", inline: "center" });
-        scrollBy(0, middle() - innerHeight / 2);
+        scrollBy(0, (rects()[line].top + rects()[line].bottom) / 2 - innerHeight / 2);
+        found = over(line);
       }
-      const part = seen(el, rects()[line]);
-      if (part.width < 4 || part.height < 4) continue;
-      for (const at of [0.25, 0.5, 0.75]) {
-        const hit = document.elementFromPoint(part.left + part.width * at, part.top + part.height / 2);
-        if (!hit || el.contains(hit) || hit.contains(el) || !hit.checkVisibility({ opacityProperty: true })) continue;
-        const label = hit.closest("label");
-        if (label && (label.control === el || label.contains(el))) continue;
-        const layer = hit.closest(settings.popups);
-        if (layer && !layer.contains(el)) continue;
-        // with large text a table is scrolled sideways, and what is under its fixed column is scrolled out from under it
-        const stuck = hit.closest("td, th");
-        if (stuck && parseFloat(getComputedStyle(document.documentElement).fontSize) >= settings.largeTextPixels
-            && getComputedStyle(stuck).position === "sticky" && stuck.closest("table") === el.closest("table")
-            && stuck.closest("table").parentElement.scrollWidth > stuck.closest("table").parentElement.clientWidth) continue;
-        problems.add("covered: " + name + " under " + hit.outerHTML.replace(/\s+/g, " "));
-      }
+      for (const hit of found.hits) problems.add("covered: " + name + " under " + hit.outerHTML.replace(/\s+/g, " "));
     }
   }
   scrollTo(0, 0);
