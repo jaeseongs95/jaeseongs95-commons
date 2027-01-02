@@ -10,12 +10,18 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.net.http.HttpTimeoutException;
+import java.net.SocketTimeoutException;
 import java.time.Duration;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.stream.Collectors;
 
 import org.jspecify.annotations.Nullable;
@@ -23,49 +29,121 @@ import org.jspecify.annotations.Nullable;
 import io.github.jaeseongs95.commons.http.DownloadException.Reason;
 
 /**
- * Downloads over {@link HttpClient} with every redirect checked before it is followed and one time limit for the whole download ({@link Deadline}). Every address, the first and every
- * redirect target, must match the policy: scheme, port, no user information, allowed host. What is read is bounded by the limit the caller gives. Where the bytes go is the caller's:
- * {@link #bytes} into memory, {@link #stream} to a sink such as a file.
+ * Downloads over {@link HttpClient} with every redirect checked before it is followed. Every address, the first and every redirect target, must be an absolute hierarchical URI
+ * without user information that the {@link UriRule} of the policy does not refuse. A download fails when nothing arrives for the idle time of the policy, and, only when the
+ * policy gives one, when the whole of it takes longer than its total time. What is read is bounded by the limit the caller gives. Where the bytes go is the caller's:
+ * {@link #bytes} into memory, {@link #stream} to a sink such as a file. The client stays the caller's to close.
+ *
+ * <p>The client must not set a timeout on a request that has none: from Java 26 a request timeout also covers the body, so it would end a long download that never stalls.
  */
-public final class BoundedDownloader implements AutoCloseable {
+public final class BoundedDownloader {
     private static final int OK = 200;
     private static final int HTTPS_PORT = 443;
     private static final long MAX_MEMORY_BYTES = Integer.MAX_VALUE - 8L;
     private static final Set<Integer> REDIRECT_STATUSES = Set.of(301, 302, 303, 307, 308);
+    /** The headers that identify the caller to one server, and so must not go on to the target of a redirect. */
+    private static final List<String> CREDENTIAL_HEADERS = List.of("Authorization", "Proxy-Authorization", "Cookie");
 
     private final HttpClient client;
     private final Policy policy;
 
+    /** Which addresses may be asked. */
+    @FunctionalInterface
+    public interface UriRule {
+        /**
+         * Judges an address, which is absolute, hierarchical and without user information.
+         *
+         * @param uri the first address or a redirect target
+         * @return why it is refused, or empty when it may be asked
+         */
+        Optional<DownloadException.Reason> refuse(URI uri);
+
+        /**
+         * Only {@code https} on port 443 to these hosts.
+         *
+         * @param hosts the hosts that may be asked; compared without regard to case
+         * @return the rule
+         * @throws IllegalArgumentException when no host or a blank one is given
+         */
+        static UriRule https(Set<String> hosts) {
+            Set<String> allowed = hostNames(hosts);
+            return uri -> {
+                if (!"https".equalsIgnoreCase(uri.getScheme())) {
+                    return Optional.of(Reason.DISALLOWED_SCHEME);
+                }
+                if (uri.getPort() != -1 && uri.getPort() != HTTPS_PORT) {
+                    return Optional.of(Reason.DISALLOWED_PORT);
+                }
+                return host(uri, allowed);
+            };
+        }
+
+        /**
+         * {@code http} or {@code https} on any port to these hosts.
+         *
+         * @param hosts the hosts that may be asked; compared without regard to case
+         * @return the rule
+         * @throws IllegalArgumentException when no host or a blank one is given
+         */
+        static UriRule httpOrHttps(Set<String> hosts) {
+            Set<String> allowed = hostNames(hosts);
+            return uri -> {
+                if (!"https".equalsIgnoreCase(uri.getScheme()) && !"http".equalsIgnoreCase(uri.getScheme())) {
+                    return Optional.of(Reason.DISALLOWED_SCHEME);
+                }
+                return host(uri, allowed);
+            };
+        }
+    }
+
+    private static Set<String> hostNames(Set<String> hosts) {
+        if (hosts.isEmpty()) {
+            throw new IllegalArgumentException("hosts must not be empty");
+        }
+        if (hosts.stream().anyMatch(String::isBlank)) {
+            throw new IllegalArgumentException("hosts must not contain blank entries");
+        }
+        return hosts.stream().map(host -> host.strip().toLowerCase(Locale.ROOT)).collect(Collectors.toUnmodifiableSet());
+    }
+
+    private static Optional<Reason> host(URI uri, Set<String> allowed) {
+        String host = uri.getHost();
+        return host != null && allowed.contains(host.toLowerCase(Locale.ROOT)) ? Optional.empty() : Optional.of(Reason.DISALLOWED_HOST);
+    }
+
     /**
-     * What may be downloaded.
+     * What may be downloaded, and how long it may take.
      *
-     * @param hosts the hosts that may be asked; compared without regard to case
-     * @param httpsOnly whether only {@code https} on port 443 is allowed; otherwise {@code http} and any port are too
+     * @param allowed which addresses may be asked
      * @param maxRedirects how many redirects are followed
-     * @param timeout the time of one whole download, redirects and body included
-     * @param headers headers of every request
+     * @param idle how long nothing may arrive: the wait for the headers of one answer, and the wait of one read of the body
+     * @param total the time of one whole download, redirects and body included, or {@code null} for no such limit
+     * @param headers headers of every request, on every redirect target too
      */
-    public record Policy(Set<String> hosts, boolean httpsOnly, int maxRedirects, Duration timeout, Map<String, String> headers) {
+    public record Policy(UriRule allowed, int maxRedirects, Duration idle, @Nullable Duration total, Map<String, String> headers) {
         /**
          * Checks and copies the values.
          *
-         * @throws IllegalArgumentException when no host or a blank one is given, {@code maxRedirects} is negative or the timeout is not positive
+         * @throws IllegalArgumentException when {@code maxRedirects} is negative, a time is not positive or a header carries a credential ({@code Authorization},
+         *         {@code Proxy-Authorization} or {@code Cookie}), which would be sent on to every redirect target
          */
         public Policy {
-            if (hosts.isEmpty()) {
-                throw new IllegalArgumentException("hosts must not be empty");
-            }
-            if (hosts.stream().anyMatch(String::isBlank)) {
-                throw new IllegalArgumentException("hosts must not contain blank entries");
-            }
-            hosts = hosts.stream().map(host -> host.strip().toLowerCase(Locale.ROOT)).collect(Collectors.toUnmodifiableSet());
+            Objects.requireNonNull(allowed, "allowed");
             if (maxRedirects < 0) {
                 throw new IllegalArgumentException("maxRedirects must not be negative");
             }
-            if (timeout.isNegative() || timeout.isZero()) {
-                throw new IllegalArgumentException("timeout must be positive");
+            if (idle.isNegative() || idle.isZero()) {
+                throw new IllegalArgumentException("idle must be positive");
+            }
+            if (total != null && (total.isNegative() || total.isZero())) {
+                throw new IllegalArgumentException("total must be positive");
             }
             headers = Map.copyOf(headers);
+            for (String name : headers.keySet()) {
+                if (CREDENTIAL_HEADERS.stream().anyMatch(name::equalsIgnoreCase)) {
+                    throw new IllegalArgumentException("headers must not carry a credential: " + name);
+                }
+            }
         }
     }
 
@@ -82,7 +160,7 @@ public final class BoundedDownloader implements AutoCloseable {
     }
 
     /**
-     * Creates a downloader on {@code neverRedirect}, which {@link #close} closes: a caller that keeps the client for other uses closes the client itself and not the downloader.
+     * Creates a downloader on {@code neverRedirect}, which the caller keeps and closes.
      *
      * @param neverRedirect a client that follows no redirect, so that every target passes the policy before it is contacted
      * @param policy what may be downloaded
@@ -138,14 +216,9 @@ public final class BoundedDownloader implements AutoCloseable {
         }
     }
 
-    /** Closes the client of this downloader. */
-    @Override
-    public void close() {
-        client.close();
-    }
-
     private InputStream open(URI url, long maxBytes) throws DownloadException {
-        Deadline deadline = Deadline.after(policy.timeout());
+        Duration total = policy.total();
+        Deadline deadline = total == null ? Deadline.none() : Deadline.after(total);
         URI current = url;
         for (int hop = 0;; hop++) {
             URI valid = validate(current);
@@ -156,14 +229,14 @@ public final class BoundedDownloader implements AutoCloseable {
                 int status = response.statusCode();
                 if (REDIRECT_STATUSES.contains(status)) {
                     if (hop >= policy.maxRedirects()) {
-                        throw new DownloadException(Reason.TOO_MANY_REDIRECTS, "too many redirects");
+                        throw new DownloadException(Reason.TOO_MANY_REDIRECTS, status, "too many redirects");
                     }
                     current = target(valid, response);
                 } else if (status != OK) {
                     throw new DownloadException(Reason.HTTP_STATUS, status, "the download failed with HTTP " + status);
                 } else {
                     requireAllowedLength(response, maxBytes);
-                    InputStream bounded = new Body(deadline.guard(body), maxBytes);
+                    InputStream bounded = new Body(deadline.guard(body, policy.idle()), maxBytes);
                     handedOn = true;
                     return bounded;
                 }
@@ -195,54 +268,76 @@ public final class BoundedDownloader implements AutoCloseable {
         }
     }
 
+    /**
+     * The headers of one answer, waited for at most the idle time. The wait is here and not a timeout of the request, which from Java 26 would cover the body too; only a
+     * download with a total time gives the request what is left of it.
+     */
     private HttpResponse<InputStream> send(URI valid, Deadline deadline) throws DownloadException {
+        Duration wait = policy.idle();
+        CompletableFuture<HttpResponse<InputStream>> answer;
         try {
-            // the request is built apart, so that an IllegalArgumentException of the exchange is not one of the request
-            HttpRequest.Builder builder = HttpRequest.newBuilder(valid).GET().timeout(deadline.remaining());
+            HttpRequest.Builder builder = HttpRequest.newBuilder(valid).GET();
+            if (policy.total() != null) {
+                Duration left = deadline.remaining();
+                builder.timeout(left);
+                wait = left.compareTo(wait) < 0 ? left : wait;
+            }
             policy.headers().forEach(builder::header);
-            return exchange(builder.build());
+            answer = client.sendAsync(builder.build(), HttpResponse.BodyHandlers.ofInputStream());
         } catch (HttpTimeoutException timedOut) {
             throw timeout(timedOut);
+        }
+        try {
+            return answer.get(TimeUnit.NANOSECONDS.convert(wait), TimeUnit.NANOSECONDS);
+        } catch (TimeoutException silent) {
+            HttpTimeoutException cause = new HttpTimeoutException("no answer within " + wait);
+            cause.initCause(silent);
+            DownloadException failure = timeout(cause);
+            abandon(answer, failure);
+            throw failure;
         } catch (InterruptedException interrupted) {
             Thread.currentThread().interrupt();
-            throw new DownloadException(Reason.INTERRUPTED, "the download was interrupted", interrupted);
-        } catch (DownloadException failure) {
+            DownloadException failure = new DownloadException(Reason.INTERRUPTED, "the download was interrupted", interrupted);
+            abandon(answer, failure);
             throw failure;
-        } catch (IOException failure) {
-            throw new DownloadException(Reason.NETWORK_ERROR, "the download failed", failure);
+        } catch (ExecutionException failed) {
+            throw failureOf(failed.getCause());
         }
     }
 
-    private HttpResponse<InputStream> exchange(HttpRequest request) throws IOException, InterruptedException {
-        try {
-            return client.send(request, HttpResponse.BodyHandlers.ofInputStream());
-        } catch (IllegalArgumentException unusable) {
+    /** Ends an exchange that is no longer waited for; an answer that came just now is closed. */
+    private static void abandon(CompletableFuture<HttpResponse<InputStream>> answer, DownloadException failure) {
+        if (!answer.cancel(true)) {
+            answer.thenAccept(response -> closeRefused(response.body(), failure));
+        }
+    }
+
+    private static DownloadException failureOf(Throwable cause) {
+        return switch (cause) {
             // the client parses Content-Length itself and throws this unchecked for a value that is no long
-            throw new DownloadException(Reason.INVALID_CONTENT_LENGTH, "the response has an invalid Content-Length header", unusable);
-        }
+            case IllegalArgumentException unusable ->
+                    new DownloadException(Reason.INVALID_CONTENT_LENGTH, "the response has an invalid Content-Length header", unusable);
+            case HttpTimeoutException timedOut -> timeout(timedOut);
+            case RuntimeException unchecked -> throw unchecked;
+            case Error fatal -> throw fatal;
+            default -> new DownloadException(Reason.NETWORK_ERROR, "the download failed", cause);
+        };
     }
 
-    private static DownloadException timeout(HttpTimeoutException cause) {
-        return new DownloadException(Reason.TIMEOUT, "the download did not end within its time limit", cause);
+    private static DownloadException timeout(IOException cause) {
+        return new DownloadException(Reason.TIMEOUT, "the download did not end in time", cause);
     }
 
     private URI validate(@Nullable URI uri) throws DownloadException {
         if (uri == null || !uri.isAbsolute() || uri.isOpaque()) {
             throw new DownloadException(Reason.INVALID_URL, "the URL must be an absolute hierarchical URI");
         }
-        String scheme = uri.getScheme();
-        if (!("https".equalsIgnoreCase(scheme) || !policy.httpsOnly() && "http".equalsIgnoreCase(scheme))) {
-            throw new DownloadException(Reason.DISALLOWED_SCHEME, "the URL scheme is not allowed");
-        }
         if (uri.getRawUserInfo() != null) {
             throw new DownloadException(Reason.USER_INFO_FORBIDDEN, "the URL must not contain user information");
         }
-        if (policy.httpsOnly() && uri.getPort() != -1 && uri.getPort() != HTTPS_PORT) {
-            throw new DownloadException(Reason.DISALLOWED_PORT, "the URL port is not allowed");
-        }
-        String host = uri.getHost();
-        if (host == null || !policy.hosts().contains(host.toLowerCase(Locale.ROOT))) {
-            throw new DownloadException(Reason.DISALLOWED_HOST, "the host is not allowed");
+        Optional<Reason> refused = policy.allowed().refuse(uri);
+        if (refused.isPresent()) {
+            throw new DownloadException(refused.get(), "the URL is not allowed: " + refused.get());
         }
         return uri;
     }
@@ -305,7 +400,7 @@ public final class BoundedDownloader implements AutoCloseable {
             int count;
             try {
                 count = in.read(buffer, offset, length);
-            } catch (HttpTimeoutException timedOut) {
+            } catch (HttpTimeoutException | SocketTimeoutException timedOut) {
                 throw timeout(timedOut);
             } catch (IOException failure) {
                 throw new DownloadException(Reason.NETWORK_ERROR, "failed while reading the response", failure);

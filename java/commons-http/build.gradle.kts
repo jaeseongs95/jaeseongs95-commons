@@ -5,7 +5,7 @@ plugins {
     id("io.github.jaeseongs95.commons.library")
 }
 
-description = "HTTP client building blocks: response deadlines, bounded downloads and connections to checked addresses only."
+description = "HTTP client building blocks: response and idle deadlines, bounded downloads, connections to checked addresses only and the connections of a caller."
 
 dependencies {
     api(project(":commons-base"))

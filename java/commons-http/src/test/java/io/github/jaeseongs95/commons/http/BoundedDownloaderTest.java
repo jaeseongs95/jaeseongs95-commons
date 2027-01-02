@@ -22,21 +22,25 @@ import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.ServerSocket;
 import java.net.Socket;
+import java.net.SocketTimeoutException;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpTimeoutException;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -49,7 +53,7 @@ import io.github.jaeseongs95.commons.test.StubHttpClient;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 
-/** Downloads with checked redirects, a size limit and one time limit. */
+/** Downloads with checked redirects, a size limit, an idle time and a total time that the caller may give. */
 @VeridgerKind("SEC")
 @Timeout(120)
 class BoundedDownloaderTest {
@@ -58,6 +62,9 @@ class BoundedDownloaderTest {
     private static final Duration UNREACHED = Duration.ofMinutes(2);
 
     private final CountDownLatch testEnded = new CountDownLatch(1);
+    private final List<HttpClient> clients = new ArrayList<>();
+    /** What {@code User-Agent} each path was asked with. */
+    private final Map<String, String> agents = new ConcurrentHashMap<>();
     private HttpServer server;
     private String base;
 
@@ -88,6 +95,11 @@ class BoundedDownloaderTest {
         });
         server.createContext("/slow-chain/", this::slowRedirect);
         server.createContext("/trickle", this::trickle);
+        server.createContext("/stall", this::stall);
+        server.createContext("/redirect-agent", exchange -> {
+            agents.put("/redirect-agent", String.valueOf(exchange.getRequestHeaders().getFirst("User-Agent")));
+            redirect(exchange, 302, "/agent");
+        });
         server.createContext("/chunked", exchange -> {
             try (exchange) {
                 exchange.sendResponseHeaders(200, 0);
@@ -107,7 +119,20 @@ class BoundedDownloaderTest {
     @AfterEach
     void stopServer() {
         testEnded.countDown();
+        clients.forEach(HttpClient::shutdownNow);
         server.stop(0);
+    }
+
+    /** Headers and one byte, then nothing until the test ends. */
+    private void stall(HttpExchange exchange) throws IOException {
+        try (exchange) {
+            exchange.sendResponseHeaders(200, 0);
+            exchange.getResponseBody().write('x');
+            exchange.getResponseBody().flush();
+            testEnded.await();
+        } catch (InterruptedException stopped) {
+            Thread.currentThread().interrupt();
+        }
     }
 
     private static void send(HttpExchange exchange, byte[] body) throws IOException {
@@ -154,24 +179,34 @@ class BoundedDownloaderTest {
         }
     }
 
-    private static HttpClient direct() {
-        return HttpClient.newBuilder().followRedirects(HttpClient.Redirect.NEVER).build();
+    private HttpClient direct() {
+        HttpClient client = HttpClient.newBuilder().followRedirects(HttpClient.Redirect.NEVER).build();
+        clients.add(client);
+        return client;
     }
 
-    private static BoundedDownloader.Policy loopback(int maxRedirects, Duration timeout) {
-        return new BoundedDownloader.Policy(Set.of("127.0.0.1"), false, maxRedirects, timeout, Map.of());
+    private static BoundedDownloader.Policy loopback(int maxRedirects, Duration idle, @Nullable Duration total, Map<String, String> headers) {
+        return new BoundedDownloader.Policy(BoundedDownloader.UriRule.httpOrHttps(Set.of("127.0.0.1")), maxRedirects, idle, total, headers);
     }
 
-    private static BoundedDownloader downloader(int maxRedirects) {
-        return new BoundedDownloader(direct(), loopback(maxRedirects, UNREACHED));
+    private BoundedDownloader downloader(int maxRedirects) {
+        return new BoundedDownloader(direct(), loopback(maxRedirects, UNREACHED, null, Map.of()));
+    }
+
+    private BoundedDownloader limited(int maxRedirects, Duration total) {
+        return new BoundedDownloader(direct(), loopback(maxRedirects, UNREACHED, total, Map.of()));
+    }
+
+    private static BoundedDownloader.Policy downloads(@Nullable Duration total) {
+        return new BoundedDownloader.Policy(BoundedDownloader.UriRule.https(Set.of("downloads.example")), 3, UNREACHED, total, Map.of());
     }
 
     private static BoundedDownloader strict(HttpClient client) {
-        return new BoundedDownloader(client, new BoundedDownloader.Policy(Set.of("downloads.example"), true, 3, UNREACHED, Map.of()));
+        return new BoundedDownloader(client, downloads(null));
     }
 
-    private static StubHttpClient stub(int status, Map<String, List<String>> headers, byte[] body) {
-        return new StubHttpClient(_ -> new StubHttpClient.Reply(status, headers, body));
+    private static AsyncStubClient stub(int status, Map<String, List<String>> headers, byte[] body) {
+        return new AsyncStubClient(new StubHttpClient(_ -> new StubHttpClient.Reply(status, headers, body)));
     }
 
     private static Reason reason(BoundedDownloader downloader, URI url, long maxBytes) {
@@ -181,73 +216,64 @@ class BoundedDownloaderTest {
     @Test
     @VeridgerCase("CF-TC-SEC-0087")
     void downloadsBytesAndStreams() throws IOException {
-        try (BoundedDownloader downloader = downloader(3)) {
-            assertArrayEquals(PAYLOAD, downloader.bytes(URI.create(base + "/ok"), 128));
-            assertArrayEquals(new byte[0], downloader.bytes(URI.create(base + "/empty"), 0));
-            ByteArrayOutputStream out = new ByteArrayOutputStream();
-            downloader.stream(URI.create(base + "/ok"), Long.MAX_VALUE, body -> body.transferTo(out));
-            assertArrayEquals(PAYLOAD, out.toByteArray());
-        }
-        try (BoundedDownloader named = new BoundedDownloader(direct(),
-                new BoundedDownloader.Policy(Set.of("127.0.0.1"), false, 0, UNREACHED, Map.of("User-Agent", "downloader-under-test")))) {
-            assertEquals("downloader-under-test", new String(named.bytes(URI.create(base + "/agent"), 128), StandardCharsets.UTF_8));
-        }
+        BoundedDownloader downloader = downloader(3);
+        assertArrayEquals(PAYLOAD, downloader.bytes(URI.create(base + "/ok"), 128));
+        assertArrayEquals(new byte[0], downloader.bytes(URI.create(base + "/empty"), 0));
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        downloader.stream(URI.create(base + "/ok"), Long.MAX_VALUE, body -> body.transferTo(out));
+        assertArrayEquals(PAYLOAD, out.toByteArray());
+        BoundedDownloader named = new BoundedDownloader(direct(), loopback(0, UNREACHED, null, Map.of("User-Agent", "downloader-under-test")));
+        assertEquals("downloader-under-test", new String(named.bytes(URI.create(base + "/agent"), 128), StandardCharsets.UTF_8));
     }
 
     @ParameterizedTest
     @VeridgerCase("CF-TC-SEC-0088")
     @ValueSource(strings = {"/redirect-301", "/redirect-302", "/redirect-303", "/redirect-307", "/redirect-308", "/redirect-absolute"})
     void followsAllowedRedirects(String path) throws IOException {
-        try (BoundedDownloader downloader = downloader(3)) {
-            assertArrayEquals(PAYLOAD, downloader.bytes(URI.create(base + path), 128));
-        }
+        BoundedDownloader downloader = downloader(3);
+        assertArrayEquals(PAYLOAD, downloader.bytes(URI.create(base + path), 128));
     }
 
     @Test
     @VeridgerCase("CF-TC-SEC-0089")
     void refusesRedirects() throws IOException {
-        try (BoundedDownloader downloader = downloader(2)) {
-            assertArrayEquals(PAYLOAD, downloader.bytes(URI.create(base + "/chain/1"), 128));
-            assertEquals(Reason.TOO_MANY_REDIRECTS, reason(downloader, URI.create(base + "/chain/2"), 128));
-            assertEquals(Reason.DISALLOWED_HOST, reason(downloader, URI.create(base + "/redirect-other-host"), 128));
-            assertEquals(Reason.USER_INFO_FORBIDDEN, reason(downloader, URI.create(base + "/redirect-userinfo"), 128));
-            for (String path : List.of("/redirect-no-location", "/redirect-blank", "/redirect-twice")) {
-                assertEquals(Reason.MISSING_LOCATION, reason(downloader, URI.create(base + path), 128), path);
-            }
-            assertEquals(Reason.INVALID_URL, reason(downloader, URI.create(base + "/redirect-bad"), 128));
+        BoundedDownloader downloader = downloader(2);
+        assertArrayEquals(PAYLOAD, downloader.bytes(URI.create(base + "/chain/1"), 128));
+        assertEquals(Reason.TOO_MANY_REDIRECTS, reason(downloader, URI.create(base + "/chain/2"), 128));
+        assertEquals(Reason.DISALLOWED_HOST, reason(downloader, URI.create(base + "/redirect-other-host"), 128));
+        assertEquals(Reason.USER_INFO_FORBIDDEN, reason(downloader, URI.create(base + "/redirect-userinfo"), 128));
+        for (String path : List.of("/redirect-no-location", "/redirect-blank", "/redirect-twice")) {
+            assertEquals(Reason.MISSING_LOCATION, reason(downloader, URI.create(base + path), 128), path);
         }
-        try (BoundedDownloader none = downloader(0)) {
-            assertEquals(Reason.TOO_MANY_REDIRECTS, reason(none, URI.create(base + "/redirect-302"), 128));
-        }
+        assertEquals(Reason.INVALID_URL, reason(downloader, URI.create(base + "/redirect-bad"), 128));
+        BoundedDownloader none = downloader(0);
+        assertEquals(Reason.TOO_MANY_REDIRECTS, reason(none, URI.create(base + "/redirect-302"), 128));
     }
 
     @Test
     @VeridgerCase("CF-TC-SEC-0090")
     void anHttpsOnlyPolicyRefusesEverythingElse() {
-        try (BoundedDownloader downloader = strict(direct())) {
-            assertEquals(Reason.INVALID_URL, reason(downloader, URI.create("/relative"), 128));
-            assertEquals(Reason.INVALID_URL, reason(downloader, URI.create("mailto:someone@downloads.example"), 128));
-            assertEquals(Reason.DISALLOWED_SCHEME, reason(downloader, URI.create("http://downloads.example/a.jar"), 128));
-            assertEquals(Reason.DISALLOWED_SCHEME, reason(downloader, URI.create("ftp://downloads.example/a.jar"), 128));
-            assertEquals(Reason.USER_INFO_FORBIDDEN, reason(downloader, URI.create("https://user:pass@downloads.example/a.jar"), 128));
-            assertEquals(Reason.DISALLOWED_PORT, reason(downloader, URI.create("https://downloads.example:8443/a.jar"), 128));
-            assertEquals(Reason.DISALLOWED_HOST, reason(downloader, URI.create("https://sub.downloads.example/a.jar"), 128));
-            assertEquals(Reason.DISALLOWED_HOST, reason(downloader, URI.create("https:///no-host"), 128));
-        }
-        try (BoundedDownloader downgraded = strict(stub(302, Map.of("Location", List.of("http://downloads.example/a.jar")), new byte[0]))) {
-            assertEquals(Reason.DISALLOWED_SCHEME, reason(downgraded, URI.create("https://downloads.example/a.jar"), 128));
-        }
+        BoundedDownloader downloader = strict(direct());
+        assertEquals(Reason.INVALID_URL, reason(downloader, URI.create("/relative"), 128));
+        assertEquals(Reason.INVALID_URL, reason(downloader, URI.create("mailto:someone@downloads.example"), 128));
+        assertEquals(Reason.DISALLOWED_SCHEME, reason(downloader, URI.create("http://downloads.example/a.jar"), 128));
+        assertEquals(Reason.DISALLOWED_SCHEME, reason(downloader, URI.create("ftp://downloads.example/a.jar"), 128));
+        assertEquals(Reason.USER_INFO_FORBIDDEN, reason(downloader, URI.create("https://user:pass@downloads.example/a.jar"), 128));
+        assertEquals(Reason.DISALLOWED_PORT, reason(downloader, URI.create("https://downloads.example:8443/a.jar"), 128));
+        assertEquals(Reason.DISALLOWED_HOST, reason(downloader, URI.create("https://sub.downloads.example/a.jar"), 128));
+        assertEquals(Reason.DISALLOWED_HOST, reason(downloader, URI.create("https:///no-host"), 128));
+        BoundedDownloader downgraded = strict(stub(302, Map.of("Location", List.of("http://downloads.example/a.jar")), new byte[0]));
+        assertEquals(Reason.DISALLOWED_SCHEME, reason(downgraded, URI.create("https://downloads.example/a.jar"), 128));
     }
 
     @Test
     @VeridgerCase("CF-TC-SEC-0091")
     void refusesOtherStatuses() {
-        try (BoundedDownloader downloader = downloader(2)) {
-            for (int status : new int[] {204, 404, 500}) {
-                DownloadException refused = assertThrows(DownloadException.class, () -> downloader.bytes(URI.create(base + "/status" + status), 128));
-                assertEquals(Reason.HTTP_STATUS, refused.reason());
-                assertEquals(status, refused.status());
-            }
+        BoundedDownloader downloader = downloader(2);
+        for (int status : new int[] {204, 404, 500}) {
+            DownloadException refused = assertThrows(DownloadException.class, () -> downloader.bytes(URI.create(base + "/status" + status), 128));
+            assertEquals(Reason.HTTP_STATUS, refused.reason());
+            assertEquals(status, refused.status());
         }
     }
 
@@ -255,9 +281,8 @@ class BoundedDownloaderTest {
     @VeridgerCase("CF-TC-SEC-0092")
     void refusesMalformedLengths() {
         for (List<String> values : List.of(List.of("not-a-number"), List.of("-5"), List.of("+5"), List.of("5", "6"))) {
-            try (BoundedDownloader downloader = strict(stub(200, Map.of("Content-Length", values), new byte[0]))) {
-                assertEquals(Reason.INVALID_CONTENT_LENGTH, reason(downloader, URI.create("https://downloads.example/a.jar"), 128), values.toString());
-            }
+            BoundedDownloader downloader = strict(stub(200, Map.of("Content-Length", values), new byte[0]));
+            assertEquals(Reason.INVALID_CONTENT_LENGTH, reason(downloader, URI.create("https://downloads.example/a.jar"), 128), values.toString());
         }
     }
 
@@ -267,9 +292,7 @@ class BoundedDownloaderTest {
     void refusesALengthThatTheClientCannotParse(String contentLength) throws IOException {
         try (ServerSocket raw = new ServerSocket(0, 1, InetAddress.getByName("127.0.0.1"))) {
             CompletableFuture<Void> answered = CompletableFuture.runAsync(() -> answerOnce(raw, contentLength));
-            try (BoundedDownloader downloader = downloader(0)) {
-                assertEquals(Reason.INVALID_CONTENT_LENGTH, reason(downloader, URI.create("http://127.0.0.1:" + raw.getLocalPort() + "/a.jar"), 128));
-            }
+            assertEquals(Reason.INVALID_CONTENT_LENGTH, reason(downloader(0), URI.create("http://127.0.0.1:" + raw.getLocalPort() + "/a.jar"), 128));
             answered.join();
         }
     }
@@ -287,58 +310,50 @@ class BoundedDownloaderTest {
     @Test
     @VeridgerCase("CF-TC-SEC-0094")
     void holdsTheSizeLimit() throws IOException {
-        try (BoundedDownloader downloader = downloader(0)) {
-            assertEquals(Reason.SIZE_LIMIT_EXCEEDED, reason(downloader, URI.create(base + "/ok"), 8));
-            assertEquals(Reason.SIZE_LIMIT_EXCEEDED, reason(downloader, URI.create(base + "/chunked"), 8));
-            assertEquals(Reason.NETWORK_ERROR, reason(downloader, URI.create(base + "/broken-off"), 128));
-        }
-        try (BoundedDownloader liar = strict(stub(200, Map.of("Content-Length", List.of("4")), "0123456789abcdef".getBytes(StandardCharsets.UTF_8)))) {
-            assertEquals(Reason.SIZE_LIMIT_EXCEEDED, reason(liar, URI.create("https://downloads.example/a.jar"), 8));
-        }
+        BoundedDownloader downloader = downloader(0);
+        assertEquals(Reason.SIZE_LIMIT_EXCEEDED, reason(downloader, URI.create(base + "/ok"), 8));
+        assertEquals(Reason.SIZE_LIMIT_EXCEEDED, reason(downloader, URI.create(base + "/chunked"), 8));
+        assertEquals(Reason.NETWORK_ERROR, reason(downloader, URI.create(base + "/broken-off"), 128));
+        BoundedDownloader liar = strict(stub(200, Map.of("Content-Length", List.of("4")), "0123456789abcdef".getBytes(StandardCharsets.UTF_8)));
+        assertEquals(Reason.SIZE_LIMIT_EXCEEDED, reason(liar, URI.create("https://downloads.example/a.jar"), 8));
         // a declared length refuses nothing when any length is taken
-        try (BoundedDownloader huge = strict(stub(200, Map.of("Content-Length", List.of("1099511627776")), PAYLOAD))) {
-            ByteArrayOutputStream out = new ByteArrayOutputStream();
-            huge.stream(URI.create("https://downloads.example/a.jar"), Long.MAX_VALUE, body -> body.transferTo(out));
-            assertArrayEquals(PAYLOAD, out.toByteArray());
-        }
+        BoundedDownloader huge = strict(stub(200, Map.of("Content-Length", List.of("1099511627776")), PAYLOAD));
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        huge.stream(URI.create("https://downloads.example/a.jar"), Long.MAX_VALUE, body -> body.transferTo(out));
+        assertArrayEquals(PAYLOAD, out.toByteArray());
     }
 
     @Test
     @VeridgerCase("CF-TC-SEC-0095")
     void theSinkKeepsItsOwnFailures() {
         IOException full = new IOException("disk full");
-        try (BoundedDownloader downloader = downloader(0)) {
-            assertSame(full, assertThrows(IOException.class, () -> downloader.stream(URI.create(base + "/ok"), 128, _ -> {
-                throw full;
-            })));
-            AtomicReference<InputStream> reached = new AtomicReference<>();
-            DownloadException refused = assertThrows(DownloadException.class, () -> downloader.stream(URI.create(base + "/status404"), 128, reached::set));
-            assertEquals(Reason.HTTP_STATUS, refused.reason());
-            assertNull(reached.get());
-        }
+        BoundedDownloader downloader = downloader(0);
+        assertSame(full, assertThrows(IOException.class, () -> downloader.stream(URI.create(base + "/ok"), 128, _ -> {
+            throw full;
+        })));
+        AtomicReference<InputStream> reached = new AtomicReference<>();
+        DownloadException refused = assertThrows(DownloadException.class, () -> downloader.stream(URI.create(base + "/status404"), 128, reached::set));
+        assertEquals(Reason.HTTP_STATUS, refused.reason());
+        assertNull(reached.get());
     }
 
     @Test
     @VeridgerCase("CF-TC-SEC-0096")
     void allRedirectsShareOneTime() {
-        try (BoundedDownloader downloader = new BoundedDownloader(direct(), loopback(10, Duration.ofMillis(600)))) {
-            assertEquals(Reason.TIMEOUT, reason(downloader, URI.create(base + "/slow-chain/8"), 10_000));
-        }
+        assertEquals(Reason.TIMEOUT, reason(limited(10, Duration.ofMillis(600)), URI.create(base + "/slow-chain/8"), 10_000));
     }
 
     @Test
     @VeridgerCase("CF-TC-SEC-0097")
     void aSlowBodyIsATimeout() {
-        try (BoundedDownloader downloader = new BoundedDownloader(direct(), loopback(0, Duration.ofMillis(600)))) {
-            assertEquals(Reason.TIMEOUT, reason(downloader, URI.create(base + "/trickle"), 1_000_000));
-        }
+        assertEquals(Reason.TIMEOUT, reason(limited(0, Duration.ofMillis(600)), URI.create(base + "/trickle"), 1_000_000));
     }
 
     @Test
     @VeridgerCase("CF-TC-SEC-0098")
     void slowHeadersAreATimeout() throws IOException {
-        try (TrickledHeaders headers = new TrickledHeaders();
-                BoundedDownloader downloader = new BoundedDownloader(direct(), loopback(0, Duration.ofMillis(600)))) {
+        try (TrickledHeaders headers = new TrickledHeaders()) {
+            BoundedDownloader downloader = limited(0, Duration.ofMillis(600));
             DownloadException refused = assertThrows(DownloadException.class, () -> downloader.bytes(URI.create("http://127.0.0.1:" + headers.port() + "/a"), 128));
 
             assertEquals(Reason.TIMEOUT, refused.reason());
@@ -350,21 +365,110 @@ class BoundedDownloaderTest {
     @VeridgerCase("CF-TC-SEC-0099")
     void refusesUnusableConfiguration() {
         Duration second = Duration.ofSeconds(1);
+        BoundedDownloader.UriRule rule = BoundedDownloader.UriRule.https(Set.of("a.example"));
         assertEquals("hosts must not be empty",
-                assertThrows(IllegalArgumentException.class, () -> new BoundedDownloader.Policy(Set.of(), true, 1, second, Map.of())).getMessage());
+                assertThrows(IllegalArgumentException.class, () -> BoundedDownloader.UriRule.https(Set.of())).getMessage());
         assertEquals("hosts must not contain blank entries",
-                assertThrows(IllegalArgumentException.class, () -> new BoundedDownloader.Policy(Set.of("  "), true, 1, second, Map.of())).getMessage());
+                assertThrows(IllegalArgumentException.class, () -> BoundedDownloader.UriRule.httpOrHttps(Set.of("  "))).getMessage());
         assertEquals("maxRedirects must not be negative",
-                assertThrows(IllegalArgumentException.class, () -> new BoundedDownloader.Policy(Set.of("a.example"), true, -1, second, Map.of())).getMessage());
-        assertEquals("timeout must be positive",
-                assertThrows(IllegalArgumentException.class, () -> new BoundedDownloader.Policy(Set.of("a.example"), true, 1, Duration.ofSeconds(-1), Map.of())).getMessage());
+                assertThrows(IllegalArgumentException.class, () -> new BoundedDownloader.Policy(rule, -1, second, null, Map.of())).getMessage());
+        assertEquals("idle must be positive",
+                assertThrows(IllegalArgumentException.class, () -> new BoundedDownloader.Policy(rule, 1, Duration.ZERO, null, Map.of())).getMessage());
+        assertEquals("total must be positive",
+                assertThrows(IllegalArgumentException.class, () -> new BoundedDownloader.Policy(rule, 1, second, Duration.ofSeconds(-1), Map.of())).getMessage());
         try (HttpClient following = HttpClient.newBuilder().followRedirects(HttpClient.Redirect.NORMAL).build()) {
             assertEquals("the client must use Redirect.NEVER", assertThrows(IllegalArgumentException.class, () -> strict(following)).getMessage());
         }
-        try (BoundedDownloader downloader = downloader(1)) {
-            assertThrows(IllegalArgumentException.class, () -> downloader.bytes(URI.create(base + "/ok"), -1));
-            assertThrows(IllegalArgumentException.class, () -> downloader.bytes(URI.create(base + "/ok"), Integer.MAX_VALUE));
-            assertThrows(IllegalArgumentException.class, () -> downloader.stream(URI.create(base + "/ok"), -1, InputStream::close));
+        BoundedDownloader downloader = downloader(1);
+        assertThrows(IllegalArgumentException.class, () -> downloader.bytes(URI.create(base + "/ok"), -1));
+        assertThrows(IllegalArgumentException.class, () -> downloader.bytes(URI.create(base + "/ok"), Integer.MAX_VALUE));
+        assertThrows(IllegalArgumentException.class, () -> downloader.stream(URI.create(base + "/ok"), -1, InputStream::close));
+    }
+
+    // TODO-CASE a policy refuses headers that carry a credential, which would follow every redirect
+    @ParameterizedTest
+    @ValueSource(strings = {"Authorization", "authorization", "Proxy-Authorization", "COOKIE"})
+    void refusesAHeaderThatCarriesACredential(String name) {
+        Map<String, String> headers = Map.of(name, "secret-value");
+
+        String refusal = assertThrows(IllegalArgumentException.class, () -> loopback(1, UNREACHED, null, headers)).getMessage();
+
+        assertEquals("headers must not carry a credential: " + name, refusal);
+    }
+
+    // TODO-CASE the headers of the policy are sent on every hop of a redirect
+    @Test
+    void sendsTheHeadersOnEveryHop() throws IOException {
+        BoundedDownloader named = new BoundedDownloader(direct(), loopback(1, UNREACHED, null, Map.of("User-Agent", "downloader-under-test")));
+
+        String onTheTarget = new String(named.bytes(URI.create(base + "/redirect-agent"), 128), StandardCharsets.UTF_8);
+
+        assertEquals("downloader-under-test", agents.get("/redirect-agent"));
+        assertEquals("downloader-under-test", onTheTarget);
+    }
+
+    // TODO-CASE a refused redirect keeps the status the server answered
+    @Test
+    void aRefusedRedirectKeepsItsStatus() {
+        DownloadException refused = assertThrows(DownloadException.class, () -> downloader(0).bytes(URI.create(base + "/redirect-302"), 128));
+
+        assertEquals(Reason.TOO_MANY_REDIRECTS, refused.reason());
+        assertEquals(302, refused.status());
+    }
+
+    // TODO-CASE a request has a timeout only when the download has a total time
+    @Test
+    void aRequestHasATimeoutOnlyWithATotalTime() throws IOException {
+        URI url = URI.create("https://downloads.example/a.jar");
+        AsyncStubClient unlimited = stub(200, Map.of(), PAYLOAD);
+        AsyncStubClient limited = stub(200, Map.of(), PAYLOAD);
+
+        strict(unlimited).bytes(url, 128);
+        new BoundedDownloader(limited, downloads(UNREACHED)).bytes(url, 128);
+
+        assertTrue(unlimited.requests.getFirst().timeout().isEmpty());
+        Duration timeout = limited.requests.getFirst().timeout().orElseThrow();
+        assertTrue(timeout.isPositive() && timeout.compareTo(UNREACHED.plusMillis(1)) <= 0, timeout.toString());
+    }
+
+    // TODO-CASE an answer that does not come within the idle time is a timeout and its exchange is cancelled
+    @Test
+    void noAnswerWithinTheIdleTimeIsATimeout() {
+        AsyncStubClient silent = new AsyncStubClient(null);
+        BoundedDownloader downloader = new BoundedDownloader(silent, new BoundedDownloader.Policy(
+                BoundedDownloader.UriRule.https(Set.of("downloads.example")), 0, Duration.ofMillis(100), null, Map.of()));
+
+        DownloadException refused = assertThrows(DownloadException.class, () -> downloader.bytes(URI.create("https://downloads.example/a.jar"), 128));
+
+        assertEquals(Reason.TIMEOUT, refused.reason());
+        assertInstanceOf(HttpTimeoutException.class, refused.getCause());
+        assertTrue(silent.answers.getFirst().isCancelled());
+    }
+
+    // TODO-CASE an interrupted wait for the answer cancels the exchange and leaves the thread interrupted
+    @Test
+    void anInterruptedWaitCancelsTheExchange() {
+        AsyncStubClient silent = new AsyncStubClient(null);
+        BoundedDownloader downloader = strict(silent);
+        Thread.currentThread().interrupt();
+        try {
+            assertEquals(Reason.INTERRUPTED, reason(downloader, URI.create("https://downloads.example/a.jar"), 128));
+            assertTrue(Thread.currentThread().isInterrupted());
+            assertTrue(silent.answers.getFirst().isCancelled());
+        } finally {
+            // the flag is of this test only
+            Thread.interrupted();
         }
+    }
+
+    // TODO-CASE a body that stops arriving is a timeout also without a total time
+    @Test
+    void aStalledBodyIsATimeout() {
+        BoundedDownloader downloader = new BoundedDownloader(direct(), loopback(0, Duration.ofSeconds(2), null, Map.of()));
+
+        DownloadException refused = assertThrows(DownloadException.class, () -> downloader.bytes(URI.create(base + "/stall"), 128));
+
+        assertEquals(Reason.TIMEOUT, refused.reason());
+        assertInstanceOf(SocketTimeoutException.class, refused.getCause());
     }
 }

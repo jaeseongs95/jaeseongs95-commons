@@ -51,7 +51,9 @@ public final class Main {
 
     private static void download(URI url) throws DownloadException {
         HttpClient client = HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1).followRedirects(HttpClient.Redirect.NEVER).build();
-        try (BoundedDownloader downloader = new BoundedDownloader(client, new BoundedDownloader.Policy(Set.of("127.0.0.1"), false, 0, LIMIT, Map.of()))) {
+        BoundedDownloader.Policy policy = new BoundedDownloader.Policy(BoundedDownloader.UriRule.httpOrHttps(Set.of("127.0.0.1")), 0, LIMIT, null, Map.of());
+        try (client) {
+            BoundedDownloader downloader = new BoundedDownloader(client, policy);
             System.out.println("e2e.download=" + new String(downloader.bytes(url, 1024), StandardCharsets.UTF_8));
             try {
                 downloader.bytes(url, 4);
