@@ -310,7 +310,7 @@ class EntrancePartsTest {
         SecretValue plain = SecretValue.of("pass word 한é!");
         assertTrue(validator.isValid(plain, context));
         assertEquals("pass word 한é!", new String(plain.reveal()), "the check does not clear the value itself");
-        assertFalse(validator.isValid(SecretValue.empty(), context));
+        assertFalse(validator.isValid(SecretValue.fromJson(""), context));
         for (String control : new String[] {"a\nb", "a\tb", "\u0000", "a\u007f", "a\u0085"}) {
             assertFalse(validator.isValid(SecretValue.of(control), context), "U+" + Integer.toHexString(control.charAt(control.length() - 1)));
         }

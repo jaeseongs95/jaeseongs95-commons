@@ -137,11 +137,10 @@ class SecretValueTest {
         assertThrows(NullPointerException.class, () -> SecretValue.ofBytes(nullValue()));
     }
 
-    /** What a person typed is a secret like any other, so an empty text is refused; the empty value is only the one asked for by name. */
+    /** What a person typed is read as it is, an empty text included, so that the request's own validation names the field; only that entry makes an empty value. */
     @Test
-    void theJsonEntryRefusesAnEmptyTextAndOnlyEmptyMakesTheEmptyValue() {
-        assertThrows(IllegalArgumentException.class, () -> SecretValue.fromJson(""));
-        SecretValue empty = SecretValue.empty();
+    void anEmptyTextOfTheJsonEntryIsReadAndLeftToTheValidationOfTheRequest() {
+        SecretValue empty = SecretValue.fromJson("");
         assertEquals(0, empty.length());
         assertTrue(empty.isEmpty());
         assertEquals("SecretValue[redacted]", empty.toString());

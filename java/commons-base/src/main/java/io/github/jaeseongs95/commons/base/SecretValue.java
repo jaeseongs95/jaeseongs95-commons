@@ -41,16 +41,6 @@ public final class SecretValue implements Destroyable {
     }
 
     /**
-     * The value of no bytes, for a place that has to hold a secret although none was given. No text and no bytes make it: {@link #of}, {@link #ofBytes} and {@link #fromJson}
-     * refuse an empty input, so an empty value is always asked for by name.
-     *
-     * @return a new empty {@code SecretValue}
-     */
-    public static SecretValue empty() {
-        return new SecretValue(new byte[0]);
-    }
-
-    /**
      * Wraps non-empty text as a secret stored in UTF-8 bytes.
      *
      * @param text the secret characters
@@ -100,17 +90,20 @@ public final class SecretValue implements Destroyable {
     }
 
     /**
-     * The one way a JSON text a person typed becomes a secret (a request payload, for example); every other JSON use of a secret is refused. It takes what {@link #of} takes: an
-     * empty text is no secret and fails the reading of the document.
+     * The one way a JSON text a person typed becomes a secret (a request payload, for example); every other JSON use of a secret is refused. An empty text is read as an empty value and
+     * is not refused here: what a person typed is checked where the request is validated (a constraint of at least one character), so that an empty one is a violation of
+     * the field that names it and not a failure of reading the body. A value made any other way ({@link #of}, {@link #ofBytes}) is never empty, and a caller that takes a value from this
+     * method hands it to that check before it uses it.
      *
      * @param text the JSON string value
-     * @return a {@code SecretValue} holding the UTF-8 encoding of {@code text}
+     * @return a {@code SecretValue} holding the UTF-8 encoding of {@code text}, possibly empty
      * @throws NullPointerException when {@code text} is {@code null}
-     * @throws IllegalArgumentException when {@code text} is empty or holds an unpaired surrogate
+     * @throws IllegalArgumentException when {@code text} holds an unpaired surrogate
      */
     @JsonCreator(mode = JsonCreator.Mode.DELEGATING)
     public static SecretValue fromJson(String text) {
-        return of(text);
+        Objects.requireNonNull(text, "text");
+        return text.isEmpty() ? new SecretValue(new byte[0]) : of(text);
     }
 
     /** Overwrites the bytes of this value with zeros; after it {@link #reveal()} and {@link #revealBytes()} fail, and a second call does nothing. The one place that holds the value calls it when it is done with it. */

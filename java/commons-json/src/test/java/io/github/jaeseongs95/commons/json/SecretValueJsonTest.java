@@ -58,11 +58,16 @@ class SecretValueJsonTest {
         }
     }
 
-    /** An empty text on the wire is no secret, so reading the document fails; no text and no bytes make an empty secret. */
+    /**
+     * An empty text on the wire is read, not refused by the reader: the field is for the request's own validation to refuse. What is tested here is the reader's half: the empty value
+     * is read as an empty value, it never becomes a secret with content, and no other way makes an empty secret.
+     */
     @Test
-    void anEmptySecretOnTheWireIsRefused() {
+    void anEmptySecretOnTheWireIsReadAsEmptyAndLeftToTheValidationOfTheRequest() {
         for (JsonMapper mapper : mappers()) {
-            assertThrows(JacksonException.class, () -> mapper.readValue("{\"name\":\"jev\",\"secret\":\"\"}", Registration.class));
+            Registration read = mapper.readValue("{\"name\":\"jev\",\"secret\":\"\"}", Registration.class);
+            assertEquals(0, read.secret().length());
+            assertEquals("SecretValue[redacted]", read.secret().toString());
         }
         assertThrows(IllegalArgumentException.class, () -> SecretValue.of(""), "no other way makes an empty secret");
         assertThrows(IllegalArgumentException.class, () -> SecretValue.ofBytes(new byte[0]));
