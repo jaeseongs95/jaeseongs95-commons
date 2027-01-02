@@ -113,11 +113,16 @@ public final class SealedTickets {
 
     private <T> Optional<T> claims(byte[] payload, Class<T> type) {
         try {
-            return Optional.ofNullable(json.readValue(payload, type));
+            return optional(json.readValue(payload, type));
         } catch (JacksonException otherShape) {
             LOG.debug("A ticket whose claims are not of the asked type is none of that use", otherShape);
             return Optional.empty();
         }
+    }
+
+    /** The claims that were read: Jackson reads the JSON literal {@code null} as {@code null}. */
+    private static <T> Optional<T> optional(@Nullable T claims) {
+        return Optional.ofNullable(claims);
     }
 
     /** The bytes of {@code part} when it is their canonical base64url text; empty otherwise. */

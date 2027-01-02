@@ -61,7 +61,7 @@ public final class BoundIdentifiers {
      */
     public String issue(String id, String... bound) {
         Objects.requireNonNull(id, "id");
-        if (!isPrintable(id)) {
+        if (isUnprintable(id)) {
             throw new IllegalArgumentException("The ID must be printable ASCII without spaces and not empty");
         }
         if (holdsSeparator(bound)) {
@@ -83,7 +83,7 @@ public final class BoundIdentifiers {
      * @throws NullPointerException when {@code bound} or one of its values is null
      */
     public boolean verifies(@Nullable String text, String... bound) {
-        if (holdsSeparator(bound) || text == null || text.length() > maxLength || !isPrintable(text)) {
+        if (holdsSeparator(bound) || text == null || text.length() > maxLength || isUnprintable(text)) {
             return false;
         }
         int dot = text.lastIndexOf('.');
@@ -107,7 +107,8 @@ public final class BoundIdentifiers {
         return held;
     }
 
-    private static boolean isPrintable(String text) {
-        return !text.isEmpty() && text.chars().allMatch(character -> character > ' ' && character <= '~');
+    /** Whether the text is empty or holds a character that is not printable ASCII, a space counting as none. */
+    private static boolean isUnprintable(String text) {
+        return text.isEmpty() || text.chars().anyMatch(character -> character <= ' ' || character > '~');
     }
 }
