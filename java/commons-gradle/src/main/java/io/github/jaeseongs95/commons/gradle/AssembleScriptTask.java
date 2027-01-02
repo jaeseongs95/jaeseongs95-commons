@@ -44,13 +44,16 @@ import org.gradle.work.DisableCachingByDefault;
  * <li>{@code release-verify} (needs release-names): the signature over SHA256SUMS, the release its first line names, and the
  * digest of each file.</li>
  * <li>{@code plain-path}: refuses a path that crosses a link, and copies a plain file.</li>
+ * <li>{@code private-stage}: a temporary folder that only its owner may use and that is removed at the end (in cmd it needs
+ * plain-path).</li>
+ * <li>{@code release-fetch}: downloads a file of a release into that folder, over HTTPS only.</li>
  * <li>{@code java-opts} (sh): the words of JAVA_OPTS as arguments.</li>
  * <li>{@code http-up} (bash): whether a server on the loopback address answers with status 200.</li>
  * </ul>
  * The head of each fragment states what the script around it has to set. Places written {@code @@NAME@@} in a fragment are filled
  * from {@link #getValues()}: {@code SIGNER}, the identity and namespace of the release signature, which is also the word of the
- * first line of SHA256SUMS; in cmd also {@code P}, the prefix of the variables of the script, and {@code SCRIPT}, the name it
- * gives in messages.
+ * first line of SHA256SUMS; in cmd also {@code P}, the prefix of the variables of the script, {@code SCRIPT}, the name it gives
+ * in messages, and {@code STAGE_NAME}, the start of the name of its temporary folder.
  */
 @DisableCachingByDefault(because = "joining a few text files is faster than asking the cache")
 public abstract class AssembleScriptTask extends DefaultTask {

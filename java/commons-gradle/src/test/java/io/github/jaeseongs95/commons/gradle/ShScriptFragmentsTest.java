@@ -15,9 +15,12 @@ import io.github.jaeseongs95.commons.test.ScriptRun;
 import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.nio.file.Path;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -240,5 +243,143 @@ class ShScriptFragmentsTest {
         }
 
         assertNotEquals(0, ScriptRun.bash(bash.orElseThrow(), script, folder, Map.of(), Integer.toString(LoopbackPorts.next()), "/healthz").exit());
+    }
+
+    private static final String DOWNLOAD = """
+            #!/bin/sh
+            set -eu
+            umask 077
+            PATH=/usr/bin:/bin:$PATH
+            die() { echo "test.sh: $*" >&2; exit 1; }
+            # @include private-stage
+            # @include release-fetch
+            make_private_stage
+            release_url "$1" "$2"
+            fetch "$3" "$4"
+            cat "$TMP_STAGE/$3"
+            """;
+
+    private static final String STAGE = """
+            #!/bin/sh
+            set -eu
+            PATH=/usr/bin:/bin:$PATH
+            die() { echo "test.sh: $*" >&2; exit 1; }
+            # @include private-stage
+            [ "$1" != early ] || die "stopped early"
+            make_private_stage
+            echo inside > "$TMP_STAGE/file"
+            ls -ld "$TMP_STAGE"
+            case $1 in
+              die) die "stopped" ;;
+              fail) false ;;
+              term) kill -TERM $$ ;;
+              link) mv "$2" "$TMP_STAGE/link" ;;
+            esac
+            """;
+
+    // TODO-CASE the sh fragment downloads a file of the asked release over HTTPS and fails for a failed, cut off or too large answer
+    @Test
+    void onlyAWholeAnswerIsADownload() throws Exception {
+        var sh = HostShells.posix().or(HostShells::gitSh);
+        Assumptions.assumeTrue(sh.isPresent(), "no sh on this host");
+        Assumptions.assumeTrue(HostShells.onPath("curl").isPresent(), "no curl on this host");
+        Path script = script(DOWNLOAD, List.of("private-stage", "release-fetch"), Map.of());
+        Path temporaries = Files.createDirectory(folder.resolve("temporaries"));
+        try (ReleaseServer server = new ReleaseServer(folder)) {
+            server.file("/releases/latest/download/a.jar", "newest");
+            server.file("/releases/download/v1.2.3/a.jar", "asked");
+            server.cutOff("/releases/latest/download/cut.jar", "half");
+            Map<String, String> environment = new HashMap<>(server.environment());
+            environment.put("TMPDIR", slashes(temporaries));
+
+            ScriptRun latest = ScriptRun.bash(sh.orElseThrow(), script, folder, environment, server.base(), "latest", "a.jar", "0");
+            accepted(latest);
+            assertTrue(latest.output().contains("newest"), latest.output().toString());
+            ScriptRun tagged = ScriptRun.bash(sh.orElseThrow(), script, folder, environment, server.base(), "v1.2.3", "a.jar", "5");
+            accepted(tagged);
+            assertTrue(tagged.output().contains("asked"), tagged.output().toString());
+            refused("failed to download none.jar",
+                    ScriptRun.bash(sh.orElseThrow(), script, folder, environment, server.base(), "latest", "none.jar", "0"));
+            refused("failed to download cut.jar",
+                    ScriptRun.bash(sh.orElseThrow(), script, folder, environment, server.base(), "latest", "cut.jar", "0"));
+            refused("failed to download a.jar",
+                    ScriptRun.bash(sh.orElseThrow(), script, folder, environment, server.base(), "latest", "a.jar", "5"));
+        }
+        assertEmpty(temporaries);
+    }
+
+    // TODO-CASE the sh fragment asks nothing over plain HTTP, neither at the address given nor at one a redirect names
+    @Test
+    void nothingIsDownloadedInTheClear() throws Exception {
+        var sh = HostShells.posix().or(HostShells::gitSh);
+        Assumptions.assumeTrue(sh.isPresent(), "no sh on this host");
+        Assumptions.assumeTrue(HostShells.onPath("curl").isPresent(), "no curl on this host");
+        Path script = script(DOWNLOAD, List.of("private-stage", "release-fetch"), Map.of());
+        try (ReleaseServer server = new ReleaseServer(folder)) {
+            server.file("/moved", "moved");
+            server.redirect("/releases/latest/download/secure.jar", server.base() + "/moved");
+            server.redirect("/releases/latest/download/clear.jar", server.plainBase() + "/moved");
+
+            accepted(ScriptRun.bash(sh.orElseThrow(), script, folder, server.environment(), server.base(), "latest", "secure.jar", "0"));
+            refused("failed to download clear.jar",
+                    ScriptRun.bash(sh.orElseThrow(), script, folder, server.environment(), server.base(), "latest", "clear.jar", "0"));
+            refused("failed to download a.jar",
+                    ScriptRun.bash(sh.orElseThrow(), script, folder, server.environment(), server.plainBase(), "latest", "a.jar", "0"));
+            assertEquals(List.of(), server.askedInTheClear);
+        }
+    }
+
+    // TODO-CASE the sh fragment makes a folder of its owner alone and removes it when the script ends, fails or is told to stop
+    @ParameterizedTest
+    @CsvSource({"end, 0", "die, 1", "fail, 1", "term, 143"})
+    void thePrivateFolderDoesNotOutliveTheScript(String action, int exit) throws Exception {
+        Path temporaries = Files.createDirectory(folder.resolve("temporaries"));
+
+        ScriptRun run = stage(Map.of("TMPDIR", slashes(temporaries)), action);
+
+        assertEquals(exit, run.exit(), run.output().toString());
+        if (folder.getFileSystem().supportedFileAttributeViews().contains("posix")) {
+            assertTrue(run.output().stream().anyMatch(line -> line.startsWith("drwx------")), run.output().toString());
+        }
+        assertEmpty(temporaries);
+    }
+
+    // TODO-CASE the sh fragment removes no folder that the environment names and stops where it cannot make its own
+    @Test
+    void onlyTheFolderThatTheScriptMadeIsRemoved() throws Exception {
+        Path named = Files.createDirectory(folder.resolve("named"));
+        Path kept = Files.writeString(named.resolve("kept"), "content");
+
+        refused("stopped early", stage(Map.of("TMP_STAGE", slashes(named), "SIG_DIR", slashes(named)), "early"));
+        refused("cannot create private staging directory", stage(Map.of("TMPDIR", slashes(folder.resolve("missing"))), "end"));
+        assertTrue(Files.exists(kept));
+    }
+
+    // TODO-CASE the sh fragment removes a link inside its folder and leaves what the link points at
+    @Test
+    void theRemovalDoesNotFollowALink() throws Exception {
+        Path outside = Files.createDirectory(folder.resolve("outside"));
+        Path kept = Files.writeString(outside.resolve("kept"), "content");
+        Path link = folder.resolve("link");
+        LinkFixtures.directoryLink(link, outside);
+        Path temporaries = Files.createDirectory(folder.resolve("temporaries"));
+
+        accepted(stage(Map.of("TMPDIR", slashes(temporaries)), "link", slashes(link)));
+
+        assertTrue(Files.notExists(link, LinkOption.NOFOLLOW_LINKS));
+        assertTrue(Files.exists(kept));
+        assertEmpty(temporaries);
+    }
+
+    private ScriptRun stage(Map<String, String> environment, String... arguments) throws IOException, InterruptedException {
+        var sh = HostShells.posix().or(HostShells::gitSh);
+        Assumptions.assumeTrue(sh.isPresent(), "no sh on this host");
+        return ScriptRun.bash(sh.orElseThrow(), script(STAGE, List.of("private-stage"), Map.of()), folder, environment, arguments);
+    }
+
+    private static void assertEmpty(Path directory) throws IOException {
+        try (Stream<Path> entries = Files.list(directory)) {
+            assertEquals(List.of(), entries.toList());
+        }
     }
 }
