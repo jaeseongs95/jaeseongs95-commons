@@ -10,4 +10,9 @@ description = "Rules of sources, syntax trees and class dependencies that a buil
 dependencies {
     api(libs.archunit)
     testImplementation(project(":commons-test"))
+    // The rules name the types of Spring and Jackson as texts only; their tests need the classes that the samples use.
+    testImplementation("org.springframework:spring-context")
+    testImplementation("org.springframework:spring-jdbc")
+    testImplementation("org.springframework:spring-tx")
+    testImplementation("tools.jackson.core:jackson-databind")
 }
