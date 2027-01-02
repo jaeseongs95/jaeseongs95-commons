@@ -298,8 +298,17 @@ class ConsumerBuildTest {
                     .noneMatch(component -> component.startsWith(COMMONS + "commons-database:") || component.startsWith(COMMONS + "commons-spring-database:")
                             || component.startsWith(COMMONS + "commons-migration:") || component.startsWith("org.springframework:spring-jdbc:")
                             || component.startsWith("org.springframework:spring-tx:") || component.startsWith("org.springframework.data:")
-                            || component.startsWith("com.zaxxer:"));
+                            || component.startsWith("com.zaxxer:") || component.startsWith("org.springframework:spring-web")
+                            || component.startsWith("jakarta.servlet:"));
         }
+    }
+
+    // TODO-CASE An application with spring-web and without Web MVC or the servlet API uses the addresses of commons-spring.
+    @Test
+    void theWebAddressesWorkWithoutWebMvc() throws IOException, URISyntaxException {
+        List<String> output = lines(build("spring-web-plain", "run"));
+
+        assertThat(output).contains("e2e.address=/items?q=a%20b", "e2e.read=a b", "e2e.webmvc=false", "e2e.servlet=false");
     }
 
     /** The modules this build published, comma separated, as the test task states them. */

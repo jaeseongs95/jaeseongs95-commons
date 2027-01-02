@@ -21,6 +21,7 @@ import java.util.stream.Collectors;
 
 import org.jspecify.annotations.Nullable;
 
+import io.github.jaeseongs95.commons.files.AtomicFiles;
 import io.github.jaeseongs95.commons.securefiles.NewFile;
 import io.github.jaeseongs95.commons.securefiles.PinnedDirectory;
 
@@ -197,7 +198,7 @@ public final class ServiceStartHold {
         byte[] content = all.entrySet().stream().map(type -> type.getKey() + "=" + type.getValue() + "\n").collect(Collectors.joining())
                 .getBytes(StandardCharsets.UTF_8);
         try (PinnedDirectory pinned = PinnedDirectory.open(folder.toRealPath())) {
-            pinned.writeAtomic(RECORD, NewFile.of(PinnedDirectory.NewFileMode.WORLD_READABLE).over(NewFile.Existing.ANY_FILE), out -> out.write(content));
+            pinned.writeAtomic(RECORD, NewFile.of(PinnedDirectory.NewFileMode.WORLD_READABLE).over(AtomicFiles.Existing.ANY_FILE), out -> out.write(content));
         }
     }
 

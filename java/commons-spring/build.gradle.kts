@@ -5,7 +5,7 @@ plugins {
     id("io.github.jaeseongs95.commons.library")
 }
 
-description = "Spring support: catalog message sources and nested message arguments, settings file loaders, warnings about deprecated settings, an Accept-Encoding resolver, the rule for link addresses, the command line options that name a secret, the locale of a request, the source of randomness, an environment with the settings of one call alone, validation constraints and an object made once per bean factory."
+description = "Spring support: catalog message sources and nested message arguments, settings file loaders, warnings about deprecated settings, the support of a server of screens (Accept-Encoding, link and list addresses, page links, the kind of device, strict request bodies, refused field names, problem responses, error pages and Inertia pages of a Vite build), the command line options that name a secret, the operands of a command line, a typed password as a property, the locale of a request, the source of randomness, an environment with the settings of one call alone, validation constraints and an object made once per bean factory."
 
 dependencies {
     // The types of commons-base are in the signatures of the deprecation warnings and of the nested arguments.
@@ -15,8 +15,7 @@ dependencies {
     api("jakarta.validation:jakarta.validation-api")
     api("tools.jackson.core:jackson-databind")
     implementation("org.slf4j:slf4j-api")
-    // Each is needed by one part alone, so an application that uses that part has it already: the Accept-Encoding resolver (Web MVC and the servlet API), the link
-    // addresses (spring-web) and the YAML loader.
+    // Each is needed by the web package or the YAML loader alone, so an application that uses that part has it already.
     compileOnly("org.springframework:spring-web")
     compileOnly("org.springframework:spring-webmvc")
     compileOnly("jakarta.servlet:jakarta.servlet-api")
