@@ -30,8 +30,8 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.slf4j.event.Level;
 import org.springframework.dao.DataIntegrityViolationException;
-import org.springframework.jdbc.datasource.DelegatingDataSource;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.jdbc.datasource.DelegatingDataSource;
 import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 import org.springframework.jdbc.datasource.embedded.EmbeddedDatabase;
 import org.springframework.jdbc.datasource.embedded.EmbeddedDatabaseBuilder;
@@ -282,16 +282,23 @@ class HistoryContractTest {
         assertNames(script, assertThrows(MigrationException.class, () -> migrator().migrate(TARGET, List.of(script))));
     }
 
-    /** Begins every transaction but that of an attempt: its connection is refused where an attempt asks for it. */
+    /** Begins every transaction but that of an attempt: the connection refuses the manager there, whether it is a fresh one or the one the run keeps. */
     private static DataSource noAttemptTransactions(DataSource dataSource) {
         return new DelegatingDataSource(dataSource) {
             @Override
             public Connection getConnection() throws SQLException {
-                if (StackWalker.getInstance().walk(frames -> frames.anyMatch(frame -> "attempt".equals(frame.getMethodName())
-                        && frame.getClassName().startsWith(HistoryMigrator.class.getName())))) {
-                    throw new SQLException("no transaction");
-                }
-                return super.getConnection();
+                Connection connection = super.getConnection();
+                return (Connection) Proxy.newProxyInstance(Connection.class.getClassLoader(), new Class<?>[] {Connection.class}, (_, method, args) -> {
+                    if ("getAutoCommit".equals(method.getName()) && StackWalker.getInstance().walk(frames -> frames.anyMatch(frame -> "attempt".equals(frame.getMethodName())
+                            && frame.getClassName().startsWith(HistoryMigrator.class.getName())))) {
+                        throw new SQLException("no transaction");
+                    }
+                    try {
+                        return method.invoke(connection, args);
+                    } catch (InvocationTargetException failure) {
+                        throw failure.getCause();
+                    }
+                });
             }
         };
     }
