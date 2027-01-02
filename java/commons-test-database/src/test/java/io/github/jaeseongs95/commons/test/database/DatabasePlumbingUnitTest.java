@@ -137,32 +137,32 @@ class DatabasePlumbingUnitTest {
 
     // TODO-CASE 데이터베이스 목록을 읽지 못한 청소는 아무것도 버리지 않고 그 실패를 던짐
     @Test
-    void aSweepThatCannotReadTheListDropsNothing() {
+    void aSweepThatCannotReadTheListDropsNothing() throws SQLException {
         SQLException unread = new SQLException("the list cannot be read");
         List<String> calls = new ArrayList<>();
         // One name is read, of a copy that a sweep would drop, and then the list fails.
         int[] rows = {0};
-        ResultSet names = fake(ResultSet.class, (method, _) -> switch (method.getName()) {
-            case "next" -> {
-                if (rows[0]++ == 0) {
-                    yield true;
-                }
-                throw unread;
-            }
-            case "getString" -> "db_c0000000000000001";
-            default -> null;
-        });
-        PreparedStatement query = fake(PreparedStatement.class, (method, _) -> "executeQuery".equals(method.getName()) ? names : null);
-        Connection connection = fake(Connection.class, (method, _) -> {
-            calls.add(method.getName());
-            return "prepareStatement".equals(method.getName()) ? query : null;
-        });
-        try (TestDatabases databases = new TestDatabases(new LeaseTestProfile(), settings("jdbc:postgresql://h/db"))) {
+        try (ResultSet names = fake(ResultSet.class, (method, _) -> switch (method.getName()) {
+                    case "next" -> {
+                        if (rows[0]++ == 0) {
+                            yield true;
+                        }
+                        throw unread;
+                    }
+                    case "getString" -> "db_c0000000000000001";
+                    default -> null;
+                });
+                PreparedStatement query = fake(PreparedStatement.class, (method, _) -> "executeQuery".equals(method.getName()) ? names : null);
+                Connection connection = fake(Connection.class, (method, _) -> {
+                    calls.add(method.getName());
+                    return "prepareStatement".equals(method.getName()) ? query : null;
+                });
+                TestDatabases databases = new TestDatabases(new LeaseTestProfile(), settings("jdbc:postgresql://h/db"))) {
             assertSame(unread, assertThrows(SQLException.class, () -> new PostgresClones(databases, "db").sweep(connection)));
-        }
 
-        // The one call on the connection asked for the list: no lock was taken and nothing was dropped.
-        assertEquals(List.of("prepareStatement"), calls);
+            // The one call on the connection asked for the list: no lock was taken and nothing was dropped.
+            assertEquals(List.of("prepareStatement"), calls);
+        }
     }
 
     // TODO-CASE 스키마를 고를 때의 unchecked 실패도 연결을 닫고 원래 실패를 던짐

@@ -616,7 +616,7 @@ class JarSigningTest {
         }
 
         @Override
-        protected @org.jspecify.annotations.NonNull ExecOperations getExecOperations() {
+        protected ExecOperations getExecOperations() {
             return recordingOps;
         }
     }
@@ -631,7 +631,7 @@ class JarSigningTest {
         }
 
         @Override
-        protected @org.jspecify.annotations.NonNull ExecOperations getExecOperations() {
+        protected ExecOperations getExecOperations() {
             return recordingOps;
         }
     }

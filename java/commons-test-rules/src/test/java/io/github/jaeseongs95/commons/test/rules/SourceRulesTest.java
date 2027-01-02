@@ -136,18 +136,8 @@ class SourceRulesTest {
     // TODO-CASE every way that a script, a build script or a source asks a shell or Gradle for the platform is found
     @Test
     void theOperatingSystemRuleReadsShellsAndGradle(@TempDir Path dir) throws IOException {
-        // joined at run time so that this source file does not trip the rule it tests
-        String os = "os";
-        List<String> samples = List.of("if " + os + ".name == 'nt':", "if sys." + "platform == 'win32':",
-                "process." + "platform === 'win32'", os + ".platform() === 'win32'", os + ".type() === 'Windows_NT'",
-                "platform." + "system() == 'Windows'", "platform." + "platform().startswith('Win')",
-                "System.getProperty('" + os + ".name')", "OperatingSystem" + ".current().is" + "Windows()",
-                "Os." + "isFamily('windows')", "case \"$(un" + "ame -s)\" in", "if [ \"$OS" + "TYPE\" = msys ]; then",
-                "if [ \"${OS" + "TYPE}\" = msys ]; then", "if ($Is" + "Windows) {", "if ($is" + "Linux) {",
-                "if ($Is" + "MacOS) {", "if ($env" + ":OS -eq 'Windows_NT') {", "[Environment]::OS" + "Version",
-                "[RuntimeInformation]::IsOS" + "Platform([OSPlatform]::Linux)");
         int file = 0;
-        for (String sample : samples) {
+        for (String sample : platformQuestions()) {
             for (String ending : List.of(".sh", ".ps1", ".js")) {
                 Path script = Files.writeString(dir.resolve("s" + file++ + ending), "x\n" + sample + "\n");
                 assertThat(SourceRules.operatingSystemDetection(script)).as(ending + " " + sample)
@@ -164,6 +154,19 @@ class SourceRulesTest {
         Path clean = Files.writeString(dir.resolve("clean.sh"),
                 "uname_of_user=x\necho \"$HOSTTYPE\" getOSVersionName $environment:OSX\n");
         assertThat(SourceRules.operatingSystemDetection(clean)).isEmpty();
+    }
+
+    /** One line for every way to ask; joined at run time so that this source file does not trip the rule it tests. */
+    private static List<String> platformQuestions() {
+        String os = "os";
+        return List.of("if " + os + ".name == 'nt':", "if sys." + "platform == 'win32':",
+                "process." + "platform === 'win32'", os + ".platform() === 'win32'", os + ".type() === 'Windows_NT'",
+                "platform." + "system() == 'Windows'", "platform." + "platform().startswith('Win')",
+                "System.getProperty('" + os + ".name')", "OperatingSystem" + ".current().is" + "Windows()",
+                "Os." + "isFamily('windows')", "case \"$(un" + "ame -s)\" in", "if [ \"$OS" + "TYPE\" = msys ]; then",
+                "if [ \"${OS" + "TYPE}\" = msys ]; then", "if ($Is" + "Windows) {", "if ($is" + "Linux) {",
+                "if ($Is" + "MacOS) {", "if ($env" + ":OS -eq 'Windows_NT') {", "[Environment]::OS" + "Version",
+                "[RuntimeInformation]::IsOS" + "Platform([OSPlatform]::Linux)");
     }
 
     @Test

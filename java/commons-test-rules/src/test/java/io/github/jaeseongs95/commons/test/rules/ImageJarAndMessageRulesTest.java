@@ -154,6 +154,8 @@ class ImageJarAndMessageRulesTest {
         Map<Code, String> sentences = Map.of(Code.NOT_FOUND, "{0} is not there", Code.LIMIT, "{0} is over {1}");
 
         MessageArguments.Codes<Code> codes = new MessageArguments.Codes<>(Code.class, sentences::get);
+        // the factory of the sample takes the code and then the arguments one by one, which is the form that is counted
+        assertThat(Failure.of(Code.NOT_FOUND, "x")).hasMessage("NOT_FOUND [x]");
 
         MessageArguments.Result result = MessageArguments.check(List.of(dir), Failure.class, codes);
 
@@ -214,6 +216,8 @@ class ImageJarAndMessageRulesTest {
                 "is none of {0}");
         MessageArguments.Codes<?>[] codes = {new MessageArguments.Codes<>(ConflictCode.class, errors::get),
                 new MessageArguments.Codes<>(ValidationReason.class, reasons::get)};
+        // the factory of the sample takes the field, the code and then the arguments one by one, which is the form that is counted
+        assertThat(ValidationException.invalid("a", ValidationReason.MUST_MATCH, "x")).hasMessage("a MUST_MATCH [x]");
 
         MessageArguments.Result result = MessageArguments.check(List.of(dir), ValidationException.class, codes);
 

@@ -219,7 +219,7 @@ class ResidentSupervisorTest {
     // TODO-CASE A program that ends while starting is told with its exit code and log.
     @Test
     @DisplayName("a program that ends while starting")
-    void aProgramThatEndsWhileStarting() throws Exception {
+    void aProgramThatEndsWhileStarting() {
         starting = Starting.ENDS_AT_ONCE;
 
         assertThatThrownBy(() -> supervisor().ensureRunning(WAIT)).isInstanceOf(ResidentException.class)
@@ -229,7 +229,7 @@ class ResidentSupervisorTest {
     // TODO-CASE A program that does not get ready is left running, and the wait ends with its limit.
     @Test
     @DisplayName("a program that is not ready in time goes on")
-    void aProgramThatIsNotReadyGoesOn() throws Exception {
+    void aProgramThatIsNotReadyGoesOn() {
         starting = Starting.NEVER_READY;
 
         assertThatThrownBy(() -> supervisor().ensureRunning(WAIT)).isInstanceOf(ResidentException.class)
@@ -290,7 +290,7 @@ class ResidentSupervisorTest {
     // TODO-CASE A budget that ends while a refusing program is still there ends the call and destroys nothing.
     @Test
     @DisplayName("a call out of time destroys nothing")
-    void aCallOutOfTimeDestroysNothing() throws Exception {
+    void aCallOutOfTimeDestroysNothing() {
         running(BUILD);
 
         assertThatThrownBy(() -> supervisor().call((_, _) -> {
@@ -302,7 +302,7 @@ class ResidentSupervisorTest {
     // TODO-CASE A failure other than a request that was not taken is not sent again.
     @Test
     @DisplayName("another failure is not sent again")
-    void anotherFailureIsNotSentAgain() throws Exception {
+    void anotherFailureIsNotSentAgain() {
         running(BUILD);
         AtomicInteger asked = new AtomicInteger();
 
@@ -316,7 +316,7 @@ class ResidentSupervisorTest {
     // TODO-CASE A call whose budget is spent before it finds a program starts none.
     @Test
     @DisplayName("a spent budget starts nothing")
-    void aSpentBudgetStartsNothing() throws Exception {
+    void aSpentBudgetStartsNothing() {
         assertThatThrownBy(() -> supervisor().call((address, _) -> address, TimeBudget.after(Duration.ZERO, ticker)))
                 .isInstanceOf(ResidentException.class).hasMessageStartingWith("the call ran out of its time; ");
         assertThat(commands).isEmpty();
@@ -384,7 +384,7 @@ class ResidentSupervisorTest {
     // TODO-CASE A call beside another sends the request twice at most.
     @Test
     @DisplayName("a call beside another gives up after the second refusal")
-    void aCallBesideAnotherSendsTwiceAtMost() throws Exception {
+    void aCallBesideAnotherSendsTwiceAtMost() {
         running(BUILD);
         AtomicInteger asked = new AtomicInteger();
 
@@ -400,7 +400,7 @@ class ResidentSupervisorTest {
     // TODO-CASE A call beside another whose budget is spent by the refusal ends nothing.
     @Test
     @DisplayName("a call beside another out of time ends nothing")
-    void aCallBesideAnotherOutOfTimeEndsNothing() throws Exception {
+    void aCallBesideAnotherOutOfTimeEndsNothing() {
         TestAddress first = running(BUILD);
 
         assertThatThrownBy(() -> supervisor().callBesideAnother((_, _) -> {
@@ -466,7 +466,7 @@ class ResidentSupervisorTest {
     // TODO-CASE A program that survives its forced end is told, and its address stays.
     @Test
     @DisplayName("stop of a program that survives")
-    void aProgramThatSurvivesStop() throws Exception {
+    void aProgramThatSurvivesStop() {
         TestAddress running = running(BUILD);
         stopping = Stopping.STAYS;
         processes.stubborn.add(running.pid());

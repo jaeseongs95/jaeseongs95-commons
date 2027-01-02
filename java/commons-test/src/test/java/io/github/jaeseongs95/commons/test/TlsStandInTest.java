@@ -9,6 +9,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.fail;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -115,7 +116,11 @@ class TlsStandInTest {
 
         Path untouched = Files.createDirectory(work.resolve("refused"));
         for (String refused : List.of("short", "비밀번호비밀번호", "line\nbreak", "a\"quoted", "back\\slash")) {
-            assertThrows(IllegalArgumentException.class, () -> new TlsStandIn(untouched, List.of("ip:127.0.0.1"), refused, _ -> new TlsStandIn.Reply(200, "{}")));
+            assertThrows(IllegalArgumentException.class, () -> {
+                try (TlsStandIn made = new TlsStandIn(untouched, List.of("ip:127.0.0.1"), refused, _ -> new TlsStandIn.Reply(200, "{}"))) {
+                    fail("a server was made at " + made.base());
+                }
+            });
         }
         try (var files = Files.list(untouched)) {
             assertEquals(List.of(), files.toList());

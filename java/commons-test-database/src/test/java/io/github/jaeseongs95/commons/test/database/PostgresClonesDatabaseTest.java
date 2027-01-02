@@ -43,6 +43,7 @@ import io.github.jaeseongs95.commons.test.Parallel;
 @VeridgerKind("INT")
 class PostgresClonesDatabaseTest {
     private static final Pattern DATABASE = Pattern.compile("/([A-Za-z0-9_]+)(\\?.*)?$");
+    private static final Pattern PLAIN = Pattern.compile("[A-Za-z0-9_]+");
 
     /** A base database made for one test, dropped with everything copied beside it. */
     static final class Base implements AutoCloseable {
@@ -60,7 +61,7 @@ class PostgresClonesDatabaseTest {
 
         /** Names made here and names the server gave for them: letters, digits and underscores. */
         private static @Untainted String plain(String name) {
-            if (!name.matches("[A-Za-z0-9_]+")) {
+            if (!PLAIN.matcher(name).matches()) {
                 throw new IllegalArgumentException("not a plain database name: " + name);
             }
             return name;
@@ -353,10 +354,10 @@ class PostgresClonesDatabaseTest {
             }
 
             List<Callable<List<String>>> sweeps = List.of(one::sweep, other::sweep);
-            List<List<String>> dropped = Parallel.values(Parallel.all(sweeps, Duration.ofSeconds(120))).stream()
-                    .map(Objects::requireNonNull).toList();
+            List<String> dropped = Parallel.values(Parallel.all(sweeps, Duration.ofSeconds(120))).stream()
+                    .flatMap(names -> Objects.requireNonNull(names).stream()).sorted().toList();
 
-            assertEquals(orphans, dropped.stream().flatMap(List::stream).sorted().toList());
+            assertEquals(orphans, dropped);
             assertTrue(base.query("SELECT datname FROM pg_database WHERE datname LIKE '" + base.name.replace("_", "!_") + "!_c%' ESCAPE '!'").isEmpty());
             assertTrue(log.messages().stream().noneMatch(message -> message.contains(base.name)), log.messages().toString());
         }
