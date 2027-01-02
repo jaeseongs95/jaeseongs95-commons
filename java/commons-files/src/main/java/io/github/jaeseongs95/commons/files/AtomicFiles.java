@@ -19,7 +19,12 @@ import java.nio.file.StandardCopyOption;
 import java.nio.file.StandardOpenOption;
 import java.nio.file.attribute.BasicFileAttributes;
 import java.nio.file.attribute.FileAttribute;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.text.Normalizer;
 import java.time.Duration;
+import java.util.HexFormat;
+import java.util.Locale;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Properties;
@@ -45,6 +50,10 @@ import org.jspecify.annotations.Nullable;
 public final class AtomicFiles {
     /** How much of the target's name a draft name takes, in UTF-8 bytes: with the random part the name stays within the 255 that file systems allow. */
     private static final int DRAFT_NAME_BYTES = 200;
+    /** The longest name of a file, in bytes, that every file system takes; some take more. */
+    private static final int NAME_BYTES = 255;
+    /** How much of the target's name the shortened name of a lock file keeps, beside a digest of the whole name. */
+    private static final int TURNS_NAME_BYTES = 150;
 
     /** The programs of one JVM take turns here: a {@link FileLock} is held for the whole JVM and keeps out other programs only. */
     private static final Object IN_THIS_JVM = new Object();
@@ -109,17 +118,17 @@ public final class AtomicFiles {
      */
     public static Path createDraft(Path target, FileAttribute<?>... attributes) throws IOException {
         Path normalized = requireTargetFile(target, "A folder root has no file to draft: ");
-        return Files.createTempFile(normalized.getParent(), "." + draftName(String.valueOf(normalized.getFileName())) + "-", ".tmp", attributes);
+        return Files.createTempFile(normalized.getParent(), "." + startOf(String.valueOf(normalized.getFileName()), DRAFT_NAME_BYTES) + "-", ".tmp", attributes);
     }
 
-    /** As much of {@code name} as a draft name takes, cut between characters. */
-    private static String draftName(String name) {
+    /** As much of {@code name} as {@code limit} UTF-8 bytes take, cut between characters. */
+    private static String startOf(String name, int limit) {
         int bytes = 0;
         int end = 0;
         while (end < name.length()) {
             int point = name.codePointAt(end);
             bytes += Character.toString(point).getBytes(StandardCharsets.UTF_8).length;
-            if (bytes > DRAFT_NAME_BYTES) {
+            if (bytes > limit) {
                 break;
             }
             end += Character.charCount(point);
@@ -322,12 +331,12 @@ public final class AtomicFiles {
     /**
      * Moves the draft to a name no file has, one writer at a time. A move that does not replace looks whether the name is taken and then renames, which are two steps on a POSIX system,
      * so a lock file beside the target keeps the writers of every program apart. The lock file stays: removing it would let a writer lock a new one while another still waits for the old.
+     * The lock file of {@code name} is {@code .name.lock}; where that is too long for the file system, its name is the start of {@code name} and a digest of it.
      */
     static boolean moveInTurn(Path draft, Path target) throws IOException {
         Path normalized = requireTargetFile(target, "A folder root is not a file to create: ");
-        Path turns = normalized.resolveSibling("." + normalized.getFileName() + ".lock");
         synchronized (IN_THIS_JVM) {
-            try (FileChannel channel = FileChannel.open(turns, StandardOpenOption.CREATE, StandardOpenOption.WRITE); FileLock turn = channel.lock()) {
+            try (FileChannel channel = openTurns(normalized); FileLock turn = channel.lock()) {
                 log().log(System.Logger.Level.DEBUG, "The turn to name a file is taken: {0}", turn.getClass().getSimpleName());
                 Files.move(draft, normalized);
                 return true;
@@ -335,6 +344,33 @@ public final class AtomicFiles {
                 log().log(System.Logger.Level.DEBUG, "The name is taken ({0})", taken.getClass().getSimpleName());
                 return false;
             }
+        }
+    }
+
+    private static FileChannel openTurns(Path target) throws IOException {
+        String name = String.valueOf(target.getFileName());
+        String full = "." + name + ".lock";
+        Path turns = target.resolveSibling(full);
+        try {
+            return FileChannel.open(turns, StandardOpenOption.CREATE, StandardOpenOption.WRITE);
+        } catch (FileSystemException refused) {
+            // A file system that takes the long name (one that counts characters, say) keeps it, so that every program that already takes turns there finds the same file.
+            if (refused instanceof AccessDeniedException || full.getBytes(StandardCharsets.UTF_8).length <= NAME_BYTES || Files.exists(turns)) {
+                throw refused;
+            }
+            log().log(System.Logger.Level.DEBUG, "The name of the lock file is too long; a short one is taken. ({0})", refused.getClass().getSimpleName());
+            return FileChannel.open(target.resolveSibling(shortTurnsName(name)), StandardOpenOption.CREATE, StandardOpenOption.WRITE);
+        }
+    }
+
+    /** The same name for every spelling of {@code name} that a file system may take for one file (letter case, composed or not). */
+    private static String shortTurnsName(String name) {
+        String folded = Normalizer.normalize(name, Normalizer.Form.NFC).toUpperCase(Locale.ROOT).toLowerCase(Locale.ROOT);
+        try {
+            byte[] digest = MessageDigest.getInstance("SHA-256").digest(folded.getBytes(StandardCharsets.UTF_8));
+            return "." + startOf(name, TURNS_NAME_BYTES) + "." + HexFormat.of().formatHex(digest) + ".lock";
+        } catch (NoSuchAlgorithmException impossible) {
+            throw new IllegalStateException("Every Java platform has SHA-256", impossible);
         }
     }
 
