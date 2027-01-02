@@ -153,6 +153,21 @@ class LeaseLifetimeDatabaseTest {
     }
 
     @Test
+    // TODO-CASE An application account that cannot log in is named with the property that names it.
+    void aRefusedApplicationAccountIsNamed(DatabaseLease probe, @TempDir Path folder) throws IOException {
+        onPostgresql(probe);
+        TestDatabaseSettings named = TestDatabaseSettings.from(new LeaseTestProfile());
+        Path wrong = Files.writeString(folder.resolve("password"), "not-the-password\n");
+        TestDatabaseSettings refused = new TestDatabaseSettings(named.url(), named.user(), named.passwordFile(), named.driverPath(), named.applicationUser(), Optional.of(wrong));
+        try (TestDatabases databases = new TestDatabases(new LeaseTestProfile(), refused); DatabaseLease lease = databases.newDatabase()) {
+            String message = assertThrows(IllegalStateException.class, lease::application).getMessage();
+
+            assertTrue(message.contains("account " + named.applicationUser().orElseThrow() + " (commons.test.database.applicationUser)"), message);
+            assertFalse(message.contains("jdbc:") || message.contains("not-the-password"), message);
+        }
+    }
+
+    @Test
     // TODO-CASE A copy of a filled database holds its rows, and what a copy writes is in neither the source nor another copy.
     void aCopyHoldsTheRowsOfItsSourceAndItsWritesStayInIt(DatabaseLease probe) {
         onPostgresql(probe);

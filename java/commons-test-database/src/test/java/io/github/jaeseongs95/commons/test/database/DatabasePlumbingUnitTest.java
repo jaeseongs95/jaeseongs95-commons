@@ -48,6 +48,7 @@ class DatabasePlumbingUnitTest {
         assertEquals(Optional.of("db"), plain.baseDatabase());
         assertEquals("jdbc:postgresql://h:5432/db_c1?sslmode=require", plain.urlOf("db_c1"));
         assertThrows(IllegalArgumentException.class, () -> plain.urlOf("a/b"));
+        assertThrows(IllegalArgumentException.class, () -> plain.urlOf("base; DROP"));
 
         for (String url : List.of("jdbc:mariadb://h/db", "jdbc:postgresql:db", "jdbc:postgresql://h/")) {
             assertEquals(Optional.empty(), settings(url).baseDatabase(), url);
