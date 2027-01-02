@@ -16,6 +16,7 @@ import java.util.Arrays;
 import java.util.Date;
 import java.util.List;
 
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
@@ -58,8 +59,10 @@ class StrictJsonTest {
         assertThrows(JacksonException.class, () -> STRICT.readValue(json, Input.class));
     }
 
-    private static <T> T nullValue() {
-        return new java.util.concurrent.atomic.AtomicReference<T>().get();
+    /** A null where the signature forbids it: the one slot of a copy that is longer than its empty source. */
+    @SafeVarargs
+    private static <T> T nullValue(T... none) {
+        return Arrays.copyOf(none, 1)[0];
     }
 
     @Test
@@ -112,7 +115,7 @@ class StrictJsonTest {
         }
     }
 
-    private record Times(Instant instant, OffsetDateTime offset, LocalDate day, Duration duration, Month month, Date date, List<Instant> instants) {
+    private record Times(Instant instant, OffsetDateTime offset, LocalDate day, Duration duration, Month month, Date date, List<@Nullable Instant> instants) {
     }
 
     // TODO-CASE a date or time is read from a JSON text alone, never from a number, an array, an object or a boolean

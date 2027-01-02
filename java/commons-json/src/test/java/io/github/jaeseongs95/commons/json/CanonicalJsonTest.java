@@ -9,6 +9,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.nio.charset.StandardCharsets;
+import java.util.Arrays;
 import java.util.Base64;
 
 import org.junit.jupiter.api.Test;
@@ -100,8 +101,10 @@ class CanonicalJsonTest {
         assertThrows(IllegalArgumentException.class, () -> CanonicalJson.of(Json.MAPPER.readTree("1e400")));
     }
 
-    private static <T> T nullValue() {
-        return new java.util.concurrent.atomic.AtomicReference<T>().get();
+    /** A null where the signature forbids it: the one slot of a copy that is longer than its empty source. */
+    @SafeVarargs
+    private static <T> T nullValue(T... none) {
+        return Arrays.copyOf(none, 1)[0];
     }
 
     @Test
@@ -145,7 +148,7 @@ class CanonicalJsonTest {
                 .encodeToString(Digests.hmacSha256(key, "{\"a\":1,\"b\":2}".getBytes(StandardCharsets.UTF_8)));
         assertEquals(expectedFull, fullTag);
 
-        String excludingOne = CanonicalJson.hmacSha256((ObjectNode) Json.MAPPER.readTree("{\"b\":2,\"sig\":\"old\",\"a\":1}"), key, "sig");
+        String excludingOne = CanonicalJson.hmacSha256(Json.MAPPER.readTree("{\"b\":2,\"sig\":\"old\",\"a\":1}"), key, "sig");
         assertEquals(fullTag, excludingOne);
 
         String excludingTwo = CanonicalJson.hmacSha256(signed, key, "sig", "meta");
