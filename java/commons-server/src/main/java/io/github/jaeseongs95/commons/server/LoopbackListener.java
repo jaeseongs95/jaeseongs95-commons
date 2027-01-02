@@ -21,11 +21,11 @@ import org.springframework.core.env.Environment;
  * <p>A management port of its own would be a second listener that this customizer does not reach (the management server is a child context), so the {@link ManagementPort} policy says
  * what to do with one.
  *
- * <p>Needs {@code org.springframework.boot:spring-boot-web-server}, which this module does not bring. An application registers a subclass or an instance as a bean.
+ * <p>Needs {@code org.springframework.boot:spring-boot-web-server}, which this module does not bring. An application registers an instance as a bean.
  *
  * @see <a href="https://docs.spring.io/spring-boot/reference/web/servlet.html#web.servlet.embedded-container.customizing">Spring Boot: customizing embedded servers</a>
  */
-public class LoopbackListener implements WebServerFactoryCustomizer<ConfigurableWebServerFactory>, Ordered {
+public final class LoopbackListener implements WebServerFactoryCustomizer<ConfigurableWebServerFactory>, Ordered {
     /** What a management port of its own means. */
     public enum ManagementPort {
         /** The actuator shares the port of the server; another port is refused. */
