@@ -21,6 +21,7 @@
   "dates.from": "시작일",
   "dates.to": "종료일",
   "paging.label": "쪽",
+  "paging.first": "첫 쪽",
   "paging.previous": "이전",
   "paging.next": "다음",
   "paging.size": "쪽당 행 수",

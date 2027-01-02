@@ -2,7 +2,7 @@
 // Copyright (C) 2027 Jaeseong Song
 // What several tabs of the OAuth page share.
 import { usePage } from "@inertiajs/react";
-import { ChevronLeft } from "lucide-react";
+import { ChevronLeft, ChevronsLeft } from "lucide-react";
 import { type ReactNode, useState } from "react";
 import { useKit } from "./kit.js";
 import { stepAsAsked, useAsked } from "../inertia/asked.js";
@@ -12,15 +12,16 @@ import { ButtonLink } from "../ui/button.js";
 import { Dialog } from "../ui/dialog.js";
 import { Facts } from "../ui/layout.js";
 
-/** A list whose cursor ran past its last row still needs the way back. */
+/** A list whose cursor ran past its last row still needs the way back: to the page before, and without one to the first page. */
 export function ListPager({ paging, total, shown, sizes }: { paging: Paging; total?: number; shown: number; sizes: number[] }) {
   const { Pager } = useKit();
   const { url } = usePage();
   useAsked();
-  if (shown === 0 && paging.previousHref) {
+  const back = paging.previousHref ?? paging.firstHref;
+  if (shown === 0 && back) {
     return (
-      <ButtonLink href={stepAsAsked(paging.previousHref, url)} icon={<ChevronLeft />}>
-        {t("paging.previous")}
+      <ButtonLink href={stepAsAsked(back, url)} icon={paging.previousHref ? <ChevronLeft /> : <ChevronsLeft />}>
+        {t(paging.previousHref ? "paging.previous" : "paging.first")}
       </ButtonLink>
     );
   }

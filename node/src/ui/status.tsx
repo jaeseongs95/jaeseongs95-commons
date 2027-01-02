@@ -16,18 +16,19 @@ const SOFT: Record<Tone, string> = {
 
 /**
  * A state in a list or beside a value: a dot and its name. The application says which tone a state of its own has. A `ring` is
- * a dot that is only its edge, of the color of work: for what is reported and not yet checked.
+ * a dot that is only its edge, of the color of work: for what is reported and not yet checked. The value of the state, when
+ * given, stands on the element as `data-state`, so that a check of screens tells rows of different states apart.
  */
-export const Status = ({ tone, ring, children, className }: { tone: Tone; ring?: boolean; children: ReactNode; className?: string }) => (
-  <span className={cx("inline-flex items-center gap-1.5 whitespace-nowrap", className)}>
+export const Status = ({ tone, ring, state, children, className }: { tone: Tone; ring?: boolean; state?: string | null; children: ReactNode; className?: string }) => (
+  <span data-state={state ?? undefined} className={cx("inline-flex items-center gap-1.5 whitespace-nowrap", className)}>
     <span aria-hidden="true" className={cx("size-2 shrink-0 rounded-full", ring ? "border-[1.5px] border-info" : DOT[tone])} />
     {children}
   </span>
 );
 
-/** A state that has to be seen at once, such as the one of the page itself. */
-export const Badge = ({ tone, children, className }: { tone: Tone; children: ReactNode; className?: string }) => (
-  <span className={cx("inline-flex min-h-6 items-center rounded-sm px-2 py-0.5 text-xs font-medium", SOFT[tone], className)}>{children}</span>
+/** A state that has to be seen at once, such as the one of the page itself; `state` as for `Status`. */
+export const Badge = ({ tone, state, children, className }: { tone: Tone; state?: string | null; children: ReactNode; className?: string }) => (
+  <span data-state={state ?? undefined} className={cx("inline-flex min-h-6 items-center rounded-sm px-2 py-0.5 text-xs font-medium", SOFT[tone], className)}>{children}</span>
 );
 
 export type NoticeTone = Exclude<Tone, "neutral">;

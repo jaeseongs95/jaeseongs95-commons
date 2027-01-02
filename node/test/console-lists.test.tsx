@@ -5,6 +5,7 @@ import { act, fireEvent, screen, waitFor, within } from "@testing-library/react"
 import { veridgerKind } from "@jaeseongs95/veridger-test-adapter/veridger-sdk.js";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { useKit } from "../src/console/kit.js";
+import { ListPager } from "../src/console/common.js";
 import { EmptyList } from "../src/console/list.js";
 import { t } from "../src/core/i18n.js";
 import type { Device, Paging } from "../src/core/types.js";
@@ -29,7 +30,7 @@ interface Props {
   paging?: Paging;
 }
 
-const PAGING: Paging = { number: 1, limit: 10, previousHref: null, nextHref: "/items?cursor=next" };
+const PAGING: Paging = { number: 1, limit: 10, firstHref: null, previousHref: null, nextHref: "/items?cursor=next" };
 const ITEMS: Item[] = [
   { id: "ITEM-1", title: "First" },
   { id: "ITEM-2", title: "Second" },
@@ -306,4 +307,27 @@ test("an action of a row that is pressed twice while it is on its way is sent on
   answer(() => page);
   await press();
   await waitFor(() => expect(sent).toHaveLength(2));
+});
+
+/** An empty page of a list, with the ways back that the server gave. */
+function PastTheEnd() {
+  const { paging = PAGING } = useProps<Props>();
+  return <ListPager paging={paging} shown={0} sizes={[10, 25, 50]} />;
+}
+
+// TODO-CASE an empty page offers the page before, else the first page, and nothing where there is no way back
+test("an empty page offers the page before, else the first page, and nothing where there is no way back", async () => {
+  const empty = { number: 2, limit: 10, firstHref: "/items?limit=10", previousHref: "/items?before=b", nextHref: null };
+
+  await openScreen("desktop", PastTheEnd, { props: { paging: empty } });
+  expect(screen.getByRole("link", { name: t("paging.previous") }).getAttribute("href")).toContain("before=b");
+  expect(screen.queryByRole("link", { name: t("paging.first") })).toBeNull();
+
+  await openScreen("desktop", PastTheEnd, { props: { paging: { ...empty, previousHref: null } } });
+  expect(screen.getByRole("link", { name: t("paging.first") }).getAttribute("href")).toContain("limit=10");
+  expect(screen.queryByRole("link", { name: t("paging.previous") })).toBeNull();
+
+  await openScreen("desktop", PastTheEnd, { props: { paging: { ...empty, firstHref: null, previousHref: null } } });
+  expect(screen.queryByRole("link", { name: t("paging.first") })).toBeNull();
+  expect(screen.queryByRole("link", { name: t("paging.previous") })).toBeNull();
 });

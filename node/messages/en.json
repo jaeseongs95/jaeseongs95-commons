@@ -21,6 +21,7 @@
   "dates.from": "Start date",
   "dates.to": "End date",
   "paging.label": "Pages",
+  "paging.first": "First page",
   "paging.previous": "Previous",
   "paging.next": "Next",
   "paging.size": "Rows per page",
