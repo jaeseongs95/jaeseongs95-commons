@@ -99,7 +99,7 @@ public final class MessageArguments {
                 .map(Method::getName).collect(Collectors.toSet());
         Counter.Found found = new Counter.Found();
         for (JavaTrees.Source source : JavaTrees.parse(SourceFiles.required(SourceFiles.under(roots, ".java"), roots))) {
-            new Counter(source, thrownType.getSimpleName(), factories, List.of(codes), found).scan(source.tree(), null);
+            new Counter(source, thrownType.getSimpleName(), factories, codes, found).scan(source.tree(), null);
         }
         return new Result(found.places, found.tooFew);
     }
@@ -132,7 +132,7 @@ public final class MessageArguments {
         private final JavaTrees.Source source;
         private final String thrown;
         private final Set<String> factories;
-        private final List<Codes<?>> codes;
+        private final Codes<?>[] codes;
         private final Found found;
         /** The names of the parameters of the catches around the place that is visited. */
         private final Deque<String> caught = new ArrayDeque<>();
