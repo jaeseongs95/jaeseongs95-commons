@@ -103,4 +103,19 @@ class StartupChecksDatabaseTest {
             }
         }
     }
+
+    // TODO-CASE Oracle의 UTC 검사는 세션 시간대에 좌우되지 않음
+    @Test
+    @EnabledOnDatabase(value = DatabaseProduct.ORACLE, reason = "Oracle's driver gives a session the zone of the client")
+    void theOracleClockDoesNotDependOnTheZoneOfTheSession(DatabaseLease lease) throws SQLException {
+        try (Connection connection = TestSql.connect(lease.owner()); Statement statement = connection.createStatement()) {
+            connection.setAutoCommit(true);
+            statement.execute("ALTER SESSION SET TIME_ZONE = '+09:00'");
+            try {
+                assertDoesNotThrow(() -> DatabaseClock.requireUtc(new SingleConnectionDataSource(connection, true), Clock.systemUTC()));
+            } finally {
+                statement.execute("ALTER SESSION SET TIME_ZONE = '+00:00'");
+            }
+        }
+    }
 }

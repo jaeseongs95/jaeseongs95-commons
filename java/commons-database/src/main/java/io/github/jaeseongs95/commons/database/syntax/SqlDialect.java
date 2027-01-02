@@ -512,7 +512,7 @@ public interface SqlDialect extends JdbcDialect {
     boolean countsCodePoints();
 
     /**
-     * A query of one column, the local time of the database session's clock at the statement, as a {@code TIMESTAMP} without a time zone.
+     * A query of one column, the local time of the database at the statement, as a {@code TIMESTAMP} without a time zone: the clock that {@code TIMESTAMP} columns written by the database hold.
      *
      * @return the database time probe query
      */

@@ -15,7 +15,6 @@ import java.util.List;
 import java.util.Map;
 
 import org.springframework.core.io.support.PathMatchingResourcePatternResolver;
-import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.springframework.jdbc.datasource.SingleConnectionDataSource;
 
@@ -39,7 +38,7 @@ public final class Main {
         try (Connection connection = DriverManager.getConnection("jdbc:h2:mem:e2e")) {
             // H2 commits each DDL statement at once, so the run takes a second connection for its lock; the one above keeps the database open.
             DriverManagerDataSource dataSource = new DriverManagerDataSource("jdbc:h2:mem:e2e");
-            HistoryMigrator migrator = new HistoryMigrator(dataSource, new DataSourceTransactionManager(dataSource), Clock.systemUTC(),
+            HistoryMigrator migrator = new HistoryMigrator(dataSource, Clock.systemUTC(),
                     MigrationOptions.of("the consumer", new Timestamps(ChronoUnit.MICROS)));
             List<MigrationScript> scripts = MigrationScript.load(new PathMatchingResourcePatternResolver(), target.location());
             System.out.println("e2e.applied=" + migrator.migrate(target, scripts).size());

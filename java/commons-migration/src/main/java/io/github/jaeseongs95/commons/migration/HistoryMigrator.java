@@ -29,7 +29,6 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.jdbc.datasource.ConnectionHolder;
 import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 import org.springframework.jdbc.datasource.DataSourceUtils;
-import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionException;
 import org.springframework.transaction.UnexpectedRollbackException;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
@@ -39,12 +38,13 @@ import io.github.jaeseongs95.commons.database.syntax.DdlSyntax;
 import io.github.jaeseongs95.commons.database.syntax.SqlTarget;
 
 /**
- * Applies numbered scripts and keeps every attempt in a history table. Each attempt is one transaction of the caller's transaction manager: the attempt's row is inserted first
+ * Applies numbered scripts and keeps every attempt in a history table. Each attempt is one transaction of the runner's own
+ * {@link DataSourceTransactionManager} over the data source, whatever manages the application's transactions (JPA's among them): the attempt's row is inserted first
  * (as {@code FAILED}), then the {@link AttemptBody} runs the statements, and the row is turned to {@code SUCCEEDED} before the commit. A failed statement rolls all of it back and
  * the failed attempt is recorded in a transaction of its own. A commit whose answer is lost counts as a success only when a new transaction reads the success.
  *
  * <p>On a database whose DDL commits at once the statements are committed one by one, each with the count of the finished ones, and a later attempt goes on after the last
- * finished one. The transaction manager has to be a {@link DataSourceTransactionManager} there, so that one connection is kept from one statement to the next. The locks and the
+ * finished one. One connection is kept from one statement to the next. The locks and the
  * reads of a body end with the first DDL statement.
  *
  * <p>Because a DDL commit releases every lock of the transaction, on such a database a run also locks the one row of {@code <table>_lock} in a transaction of a second connection
@@ -58,7 +58,7 @@ import io.github.jaeseongs95.commons.database.syntax.SqlTarget;
 @Slf4j
 public final class HistoryMigrator {
     private final DataSource dataSource;
-    private final PlatformTransactionManager transactionManager;
+    private final DataSourceTransactionManager transactionManager;
     private final Clock clock;
     private final MigrationOptions options;
     private final JdbcClient jdbc;
@@ -67,14 +67,13 @@ public final class HistoryMigrator {
      * Creates the runner.
      *
      * @param dataSource the database, with an account that may create tables
-     * @param transactionManager the transaction manager of that data source
      * @param clock the application's clock, which stamps the history rows
      * @param options what the caller decides
      * @throws NullPointerException if an argument is {@code null}
      */
-    public HistoryMigrator(DataSource dataSource, PlatformTransactionManager transactionManager, Clock clock, MigrationOptions options) {
+    public HistoryMigrator(DataSource dataSource, Clock clock, MigrationOptions options) {
         this.dataSource = Objects.requireNonNull(dataSource, "dataSource");
-        this.transactionManager = Objects.requireNonNull(transactionManager, "transactionManager");
+        this.transactionManager = new DataSourceTransactionManager(dataSource);
         this.clock = Objects.requireNonNull(clock, "clock");
         this.options = Objects.requireNonNull(options, "options");
         this.jdbc = JdbcClient.create(dataSource);
@@ -153,8 +152,7 @@ public final class HistoryMigrator {
      * @param scripts all scripts
      * @param body what happens in the transaction of each attempt
      * @return the scripts this call applied
-     * @throws IllegalStateException inside a transaction, or on a database whose DDL commits at once when the data source gives no second connection or the transaction manager
-     *     is not a {@link DataSourceTransactionManager}
+     * @throws IllegalStateException inside a transaction, or on a database whose DDL commits at once when the data source gives no second connection
      * @throws MigrationException the run stopped for a reason of {@link MigrationCode}
      */
     public List<MigrationScript> migrate(MigrationTarget target, List<MigrationScript> scripts, AttemptBody body) {
@@ -164,9 +162,6 @@ public final class HistoryMigrator {
         requireNoTransaction();
         SqlTarget dialect = dialect();
         boolean stepwise = dialect.ddl().ddlCommitsImmediately();
-        if (stepwise && !(transactionManager instanceof DataSourceTransactionManager)) {
-            throw new IllegalStateException("A database whose DDL commits at once needs a DataSourceTransactionManager, which keeps one connection from statement to statement.");
-        }
         prepare(target, dialect);
         @Nullable Connection pinned = stepwise ? pin() : null;
         try {
