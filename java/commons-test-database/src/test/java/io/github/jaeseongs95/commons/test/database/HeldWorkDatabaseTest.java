@@ -101,7 +101,8 @@ class HeldWorkDatabaseTest {
     @Test
     void commitBeforeCommitsOnceTheSecondCallWaits() throws Exception {
         try (HeldWork<Integer> held = holding(() -> TestSql.client(owner).sql(WRITE).update())) {
-            assertEquals(1, held.commitBefore(this::write));
+            Integer second = held.commitBefore(this::write);
+            assertEquals(1, second);
         }
         assertEquals(2, amount());
 

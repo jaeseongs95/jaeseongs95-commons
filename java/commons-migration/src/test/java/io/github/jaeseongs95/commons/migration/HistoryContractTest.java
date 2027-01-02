@@ -31,12 +31,11 @@ import org.junit.jupiter.params.provider.EnumSource;
 import org.slf4j.event.Level;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.jdbc.datasource.DelegatingDataSource;
 import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 import org.springframework.jdbc.datasource.embedded.EmbeddedDatabase;
 import org.springframework.jdbc.datasource.embedded.EmbeddedDatabaseBuilder;
 import org.springframework.jdbc.datasource.embedded.EmbeddedDatabaseType;
-import org.springframework.transaction.CannotCreateTransactionException;
-import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
@@ -276,29 +275,32 @@ class HistoryContractTest {
         assertNames(untranslatable, assertThrows(MigrationException.class, () -> migrator().migrate(TARGET, List.of(untranslatable))));
 
         MigrationScript script = MigrationScript.of(1, "V1__a.sql", "CREATE TABLE app.a (id INTEGER);");
-        HistoryMigrator unable = new HistoryMigrator(dataSource, new NoAttemptTransactions(dataSource), Migrators.CLOCK, Migrators.OPTIONS);
+        HistoryMigrator unable = Migrators.over(noAttemptTransactions(dataSource), Migrators.OPTIONS);
         assertNames(script, assertThrows(MigrationException.class, () -> unable.migrate(TARGET, List.of(script))));
 
         jdbc.sql("ALTER TABLE app.history ADD CONSTRAINT nothing_is_claimed CHECK (version < 0)").update();
         assertNames(script, assertThrows(MigrationException.class, () -> migrator().migrate(TARGET, List.of(script))));
     }
 
-    /** Begins every transaction but that of an attempt. */
-    private static final class NoAttemptTransactions extends DataSourceTransactionManager {
-        private static final long serialVersionUID = 1L;
-
-        private NoAttemptTransactions(DataSource dataSource) {
-            super(dataSource);
-        }
-
-        @Override
-        protected void doBegin(Object transaction, TransactionDefinition definition) {
-            String name = definition.getName();
-            if (name != null && name.startsWith("migration V")) {
-                throw new CannotCreateTransactionException("no transaction");
+    /** Begins every transaction but that of an attempt: the connection refuses the manager there, whether it is a fresh one or the one the run keeps. */
+    private static DataSource noAttemptTransactions(DataSource dataSource) {
+        return new DelegatingDataSource(dataSource) {
+            @Override
+            public Connection getConnection() throws SQLException {
+                Connection connection = super.getConnection();
+                return (Connection) Proxy.newProxyInstance(Connection.class.getClassLoader(), new Class<?>[] {Connection.class}, (_, method, args) -> {
+                    if ("getAutoCommit".equals(method.getName()) && StackWalker.getInstance().walk(frames -> frames.anyMatch(frame -> "attempt".equals(frame.getMethodName())
+                            && frame.getClassName().startsWith(HistoryMigrator.class.getName())))) {
+                        throw new SQLException("no transaction");
+                    }
+                    try {
+                        return method.invoke(connection, args);
+                    } catch (InvocationTargetException failure) {
+                        throw failure.getCause();
+                    }
+                });
             }
-            super.doBegin(transaction, definition);
-        }
+        };
     }
 
     private static void assertNames(MigrationScript script, MigrationException failed) {

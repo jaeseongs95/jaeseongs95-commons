@@ -34,6 +34,15 @@ import io.github.jaeseongs95.commons.database.jdbc.DatabaseClock;
  * does, and a process that does not (a run from an IDE, a server started by hand) calls {@link DatabaseClock#useUtcAsTheJvmZone()} as the first thing it does. It is not done here: the
  * converters are made when the first repository is used, after the process has opened other databases whose drivers keep the zone they started with, and a zone changed under them
  * reads every time of theirs wrongly. A plain query that reads a row itself asks the driver for the {@code LocalDateTime} directly ({@link #instant}), which no zone touches.
+ *
+ * <p>What Spring Data JDBC hands these converters for a {@code TIMESTAMP} column, which it reads with {@code JdbcUtils.getResultSetValue}:
+ * <table>
+ *   <caption>The class per driver</caption>
+ *   <tr><th>Driver</th><th>{@code getObject} gives</th><th>the converter gets</th></tr>
+ *   <tr><td>PostgreSQL, MariaDB, SQL Server, Db2, H2</td><td>{@link Timestamp}</td><td>{@link Timestamp}</td></tr>
+ *   <tr><td>MySQL</td><td>{@link LocalDateTime} for {@code DATETIME}, {@link Timestamp} for {@code TIMESTAMP}</td><td>the same</td></tr>
+ *   <tr><td>Oracle</td><td>{@code oracle.sql.TIMESTAMP}</td><td>{@link Timestamp}: {@code JdbcUtils} asks that class for {@code getTimestamp}</td></tr>
+ * </table>
  */
 public class UtcTimestampColumns {
     private final Timestamps timestamps;

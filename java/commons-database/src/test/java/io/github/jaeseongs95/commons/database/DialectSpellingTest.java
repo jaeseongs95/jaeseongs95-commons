@@ -173,7 +173,7 @@ class DialectSpellingTest {
     @CsvSource(delimiter = '|', value = {
             "H2         | SELECT LOCALTIMESTAMP",
             "POSTGRESQL | SELECT CAST(STATEMENT_TIMESTAMP() AS TIMESTAMP)",
-            "ORACLE     | SELECT LOCALTIMESTAMP FROM DUAL",
+            "ORACLE     | SELECT CAST(SYSTIMESTAMP AS TIMESTAMP) FROM DUAL",
             "MARIADB    | SELECT LOCALTIMESTAMP",
             "MYSQL      | SELECT LOCALTIMESTAMP",
             "DB2        | SELECT CURRENT TIMESTAMP FROM SYSIBM.SYSDUMMY1",

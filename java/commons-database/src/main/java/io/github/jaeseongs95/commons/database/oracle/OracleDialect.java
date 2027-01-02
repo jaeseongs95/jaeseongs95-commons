@@ -94,9 +94,12 @@ public class OracleDialect extends JdbcOracleDialect implements SqlDialect {
         return true;
     }
 
+    // LOCALTIMESTAMP is in the time zone of the session, which the driver takes from the client, so it says nothing of the database
+    // (https://docs.oracle.com/en/database/oracle/oracle-database/19/sqlrf/LOCALTIMESTAMP.html). SYSTIMESTAMP is the time of the system the database runs on, with its zone,
+    // whatever the session's zone is (https://docs.oracle.com/en/database/oracle/oracle-database/19/sqlrf/SYSTIMESTAMP.html); the cast keeps its local fields.
     @Override
     public String databaseTimeProbe() {
-        return "SELECT LOCALTIMESTAMP FROM DUAL";
+        return "SELECT CAST(SYSTIMESTAMP AS TIMESTAMP) FROM DUAL";
     }
 
     @Override
