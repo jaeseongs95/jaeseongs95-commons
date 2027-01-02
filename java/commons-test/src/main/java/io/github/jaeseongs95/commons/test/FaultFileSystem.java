@@ -382,9 +382,10 @@ public final class FaultFileSystem extends FileSystem {
         return provider;
     }
 
+    /** Ends nothing: the file system below stays open, and what a test opened through this one is the test's to close. */
     @Override
     public void close() {
-        throw new UnsupportedOperationException("the default file system cannot be closed");
+        // this file system holds nothing itself
     }
 
     @Override
