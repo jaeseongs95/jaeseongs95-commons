@@ -91,7 +91,7 @@ public final class SettingsDocuments {
         Path normalized = given.normalize();
         Path parent = normalized.getParent();
         if (parent == null || given.getParent() == null) {
-            throw new IOException("Refused a settings path without a parent directory");
+            throw new IOException("Refused a settings path without parent directory");
         }
         try {
             // the folders as given, before a parent reference is dropped: a link followed by one is seen
