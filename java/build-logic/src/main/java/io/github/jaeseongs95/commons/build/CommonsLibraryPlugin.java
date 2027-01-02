@@ -289,7 +289,8 @@ public final class CommonsLibraryPlugin implements Plugin<Project> {
         publishing.getPublications().withType(MavenPublication.class).configureEach(publication -> {
             // Write the resolved versions into the POM, so a consumer without the Spring Boot BOM still gets exact versions.
             publication.versionMapping(mapping -> {
-                mapping.usage("java-api", usage -> usage.fromResolutionOf("runtimeClasspath"));
+                // The compile class path: it also holds the compileOnlyApi dependencies, which would otherwise be published without a version.
+                mapping.usage("java-api", usage -> usage.fromResolutionOf("compileClasspath"));
                 mapping.usage("java-runtime", VariantVersionMappingStrategy::fromResolutionResult);
             });
             publication.pom(pom -> {
