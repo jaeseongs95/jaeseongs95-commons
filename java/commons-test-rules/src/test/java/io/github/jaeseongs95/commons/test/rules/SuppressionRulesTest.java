@@ -9,8 +9,10 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.veridger.adapter.junit5.VeridgerKind;
@@ -79,6 +81,61 @@ class SuppressionRulesTest {
                 .noneMatch(problem -> problem.startsWith("image.png") || problem.startsWith("build/")
                         || problem.startsWith("notes.md:1"));
         assertThat(SuppressionRules.problems(root, Set.of("notes.md"))).hasSize(problems.size() - 1);
+    }
+
+    // TODO-CASE every inline marker is found however it is spaced, and in a document everywhere but in a code span
+    @Test
+    void everyMarkerIsFound(@TempDir Path root) throws IOException {
+        // a ~ keeps this source from holding the markers that it plants
+        List<String> markers = Stream.of("NO~SONAR", "no~inspection", "@Suppress~FBWarnings", "CHECKSTYLE~:OFF", "spotless~:off",
+                "# no~qa", "# no~sec", "# pylint: ~disable", "# type: ~ignore", "# pragma: no ~cover", "# pyright: ~ignore",
+                "eslint~-disable", "istanbul ~ignore", "c8 ~ignore", "v8 ~ignore", "@ts-~ignore", "@ts-~expect-error",
+                "@ts-~nocheck", "node:~coverage", "// no~lint", "#[al~low", "#![al~low", "NO~LINT", "shellcheck ~disable",
+                "hadolint ~ignore", "hadolint global ~ignore", "check=~skip", "#pragma warning ~disable",
+                "#pragma warning~(disable", "#pragma GCC diagnostic ~ignored", "#pragma clang diagnostic ~ignored",
+                "Suppress~Message", "yamllint ~disable", "zizmor: ~ignore", "stylelint~-disable", "markdownlint~-disable")
+                .map(marker -> marker.replace("~", "")).toList();
+        List<String> expected = new ArrayList<>();
+        for (int at = 0; at < markers.size(); at++) {
+            Files.writeString(root.resolve("m" + at + ".txt"), markers.get(at) + "\n");
+            expected.add("m" + at + ".txt:1: " + markers.get(at));
+        }
+        Files.writeString(root.resolve("spaced.txt"), "#no~qa\n#  type:~ignore\n//no~lint\n".replace("~", ""));
+        expected.addAll(List.of("spaced.txt:1: # no" + "qa", "spaced.txt:2: # type: " + "ignore", "spaced.txt:3: // no" + "lint"));
+        Files.writeString(root.resolve("span.md"), "Forbidden: `NO~SONAR`, `eslint~-disable` and `# no~qa`.\n".replace("~", ""));
+        Files.writeString(root.resolve("tick.md"), "one ` tick\nint a; // NO~SONAR\nanother ` tick\n".replace("~", ""));
+        Files.writeString(root.resolve("fence.md"), "```java\nint a; // NO~SONAR\n```\n".replace("~", ""));
+        Files.writeString(root.resolve("a.js"), "`x` // `eslint~-disable`\n".replace("~", ""));
+        Files.writeString(root.resolve("web.dockerfile"), "NO~SONAR\n".replace("~", ""));
+        Files.writeString(root.resolve("Containerfile.dev"), "NO~SONAR\n".replace("~", ""));
+        Files.writeString(root.resolve("LICENSE"), "NO~SONAR\n".replace("~", ""));
+        expected.addAll(List.of("tick.md:2: NO" + "SONAR", "fence.md:2: NO" + "SONAR", "a.js:1: eslint" + "-disable",
+                "web.dockerfile:1: NO" + "SONAR", "Containerfile.dev:1: NO" + "SONAR"));
+
+        assertThat(SuppressionRules.problems(root, Set.of())).containsExactlyInAnyOrderElementsOf(expected);
+    }
+
+    // TODO-CASE qualified annotations and every restricted method are found, also after a text block that holds a quoted delimiter
+    @Test
+    void everyFormOfAnnotationAndRestrictedCallIsFound(@TempDir Path root) throws IOException {
+        Files.writeString(root.resolve("C.java"), """
+                /* S in a block comment */
+                @edu.umd.cs.findbugs.annotations.SuppressFBWarnings
+                class C {
+                    String t = \"""
+                            \\\""" // \""";
+                    @S("x") int a;
+                    void m() {
+                        linker.upcallStub(handle, descriptor, arena);
+                        System.load("a");
+                        Runtime.getRuntime().loadLibrary("d");
+                    }
+                }
+                """.replace("S(", SUPPRESS + "(").replace("S in", SUPPRESS + " in"));
+
+        assertThat(SuppressionRules.problems(root, Set.of())).containsExactly(
+                "C.java:2: @edu.umd.cs.findbugs.annotations.SuppressFBWarnings", "C.java:6: " + SUPPRESS,
+                "C.java:8: .upcallStub(", "C.java:9: System.load(", "C.java:10: Runtime.getRuntime().loadLibrary(");
     }
 
     // TODO-CASE a clean repository passes, an empty one and a missing excluded file fail

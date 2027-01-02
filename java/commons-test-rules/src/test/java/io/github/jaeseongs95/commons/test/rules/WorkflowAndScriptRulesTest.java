@@ -232,13 +232,6 @@ class WorkflowAndScriptRulesTest {
         assertThat(GradleWrapperRules.jarProblems(jar, "ab")).hasSize(1);
     }
 
-    // TODO-CASE comment lines of batch and shell scripts are dropped
-    @Test
-    void commentsOfScriptsAreDropped() {
-        assertThat(ScriptRules.withoutComments("# a\n:: b\nREM c\n@rem d\n  rem\necho remark\n:label"))
-                .isEqualTo("echo remark\n:label");
-    }
-
     // TODO-CASE a comment is no command line, however a batch file or a shell script writes it
     @Test
     void everyFormOfACommentIsDropped() {
@@ -249,7 +242,9 @@ class WorkflowAndScriptRulesTest {
                 @rem d
                 :: e
                   # f
+                # g
                 rem
+                  rem
                 echo remark
                 :label
                 """)).isEqualTo("echo remark\n:label");

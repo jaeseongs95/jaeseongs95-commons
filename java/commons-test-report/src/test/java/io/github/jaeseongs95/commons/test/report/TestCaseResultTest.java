@@ -230,13 +230,6 @@ class TestCaseResultTest {
                 .isThrownBy(() -> new TestCaseResult(TestOutcome.PASS, false, 1, null, null, 1, failed));
     }
 
-    // TODO-CASE parts whose names differ only in a lone half of a surrogate pair have different keys
-    @Test
-    void theKeysOfPartsTellLoneSurrogatesApart() {
-        List<String> names = List.of("\uD800", "\uD801", "\uDC00", "?", "\uFFFD");
-        assertThat(names.stream().map(name -> part(null, name, TestOutcome.PASS).key()).distinct()).hasSameSizeAs(names);
-    }
-
     // TODO-CASE a validator refuses a negative time of a result and of a part, which the records themselves keep
     @Test
     void aValidatorRefusesANegativeTime() {

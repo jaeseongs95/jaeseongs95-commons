@@ -79,7 +79,7 @@ class HandlerShapeTest {
     @Test
     @VeridgerCase("CF-TC-UNIT-0099")
     void aFindingNamesTheFileAndLine() {
-        assertThat(problems(FatHandler.class)).allMatch(problem -> problem.matches(".* \\(FatHandler\\.java:\\d+\\)"));
+        assertThat(problems(FatHandler.class)).isNotEmpty().allMatch(problem -> problem.matches(".* \\(FatHandler\\.java:\\d+\\)"));
     }
 
     @Test

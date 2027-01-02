@@ -102,7 +102,7 @@ class TestTimesTest {
                 "The 2 slowest classes:",
                 "      42.5  module-cli:processTest org.Slow",
                 "       5.0  module-cli:processTest org.Middle");
-        assertThat(text).doesNotContain("org.Fast\n");
+        assertThat(text).doesNotContain("org.Fast");
     }
 
     @Test
