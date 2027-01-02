@@ -11,14 +11,18 @@ import java.io.IOException;
 import java.nio.file.FileSystems;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Objects;
 import java.util.concurrent.atomic.AtomicReference;
 
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.veridger.adapter.junit5.VeridgerKind;
 
 import io.github.jaeseongs95.commons.test.ForeignAccess;
+import io.github.jaeseongs95.commons.test.LinkFixtures;
 
 /** A secret handed to a command in a file. */
 @VeridgerKind("UNIT")
@@ -70,6 +74,27 @@ class SecretHandoffFileTest {
         })).isInstanceOf(InterruptedException.class);
 
         assertThat(tmp).isEmptyDirectory();
+    }
+
+    // TODO-CASE nothing is written over or removed behind a link that has taken the place of the file's folder or of one above it
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void nothingIsOverwrittenBehindALink(boolean above) throws Exception {
+        Path parent = Files.createDirectory(tmp.resolve("parent"));
+        Path outside = Files.createDirectory(tmp.resolve("outside"));
+        AtomicReference<@Nullable Path> behindLink = new AtomicReference<>();
+
+        assertThatThrownBy(() -> SecretHandoffFile.use(parent, ".stdin-", "secret".toCharArray(), file -> {
+            Path replaced = above ? parent : Objects.requireNonNull(file.getParent());
+            Path foreign = outside.resolve(replaced.relativize(file));
+            Files.createDirectories(Objects.requireNonNull(foreign.getParent()));
+            behindLink.set(Files.writeString(foreign, "foreign"));
+            Files.move(replaced, tmp.resolve("moved"));
+            // a symbolic link, or a junction where Windows refuses one; the test fails where neither can be made
+            LinkFixtures.directoryLink(replaced, outside);
+        })).isInstanceOf(IOException.class).hasMessageContaining("symbolic link or reparse point");
+
+        assertThat(Objects.requireNonNull(behindLink.get())).hasContent("foreign");
     }
 
     // TODO-CASE a secret that is not one line of text is refused before a file is made
