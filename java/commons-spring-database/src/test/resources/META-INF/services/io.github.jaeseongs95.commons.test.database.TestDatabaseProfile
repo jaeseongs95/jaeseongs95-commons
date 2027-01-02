@@ -1,1 +1,1 @@
-io.github.jaeseongs95.commons.spring.database.CommonsTestDatabaseProfile
+io.github.jaeseongs95.commons.test.database.DefaultTestDatabaseProfile

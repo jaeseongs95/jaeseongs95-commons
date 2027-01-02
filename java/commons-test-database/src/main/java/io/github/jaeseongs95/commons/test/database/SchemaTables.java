@@ -72,7 +72,7 @@ final class SchemaTables {
      */
     static void createNamedDatabase(ConfiguredDataSources dataSources, DatabaseConnectionConfig config, @Untainted String schema) {
         DatabaseProduct product = DatabaseProduct.ofJdbcUrl(config.jdbcUrl());
-        if (product != DatabaseProduct.MARIADB && product != DatabaseProduct.MYSQL) {
+        if (!product.ddl().schemaIsDatabase()) {
             return;
         }
         var source = dataSources.direct(config);
@@ -94,18 +94,15 @@ final class SchemaTables {
     static void dropTables(Connection connection, DatabaseProduct product, @Untainted String schema) throws SQLException {
         SchemaMetadata metadata = new SchemaMetadata(connection, schema);
         List<String> tables = tables(connection, schema);
-        boolean mysqlFamily = product == DatabaseProduct.MARIADB || product == DatabaseProduct.MYSQL;
+        DdlSyntax ddl = product.ddl();
         try (Statement statement = connection.createStatement()) {
             for (String table : tables) {
                 for (String key : metadata.foreignKeysOf(table)) {
-                    statement.execute("ALTER TABLE " + qualified(statement, schema, table, name -> isNotManaged(schema, name))
-                            + (mysqlFamily ? " DROP FOREIGN KEY " : " DROP CONSTRAINT ") + plain(statement, key));
+                    statement.execute(ddl.dropForeignKey(qualified(statement, schema, table, name -> isNotManaged(schema, name)), plain(statement, key)));
                 }
             }
-            // PURGE: Oracle would keep a dropped table, and the names of its constraints, in the recycle bin.
             for (String table : tables) {
-                statement.execute("DROP TABLE " + qualified(statement, schema, table, name -> isNotManaged(schema, name))
-                        + (product == DatabaseProduct.ORACLE ? " PURGE" : ""));
+                statement.execute(ddl.dropTableForGood(qualified(statement, schema, table, name -> isNotManaged(schema, name))));
             }
         }
     }
@@ -124,14 +121,15 @@ final class SchemaTables {
         return schemas;
     }
 
-    static void dropManagedSchemas(Connection connection, @Untainted String schema) throws SQLException {
+    static void dropManagedSchemas(Connection connection, DatabaseProduct product, @Untainted String schema) throws SQLException {
         List<String> schemas = managedSchemas(connection, schema);
         try (Statement statement = connection.createStatement()) {
             for (String name : schemas) {
                 if (isNotManaged(schema, name)) {
                     throw new IllegalStateException("a schema that is not managed by the test profile was about to be dropped: " + name);
                 }
-                statement.execute("DROP SCHEMA " + plain(statement, name) + " CASCADE");
+                statement.execute(product.ddl().dropSchemaWithContents(plain(statement, name))
+                        .orElseThrow(() -> new IllegalStateException(product + " does not drop a schema with its contents")));
             }
         }
     }

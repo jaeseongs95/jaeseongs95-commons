@@ -22,6 +22,7 @@ import org.veridger.adapter.junit5.VeridgerKind;
 
 import io.github.jaeseongs95.commons.database.jdbc.DataSourceFactory;
 import io.github.jaeseongs95.commons.database.jdbc.DatabaseClock;
+import io.github.jaeseongs95.commons.test.database.EnabledOnDatabase;
 import io.github.jaeseongs95.commons.test.database.DatabaseLease;
 import io.github.jaeseongs95.commons.test.database.TestSql;
 import io.github.jaeseongs95.commons.test.database.DatabaseTest;
@@ -84,10 +85,8 @@ class StartupChecksDatabaseTest {
 
     @Test
     @VeridgerCase("CF-TC-INT-0021")
+    @EnabledOnDatabase(value = DatabaseProduct.POSTGRESQL, reason = "the test makes a nondeterministic collation, which is PostgreSQL DDL")
     void aNondeterministicColumnIsRefusedOnPostgresql(DatabaseLease lease) throws SQLException {
-        if (lease.product() != DatabaseProduct.POSTGRESQL) {
-            return;
-        }
         try (Connection connection = TestSql.connect(lease.owner())) {
             connection.setAutoCommit(false);
             try (Statement statement = connection.createStatement()) {

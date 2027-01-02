@@ -17,12 +17,10 @@ import java.nio.charset.StandardCharsets;
 import java.sql.Connection;
 import java.sql.SQLException;
 import java.sql.Statement;
-import java.time.Duration;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 
@@ -167,18 +165,13 @@ class DatabaseSupportUnitTest {
     }
 
     @Test
-    void overlapRunFirstRestoresInterruptFlagAndAnsweredChecksFailure() {
-        AtomicBoolean holds = new AtomicBoolean();
-        CountDownLatch firstEnded = new CountDownLatch(1);
-        CountDownLatch mayCommit = new CountDownLatch(1);
+    void aHeldCallKeepsTheInterruptAndAnsweredChecksFailure() {
         try {
-            IllegalStateException thrown = assertThrows(IllegalStateException.class, () -> Overlap.runFirst(() -> {
+            HeldWork.Failed thrown = assertThrows(HeldWork.Failed.class, () -> HeldWork.run(() -> {
                 throw new InterruptedException("interrupted first");
-            }, holds, firstEnded, mayCommit, Duration.ofSeconds(60)));
+            }));
             assertTrue(Thread.interrupted(), "interrupt flag must be restored when InterruptedException is caught");
             assertInstanceOf(InterruptedException.class, thrown.getCause());
-            assertFalse(holds.get());
-            assertEquals(0L, firstEnded.getCount());
         } finally {
             assertFalse(Thread.interrupted());
         }

@@ -5,11 +5,19 @@ package io.github.jaeseongs95.commons.test.database;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import org.junit.jupiter.api.Test;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.HashMap;
+import java.util.Map;
 
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.adapter.junit5.VeridgerKind;
 
@@ -40,5 +48,63 @@ class TestDatabaseSettingsTest {
             assertTrue(failure.getMessage().contains(named), failure.getMessage());
         }
         assertFalse(failure.getMessage().contains("businessDbTest"), failure.getMessage());
+    }
+
+    private static Map<String, String> values(Path folder, Path passwordFile) {
+        return new HashMap<>(Map.of("p.url", "jdbc:postgresql://h/db", "p.user", "owner", "p.passwordFile", passwordFile.toString(), "p.driverPath", folder.toString()));
+    }
+
+    private static String refusal(Map<String, String> values) {
+        return assertThrows(IllegalStateException.class, () -> TestDatabaseSettings.from("p", "P", values::get, _ -> null)).getMessage();
+    }
+
+    // TODO-CASE 첫 줄이 빈 암호 파일은 설정 단계에서 속성과 경로를 알려 거절하고 내용은 싣지 않음
+    @Test
+    void aPasswordFileWithNothingOnItsFirstLineIsRefused(@TempDir Path folder) throws IOException {
+        for (String content : new String[] {"", "\n", "\r\nnot-a-password"}) {
+            Path file = Files.writeString(folder.resolve("empty.pw"), content, StandardCharsets.UTF_8);
+            String message = refusal(values(folder, file));
+            assertTrue(message.contains("p.passwordFile") && message.contains(file.toString()), message);
+            assertFalse(message.contains("not-a-password"), message);
+        }
+    }
+
+    // TODO-CASE 첫 줄이 CRLF로 끝나는 암호 파일은 받고 설정의 글에는 URL도 파일 경로도 없음
+    @Test
+    void aPasswordOnTheFirstLineIsTakenAndTheSettingsShowNoUrl(@TempDir Path folder) throws IOException {
+        Path file = Files.writeString(folder.resolve("owner.pw"), "secret\r\nsecond line", StandardCharsets.UTF_8);
+
+        TestDatabaseSettings settings = TestDatabaseSettings.from("p", "P", values(folder, file)::get, _ -> null);
+
+        assertEquals(file, settings.passwordFile());
+        assertFalse(settings.toString().contains("jdbc:") || settings.toString().contains(file.toString()), settings.toString());
+    }
+
+    // TODO-CASE 암호 파일이 폴더면 속성을 알려 거절
+    @Test
+    void aPasswordFileThatIsNoFileIsRefused(@TempDir Path folder) {
+        assertTrue(refusal(values(folder, folder)).contains("p.passwordFile"));
+        Map<String, String> application = values(folder, folder.resolve("absent"));
+        assertTrue(refusal(application).contains("absent"));
+    }
+
+    // TODO-CASE H2 메모리 DB는 암호 파일과 드라이버 없이 설정하고 다른 DB는 이름을 알려 요구
+    @Test
+    void aMemoryDatabaseNeedsNoPasswordFileAndNoDriver() {
+        Map<String, String> memory = Map.of("p.url", "jdbc:h2:mem:app", "p.user", "sa");
+
+        TestDatabaseSettings settings = TestDatabaseSettings.from("p", "P", memory::get, _ -> null);
+
+        assertNull(settings.passwordFile());
+        assertNull(settings.driverPath());
+        assertTrue(refusal(Map.of("p.url", "jdbc:postgresql://h/db", "p.user", "owner")).contains("p.passwordFile"));
+    }
+
+    // TODO-CASE 메시지의 DB 이름은 URL의 선택 사항을 싣지 않음
+    @Test
+    void theNameOfADatabaseLeavesTheOptionsOut() {
+        assertEquals("db", TestDatabaseSettings.databaseName("jdbc:postgresql://h/db?x=1"));
+        assertEquals("app", TestDatabaseSettings.databaseName("jdbc:h2:mem:app;DB_CLOSE_DELAY=-1"));
+        assertEquals("commons_test", TestDatabaseSettings.databaseName("jdbc:sqlserver://h:1;databaseName=commons_test;user=x"));
     }
 }
