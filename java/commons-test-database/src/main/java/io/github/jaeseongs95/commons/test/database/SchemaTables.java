@@ -9,6 +9,7 @@ import java.sql.SQLException;
 import java.sql.Statement;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 import java.util.function.Predicate;
 import java.util.regex.Pattern;
 
@@ -33,9 +34,9 @@ final class SchemaTables {
         return !Pattern.matches(schema + "(_[a-z0-9_]+)?", name);
     }
 
-    static void createSchemaIfMissing(Connection connection, DatabaseProduct product, String schema) throws SQLException {
+    static void createSchemaIfMissing(Connection connection, DatabaseProduct product, @Untainted String schema) throws SQLException {
         DdlSyntax ddl = product.ddl();
-        var create = ddl.createSchema(schema);
+        Optional<@Untainted String> create = ddl.createSchema(schema);
         if (create.isEmpty()) {
             return;
         }
@@ -128,8 +129,11 @@ final class SchemaTables {
                 if (isNotManaged(schema, name)) {
                     throw new IllegalStateException("a schema that is not managed by the test profile was about to be dropped: " + name);
                 }
-                statement.execute(product.ddl().dropSchemaWithContents(plain(statement, name))
-                        .orElseThrow(() -> new IllegalStateException(product + " does not drop a schema with its contents")));
+                Optional<@Untainted String> drop = product.ddl().dropSchemaWithContents(plain(statement, name));
+                if (drop.isEmpty()) {
+                    throw new IllegalStateException(product + " does not drop a schema with its contents");
+                }
+                statement.execute(drop.orElseThrow());
             }
         }
     }

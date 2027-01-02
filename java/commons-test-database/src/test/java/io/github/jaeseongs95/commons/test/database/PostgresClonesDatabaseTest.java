@@ -81,8 +81,9 @@ class PostgresClonesDatabaseTest {
             return values;
         }
 
-        void limitConnections(int limit) throws SQLException {
-            execute("ALTER DATABASE " + name + " CONNECTION LIMIT " + limit);
+        /** Room for the account's own connections that make the copies, and for no lease beside them. */
+        void limitToFiveConnections() throws SQLException {
+            execute("ALTER DATABASE " + name + " CONNECTION LIMIT 5");
         }
 
         String template() {

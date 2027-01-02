@@ -116,7 +116,7 @@ class LeaseLifetimeDatabaseTest {
     // TODO-CASE The connection limit of a database binds the leases that are on it and not the leases on copies of it.
     void theLimitOfTheConfiguredDatabaseBindsOnlyTheExclusiveLease(DatabaseLease probe) throws SQLException {
         try (PostgresClonesDatabaseTest.Base base = new PostgresClonesDatabaseTest.Base(probe)) {
-            base.limitConnections(5);
+            base.limitToFiveConnections();
             try (TestDatabases copies = new TestDatabases(new LeaseTestProfile(), ownerOnly(base.settings))) {
                 copies.newDatabase().close();
             }

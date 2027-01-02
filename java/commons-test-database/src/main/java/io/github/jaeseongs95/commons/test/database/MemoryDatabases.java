@@ -7,10 +7,11 @@ import java.sql.Connection;
 import java.sql.SQLException;
 import java.sql.Statement;
 import java.util.Locale;
-import java.util.OptionalInt;
+import java.util.Optional;
 import java.util.UUID;
 
 import org.checkerframework.checker.tainting.qual.Untainted;
+import org.jspecify.annotations.Nullable;
 
 import io.github.jaeseongs95.commons.database.DatabaseProduct;
 import io.github.jaeseongs95.commons.database.jdbc.DatabaseConnectionConfig;
@@ -46,7 +47,7 @@ final class MemoryDatabases {
         return own.toString();
     }
 
-    Lease lease(boolean empty, OptionalInt upTo) throws SQLException {
+    Lease lease(boolean empty, @Nullable Integer upTo) throws SQLException {
         String url = ownUrl(databases.settings().url(), UUID.randomUUID().toString().replace("-", ""));
         DatabaseConnectionConfig config = databases.config(url, databases.profile().poolSize());
         Lease lease = new Lease(databases, url, () -> shutDown(config));
@@ -56,11 +57,7 @@ final class MemoryDatabases {
                 SchemaTables.createSchemaIfMissing(connection, DatabaseProduct.H2, databases.schema());
             }
             if (!empty) {
-                if (upTo.isPresent()) {
-                    databases.profile().migrate(databases.factory(), config, upTo.getAsInt());
-                } else {
-                    databases.profile().migrate(databases.factory(), config);
-                }
+                databases.migrate(config, upTo);
             }
             made = true;
             return lease;
@@ -72,9 +69,12 @@ final class MemoryDatabases {
     }
 
     private void shutDown(DatabaseConnectionConfig config) throws SQLException {
-        @Untainted String end = DatabaseProduct.H2.ddl().closeMemoryDatabase().orElseThrow(() -> new IllegalStateException("H2 states no way to end a memory database"));
+        Optional<@Untainted String> closing = DatabaseProduct.H2.ddl().closeMemoryDatabase();
+        if (closing.isEmpty()) {
+            throw new IllegalStateException("H2 states no way to end a memory database");
+        }
         try (Connection connection = databases.factory().direct(config).getConnection(); Statement statement = connection.createStatement()) {
-            statement.execute(end);
+            statement.execute(closing.orElseThrow());
         }
     }
 }

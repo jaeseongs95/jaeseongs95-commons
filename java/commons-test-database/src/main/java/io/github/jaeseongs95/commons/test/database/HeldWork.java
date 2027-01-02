@@ -3,6 +3,7 @@
 
 package io.github.jaeseongs95.commons.test.database;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -46,7 +47,7 @@ public final class HeldWork<T> implements AutoCloseable {
     private final CountDownLatch held = new CountDownLatch(1);
     private final CountDownLatch release = new CountDownLatch(1);
     private @Nullable Future<?> transaction;
-    private volatile @Nullable T value;
+    private volatile @Nullable Answered<T> answered;
     private volatile long backend;
     private volatile long written;
     private volatile boolean rollBack;
@@ -57,6 +58,10 @@ public final class HeldWork<T> implements AutoCloseable {
         this.locks = locks;
         this.limit = limit;
         this.calls = new Calls(limit);
+    }
+
+    /** What the held call answered, once it has: the wrapper tells an answer apart from no answer yet. */
+    private record Answered<T>(T value) {
     }
 
     /** What the held call failed with, on its way through the transaction template, which rolls back for it. */
@@ -70,7 +75,7 @@ public final class HeldWork<T> implements AutoCloseable {
     }
 
     /** Runs a call where only unchecked exceptions pass; an interrupt stays on the thread. */
-    static <T> @Nullable T run(Callable<T> work) {
+    static <T> T run(Callable<T> work) {
         try {
             return work.call();
         } catch (InterruptedException interrupted) {
@@ -116,7 +121,7 @@ public final class HeldWork<T> implements AutoCloseable {
                 new TransactionTemplate(manager).executeWithoutResult(status -> {
                     try {
                         backend = locks.backendOfThisTransaction(dataSource);
-                        value = run(work);
+                        answered = new Answered<>(run(work));
                         written = rowsWritten(dataSource);
                         holds = true;
                         held.countDown();
@@ -182,7 +187,8 @@ public final class HeldWork<T> implements AutoCloseable {
      * @return the answer, which may be {@code null}
      */
     public @Nullable T value() {
-        return value;
+        Answered<T> current = answered;
+        return current == null ? null : current.value();
     }
 
     /**
@@ -203,7 +209,7 @@ public final class HeldWork<T> implements AutoCloseable {
      */
     public @Nullable T commit() throws Exception {
         finish(false);
-        return value;
+        return value();
     }
 
     /**
@@ -276,7 +282,7 @@ public final class HeldWork<T> implements AutoCloseable {
             assertFalse(run.isDone(), "the second call waits for the held transaction's end");
         }
         commit();
-        return outcome(calls, value, run);
+        return outcome(calls, Objects.requireNonNull(answered, "answered").value(), run);
     }
 
     /**
@@ -304,7 +310,7 @@ public final class HeldWork<T> implements AutoCloseable {
         if (waiting == null) {
             throw endedWithoutWaiting("first", one);
         }
-        assertTrue(waiting.size() == 1, () -> "one waiter was expected behind the held transaction, the database lists " + waiting);
+        assertEquals(1, waiting.size(), () -> "one waiter was expected behind the held transaction, the database lists " + waiting);
         Future<B> two = calls.start(second);
         if (locks.waiters(waiting.getFirst(), 1, limit, () -> one.isDone() || two.isDone()) == null) {
             throw one.isDone() ? endedWithoutWaiting("first", one) : endedWithoutWaiting("second", two);

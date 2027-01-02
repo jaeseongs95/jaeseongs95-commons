@@ -12,15 +12,13 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
 import java.util.Optional;
-import java.util.OptionalInt;
 import java.util.UUID;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
+import lombok.extern.slf4j.Slf4j;
 import org.checkerframework.checker.tainting.qual.Untainted;
 import org.jspecify.annotations.Nullable;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 
 import io.github.jaeseongs95.commons.database.DatabaseException;
 import io.github.jaeseongs95.commons.database.DatabaseProduct;
@@ -31,8 +29,8 @@ import io.github.jaeseongs95.commons.database.jdbc.DatabaseConnectionConfig;
  * {@linkplain TestDatabaseProfile#leasesNewDatabases asks for them}. A database is named {@code <base>_tl_<random>}. Its lease holds a lock of a name for as long as it lives,
  * on a connection of the configured database, and the sweep drops only the databases whose lock it gets at once.
  */
+@Slf4j
 final class OwnDatabases {
-    private static final Logger LOG = LoggerFactory.getLogger(OwnDatabases.class);
     private static final String MARK = "_tl_";
     /** The shortest limit of a database name of the three products is MySQL's 64; the mark and the random part take 36. */
     private static final int BASE_LENGTH = 27;
@@ -71,7 +69,7 @@ final class OwnDatabases {
         OwnDatabases made = new OwnDatabases(databases, product, TestDatabaseSettings.databaseName(url));
         try {
             made.sweep();
-            made.lease(true, OptionalInt.empty()).close();
+            made.lease(true, null).close();
         } catch (SQLException | DatabaseException | IllegalStateException refused) {
             LOG.warn("A database of its own cannot be made, so the configured database is leased to one test at a time. {}", refused.getMessage());
             return null;
@@ -79,7 +77,7 @@ final class OwnDatabases {
         return made;
     }
 
-    Lease lease(boolean empty, OptionalInt upTo) throws SQLException {
+    Lease lease(boolean empty, @Nullable Integer upTo) throws SQLException {
         @Untainted String name = plain(prefix + UUID.randomUUID().toString().replace("-", ""));
         String url = withDatabase(databases.settings().url(), name).orElseThrow();
         Connection held = connect(databases.settings().url());
@@ -112,20 +110,15 @@ final class OwnDatabases {
         }
     }
 
-    private void prepare(String url, boolean empty, OptionalInt upTo) throws SQLException {
+    private void prepare(String url, boolean empty, @Nullable Integer upTo) throws SQLException {
         DatabaseConnectionConfig config = databases.config(url, databases.profile().poolSize());
         if (!product.ddl().schemaIsDatabase()) {
             try (Connection connection = connect(url)) {
                 SchemaTables.createSchemaIfMissing(connection, product, databases.schema());
             }
         }
-        if (empty) {
-            return;
-        }
-        if (upTo.isPresent()) {
-            databases.profile().migrate(databases.factory(), config, upTo.getAsInt());
-        } else {
-            databases.profile().migrate(databases.factory(), config);
+        if (!empty) {
+            databases.migrate(config, upTo);
         }
     }
 

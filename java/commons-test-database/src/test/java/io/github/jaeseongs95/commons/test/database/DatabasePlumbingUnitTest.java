@@ -11,6 +11,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
+import java.lang.reflect.Method;
 import java.lang.reflect.Proxy;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -22,11 +23,13 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.concurrent.CountDownLatch;
 
 import javax.sql.DataSource;
 
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.veridger.adapter.junit5.VeridgerCase;
@@ -79,15 +82,30 @@ class DatabasePlumbingUnitTest {
         assertEquals(missing, TestDatabaseSettings.from("p", "P", values::get, _ -> null).passwordFile());
     }
 
+    /** What a fake does when one of its interface's methods is called. */
+    private interface Answer {
+        @Nullable Object to(Method method, Object @Nullable [] arguments) throws Throwable;
+    }
+
+    /** A fake of {@code type}: it is equal to itself alone, and {@code answer} takes the calls of the interface's own methods. */
+    private static <T> T fake(Class<T> type, Answer answer) {
+        return type.cast(Proxy.newProxyInstance(type.getClassLoader(), new Class<?>[] {type}, (proxy, method, arguments) -> switch (method.getName()) {
+            case "equals" -> proxy == arguments[0];
+            case "hashCode" -> System.identityHashCode(proxy);
+            case "toString" -> "fake " + type.getSimpleName();
+            default -> answer.to(method, arguments);
+        }));
+    }
+
     private static <T> T fake(Class<T> type, Map<String, SQLException> failing, List<String> calls) {
-        return type.cast(Proxy.newProxyInstance(type.getClassLoader(), new Class<?>[] {type}, (_, method, _) -> {
+        return fake(type, (method, _) -> {
             calls.add(method.getName());
             SQLException failure = failing.get(method.getName());
             if (failure != null) {
                 throw failure;
             }
             return "next".equals(method.getName()) ? false : null;
-        }));
+        });
     }
 
     @Test
@@ -96,8 +114,7 @@ class DatabasePlumbingUnitTest {
         SQLException choice = new SQLException("no such schema");
         SQLException close = new SQLException("close failed");
         List<String> calls = new ArrayList<>();
-        Connection connection = fake(Connection.class, Map.of("setSchema", choice, "close", close), calls);
-        DataSource target = (DataSource) Proxy.newProxyInstance(DataSource.class.getClassLoader(), new Class<?>[] {DataSource.class}, (_, _, _) -> connection);
+        DataSource target = fake(DataSource.class, (_, _) -> fake(Connection.class, Map.of("setSchema", choice, "close", close), calls));
 
         SQLException thrown = assertThrows(SQLException.class, () -> SchemaDataSource.of(target, "s").getConnection());
 
@@ -111,14 +128,13 @@ class DatabasePlumbingUnitTest {
     void anUncheckedFailureOfTheSchemaClosesTheConnection() {
         IllegalStateException choice = new IllegalStateException("no such schema");
         List<String> calls = new ArrayList<>();
-        Connection connection = (Connection) Proxy.newProxyInstance(Connection.class.getClassLoader(), new Class<?>[] {Connection.class}, (_, method, _) -> {
+        DataSource target = fake(DataSource.class, (_, _) -> fake(Connection.class, (method, _) -> {
             calls.add(method.getName());
             if ("setSchema".equals(method.getName())) {
                 throw choice;
             }
             return null;
-        });
-        DataSource target = (DataSource) Proxy.newProxyInstance(DataSource.class.getClassLoader(), new Class<?>[] {DataSource.class}, (_, _, _) -> connection);
+        }));
 
         assertSame(choice, assertThrows(IllegalStateException.class, () -> SchemaDataSource.of(target, "s").getConnection()));
         assertEquals(List.of("setSchema", "close"), calls);
@@ -130,8 +146,8 @@ class DatabasePlumbingUnitTest {
         List<String> calls = new ArrayList<>();
         Connection connection = fake(Connection.class, Map.of(), calls);
         List<Object> given = new ArrayList<>();
-        DataSource target = (DataSource) Proxy.newProxyInstance(DataSource.class.getClassLoader(), new Class<?>[] {DataSource.class}, (_, _, arguments) -> {
-            given.addAll(List.of(arguments));
+        DataSource target = fake(DataSource.class, (_, arguments) -> {
+            given.addAll(List.of(Objects.requireNonNull(arguments, "arguments")));
             return connection;
         });
 
@@ -144,11 +160,11 @@ class DatabasePlumbingUnitTest {
     @VeridgerCase("CF-TC-UNIT-0425")
     void aFailedReleaseDoesNotReplaceTheFailureOfTheWork() {
         SQLException release = new SQLException("release failed");
-        Connection connection = fake(Connection.class, Map.of("prepareStatement", release), new ArrayList<>());
         IllegalStateException work = new IllegalStateException("work failed");
 
         IllegalStateException thrown = assertThrows(IllegalStateException.class, () -> {
-            try (SessionLock _ = new SessionLock(connection, 1, false)) {
+            try (Connection connection = fake(Connection.class, Map.of("prepareStatement", release), new ArrayList<>());
+                    SessionLock _ = new SessionLock(connection, 1, false)) {
                 throw work;
             }
         });
@@ -159,10 +175,10 @@ class DatabasePlumbingUnitTest {
 
     @Test
     @VeridgerCase("CF-TC-UNIT-0426")
-    void aMissingRowIsAFailure() {
-        ResultSet none = fake(ResultSet.class, Map.of(), new ArrayList<>());
-
-        assertEquals("the query returned no row", assertThrows(SQLException.class, () -> SessionLock.requireRow(none)).getMessage());
+    void aMissingRowIsAFailure() throws SQLException {
+        try (ResultSet none = fake(ResultSet.class, Map.of(), new ArrayList<>())) {
+            assertEquals("the query returned no row", assertThrows(SQLException.class, () -> SessionLock.requireRow(none)).getMessage());
+        }
     }
 
     @Test

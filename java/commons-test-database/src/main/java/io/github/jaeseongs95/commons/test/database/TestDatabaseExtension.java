@@ -31,6 +31,6 @@ public final class TestDatabaseExtension implements ParameterResolver {
             throw new ParameterResolutionException("a database lease belongs to one test: take it in a test, @BeforeEach or @AfterEach method");
         }
         // The store of the test's context closes what is AutoCloseable when the test ends.
-        return extensionContext.getStore(NAMESPACE).computeIfAbsent(DatabaseLease.class, _ -> TestDatabases.shared().newDatabase(), DatabaseLease.class);
+        return extensionContext.getStore(NAMESPACE).computeIfAbsent(DatabaseLease.class, _ -> TestDatabases.newSharedDatabase(), DatabaseLease.class);
     }
 }
