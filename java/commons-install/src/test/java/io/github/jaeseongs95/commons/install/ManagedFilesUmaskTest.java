@@ -70,7 +70,7 @@ class ManagedFilesUmaskTest {
         private Probe() {
         }
 
-        public static void main(String[] args) throws IOException {
+        static void main(String[] args) throws IOException {
             Path work = Path.of(args[0]);
             Files.createFile(work.resolve("control"), asFileAttribute(fromString("rw-r--r--")));
             ManagedFiles files = new ManagedFiles(text -> false, ".backup", 1024);

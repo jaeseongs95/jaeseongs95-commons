@@ -123,7 +123,7 @@ class SettingsDocumentsTest {
         assertThat(file).hasContent("a: 1\n");
         append(file, PRIVATE, 5);
 
-        byte[] latin1 = "# caf\u00e9\n".getBytes(ISO_8859_1);
+        byte[] latin1 = "# café\n".getBytes(ISO_8859_1);
         Files.write(file, latin1);
         assertThatThrownBy(() -> append(file, PRIVATE, 1024)).hasMessageContaining("not valid UTF-8");
         assertThat(file).hasBinaryContent(latin1);

@@ -6,6 +6,7 @@ package io.github.jaeseongs95.commons.install.service;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import io.github.jaeseongs95.commons.process.ToolProcess;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -101,7 +102,7 @@ class SystemdServicesTest {
         assertThat(host.arguments()).containsExactly(
                 List.of("daemon-reload"), List.of("enable", "acme", "acme-admin"), List.of("enable", "--now", "acme-updater.path"),
                 List.of("restart", "acme", "acme-admin"), List.of("start", "acme", "acme-admin"), List.of("disable", "--now", "acme-updater.path"));
-        assertThat(host.ran).extracting(command -> command.timeout())
+        assertThat(host.ran).extracting(ToolProcess.Command::timeout)
                 .containsExactly(FakeHost.MANAGE, FakeHost.MANAGE, FakeHost.MANAGE, FakeHost.CONTROL, FakeHost.CONTROL, FakeHost.MANAGE);
         assertThat(services.keptOff("acme")).isFalse();
         assertThatThrownBy(() -> new SystemdServices(host.commands(_ -> FakeHost.failed(1)), root).restart(BOTH))

@@ -101,10 +101,10 @@ class FileSnapshotTest {
             COPY.copy(source, target, file);
         };
 
-        assertThatThrownBy(() -> FileSnapshot.capture(List.of(first, second), tmp, PREFIX, failing)).hasMessage("broken");
-        assertThatThrownBy(() -> FileSnapshot.capture(List.of(first, second), tmp, PREFIX, COPY, folder -> 10))
+        assertThatThrownBy(() -> FileSnapshot.capture(List.of(first, second), tmp, PREFIX, failing).close()).hasMessage("broken");
+        assertThatThrownBy(() -> FileSnapshot.capture(List.of(first, second), tmp, PREFIX, COPY, folder -> 10).close())
                 .isInstanceOf(FileSystemException.class).hasMessageContaining("needs 11");
-        assertThatThrownBy(() -> FileSnapshot.capture(List.of(Files.createDirectory(tmp.resolve("folder"))), tmp, PREFIX, COPY))
+        assertThatThrownBy(() -> FileSnapshot.capture(List.of(Files.createDirectory(tmp.resolve("folder"))), tmp, PREFIX, COPY).close())
                 .isInstanceOf(FileSystemException.class);
 
         assertThat(backups()).isEmpty();
