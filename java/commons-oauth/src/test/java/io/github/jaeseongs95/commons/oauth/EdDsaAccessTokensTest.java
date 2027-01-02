@@ -7,7 +7,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.nio.charset.StandardCharsets;
 import java.security.KeyPair;
-import java.security.PublicKey;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
@@ -43,7 +42,7 @@ class EdDsaAccessTokensTest {
     }
 
     private Optional<EdDsaAccessTokens.Verified> verify(String token) {
-        return tokens.verify(token, "issuer", "audience", NOW, keyId -> "k1".equals(keyId) ? Optional.of(pair.getPublic()) : Optional.<PublicKey>empty());
+        return tokens.verify(token, "issuer", "audience", NOW, keyId -> "k1".equals(keyId) ? Optional.of(pair.getPublic()) : Optional.empty());
     }
 
     // TODO-CASE A token with the exact header verifies in any member order, with its key id, times and claims.

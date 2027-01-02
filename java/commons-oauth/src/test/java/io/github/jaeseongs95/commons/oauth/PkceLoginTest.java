@@ -85,7 +85,7 @@ class PkceLoginTest {
         private Duration requestTime = PATIENCE;
         private Supplier<HttpClient> connections = () -> http;
         private PkceLogin.Browser browser = this::redirect;
-        private Path directory = folder;
+        private final Path directory = folder;
         private @Nullable FaultProtection protection;
 
         private void redirect(URI address) {
@@ -124,9 +124,9 @@ class PkceLoginTest {
         }
     }
 
-    private List<Path> records(String prefix) throws IOException {
+    private List<Path> tokenRecords() throws IOException {
         try (Stream<Path> entries = Files.list(folder)) {
-            return entries.filter(path -> path.getFileName().toString().startsWith(prefix)).toList();
+            return entries.filter(path -> path.getFileName().toString().startsWith("token-")).toList();
         }
     }
 
@@ -257,14 +257,17 @@ class PkceLoginTest {
         });
         try (ExecutorService pool = Executors.newFixedThreadPool(2)) {
             Future<String> first = pool.submit(this::login);
-            AtomicReference<Thread> other = new AtomicReference<>();
+            AtomicReference<@Nullable Thread> other = new AtomicReference<>();
             try {
                 assertThat(asked.await(PATIENCE.toSeconds(), TimeUnit.SECONDS)).isTrue();
                 Future<String> second = pool.submit(() -> {
                     other.set(Thread.currentThread());
                     return login();
                 });
-                Awaiting.until(() -> other.get() != null && JsonFaults.waitsForAFileLock(other.get()), PATIENCE, "the second sign-in waits for the lock");
+                Awaiting.until(() -> {
+                    Thread waiting = other.get();
+                    return waiting != null && JsonFaults.waitsForAFileLock(waiting);
+                }, PATIENCE, "the second sign-in waits for the lock");
                 answer.countDown();
                 assertThat(second.get(PATIENCE.toSeconds(), TimeUnit.SECONDS)).isEqualTo("shared");
             } finally {
@@ -290,7 +293,7 @@ class PkceLoginTest {
     @Test
     void aDamagedRecordSignsInAgain() throws IOException {
         login();
-        Files.writeString(records("token-").getFirst(), "not json");
+        Files.writeString(tokenRecords().getFirst(), "not json");
 
         assertThat(login()).isEqualTo("access-2");
         assertThat(opened).hasSize(2);
@@ -299,7 +302,7 @@ class PkceLoginTest {
     // TODO-CASE offline_access is asked for only when the server advertises it.
     @Test
     void offlineAccessIsAskedOnlyWhenAdvertised() throws IOException {
-        for (String scopes : new String[] {"\"openid\"", "", null}) {
+        for (String scopes : new @Nullable String[] {"\"openid\"", "", null}) {
             server.routes.put(StubAuthorizationServer.SERVER_METADATA, _ -> Reply.json(200, server.serverDocument(scopes)));
             new Setup().login(server.endpoint("/scopes-" + opened.size()));
         }
@@ -343,8 +346,8 @@ class PkceLoginTest {
     // TODO-CASE Server metadata without an issuer is taken; without an endpoint, with an unlisted issuer, an error or broken JSON it is not.
     @Test
     void serverMetadataMustBeCompleteAndOfAListedIssuer() throws IOException {
-        String endpoints = "\"authorization_endpoint\":\"%1$s/authorize\",\"token_endpoint\":\"%1$s/token\"";
-        List<Reply> unusable = List.of(Reply.json(200, ("{" + endpoints + "}").formatted(server.origin())),
+        String endpoints = "\"authorization_endpoint\":\"%1$s/authorize\",\"token_endpoint\":\"%1$s/token\"".formatted(server.origin());
+        List<Reply> unusable = List.of(Reply.json(200, "{" + endpoints + "}"),
                 Reply.json(200, "{\"registration_endpoint\":\"" + server.origin() + "/register\"}"),
                 Reply.json(200, StubAuthorizationServer.serverDocument("http://127.0.0.1:1/other", server.origin() + "/authorize", server.origin() + "/token",
                         server.origin() + "/register", null)),
@@ -356,8 +359,8 @@ class PkceLoginTest {
         assertThat(server.requests("/register")).isEmpty();
         assertThat(opened).isEmpty();
 
-        server.routes.put(StubAuthorizationServer.SERVER_METADATA, _ -> Reply.json(200,
-                ("{" + endpoints + ",\"registration_endpoint\":\"%1$s/register\"}").formatted(server.origin())));
+        String complete = "{" + endpoints + ",\"registration_endpoint\":\"" + server.origin() + "/register\"}";
+        server.routes.put(StubAuthorizationServer.SERVER_METADATA, _ -> Reply.json(200, complete));
         assertThat(login()).isEqualTo("access-1");
     }
 
@@ -491,7 +494,7 @@ class PkceLoginTest {
 
     // TODO-CASE An answer whose body never ends fails the sign-in when the time of a request is over, at every step.
     @Test
-    void anAnswerThatNeverEndsFails() throws IOException {
+    void anAnswerThatNeverEndsFails() {
         byte[] start = "{".getBytes(StandardCharsets.UTF_8);
         Map<String, OAuthLoginException.Kind> steps = Map.of(StubAuthorizationServer.RESOURCE_METADATA + "/mcp", OAuthLoginException.Kind.METADATA_FAILED,
                 "/register", OAuthLoginException.Kind.FAILED, "/token", OAuthLoginException.Kind.FAILED);
@@ -510,7 +513,7 @@ class PkceLoginTest {
     void redirectsShareTheTimeOfOneRequest() {
         List<URI> asked = new CopyOnWriteArrayList<>();
         Duration time = Duration.ofMillis(300);
-        HttpClient slow = new StubHttpClient(uri -> {
+        try (HttpClient slow = new StubHttpClient(uri -> {
             asked.add(uri);
             try {
                 Awaiting.hang(time);
@@ -518,12 +521,13 @@ class PkceLoginTest {
                 throw new AssertionError(impossible);
             }
             return new StubHttpClient.Reply(302, Map.of("Location", List.of("/moved-once")), new byte[0]);
-        });
-        Setup setup = new Setup();
-        setup.requestTime = time;
-        setup.connections = () -> slow;
+        })) {
+            Setup setup = new Setup();
+            setup.requestTime = time;
+            setup.connections = () -> slow;
 
-        assertFails(setup, URI.create("https://mcp.example/mcp"), OAuthLoginException.Kind.METADATA_FAILED);
+            assertFails(setup, URI.create("https://mcp.example/mcp"), OAuthLoginException.Kind.METADATA_FAILED);
+        }
         assertThat(asked).hasSize(1);
     }
 
@@ -531,34 +535,40 @@ class PkceLoginTest {
     @Test
     void aRemoteResourceNeedsHttpsEverywhere() {
         String remote = "https://auth.example";
-        String local = "http://127.0.0.1:9";
-        List<List<String>> cases = List.of(
-                List.of(local + "/mcp", remote, remote + "/authorize", remote + "/token", remote + "/register"),
-                List.of("https://mcp.example/mcp", local, remote + "/authorize", remote + "/token", remote + "/register"),
-                List.of("https://mcp.example/mcp", remote, local + "/authorize", remote + "/token", remote + "/register"),
-                List.of("https://mcp.example/mcp", remote, remote + "/authorize", local + "/token", remote + "/register"),
-                List.of("https://mcp.example/mcp", remote, remote + "/authorize", remote + "/token", local + "/register"));
-        for (List<String> one : cases) {
+        for (List<String> one : plainHttpSomewhere(remote)) {
             List<URI> asked = new CopyOnWriteArrayList<>();
             Setup setup = new Setup();
-            HttpClient client = remoteServer(asked, one);
-            setup.connections = () -> client;
-            assertFails(setup, URI.create("https://mcp.example/mcp"), OAuthLoginException.Kind.METADATA_FAILED);
+            try (HttpClient client = remoteServer(asked, one)) {
+                setup.connections = () -> client;
+                assertFails(setup, URI.create("https://mcp.example/mcp"), OAuthLoginException.Kind.METADATA_FAILED);
+            }
             assertThat(asked).allSatisfy(uri -> assertThat(uri.getScheme()).isEqualTo("https"));
         }
         assertThat(opened).isEmpty();
 
         List<URI> asked = new CopyOnWriteArrayList<>();
         Setup setup = new Setup();
-        HttpClient client = remoteServer(asked, List.of("https://mcp.example/mcp", remote, remote + "/authorize?tenant=acme", remote + "/token", remote + "/register"));
-        setup.connections = () -> client;
         setup.browser = address -> {
             opened.add(address);
             callbacks.receive("GET", "error=access_denied&state=" + LoopbackCallbacks.parameters(address.getRawQuery()).get("state"));
         };
-        assertFails(setup, URI.create("https://mcp.example/mcp"), OAuthLoginException.Kind.FAILED);
+        try (HttpClient client = remoteServer(asked, List.of("https://mcp.example/mcp", remote, remote + "/authorize?tenant=acme", remote + "/token", remote + "/register"))) {
+            setup.connections = () -> client;
+            assertFails(setup, URI.create("https://mcp.example/mcp"), OAuthLoginException.Kind.FAILED);
+        }
         assertThat(opened).singleElement().satisfies(address -> assertThat(address.toString()).startsWith("https://auth.example/authorize?tenant=acme&"));
         assertThat(asked).allSatisfy(uri -> assertThat(uri.getScheme()).isEqualTo("https"));
+    }
+
+    /** The addresses of a remote resource, each set with plain http on loopback in one place. */
+    private static List<List<String>> plainHttpSomewhere(String remote) {
+        String local = "http://127.0.0.1:9";
+        return List.of(
+                List.of(local + "/mcp", remote, remote + "/authorize", remote + "/token", remote + "/register"),
+                List.of("https://mcp.example/mcp", local, remote + "/authorize", remote + "/token", remote + "/register"),
+                List.of("https://mcp.example/mcp", remote, local + "/authorize", remote + "/token", remote + "/register"),
+                List.of("https://mcp.example/mcp", remote, remote + "/authorize", local + "/token", remote + "/register"),
+                List.of("https://mcp.example/mcp", remote, remote + "/authorize", remote + "/token", local + "/register"));
     }
 
     private static HttpClient remoteServer(List<URI> asked, List<String> addresses) {
@@ -611,13 +621,13 @@ class PkceLoginTest {
             Setup setup = new Setup();
             setup.protection = new FaultProtection(_ -> {
             }, fault.getValue());
-            List<Path> before = records("token-");
+            List<Path> before = tokenRecords();
 
             assertThat(setup.login(server.endpoint("/mcp"))).startsWith("access-");
 
             assertThat(notices.cacheReasons).containsExactly(fault.getKey());
             assertThat(notices.cacheFolders).contains(folder.toAbsolutePath());
-            assertThat(records("token-")).isEqualTo(before);
+            assertThat(tokenRecords()).isEqualTo(before);
         }
         assertThat(login()).isEqualTo("cached");
     }

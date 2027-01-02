@@ -13,6 +13,8 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Function;
 
+import org.jspecify.annotations.Nullable;
+
 import io.github.jaeseongs95.commons.http.LoopbackCallbacks;
 import io.github.jaeseongs95.commons.test.StubHttpServer;
 import io.github.jaeseongs95.commons.test.StubHttpServer.Reply;
@@ -65,16 +67,16 @@ final class StubAuthorizationServer implements AutoCloseable {
     }
 
     /** The metadata of the server; {@code scopes} is the text inside the list, or null for no list. */
-    String serverDocument(String scopes) {
+    String serverDocument(@Nullable String scopes) {
         return serverDocument(origin(), origin() + "/authorize", origin() + "/token", origin() + "/register", scopes);
     }
 
-    static String serverDocument(String issuer, String authorize, String token, String register, String scopes) {
+    static String serverDocument(String issuer, String authorize, String token, String register, @Nullable String scopes) {
         return "{\"issuer\":\"" + issuer + "\",\"authorization_endpoint\":\"" + authorize + "\",\"token_endpoint\":\"" + token
                 + "\",\"registration_endpoint\":\"" + register + "\"" + (scopes == null ? "" : ",\"scopes_supported\":[" + scopes + "]") + "}";
     }
 
-    static String token(String access, String refresh, int seconds) {
+    static String token(String access, @Nullable String refresh, int seconds) {
         return "{\"access_token\":\"" + access + "\",\"token_type\":\"Bearer\",\"expires_in\":" + seconds
                 + (refresh == null ? "" : ",\"refresh_token\":\"" + refresh + "\"") + "}";
     }

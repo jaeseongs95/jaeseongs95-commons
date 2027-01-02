@@ -3,6 +3,7 @@
 
 package io.github.jaeseongs95.commons.oauth;
 
+import java.io.Serial;
 import java.util.Arrays;
 
 import io.github.jaeseongs95.commons.files.FileLocks;
@@ -27,6 +28,7 @@ final class JsonFaults {
     /** A mapper whose write number {@code failing}, counted from 1, throws {@code failure}; every other write is real. */
     static JsonMapper failingWrite(int failing, JacksonException failure) {
         return new JsonMapper() {
+            @Serial
             private static final long serialVersionUID = 1L;
             private int calls;
 

@@ -33,7 +33,6 @@ import io.github.jaeseongs95.commons.securefiles.PrivateRecordFolder;
 import io.github.jaeseongs95.commons.securefiles.WellKnownAccounts;
 import io.github.jaeseongs95.commons.test.Awaiting;
 import tools.jackson.core.JacksonException;
-import tools.jackson.databind.json.JsonMapper;
 
 /** The records of the token cache: their names and bytes, what is a hit, what is refused and what is deleted. */
 @VeridgerKind("UNIT")

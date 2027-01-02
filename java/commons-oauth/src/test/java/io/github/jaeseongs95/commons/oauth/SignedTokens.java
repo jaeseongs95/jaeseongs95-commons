@@ -94,8 +94,8 @@ final class SignedTokens {
                 + unsigned(key.getPublicExponent()) + "\"}";
     }
 
-    static String ecJwk(String keyId, ECPublicKey key) {
-        return "{\"kty\":\"EC\",\"kid\":\"" + keyId + "\",\"crv\":\"P-256\",\"x\":\"" + coordinate(key.getW().getAffineX()) + "\",\"y\":\""
+    static String ecJwk(ECPublicKey key) {
+        return "{\"kty\":\"EC\",\"kid\":\"ec-k1\",\"crv\":\"P-256\",\"x\":\"" + coordinate(key.getW().getAffineX()) + "\",\"y\":\""
                 + coordinate(key.getW().getAffineY()) + "\"}";
     }
 

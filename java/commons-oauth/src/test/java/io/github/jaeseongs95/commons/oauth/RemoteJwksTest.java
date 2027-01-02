@@ -56,7 +56,7 @@ class RemoteJwksTest {
     private static final RemoteJwks.Limits LIMITS = new RemoteJwks.Limits(Duration.ofSeconds(5), 256 * 1024, Duration.ofHours(1), Duration.ofSeconds(60),
             Duration.ofSeconds(30), 256);
     private static final String RSA_JWK = SignedTokens.rsaJwk("rsa-k1", (RSAPublicKey) SignedTokens.RSA.getPublic());
-    private static final String EC_JWK = SignedTokens.ecJwk("ec-k1", (ECPublicKey) SignedTokens.EC.getPublic());
+    private static final String EC_JWK = SignedTokens.ecJwk((ECPublicKey) SignedTokens.EC.getPublic());
 
     private static PinnedHttpGet.Response answer(int status, String body, @Nullable String cacheControl) {
         Map<String, List<String>> headers = cacheControl == null ? Map.of() : Map.of("Cache-Control", List.of(cacheControl));
@@ -75,14 +75,14 @@ class RemoteJwksTest {
         return (uri, _, _, _, _) -> answer(200, isDiscovery(uri) ? discovery : jwks, null);
     }
 
-    /** Every host has a discovery document of its own and the key set {@code keys}. */
-    private static RemoteJwks.Transport anyIssuer(AtomicInteger reads, AtomicReference<String> control, String keys) {
+    /** Every host has a discovery document of its own and the key set of the RSA key. */
+    private static RemoteJwks.Transport anyIssuer(AtomicInteger reads, AtomicReference<String> control) {
         return (uri, _, _, _, _) -> {
             if (isDiscovery(uri)) {
                 return answer(200, discovery("https://" + uri.getHost(), "https://" + uri.getHost() + "/jwks"), null);
             }
             reads.incrementAndGet();
-            return answer(200, "{\"keys\":[" + keys + "]}", control.get());
+            return answer(200, "{\"keys\":[" + RSA_JWK + "]}", control.get());
         };
     }
 
@@ -152,7 +152,7 @@ class RemoteJwksTest {
         assertThatThrownBy(() -> jwks((_, _, _, _, _) -> {
             throw new IOException("connection reset");
         }).keys("https://idp.example", "k1", false)).isInstanceOf(JwksException.class).hasCauseInstanceOf(IOException.class);
-        assertRefused(jwks((_, _, _, _, _) -> new PinnedHttpGet.Response(200, "{\"issuer\":\"\u00e9\"}".getBytes(StandardCharsets.ISO_8859_1), Map.of())),
+        assertRefused(jwks((_, _, _, _, _) -> new PinnedHttpGet.Response(200, "{\"issuer\":\"é\"}".getBytes(StandardCharsets.ISO_8859_1), Map.of())),
                 "https://idp.example");
         List<String> wrong = List.of("", "   ", "{not-json", "null", "[]", "{\"issuer\":\"https://idp.example\"}",
                 discovery("https://idp.example", "   "), discovery("https://other.example", "https://idp.example/jwks"),
@@ -199,7 +199,7 @@ class RemoteJwksTest {
         MutableClock clock = new MutableClock(START);
         AtomicInteger reads = new AtomicInteger();
         AtomicReference<String> control = new AtomicReference<>("public, max-age=86400");
-        RemoteJwks source = jwks(clock, anyIssuer(reads, control, RSA_JWK), publicDns());
+        RemoteJwks source = jwks(clock, anyIssuer(reads, control), publicDns());
 
         source.keys("https://c1.example", "rsa-k1", false);
         source.keys("https://c1.example", "rsa-k1", false);
@@ -223,18 +223,18 @@ class RemoteJwksTest {
     // TODO-CASE no-store, no-cache and max-age zero keep keys for the brief time, every other value for the longest.
     @Test
     void readsCacheControl() {
-        for (String value : new String[] {null, "  ", "no-store", "no-cache", "max-age=0", "max-age=abc", "must-revalidate", "max-age=120"}) {
+        for (String value : new @Nullable String[] {null, "  ", "no-store", "no-cache", "max-age=0", "max-age=abc", "must-revalidate", "max-age=120"}) {
             MutableClock clock = new MutableClock(START);
             AtomicInteger reads = new AtomicInteger();
-            RemoteJwks source = jwks(clock, anyIssuer(reads, new AtomicReference<>(value), RSA_JWK), publicDns());
+            RemoteJwks source = jwks(clock, anyIssuer(reads, new AtomicReference<>(value)), publicDns());
             source.keys("https://cc.example", "rsa-k1", false);
             clock.advance(Duration.ofSeconds(59));
             source.keys("https://cc.example", "rsa-k1", false);
-            assertThat(reads).as(String.valueOf(value)).hasValue(1);
+            assertThat(reads).as("%s", value).hasValue(1);
             clock.advance(Duration.ofSeconds(62));
             source.keys("https://cc.example", "rsa-k1", false);
             boolean brief = "no-store".equals(value) || "no-cache".equals(value) || "max-age=0".equals(value) || "max-age=120".equals(value);
-            assertThat(reads).as(String.valueOf(value)).hasValue(brief ? 2 : 1);
+            assertThat(reads).as("%s", value).hasValue(brief ? 2 : 1);
         }
     }
 
@@ -243,7 +243,7 @@ class RemoteJwksTest {
     void theCacheIsBounded() {
         MutableClock clock = new MutableClock(START);
         AtomicInteger reads = new AtomicInteger();
-        RemoteJwks source = jwks(clock, anyIssuer(reads, new AtomicReference<>("max-age=3600"), RSA_JWK), publicDns());
+        RemoteJwks source = jwks(clock, anyIssuer(reads, new AtomicReference<>("max-age=3600")), publicDns());
         for (int i = 0; i < 257; i++) {
             clock.advance(Duration.ofSeconds(1));
             source.keys("https://iss-" + i + ".example", "rsa-k1", false);
@@ -276,7 +276,7 @@ class RemoteJwksTest {
         AtomicInteger reads = new AtomicInteger();
         CountDownLatch reading = new CountDownLatch(1);
         CountDownLatch release = new CountDownLatch(1);
-        RemoteJwks.Transport documents = anyIssuer(reads, new AtomicReference<>("max-age=3600"), RSA_JWK);
+        RemoteJwks.Transport documents = anyIssuer(reads, new AtomicReference<>("max-age=3600"));
         RemoteJwks source = jwks((uri, addresses, headers, timeout, max) -> {
             if (!isDiscovery(uri)) {
                 reading.countDown();
@@ -316,7 +316,7 @@ class RemoteJwksTest {
         int callers = 32;
         CyclicBarrier together = new CyclicBarrier(callers);
         AtomicBoolean meet = new AtomicBoolean();
-        RemoteJwks.Transport documents = anyIssuer(new AtomicInteger(), new AtomicReference<>("max-age=3600"), RSA_JWK);
+        RemoteJwks.Transport documents = anyIssuer(new AtomicInteger(), new AtomicReference<>("max-age=3600"));
         RemoteJwks source = jwks((uri, addresses, headers, timeout, max) -> {
             if (!isDiscovery(uri) && meet.get()) {
                 try {
@@ -348,7 +348,7 @@ class RemoteJwksTest {
     // TODO-CASE Both requests of one read go to the addresses of one lookup, over TLS that checks the name, and an untrusted certificate is refused.
     @Test
     void asksTheCheckedAddressesOverTls(@TempDir Path folder) throws IOException, GeneralSecurityException, InterruptedException {
-        AtomicReference<String> base = new AtomicReference<>();
+        AtomicReference<String> base = new AtomicReference<>("");
         try (TlsStandIn server = new TlsStandIn(folder, List.of("dns:issuer.invalid"), request -> new TlsStandIn.Reply(200,
                 request.path().endsWith("openid-configuration") ? discovery(base.get(), base.get() + "/jwks") : "{\"keys\":[" + RSA_JWK + "]}"))) {
             base.set("https://issuer.invalid:" + server.port());
