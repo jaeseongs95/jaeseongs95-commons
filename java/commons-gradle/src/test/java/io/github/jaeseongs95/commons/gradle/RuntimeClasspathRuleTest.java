@@ -53,6 +53,17 @@ class RuntimeClasspathRuleTest {
         assertEquals("forbidden runtime dependencies: [m: org.a:bad:1]", refused.getMessage());
     }
 
+    // TODO-CASE a check with neither a forbidden rule nor a forbidden project fails instead of passing
+    @Test
+    void aCheckWithoutARuleFails() {
+        VerifyRuntimeClasspathTask task = task(List.of(), List.of("org.a"), "org.a:b:1");
+
+        GradleException refused = assertThrows(GradleException.class, task::verify);
+
+        assertEquals("m has no rule of the run time class path, so nothing would be refused: state commons.runtimeClasspath.forbidden or commons.runtimeClasspath.forbiddenProjects",
+                refused.getMessage());
+    }
+
     @Test
     @VeridgerCase("CF-TC-UNIT-0472")
     void aForbiddenProjectAndAMalformedRuleAreRefused() {

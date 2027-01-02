@@ -12,11 +12,14 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import info.solidsoft.gradle.pitest.PitestTask;
 import java.io.File;
 import java.io.UncheckedIOException;
+import java.nio.file.FileSystems;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
 import java.util.stream.Stream;
+
+import io.github.jaeseongs95.commons.test.FaultFileSystem;
 import org.gradle.api.Project;
 import org.gradle.testfixtures.ProjectBuilder;
 import org.junit.jupiter.api.Test;
@@ -73,6 +76,20 @@ class HeapLedgerBoundaryTest {
             UncheckedIOException error = assertThrows(UncheckedIOException.class, () -> ledger().registerBuild("build", 1, 1).close());
 
             assertTrue(error.getCause().getMessage().contains("Invalid heap reservation"), error.getCause().getMessage());
+        }
+    }
+
+    // TODO-CASE a reservation whose file could not be written in full leaves nothing behind that holds up the next one of the same process
+    @Test
+    void aFileThatCouldNotBeWrittenDoesNotHoldUpTheNextReservation() throws Exception {
+        // The channel of a new file opens, which makes the file, and then fails to write to it.
+        FaultFileSystem full = new FaultFileSystem(FileSystems.getDefault()).failingCloses().failingWrites();
+        HeapLedger failing = new HeapLedger(full.wrap(folder), 100, Duration.ofMillis(20), Duration.ofMillis(1), _ -> { });
+
+        assertThrows(UncheckedIOException.class, () -> failing.registerBuild("first", 10, 10).close());
+
+        try (var next = ledger().registerBuild("next", 10, 10)) {
+            assertNotNull(next);
         }
     }
 

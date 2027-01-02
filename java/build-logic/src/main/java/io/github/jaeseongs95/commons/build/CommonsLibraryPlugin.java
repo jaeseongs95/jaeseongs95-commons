@@ -3,12 +3,13 @@
 
 package io.github.jaeseongs95.commons.build;
 
+import java.io.File;
 import java.util.List;
 import java.util.stream.Stream;
 
 import io.github.jaeseongs95.commons.gradle.DatabaseTestsPlugin;
 import io.github.jaeseongs95.commons.gradle.RandomTestOrder;
-import io.github.jaeseongs95.commons.gradle.WithheldEnvironment;
+import io.github.jaeseongs95.commons.gradle.TestIsolationPlugin;
 import org.gradle.api.Action;
 import org.gradle.api.file.RegularFile;
 import org.gradle.testing.jacoco.plugins.JacocoTaskExtension;
@@ -34,6 +35,7 @@ import org.gradle.api.publish.maven.MavenPublication;
 import org.gradle.api.publish.maven.plugins.MavenPublishPlugin;
 import org.gradle.api.tasks.SourceSet;
 import org.gradle.api.tasks.SourceSetContainer;
+import org.gradle.api.tasks.PathSensitivity;
 import org.gradle.api.tasks.TaskProvider;
 import org.gradle.api.tasks.compile.JavaCompile;
 import org.gradle.api.tasks.testing.Test;
@@ -133,8 +135,11 @@ public final class CommonsLibraryPlugin implements Plugin<Project> {
         List<String> added = project.getProviders().gradleProperty(COMPILER_ARGS_PROPERTY)
                 .map(value -> Stream.of(value.split("\\s+")).filter(word -> !word.isEmpty()).toList())
                 .getOrElse(List.of());
+        File lombokConfig = new File(project.getRootDir(), "lombok.config");
         project.getTasks().withType(JavaCompile.class).configureEach(compile -> {
             compile.getOptions().setEncoding("UTF-8");
+            // Lombok reads this file by itself, so Gradle is told that the classes depend on it.
+            compile.getInputs().files(lombokConfig).withPropertyName("lombokConfig").withPathSensitivity(PathSensitivity.NONE);
             compile.getOptions().getRelease().set(25);
             // Without "processing": with an annotation processor on the path, that category warns of every annotation the processor does not claim.
             // -parameters: Spring Data JDBC names the parameters of a @Query from the bytecode.
@@ -151,6 +156,8 @@ public final class CommonsLibraryPlugin implements Plugin<Project> {
      */
     private static void tests(Project project) {
         project.getPluginManager().apply(DatabaseTestsPlugin.class);
+        // Every test task runs apart from the machine and the session, without the tokens of the pipeline, and is never replayed from the build cache.
+        project.getPluginManager().apply(TestIsolationPlugin.class);
         project.getTasks().withType(Test.class).configureEach(test -> {
             // A test tagged browser needs a browser on the machine; a run that has one asks for it with -Pcommons.test.browser.
             boolean browsers = project.getProviders().gradleProperty("commons.test.browser").isPresent();
@@ -158,13 +165,10 @@ public final class CommonsLibraryPlugin implements Plugin<Project> {
             RandomTestOrder.apply(project, test);
             // One zone and one encoding on every machine, so that a test does not pass by where it ran.
             test.jvmArgs("-Duser.timezone=UTC", "-Dfile.encoding=UTF-8");
-            WithheldEnvironment.remove(project, test);
             test.testLogging(logging -> {
                 logging.events("failed");
                 logging.setExceptionFormat(TestExceptionFormat.FULL);
             });
-            // The tests start processes and use ports and servers of the machine: their point is that they ran here and now.
-            test.getOutputs().doNotCacheIf("a test run is run, not replayed", _ -> true);
         });
     }
 

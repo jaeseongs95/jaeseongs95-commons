@@ -14,6 +14,8 @@ import java.util.regex.Pattern;
 import javax.xml.stream.XMLStreamConstants;
 import javax.xml.stream.XMLStreamException;
 import javax.xml.stream.XMLStreamReader;
+
+import io.github.jaeseongs95.commons.base.XmlReaders;
 import org.gradle.api.DefaultTask;
 import org.gradle.api.GradleException;
 import org.gradle.api.artifacts.Configuration;
@@ -80,7 +82,7 @@ public abstract class VerifyTrustedArtifactsTask extends DefaultTask {
     static List<String> trustPatterns(String metadata) {
         List<String> patterns = new ArrayList<>();
         try {
-            XMLStreamReader reader = XmlFiles.factory().createXMLStreamReader(new StringReader(metadata));
+            XMLStreamReader reader = XmlReaders.newFactory().createXMLStreamReader(new StringReader(metadata));
             try {
                 while (reader.hasNext()) {
                     if (reader.next() == XMLStreamConstants.START_ELEMENT && Objects.equals(reader.getLocalName(), "trust")) {

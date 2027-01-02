@@ -23,7 +23,9 @@ final class RuntimeComponents {
 
     /** The external modules of the artifacts of a configuration. */
     static Provider<List<ModuleComponentIdentifier>> external(Project project, String configuration) {
-        return project.getConfigurations().getByName(configuration).getIncoming().getArtifacts().getResolvedArtifacts().map(artifacts -> artifacts.stream()
+        // The view leaves the projects of the build out before their artifacts are asked for, so that no jar of one is built to read a name.
+        var view = project.getConfigurations().getByName(configuration).getIncoming().artifactView(filtered -> filtered.componentFilter(ModuleComponentIdentifier.class::isInstance));
+        return view.getArtifacts().getResolvedArtifacts().map(artifacts -> artifacts.stream()
                 .map(artifact -> artifact.getId().getComponentIdentifier())
                 .filter(ModuleComponentIdentifier.class::isInstance)
                 .map(ModuleComponentIdentifier.class::cast)

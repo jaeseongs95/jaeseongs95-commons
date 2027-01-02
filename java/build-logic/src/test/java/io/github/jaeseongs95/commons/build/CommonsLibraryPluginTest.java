@@ -57,7 +57,7 @@ class CommonsLibraryPluginTest {
 
     @Test
     @VeridgerCase("CF-TC-INT-0067")
-    void testsInheritNoTokenAndAreNotReplayedAndCompilationTakesAddedArguments(@TempDir Path dir) throws IOException {
+    void testsRunIsolatedWithoutTokensAndCompilationTakesAddedArguments(@TempDir Path dir) throws IOException {
         String catalog = Path.of("..", "gradle", "libs.versions.toml").toAbsolutePath().normalize().toUri().toString();
         Files.writeString(dir.resolve("settings.gradle.kts"),
                 """
@@ -77,8 +77,12 @@ class CommonsLibraryPluginTest {
                 tasks.register("printConventions") {
                     val compile = tasks.named<JavaCompile>("compileJava").get()
                     val tests = listOf("test", "databaseTest").map { tasks.named<Test>(it).get() }
+                    // The plugin that isolates every test task and keeps its result out of the build cache (TestIsolationPlugin; commons-gradle tests what it does).
+                    val isolation = plugins.hasPlugin(io.github.jaeseongs95.commons.gradle.TestIsolationPlugin::class.java)
                     doLast {
                         println("arguments=" + compile.options.compilerArgs)
+                        println("isolation=" + isolation)
+                        tests.forEach { println(it.name + " isolated=" + it.environment["HOME"].toString().replace('\\\\', '/').endsWith("build/isolated/" + it.name + "/home")) }
                         tests.forEach { println(it.name + " token=" + it.environment.keys.any { name -> name.equals("GITHUB_TOKEN", true) }) }
                     }
                 }
@@ -92,6 +96,9 @@ class CommonsLibraryPluginTest {
                 .withArguments("printConventions")
                 .build();
         assertTrue(result.getOutput().contains("-Xdoclint:none, -Xmaxwarns=7"), result.getOutput());
+        assertTrue(result.getOutput().contains("isolation=true"), result.getOutput());
+        assertTrue(result.getOutput().contains("test isolated=true"), result.getOutput());
+        assertTrue(result.getOutput().contains("databaseTest isolated=true"), result.getOutput());
         assertTrue(result.getOutput().contains("test token=false"), result.getOutput());
         assertTrue(result.getOutput().contains("databaseTest token=false"), result.getOutput());
     }

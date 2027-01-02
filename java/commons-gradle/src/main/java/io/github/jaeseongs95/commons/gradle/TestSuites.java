@@ -133,7 +133,7 @@ public abstract class TestSuites {
      */
     public void part(String name, Action<? super Part> classes) {
         ConsumerSettings settings = new ConsumerSettings(project.getProviders());
-        if (!settings.property("test.parts").map(Boolean::parseBoolean).getOrElse(false)) {
+        if (!settings.flag("test.parts", false)) {
             return;
         }
         Part part = project.getObjects().newInstance(Part.class);

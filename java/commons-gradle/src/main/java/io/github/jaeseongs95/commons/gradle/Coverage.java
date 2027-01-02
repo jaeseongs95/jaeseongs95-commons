@@ -34,7 +34,7 @@ public final class Coverage {
      * @param action the action to run on each scheduled test task when coverage is measured
      */
     public static void whenMeasured(Project project, Action<? super Test> action) {
-        boolean stated = new ConsumerSettings(project.getProviders()).property("coverage").map(Boolean::parseBoolean).getOrElse(false);
+        boolean stated = new ConsumerSettings(project.getProviders()).flag("coverage", false);
         // The tasks the build runs are among those Gradle makes, which this sees as they are made.
         List<Test> tests = new ArrayList<>();
         project.getTasks().withType(Test.class).configureEach(tests::add);
