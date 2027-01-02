@@ -14,6 +14,8 @@ import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
+import java.util.Map;
+import java.util.TimeZone;
 
 import javax.sql.DataSource;
 
@@ -22,6 +24,7 @@ import org.springframework.dao.DataAccessException;
 
 import io.github.jaeseongs95.commons.base.Timestamps;
 import io.github.jaeseongs95.commons.database.DatabaseException;
+import io.github.jaeseongs95.commons.database.Probes;
 import io.github.jaeseongs95.commons.database.DatabaseFailure;
 import io.github.jaeseongs95.commons.database.DatabaseProduct;
 import io.github.jaeseongs95.commons.database.transaction.SqlErrors;
@@ -37,6 +40,16 @@ public final class DatabaseClock {
     private static final Timestamps MILLIS = new Timestamps(ChronoUnit.MILLIS);
 
     private DatabaseClock() {
+    }
+
+    /**
+     * Makes UTC the default zone of the JVM, so that what a driver builds in the JVM's zone is built in UTC whatever the machine's zone is. It is for the first lines of a
+     * process, before any driver or database is opened: a driver (or an embedded database) that has read the zone keeps it. It changes what the JVM answers to "the
+     * machine's zone" from then on, as the {@code -Duser.timezone=UTC} option does, and it sets that property too, so that what reads the property agrees.
+     */
+    public static void useUtcAsTheJvmZone() {
+        System.setProperty("user.timezone", "UTC");
+        TimeZone.setDefault(TimeZone.getTimeZone(ZoneOffset.UTC));
     }
 
     /**
@@ -74,8 +87,8 @@ public final class DatabaseClock {
             }
             Duration offset = Duration.between(clock.instant(), Timestamps.toInstant(time));
             if (offset.abs().compareTo(tolerance) >= 0) {
-                throw new DatabaseException(DatabaseFailure.DB_TIME_ZONE_NOT_UTC,
-                        "The database's clock is not in UTC: it reads " + time + " at " + MILLIS.format(clock.instant()) + ". Set the database's time zone to UTC.");
+                throw notUtc("The database's clock is not in UTC: it reads " + time + " at " + MILLIS.format(clock.instant()) + ". Set the database's time zone to UTC.",
+                        Map.of("source", "DATABASE", "offset", offset));
             }
             return time;
         });
@@ -95,9 +108,13 @@ public final class DatabaseClock {
         int year = Year.now(ZoneOffset.UTC).getValue();
         for (Month month : new Month[] {Month.JANUARY, Month.JULY}) {
             if (!zone.getRules().getOffset(LocalDateTime.of(year, month, 1, 0, 0)).equals(ZoneOffset.UTC)) {
-                throw new DatabaseException(DatabaseFailure.DB_TIME_ZONE_NOT_UTC, "The JVM's time zone " + zone + " is not UTC. Start the JVM with -Duser.timezone=UTC.");
+                throw notUtc("The JVM's time zone " + zone + " is not UTC. Start the JVM with -Duser.timezone=UTC.", Map.of("source", "JVM", "zone", zone.getId()));
             }
         }
+    }
+
+    private static DatabaseException notUtc(String message, Map<String, Object> details) {
+        return new DatabaseException(DatabaseFailure.DB_TIME_ZONE_NOT_UTC, null, DatabaseException.Effect.NONE, message, null, details);
     }
 
     private static @Nullable LocalDateTime readProbe(ResultSet row) throws SQLException {

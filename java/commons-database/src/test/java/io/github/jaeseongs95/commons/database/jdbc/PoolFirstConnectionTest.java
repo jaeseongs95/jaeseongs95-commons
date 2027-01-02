@@ -64,16 +64,16 @@ class PoolFirstConnectionTest {
     }
 
     /**
-     * The pool the factory makes ({@link DataSourceFactory#create}) is the pool these cases check: every connection open before it is handed out, its first one with its own time
+     * The pool the factory makes ({@link ConfiguredDataSources#create}) is the pool these cases check: every connection open before it is handed out, its first one with its own time
      * and not the borrow's. A create() that handed the pool another time, or none, would pass the cases that call pool() directly.
      */
     @Test
     @VeridgerCase("CF-TC-INT-0111")
     void theFactorysPoolIsOpenToItsSizeAndOpensItsFirstConnectionWithItsOwnTime(DatabaseLease lease) {
-        try (JdbcDrivers drivers = new JdbcDrivers("test-jdbc-driver", JarCopier.temporaryFiles())) {
-            DataSourceFactory factory = new DataSourceFactory(drivers, Isolation.READ_COMMITTED, new TestPrivateStorage(),
-                    new DataSourceFactory.PoolSettings("test-pool", BORROW_WAIT, FIRST_CONNECTION));
-            try (HikariDataSource pool = factory.create(lease.config(3))) {
+        try (JdbcDrivers drivers = new JdbcDrivers("test-jdbc-driver", DriverCopies.temporaryFiles())) {
+            ConfiguredDataSources factory = new ConfiguredDataSources(drivers, new TestPrivateStorage(),
+                    new DataSourceFactory(Isolation.READ_COMMITTED, new DataSourceFactory.PoolSettings("test-pool", BORROW_WAIT, FIRST_CONNECTION)));
+            try (HikariDataSource pool = factory.create(lease.config(3), DataSourceFactory.PoolOptions.defaults())) {
                 assertEquals(FIRST_CONNECTION.toMillis(), pool.getInitializationFailTimeout(), "the first connection's own time");
                 assertEquals(3, pool.getMaximumPoolSize());
                 assertEquals(pool.getMaximumPoolSize(), pool.getMinimumIdle(), "a fixed size: a borrow never waits for a connection to be opened");

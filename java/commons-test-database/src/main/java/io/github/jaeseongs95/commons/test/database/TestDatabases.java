@@ -22,7 +22,7 @@ import org.jspecify.annotations.Nullable;
 import org.springframework.transaction.annotation.Isolation;
 
 import io.github.jaeseongs95.commons.database.DatabaseProduct;
-import io.github.jaeseongs95.commons.database.jdbc.DataSourceFactory;
+import io.github.jaeseongs95.commons.database.jdbc.ConfiguredDataSources;
 import io.github.jaeseongs95.commons.database.jdbc.DatabaseConnectionConfig;
 import io.github.jaeseongs95.commons.database.jdbc.JdbcDrivers;
 import io.github.jaeseongs95.commons.database.jdbc.RemoteConfigProvider;
@@ -53,7 +53,7 @@ public final class TestDatabases implements AutoCloseable {
     private final TestDatabaseSettings settings;
     private final @Untainted String schema;
     private final JdbcDrivers drivers;
-    private final DataSourceFactory factory;
+    private final ConfiguredDataSources factory;
     private final Set<Lease> open = new LinkedHashSet<>();
     private boolean closed;
     private @Nullable PostgresClones clones;
@@ -72,7 +72,7 @@ public final class TestDatabases implements AutoCloseable {
         this.settings = settings;
         this.schema = requireName(profile.schema());
         this.drivers = profile.newDrivers();
-        this.factory = profile.dataSources(drivers, Isolation.READ_COMMITTED, new TestPrivateStorage());
+        this.factory = new ConfiguredDataSources(drivers, new TestPrivateStorage(), profile.dataSources(Isolation.READ_COMMITTED));
     }
 
     private static @Untainted String requireName(String name) {
@@ -299,7 +299,7 @@ public final class TestDatabases implements AutoCloseable {
         return schema;
     }
 
-    DataSourceFactory factory() {
+    ConfiguredDataSources factory() {
         return factory;
     }
 

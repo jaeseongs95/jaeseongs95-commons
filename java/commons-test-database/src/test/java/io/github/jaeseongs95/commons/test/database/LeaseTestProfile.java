@@ -15,11 +15,11 @@ import java.util.OptionalInt;
 import org.jspecify.annotations.NullMarked;
 import org.springframework.transaction.annotation.Isolation;
 
-import io.github.jaeseongs95.commons.crypto.PrivateStorage;
 import io.github.jaeseongs95.commons.database.DatabaseProduct;
+import io.github.jaeseongs95.commons.database.jdbc.ConfiguredDataSources;
 import io.github.jaeseongs95.commons.database.jdbc.DataSourceFactory;
 import io.github.jaeseongs95.commons.database.jdbc.DatabaseConnectionConfig;
-import io.github.jaeseongs95.commons.database.jdbc.JarCopier;
+import io.github.jaeseongs95.commons.database.jdbc.DriverCopies;
 import io.github.jaeseongs95.commons.database.jdbc.JdbcDrivers;
 import io.github.jaeseongs95.commons.database.syntax.DdlSyntax;
 
@@ -49,12 +49,12 @@ public final class LeaseTestProfile implements TestDatabaseProfile {
 
     @Override
     public JdbcDrivers newDrivers() {
-        return new JdbcDrivers("test-jdbc-driver", JarCopier.temporaryFiles());
+        return new JdbcDrivers("test-jdbc-driver", DriverCopies.temporaryFiles());
     }
 
     @Override
-    public DataSourceFactory dataSources(JdbcDrivers drivers, Isolation isolation, PrivateStorage storage) {
-        return new DataSourceFactory(drivers, isolation, storage, new DataSourceFactory.PoolSettings("commons-test", Duration.ofSeconds(10), Duration.ofSeconds(30)));
+    public DataSourceFactory dataSources(Isolation isolation) {
+        return new DataSourceFactory(isolation, new DataSourceFactory.PoolSettings("commons-test", Duration.ofSeconds(10), Duration.ofSeconds(30)));
     }
 
     @Override
@@ -68,12 +68,12 @@ public final class LeaseTestProfile implements TestDatabaseProfile {
     }
 
     @Override
-    public void migrate(DataSourceFactory dataSources, DatabaseConnectionConfig config) throws SQLException {
+    public void migrate(ConfiguredDataSources dataSources, DatabaseConnectionConfig config) throws SQLException {
         migrate(dataSources, config, TABLES.size());
     }
 
     @Override
-    public void migrate(DataSourceFactory dataSources, DatabaseConnectionConfig config, int upToVersion) throws SQLException {
+    public void migrate(ConfiguredDataSources dataSources, DatabaseConnectionConfig config, int upToVersion) throws SQLException {
         try (Connection connection = dataSources.direct(config).getConnection(); Statement statement = connection.createStatement()) {
             DdlSyntax ddl = DatabaseProduct.ofProductName(connection.getMetaData().getDatabaseProductName()).ddl();
             Optional<String> create = ddl.createSchema(SCHEMA);

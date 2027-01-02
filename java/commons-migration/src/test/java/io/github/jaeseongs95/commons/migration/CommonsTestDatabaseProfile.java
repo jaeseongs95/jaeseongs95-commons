@@ -14,11 +14,11 @@ import org.checkerframework.checker.tainting.qual.Untainted;
 import org.jspecify.annotations.NullMarked;
 import org.springframework.transaction.annotation.Isolation;
 
-import io.github.jaeseongs95.commons.crypto.PrivateStorage;
 import io.github.jaeseongs95.commons.database.DatabaseProduct;
+import io.github.jaeseongs95.commons.database.jdbc.ConfiguredDataSources;
 import io.github.jaeseongs95.commons.database.jdbc.DataSourceFactory;
 import io.github.jaeseongs95.commons.database.jdbc.DatabaseConnectionConfig;
-import io.github.jaeseongs95.commons.database.jdbc.JarCopier;
+import io.github.jaeseongs95.commons.database.jdbc.DriverCopies;
 import io.github.jaeseongs95.commons.database.jdbc.JdbcDrivers;
 import io.github.jaeseongs95.commons.database.syntax.DdlSyntax;
 import io.github.jaeseongs95.commons.test.database.TestDatabaseProfile;
@@ -50,16 +50,16 @@ public final class CommonsTestDatabaseProfile implements TestDatabaseProfile {
 
     @Override
     public JdbcDrivers newDrivers() {
-        return new JdbcDrivers("test-jdbc-driver", JarCopier.temporaryFiles());
+        return new JdbcDrivers("test-jdbc-driver", DriverCopies.temporaryFiles());
     }
 
     @Override
-    public DataSourceFactory dataSources(JdbcDrivers drivers, Isolation isolation, PrivateStorage storage) {
-        return new DataSourceFactory(drivers, isolation, storage, new DataSourceFactory.PoolSettings("commons-test", BORROW_WAIT, FIRST_CONNECTION_WAIT));
+    public DataSourceFactory dataSources(Isolation isolation) {
+        return new DataSourceFactory(isolation, new DataSourceFactory.PoolSettings("commons-test", BORROW_WAIT, FIRST_CONNECTION_WAIT));
     }
 
     @Override
-    public void migrate(DataSourceFactory dataSources, DatabaseConnectionConfig config) throws SQLException {
+    public void migrate(ConfiguredDataSources dataSources, DatabaseConnectionConfig config) throws SQLException {
         // A new database has no schema of this name, and a test may make a table in it before any migrator runs.
         try (Connection connection = dataSources.direct(config).getConnection(); Statement statement = connection.createStatement()) {
             DdlSyntax ddl = DatabaseProduct.ofProductName(connection.getMetaData().getDatabaseProductName()).ddl();

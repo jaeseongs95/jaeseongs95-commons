@@ -10,7 +10,7 @@ import java.util.OptionalInt;
 
 import org.springframework.transaction.annotation.Isolation;
 
-import io.github.jaeseongs95.commons.crypto.PrivateStorage;
+import io.github.jaeseongs95.commons.database.jdbc.ConfiguredDataSources;
 import io.github.jaeseongs95.commons.database.jdbc.DataSourceFactory;
 import io.github.jaeseongs95.commons.database.jdbc.DatabaseConnectionConfig;
 import io.github.jaeseongs95.commons.database.jdbc.JdbcDrivers;
@@ -52,23 +52,22 @@ public interface TestDatabaseProfile {
     JdbcDrivers newDrivers();
 
     /**
-     * The product's way to a connection over {@code drivers}, with the isolation of its transactions and the storage its password file is read through.
+     * The product's data source factory, with the isolation of its transactions. {@link TestDatabases} reaches a configured account through it, over the drivers of
+     * {@link #newDrivers}.
      *
-     * @param drivers shared JDBC driver loader
      * @param isolation transaction isolation level for created pools
-     * @param storage private storage used to read password files
      * @return configured {@link DataSourceFactory}
      */
-    DataSourceFactory dataSources(JdbcDrivers drivers, Isolation isolation, PrivateStorage storage);
+    DataSourceFactory dataSources(Isolation isolation);
 
     /**
      * Applies the product's pending migrations to the database of {@code config}.
      *
-     * @param dataSources factory used to connect to the database
+     * @param dataSources used to connect to the database
      * @param config target database connection configuration
      * @throws SQLException if applying migrations fails
      */
-    void migrate(DataSourceFactory dataSources, DatabaseConnectionConfig config) throws SQLException;
+    void migrate(ConfiguredDataSources dataSources, DatabaseConnectionConfig config) throws SQLException;
 
     /**
      * The options of the pools a lease opens. Keep them those of the product: a test pool that differs from the product's pool hides defects. By default the factory's own (auto-commit
@@ -94,7 +93,7 @@ public interface TestDatabaseProfile {
     /**
      * The version of the newest migration, where the product can stop after a version.
      *
-     * @return the newest version, or empty when {@link #migrate(DataSourceFactory, DatabaseConnectionConfig, int)} is not supported
+     * @return the newest version, or empty when {@link #migrate(ConfiguredDataSources, DatabaseConnectionConfig, int)} is not supported
      */
     default OptionalInt newestVersion() {
         return OptionalInt.empty();
@@ -103,12 +102,12 @@ public interface TestDatabaseProfile {
     /**
      * Applies the migrations up to and including {@code upToVersion}.
      *
-     * @param dataSources factory used to connect to the database
+     * @param dataSources used to connect to the database
      * @param config target database connection configuration
      * @param upToVersion the last version to apply
      * @throws SQLException if applying migrations fails
      */
-    default void migrate(DataSourceFactory dataSources, DatabaseConnectionConfig config, int upToVersion) throws SQLException {
+    default void migrate(ConfiguredDataSources dataSources, DatabaseConnectionConfig config, int upToVersion) throws SQLException {
         throw new UnsupportedOperationException("the profile cannot migrate up to a version");
     }
 

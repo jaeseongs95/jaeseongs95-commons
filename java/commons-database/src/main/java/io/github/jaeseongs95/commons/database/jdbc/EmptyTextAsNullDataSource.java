@@ -3,6 +3,7 @@
 
 package io.github.jaeseongs95.commons.database.jdbc;
 
+import java.io.FilterReader;
 import java.io.IOException;
 import java.io.PushbackReader;
 import java.io.Reader;
@@ -18,6 +19,7 @@ import java.sql.NClob;
 import java.sql.PreparedStatement;
 import java.sql.SQLException;
 import java.sql.SQLType;
+import java.sql.Statement;
 import java.sql.Types;
 import java.util.ArrayList;
 import java.util.List;
@@ -40,6 +42,9 @@ import org.springframework.jdbc.datasource.DelegatingDataSource;
  * binding (Oracle JDBC Developer's Guide, Globalization Support: direct binding up to 32766 characters), and its stream cuts the text into pieces that can part the two halves of
  * a surrogate pair, which the database then stores as U+FFFD (seen with ojdbc17 23.26.4: a text of Hangul and emoji lost the character at position 8192). A Clob made from the
  * whole text keeps every character. The temporary Clobs of a statement are freed when it is closed, so that a pooled session does not keep them.
+ *
+ * <p>A character stream with a declared length that ends before it is an {@link SQLException} and not a shorter stored text. {@code getConnection()} of a statement is the
+ * wrapped connection, so a statement made through it writes an empty text the same way.
  */
 public final class EmptyTextAsNullDataSource extends DelegatingDataSource {
     /** The setters of JDBC that take a text, each with the type under which its empty text is written as NULL. */
@@ -84,9 +89,11 @@ public final class EmptyTextAsNullDataSource extends DelegatingDataSource {
     private static Connection wrap(Connection target, boolean longTextAsClob) {
         return proxy(Connection.class, (self, method, arguments) -> {
             Object answer = forward(target, self, method, arguments);
+            Connection wrapped = (Connection) self;
             return switch (answer) {
-                case CallableStatement statement -> statement(CallableStatement.class, statement, target, longTextAsClob);
-                case PreparedStatement statement -> statement(PreparedStatement.class, statement, target, longTextAsClob);
+                case CallableStatement statement -> statement(CallableStatement.class, statement, target, wrapped, longTextAsClob);
+                case PreparedStatement statement -> statement(PreparedStatement.class, statement, target, wrapped, longTextAsClob);
+                case Statement statement -> plainStatement(statement, wrapped);
                 case null, default -> answer;
             };
         });
@@ -159,11 +166,23 @@ public final class EmptyTextAsNullDataSource extends DelegatingDataSource {
         return null;
     }
 
-    private static <T extends PreparedStatement> T statement(Class<T> type, T target, Connection connection, boolean longTextAsClob) {
+    /** A statement without parameters: only its connection is the wrapped one. */
+    private static Statement plainStatement(Statement target, Connection wrapped) {
+        return proxy(Statement.class, (self, method, arguments) -> isGetConnection(method) ? wrapped : forward(target, self, method, arguments));
+    }
+
+    private static boolean isGetConnection(Method method) {
+        return method.getName().equals("getConnection") && method.getParameterCount() == 0;
+    }
+
+    private static <T extends PreparedStatement> T statement(Class<T> type, T target, Connection connection, Connection wrapped, boolean longTextAsClob) {
         List<Clob> made = new ArrayList<>();
         return proxy(type, (self, method, arguments) -> {
             if (method.getDeclaringClass() == Object.class) {
                 return forward(target, self, method, arguments);
+            }
+            if (isGetConnection(method)) {
+                return wrapped;
             }
             if (method.getName().equals("close") && method.getParameterCount() == 0) {
                 Throwable failure = null;
@@ -197,6 +216,10 @@ public final class EmptyTextAsNullDataSource extends DelegatingDataSource {
             if (arguments != null) {
                 ParameterTarget parameter = parameterTarget(target, arguments);
                 if (parameter != null) {
+                    if (arguments[1] instanceof Reader reader && "setObject".equals(method.getName())) {
+                        @Nullable Object[] rewritten = bindObjectReader(arguments, parameter, reader, connection, made, longTextAsClob);
+                        return rewritten == null ? null : forward(target, self, method, rewritten);
+                    }
                     if (longTextAsClob && bindLongOrStream(method.getName(), arguments, parameter, connection, made)) {
                         return null;
                     }
@@ -282,11 +305,12 @@ public final class EmptyTextAsNullDataSource extends DelegatingDataSource {
      */
     private static @Nullable Object @Nullable [] interceptEmptyReader(String methodName, @Nullable Object[] arguments, ParameterTarget parameter, Reader reader)
             throws SQLException {
+        long limit = -1L;
         if (arguments.length == 3) {
             if (!(arguments[2] instanceof Number number)) {
                 return arguments;
             }
-            long limit = number.longValue();
+            limit = number.longValue();
             if (limit < 0L) {
                 return arguments;
             }
@@ -297,20 +321,124 @@ public final class EmptyTextAsNullDataSource extends DelegatingDataSource {
         } else if (arguments.length != 2) {
             return arguments;
         }
-        try {
-            int first = reader.read();
-            if (first < 0) {
-                parameter.setNull(readerNullType(methodName));
-                return null;
-            }
-            PushbackReader restored = new PushbackReader(reader, 1);
-            restored.unread(first);
-            @Nullable Object[] copy = arguments.clone();
-            copy[1] = restored;
-            return copy;
-        } catch (IOException failure) {
-            throw new SQLException("Failed to read character stream for parameter " + parameter.describe(), failure);
+        int first = firstCharacter(reader, limit, parameter);
+        if (first < 0) {
+            parameter.setNull(readerNullType(methodName));
+            return null;
         }
+        return restored(arguments, reader, first, limit, parameter);
+    }
+
+    /** The first character of the stream, {@code -1} when it is empty; an empty stream with a declared length is shorter than it. */
+    private static int firstCharacter(Reader reader, long limit, ParameterTarget parameter) throws SQLException {
+        int first;
+        try {
+            first = reader.read();
+        } catch (IOException failure) {
+            throw readFailed(parameter, failure);
+        }
+        if (first < 0 && limit > 0L) {
+            throw endedEarly(parameter);
+        }
+        return first;
+    }
+
+    /** The arguments with the stream as it was before {@code first} was read; one with a declared length fails when it ends before it. */
+    private static @Nullable Object[] restored(@Nullable Object[] arguments, Reader reader, int first, long limit, ParameterTarget parameter) throws SQLException {
+        PushbackReader whole = new PushbackReader(reader, 1);
+        try {
+            whole.unread(first);
+        } catch (IOException failure) {
+            throw readFailed(parameter, failure);
+        }
+        @Nullable Object[] copy = arguments.clone();
+        copy[1] = limit < 0L ? whole : new DeclaredLength(whole, limit);
+        return copy;
+    }
+
+    private static SQLException readFailed(ParameterTarget parameter, IOException failure) {
+        return new SQLException("Failed to read character stream for parameter " + parameter.describe(), failure);
+    }
+
+    private static SQLException endedEarly(ParameterTarget parameter) {
+        return new SQLException("The character stream for parameter " + parameter.describe() + " ended before its declared length.");
+    }
+
+    /** A driver stores what a short stream held (pgjdbc does), so the stream itself fails at an early end. */
+    private static final class DeclaredLength extends FilterReader {
+        private long remaining;
+
+        DeclaredLength(Reader source, long length) {
+            super(source);
+            this.remaining = length;
+        }
+
+        @Override
+        public int read() throws IOException {
+            int read = super.read();
+            count(read < 0 ? -1 : 1);
+            return read;
+        }
+
+        @Override
+        public int read(char[] buffer, int offset, int length) throws IOException {
+            int read = super.read(buffer, offset, length);
+            count(read);
+            return read;
+        }
+
+        private void count(int read) throws IOException {
+            if (read >= 0) {
+                remaining -= read;
+            } else if (remaining > 0L) {
+                throw new IOException("The character stream ended before its declared length.");
+            }
+        }
+    }
+
+    /**
+     * {@code setObject} with a {@link Reader}, as the text setters treat one in either mode: an empty stream is NULL and, for Oracle and a text type, the stream goes as a
+     * Clob. Returns the arguments to forward, or {@code null} when the parameter is bound.
+     */
+    private static @Nullable Object @Nullable [] bindObjectReader(@Nullable Object[] arguments, ParameterTarget parameter, Reader reader, Connection connection,
+            List<Clob> made, boolean longTextAsClob) throws SQLException {
+        Integer type = arguments.length >= 3 ? sqlTypeOf(arguments[2]) : null;
+        if (arguments.length >= 3 && type == null) {
+            return arguments;
+        }
+        long limit = -1L;
+        if (arguments.length == 4 && arguments[3] instanceof Number number) {
+            limit = number.longValue();
+            if (limit < 0L) {
+                return arguments;
+            }
+        }
+        int nullType = type != null ? type : Types.LONGVARCHAR;
+        if (limit == 0L) {
+            parameter.setNull(nullType);
+            return null;
+        }
+        int first = firstCharacter(reader, limit, parameter);
+        if (first < 0) {
+            parameter.setNull(nullType);
+            return null;
+        }
+        if (longTextAsClob) {
+            switch (nullType) {
+                case Types.VARCHAR, Types.LONGVARCHAR, Types.CLOB, Types.CHAR -> {
+                    bindStream(false, (char) first, reader, limit, parameter, connection, made);
+                    return null;
+                }
+                case Types.NVARCHAR, Types.LONGNVARCHAR, Types.NCLOB, Types.NCHAR -> {
+                    bindStream(true, (char) first, reader, limit, parameter, connection, made);
+                    return null;
+                }
+                default -> {
+                    // Not a text type: the driver binds the stream.
+                }
+            }
+        }
+        return restored(arguments, reader, first, limit, parameter);
     }
 
     private static boolean bindReader(String methodName, @Nullable Object[] arguments, ParameterTarget parameter, Reader reader,
@@ -335,26 +463,26 @@ public final class EmptyTextAsNullDataSource extends DelegatingDataSource {
         } else if (arguments.length != 2) {
             return false;
         }
-        int first;
-        try {
-            first = reader.read();
-        } catch (IOException failure) {
-            throw new SQLException("Failed to read character stream for parameter " + parameter.describe(), failure);
-        }
+        int first = firstCharacter(reader, limit, parameter);
         if (first < 0) {
             parameter.setNull(readerNullType(methodName));
             return true;
         }
+        bindStream(national, (char) first, reader, limit, parameter, connection, made);
+        return true;
+    }
+
+    private static void bindStream(boolean national, char first, Reader reader, long limit, ParameterTarget parameter, Connection connection, List<Clob> made)
+            throws SQLException {
         Clob clob = national ? connection.createNClob() : connection.createClob();
         try {
-            streamToClob(clob, reader, (char) first, limit, parameter);
+            streamToClob(clob, reader, first, limit, parameter);
             if (national) {
                 parameter.setNClob((NClob) clob);
             } else {
                 parameter.setClob(clob);
             }
             made.add(clob);
-            return true;
         } catch (Throwable failure) {
             try {
                 clob.free();
@@ -417,8 +545,11 @@ public final class EmptyTextAsNullDataSource extends DelegatingDataSource {
             if (hasPendingHigh) {
                 out.write(pendingHigh);
             }
+            if (limit >= 0L && remaining > 0L) {
+                throw endedEarly(parameter);
+            }
         } catch (IOException failure) {
-            throw new SQLException("Failed to read character stream for parameter " + parameter.describe(), failure);
+            throw readFailed(parameter, failure);
         }
     }
 
