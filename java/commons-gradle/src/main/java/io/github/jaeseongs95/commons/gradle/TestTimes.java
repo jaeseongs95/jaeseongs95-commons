@@ -22,6 +22,8 @@ import javax.xml.stream.XMLStreamConstants;
 import javax.xml.stream.XMLStreamException;
 import javax.xml.stream.XMLStreamReader;
 
+import io.github.jaeseongs95.commons.base.XmlReaders;
+
 /**
  * The times of the last test run of each module, read from the result files that the test tasks write
  * ({@code <module>/build/test-results/<suite>/TEST-*.xml}, one per test class), and the summary of them: per module and suite the classes, the tests, the time of the classes added up, and the
@@ -79,7 +81,7 @@ final class TestTimes {
     /** The attributes of the testsuite element of one result file (the first element; the cases after it are not read). */
     static ClassRun readClass(String module, String suite, Path file) {
         try (InputStream in = Files.newInputStream(file)) {
-            return readClass(module, suite, file, XmlFiles.factory().createXMLStreamReader(in));
+            return readClass(module, suite, file, XmlReaders.newFactory().createXMLStreamReader(in));
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         } catch (XMLStreamException e) {

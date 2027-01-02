@@ -78,6 +78,8 @@ gradlePlugin {
 dependencies {
     // The rule of device names (FileNames) is that of the files module; build-logic compiles the same source.
     implementation(project(":commons-files"))
+    // The one reader of XML (XmlReaders) is that of the base module; build-logic compiles the same source.
+    implementation(project(":commons-base"))
     // Only mutation-testing needs the PIT plugin, and only in a build that asks for a mutation run: that build brings it.
     compileOnly(libs.pitest.plugin)
     testImplementation(libs.pitest.plugin)
