@@ -45,6 +45,18 @@ public abstract class TestSuites {
         this.project = project;
     }
 
+    /** The extension of this project, which the first plugin that needs it makes; the Java plugin has been applied. */
+    static TestSuites of(Project project) {
+        TestSuites existing = project.getExtensions().findByType(TestSuites.class);
+        if (existing != null) {
+            return existing;
+        }
+        TestSuites suites = project.getExtensions().create(NAME, TestSuites.class, project);
+        suites.getPrivateTemporaryFolder().convention(false);
+        suites.tasks().configureEach(test -> test.getInputs().files(suites.getReads()).withPropertyName("suiteReads"));
+        return suites;
+    }
+
     /**
      * The files the tests of a suite read that a task of the build makes (jars, folders). They are an input of every task that runs these tests, a PIT run included, so each of them has them
      * made first.

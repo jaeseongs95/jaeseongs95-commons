@@ -16,7 +16,7 @@ import org.gradle.api.model.ObjectFactory;
 /**
  * What a module gives to other projects of the build besides its jar, and how they take it: a consumable configuration on one side, a resolvable one on the other, matched by attributes, so that
  * no project names a task or a build folder of another
- * (<a href="https://docs.gradle.org/current/userguide/how_to_share_outputs_between_projects.html">Gradle, sharing outputs between projects</a>). {@link JavaConventionsPlugin} offers them in every module.
+ * (<a href="https://docs.gradle.org/current/userguide/how_to_share_outputs_between_projects.html">Gradle, sharing outputs between projects</a>). {@link CoveragePlugin} offers them in every module.
  */
 public final class ModuleOutputs {
     /** The attribute that names which kind of shared output a configuration carries. */

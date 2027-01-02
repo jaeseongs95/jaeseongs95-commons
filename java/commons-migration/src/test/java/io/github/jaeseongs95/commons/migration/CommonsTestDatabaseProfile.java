@@ -27,7 +27,7 @@ public final class CommonsTestDatabaseProfile implements TestDatabaseProfile {
 
     @Override
     public String propertyPrefix() {
-        return "commons.test.db";
+        return "commons.test.database";
     }
 
     @Override

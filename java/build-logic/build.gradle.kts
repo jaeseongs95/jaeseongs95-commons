@@ -35,7 +35,21 @@ java {
     }
 }
 
+// The shared modules use the plugins that commons-gradle publishes, compiled here from the same sources: a build cannot apply a plugin of one of its own modules. Mutation testing, which needs
+// the PIT plugin, is left out.
+sourceSets {
+    main {
+        java {
+            srcDir("../commons-gradle/src/main/java")
+            exclude("**/MutationTesting*.java", "**/PitestWiring.java")
+        }
+    }
+}
+
 dependencies {
+    // The nullness annotations of those sources, read only when compiling.
+    compileOnly(platform(libs.spring.boot.bom))
+    compileOnly("org.jspecify:jspecify")
     testImplementation(platform("org.junit:junit-bom:6.0.3"))
     testImplementation("org.junit.jupiter:junit-jupiter")
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")
@@ -49,4 +63,6 @@ tasks.withType<JavaCompile>().configureEach {
 
 tasks.test {
     useJUnitPlatform()
+    // The tests do not inherit the tokens of the pipeline.
+    environment.keys.removeIf { name -> listOf("GITHUB_TOKEN", "GH_TOKEN", "ACTIONS_RUNTIME_TOKEN", "ACTIONS_ID_TOKEN_REQUEST_TOKEN").any { it.equals(name, ignoreCase = true) } }
 }

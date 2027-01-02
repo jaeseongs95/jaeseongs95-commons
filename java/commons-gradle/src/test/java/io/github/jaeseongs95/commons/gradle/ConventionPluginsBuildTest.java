@@ -72,6 +72,7 @@ class ConventionPluginsBuildTest {
         build.write("build.gradle.kts", "");
         build.write("database/build.gradle.kts", """
                 plugins {
+                    id("io.github.jaeseongs95.commons.java-conventions")
                     id("io.github.jaeseongs95.commons.database-tests")
                 }
                 databaseTests {

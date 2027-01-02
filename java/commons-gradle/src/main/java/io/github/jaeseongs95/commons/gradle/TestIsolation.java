@@ -100,6 +100,7 @@ final class TestIsolation {
         ConsumerSettings settings = new ConsumerSettings(project.getProviders());
         Pattern hostSession = hostSessionVariables(settings.environmentPrefix());
         task.getEnvironment().keySet().removeIf(variable -> hostSession.matcher(variable).matches());
+        WithheldEnvironment.remove(project, task);
         List.of("HOME", "USERPROFILE").forEach(variable -> state(task, variable, home.getAbsolutePath()));
         List<File> folders = new ArrayList<>(List.of(home, temporary));
         File taskRoot = new File(root, name);

@@ -26,6 +26,8 @@ import org.junit.jupiter.api.io.TempDir;
  * what is mutated             product.pitest.classes                  targets and tests; the classes and sources of core beside those of app
  * narrowed on the command     -Ppitest.targetClasses                  the command line's targets; the tests stay those of the property
  * the mutant JVM              product.test.heap, excludedTags         that heap, the folders of the pitest task, no JaCoCo agent; the tags and the migration tag excluded
+ * not asked for               no pitest task name, no -Ppitest        the PIT plugin is not applied
+ * stated by the module        mutationTesting { threads }             that number
  * database module             database-tests                          one mutant JVM at a time, and no run without a database
  * catalog without versions    no version pit                          the build fails and names the version
  * </pre>
@@ -69,6 +71,7 @@ class MutationTestingBuildTest {
                 """);
         build.write("gradle.properties", """
                 group=example
+                pitest=true
                 commons.propertyPrefix=product
                 product.pitest.classes=example.*, other.*
                 product.pitest.excludedTags=slow,paid
@@ -84,6 +87,7 @@ class MutationTestingBuildTest {
         build.write("app/build.gradle.kts", """
                 plugins {
                     java
+                    id("io.github.jaeseongs95.commons.java-conventions")
                     id("io.github.jaeseongs95.commons.mutation-testing")
                 }
                 dependencies {
@@ -94,6 +98,7 @@ class MutationTestingBuildTest {
         build.write("store/build.gradle.kts", """
                 plugins {
                     java
+                    id("io.github.jaeseongs95.commons.java-conventions")
                     id("io.github.jaeseongs95.commons.database-tests")
                     id("io.github.jaeseongs95.commons.mutation-testing")
                 }
@@ -150,5 +155,44 @@ class MutationTestingBuildTest {
         BuildResult result = build(false).fails("help");
 
         assertTrue(result.getOutput().contains("Version catalog 'libs' has no version pit"), result.getOutput());
+    }
+
+    // TODO-CASE The PIT plugin is applied only to a build that asks for a mutation run.
+    @Test
+    void thePitPluginIsAppliedOnlyWhenAsked() throws IOException {
+        GradleFixture build = build(true);
+        // The script of store names types of the PIT plugin, which a build that does not ask for a run does not have.
+        build.write("store/build.gradle.kts", "");
+        build.write("app/build.gradle.kts", """
+                plugins {
+                    java
+                    id("io.github.jaeseongs95.commons.mutation-testing")
+                }
+                val applied = pluginManager.hasPlugin("info.solidsoft.pitest")
+                tasks.register("applied") {
+                    val line = "pit $applied"
+                    doLast { println(line) }
+                }
+                """);
+
+        assertEquals("pit false", line(build.succeeds(":app:applied", "-Ppitest=false"), "pit"));
+        assertEquals("pit true", line(build.succeeds(":app:applied"), "pit"));
+    }
+
+    // TODO-CASE The number of mutant JVMs is what the module states in the mutationTesting extension.
+    @Test
+    void theModuleStatesTheNumberOfMutantJvms() throws IOException {
+        GradleFixture build = build(true);
+        build.write("app/build.gradle.kts", """
+                plugins {
+                    java
+                    id("io.github.jaeseongs95.commons.mutation-testing")
+                }
+                mutationTesting {
+                    threads = 5
+                }
+                """ + SHOW);
+
+        assertEquals("threads 5", line(build.succeeds(":app:show"), "threads"));
     }
 }
