@@ -17,8 +17,8 @@ import org.jspecify.annotations.Nullable;
 final class Site implements AutoCloseable {
 
     static final CheckSettings SETTINGS = new CheckSettings(".sr-only", ".line-clamp-1", "th[data-column]", "data-column",
-            "[data-head]", "button[data-columns]", "main", "[role=dialog], [role=alertdialog], [role=menu]", "nav", "data-theme",
-            160, 2, 32);
+            "[data-head]", "button[data-columns]", "main", "[role=dialog], [role=alertdialog], [role=menu]", "nav", "[data-guard]",
+            "data-theme", 160, 2, 32);
 
     private static final String HEAD = """
             <!DOCTYPE html><html lang="en"><head><title>Page</title><link rel="icon" href="data:,">

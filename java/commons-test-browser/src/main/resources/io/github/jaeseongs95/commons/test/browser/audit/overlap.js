@@ -54,11 +54,21 @@ function overlap(args) {
     if (!el.checkVisibility({ visibilityProperty: true, opacityProperty: true })
         || el.closest(settings.hidden + ", script, style, option")
         || el.offsetWidth === 1 || getComputedStyle(el).pointerEvents === "none") continue;
-    el.scrollIntoView({ block: "center", inline: "center" });
-    for (let line = 0; line < rects().length; line++) {
-      // a text of many lines is read line by line: each is brought between the bars before it is looked at
+    const lines = rects().length;
+    for (let line = 0; line < lines; line++) {
+      // a text of many lines is read line by line: each is brought between the bars before it is looked at. One that is whole
+      // and far from the bars stays where it is, as most do that follow another one.
       const middle = () => (rects()[line].top + rects()[line].bottom) / 2;
-      scrollBy(0, middle() - innerHeight / 2);
+      const whole = () => {
+        const rect = rects()[line];
+        const part = seen(el, rect);
+        return Math.abs(middle() - innerHeight / 2) < innerHeight / 4
+            && part.width > rect.right - rect.left - 1 && part.height > rect.bottom - rect.top - 1;
+      };
+      if (!whole()) {
+        el.scrollIntoView({ block: "center", inline: "center" });
+        scrollBy(0, middle() - innerHeight / 2);
+      }
       const part = seen(el, rects()[line]);
       if (part.width < 4 || part.height < 4) continue;
       for (const at of [0.25, 0.5, 0.75]) {

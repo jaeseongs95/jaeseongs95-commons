@@ -19,6 +19,8 @@ import java.util.Objects;
  * @param content the selector of the content of a page beside its frame, such as {@code main}
  * @param popups the selector of what lies over a page on purpose
  * @param navigation the selector of a navigation
+ * @param focusGuards the selector of the hidden elements around a popup that hand the focus on the moment they get it. The rule of
+ *        axe about hidden elements that take the focus does not hold for them
  * @param themeAttribute the attribute of the root element that names the theme shown
  * @param longestRow the height in pixels above which a row of a list with no part opened is too high
  * @param mostTimeLines the number of lines that a time may take
@@ -26,8 +28,8 @@ import java.util.Objects;
  *        fixed column
  */
 public record CheckSettings(String hidden, String shortened, String column, String columnName, String columnHead,
-        String columnsButton, String content, String popups, String navigation, String themeAttribute, int longestRow,
-        int mostTimeLines, int largeTextPixels) {
+        String columnsButton, String content, String popups, String navigation, String focusGuards, String themeAttribute,
+        int longestRow, int mostTimeLines, int largeTextPixels) {
 
     /**
      * Validates.
@@ -45,6 +47,7 @@ public record CheckSettings(String hidden, String shortened, String column, Stri
         requireText(content, "content");
         requireText(popups, "popups");
         requireText(navigation, "navigation");
+        requireText(focusGuards, "focusGuards");
         requireText(themeAttribute, "themeAttribute");
         if (longestRow < 1 || mostTimeLines < 1 || largeTextPixels < 1) {
             throw new IllegalArgumentException("a number of the checks is not positive");
@@ -55,6 +58,7 @@ public record CheckSettings(String hidden, String shortened, String column, Stri
         return Map.ofEntries(Map.entry("hidden", hidden), Map.entry("shortened", shortened), Map.entry("column", column),
                 Map.entry("columnName", columnName), Map.entry("columnHead", columnHead), Map.entry("columnsButton", columnsButton),
                 Map.entry("content", content), Map.entry("popups", popups), Map.entry("navigation", navigation),
+                Map.entry("focusGuards", focusGuards),
                 Map.entry("longestRow", longestRow), Map.entry("mostTimeLines", mostTimeLines),
                 Map.entry("largeTextPixels", largeTextPixels));
     }

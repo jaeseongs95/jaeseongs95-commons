@@ -234,6 +234,62 @@ class PageWalkTest {
         }
     }
 
+    // TODO-CASE A state that two screens of a window lead to is looked at once, and in another window again.
+    @Test
+    void aStateThatTwoScreensLeadToIsLookedAtOnce() throws Exception {
+        String list = SCRIPT + "<main><p>%s</p><button onclick=\"history.pushState({}, '', '/list'); "
+                + "document.querySelector('p').textContent = 'open ones'; defect('filtered')\">Open ones</button></main>";
+        try (Site site = new Site().page("/list", list.formatted("first page")).page("/list-2", list.formatted("second page"))) {
+            WalkReport report = new PageWalk(Site.rules(Map.of("/list", true, "/list-2", true), null)).walkEveryWindow(
+                    List.of(WIDE, NARROW), List.of(new Screen("list", "list", SIGN_IN, page -> page.open(site.url("/list?page=1"))),
+                            new Screen("list-2", "list", SIGN_IN, page -> page.open(site.url("/list?page=2")))),
+                    Part.whole(), 1, () -> BROWSER.get().page(1280, 800), DEFECTS);
+
+            assertThat(report.findings().stream().map(Finding::window).toList()).containsExactlyInAnyOrder(WIDE, NARROW);
+            assertThat(report.opened()).containsEntry("changed", 4);
+        }
+    }
+
+    // TODO-CASE A press that goes to another address of the page is undone by going back, without reaching the screen again.
+    @Test
+    void anAddressThatWasGoneToIsGoneBackFrom() throws Exception {
+        String page = SCRIPT + """
+                <main><p>all</p><button onclick="filter('a')">A</button><button onclick="filter('b')">B</button></main>
+                <script>
+                const show = () => { document.querySelector('p').textContent = new URLSearchParams(location.search).get('f') ?? 'all'; };
+                const filter = (f) => { history.pushState({}, '', '?f=' + f); show(); };
+                addEventListener('popstate', show);
+                </script>""";
+        try (Site site = new Site().page("/page", page)) {
+            AtomicInteger reached = new AtomicInteger();
+            Screen screen = new Screen("page", SIGN_IN, browser -> {
+                reached.incrementAndGet();
+                browser.open(site.url("/page"));
+            });
+
+            WalkReport report = walk(Site.rules(Map.of("/page", true), null), List.of(WIDE), List.of(screen), Part.whole());
+
+            assertThat(report.findings()).isEmpty();
+            assertThat(report.opened()).containsEntry("changed", 2);
+            assertThat(reached).hasValue(1);
+        }
+    }
+
+    // TODO-CASE The screens of one group stay in one part, and the parts together hold every screen in every window once.
+    @Test
+    void theScreensOfAGroupStayTogether() {
+        Consumer<DevToolsBrowser> reach = _ -> { };
+        List<Screen> screens = List.of(new Screen("list", "list", null, reach), new Screen("other", null, reach),
+                new Screen("list-2", "list", null, reach));
+        List<Window> windows = List.of(WIDE, NARROW);
+
+        List<List<Unit>> shares = Stream.of(1, 2, 3).map(index -> PageWalk.share(windows, screens, new Part(index, 3))).toList();
+
+        assertThat(shares.stream().flatMap(List::stream).toList())
+                .containsExactlyInAnyOrderElementsOf(PageWalk.units(windows, screens));
+        assertThat(shares.getFirst()).containsExactly(new Unit("list", WIDE), new Unit("list-2", WIDE), new Unit("other", NARROW));
+    }
+
     // TODO-CASE The parts of a walk together walk every screen in every window once.
     @Test
     void thePartsTogetherWalkEverything() throws Exception {

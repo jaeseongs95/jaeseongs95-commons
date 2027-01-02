@@ -6,6 +6,7 @@ package io.github.jaeseongs95.commons.test.browser.audit;
 import java.io.PrintWriter;
 import java.io.StringWriter;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -31,6 +32,7 @@ import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
 
+import io.github.jaeseongs95.commons.base.Digests;
 import io.github.jaeseongs95.commons.test.browser.DevToolsBrowser;
 import org.jspecify.annotations.Nullable;
 import tools.jackson.databind.JsonNode;
@@ -62,7 +64,7 @@ public final class PageWalk {
     }
 
     /**
-     * Every screen in every window, window by window: what the parts of a walk share out.
+     * Every screen in every window, window by window: what the parts of a walk share out ({@link #share}).
      *
      * @param windows the windows
      * @param screens the screens
@@ -73,16 +75,33 @@ public final class PageWalk {
     }
 
     /**
+     * The units that a part of a walk walks. The screens of one group stay together in each window, as they lead to the same
+     * states; the parts together hold every one of {@link #units} once.
+     *
+     * @param windows the windows
+     * @param screens the screens
+     * @param part the part
+     * @return the units of the part
+     */
+    public static List<Unit> share(List<Window> windows, List<Screen> screens, Part part) {
+        Collection<List<Unit>> groups = screens.stream().collect(Collectors.groupingBy(Screen::group, LinkedHashMap::new,
+                Collectors.mapping(screen -> new Unit(screen.name(), windows.getFirst()), Collectors.toList()))).values();
+        List<List<Unit>> everywhere = windows.stream().flatMap(window -> groups.stream().map(group ->
+                group.stream().map(unit -> new Unit(unit.screen(), window)).toList())).toList();
+        return part.of(everywhere).stream().flatMap(List::stream).toList();
+    }
+
+    /**
      * Walks the units of {@code part}, several at once, each in a page of its own.
      *
      * @param windows the windows, all of which are walked
      * @param screens the screens, each walked in every window
-     * @param part which share of {@link #units} this run walks
+     * @param part which {@link #share} of the units this run walks
      * @param atOnce the number of pages that are walked at the same time
      * @param browsers makes a fresh page, with cookies and storage of its own ({@link DevToolsBrowser#page}); the walk closes
      *        it. The language and the size of the text of the pages are set here
      * @param look looks at what is shown, which may be the screen as it opens or an opened part, and adds what is wrong; it is
-     *        called by several threads at once
+     *        called by several threads at once. A state that several presses or screens of a window lead to is looked at once
      * @return what was done and found
      * @throws IllegalArgumentException when there is nothing to walk, two screens have one name, or the navigation screen of
      *         the rules is not among them
@@ -103,7 +122,7 @@ public final class PageWalk {
         if (navigationScreen != null && !byName.containsKey(navigationScreen)) {
             throw new IllegalArgumentException("no screen is named " + navigationScreen);
         }
-        Run run = new Run(byName, browsers, look, part.of(units(windows, screens)));
+        Run run = new Run(byName, browsers, look, share(windows, screens, part));
         try (ExecutorService workers = Executors.newFixedThreadPool(atOnce)) {
             List<Callable<@Nullable Void>> work = Stream.<Callable<@Nullable Void>>generate(() -> run::work).limit(atOnce).toList();
             IllegalStateException failed = null;
@@ -139,8 +158,12 @@ public final class PageWalk {
     private record Opener(String key, String name, boolean declares, boolean off) {
     }
 
-    /** What can be opened in a state and the mark of the state. */
-    private record State(List<Opener> openers, String mark) {
+    /** What can be opened in a state, the mark of the state and what it looks like. */
+    private record State(List<Opener> openers, String mark, String looks) {
+    }
+
+    /** A state that was looked at, as the digest of its mark and its looks, which may be a long page. */
+    private record Looked(Window window, String digest) {
     }
 
     /** What a press led to, and the state the page is in after it. */
@@ -161,6 +184,8 @@ public final class PageWalk {
         private final Set<Control> enabled = ConcurrentHashMap.newKeySet();
         private final Set<Control> disabled = ConcurrentHashMap.newKeySet();
         private final Map<Window, FutureTask<Set<String>>> navigation = new ConcurrentHashMap<>();
+        /** The states that were looked at, each with its window. */
+        private final Set<Looked> looked = ConcurrentHashMap.newKeySet();
 
         private Run(Map<String, Screen> screens, Callable<DevToolsBrowser> browsers, BiConsumer<Opened, List<Finding>> look,
                 List<Unit> units) {
@@ -190,8 +215,11 @@ public final class PageWalk {
                 DevToolsBrowser browser = seat.pageFor(screen);
                 Walk walk = new Walk(browser, unit.window(), screen, found, navigationOpenedElsewhere(browser, unit.window(), screen, found));
                 walk.load();
-                List<String> marks = new ArrayList<>(List.of(walk.state().mark()));
-                walk.look(List.of());
+                State opening = walk.state();
+                List<String> marks = new ArrayList<>(List.of(opening.mark()));
+                if (walk.isNew(opening)) {
+                    walk.look(List.of());
+                }
                 if (walk.returnTo(List.of(), marks) && walk.search(List.of(), marks, Set.of()) == 0) {
                     nothingToOpen.add(at);
                 }
@@ -317,7 +345,7 @@ public final class PageWalk {
             }
 
             private State state(JsonNode state) {
-                return new State(told(state.path("openers")), state.path("mark").asString());
+                return new State(told(state.path("openers")), state.path("mark").asString(), state.path("looks").asString());
             }
 
             private List<Opener> told(JsonNode listed) {
@@ -337,6 +365,11 @@ public final class PageWalk {
                 return seen.contains(key) || elsewhere.contains(key);
             }
 
+            /** Whether no walk of this window has looked at the state: what is the same to the last letter needs one look. */
+            private boolean isNew(State state) {
+                return looked.add(new Looked(window, Digests.sha256Hex(state.mark() + state.looks())));
+            }
+
             private void look(List<String> trail) {
                 look.accept(new Opened(browser, window, screen.name(), trail), found);
             }
@@ -346,7 +379,8 @@ public final class PageWalk {
              * is pressed, looked at, searched and closed again. {@code marks} tells the state after each number of those presses.
              * The keys of {@code before} are pressed from an earlier state, so they are left out here: after a press that changes
              * what is shown in its place, or that shuts what it stands in, only what is new is pressed. A press that leads back
-             * to an earlier state shows nothing new. The answer is how much was opened.
+             * to an earlier state shows nothing new, nor does one that leads to a state which another screen or press has led to:
+             * what can be opened in it was pressed there. The answer is how much was opened.
              */
             private int search(List<String> pressed, List<String> marks, Set<String> before) {
                 int count = 0;
@@ -380,7 +414,10 @@ public final class PageWalk {
                     opened.merge(outcome, 1, Integer::sum);
                     // read before looking changes the window
                     State inside = press.state();
-                    if (marks.contains(inside.mark())) {
+                    if (marks.contains(inside.mark()) || !isNew(inside)) {
+                        if (!"changed".equals(outcome)) {
+                            close(outcome, next.size());
+                        }
                         continue;
                     }
                     boolean more = inside.openers().stream()
@@ -457,6 +494,20 @@ public final class PageWalk {
                 }
             }
 
+            private String mark() {
+                return script("openers", "state").path("mark").asString();
+            }
+
+            /** Goes back to the address before the last press, where the page went to another one by itself; false when it did not. */
+            private boolean wentBack() {
+                long requests = browser.scriptRequests();
+                if (!script("go-back").asBoolean()) {
+                    return false;
+                }
+                drawnAgain(requests);
+                return true;
+            }
+
             /** Puts the page back as it was before it was looked at, and waits until it has drawn that. */
             private void restore() {
                 browser.setViewport(window.width(), window.height(), window.device());
@@ -483,7 +534,10 @@ public final class PageWalk {
             private boolean returnTo(List<String> keys, List<String> marks) {
                 restore();
                 // the page may be another one still, whose controls are none of this screen
-                int at = marks.lastIndexOf(script("openers", "state").path("mark").asString());
+                int at = marks.lastIndexOf(mark());
+                if (at < 0 && wentBack()) {
+                    at = marks.lastIndexOf(mark());
+                }
                 if (at < 0) {
                     load();
                     at = 0;

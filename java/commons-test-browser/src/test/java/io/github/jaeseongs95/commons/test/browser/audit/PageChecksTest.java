@@ -184,6 +184,28 @@ class PageChecksTest {
                 .containsExactly("light axe color-contrast: #it \"" + label + "\" <p id=\"it\" aria-label=\"" + label + "\">x</p>"));
     }
 
+    // TODO-CASE A hidden element that hands the focus on is no finding of the rule about hidden elements with the focus; any other
+    // element is one, and the guard is one of any other rule.
+    @Test
+    void aFocusGuardIsNoHiddenElementWithTheFocus() throws Exception {
+        String axe = "window.axe = { run: () => Promise.resolve({ violations: ['aria-hidden-focus', 'other'].map((id) => ({ id, "
+                + "nodes: ['#guard', '#it'].map((one) => ({ target: [one], html: '' })) })) }) };";
+        on("<main><span id=\"guard\" data-guard></span><span id=\"it\"></span></main>", browser -> assertThat(
+                checks.axe(browser, axe, "light")).containsExactly("axe aria-hidden-focus: #it <span id=\"it\"></span>",
+                        "axe other: #guard <span id=\"guard\" data-guard=\"\"></span>", "axe other: #it <span id=\"it\"></span>"));
+    }
+
+    // TODO-CASE Of the rules of axe only the contrast of the colors is asked for in a further theme.
+    @Test
+    void aFurtherThemeIsAskedForItsColorsAlone() throws Exception {
+        String axe = "window.axe = { run: (page, { runOnly }) => Promise.resolve({ violations: [{ id: runOnly.values.join(), "
+                + "nodes: [{ target: ['main'], html: '' }] }] }) };";
+        on("<main></main>", browser -> {
+            assertThat(checks.axeColors(browser, axe, "dark")).containsExactly("dark axe color-contrast: main <main></main>");
+            assertThat(checks.axe(browser, axe, "light")).singleElement().asString().startsWith("axe wcag2a,wcag2aa,");
+        });
+    }
+
     // TODO-CASE A page that is wider than its window or too many windows long is not bounded.
     @Test
     void aPageBeyondItsBoundsFails() throws Exception {

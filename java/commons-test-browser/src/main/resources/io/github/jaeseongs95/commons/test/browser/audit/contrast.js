@@ -1,8 +1,13 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright (C) 2027 Jaeseong Song
 // The texts, links among words and fields that do not stand out from their ground enough; args.theme names the theme shown.
+// Of a page under a popup only the popup is looked at.
 function contrast(args) {
   const { settings, theme } = args;
+  // what lies under a popup was looked at before the popup was opened
+  const root = [...document.querySelectorAll(settings.popups)]
+      .filter((one) => one.checkVisibility({ visibilityProperty: true }) && !one.hasAttribute("data-ending-style")).at(-1)
+      ?? document.body;
   const problems = new Set();
   // whatever form a style names its color in, a pixel of a canvas tells it in red, green and blue
   const pixel = document.createElement("canvas").getContext("2d", { willReadFrequently: true });
@@ -72,7 +77,7 @@ function contrast(args) {
   };
   const fmtRgb = (c) => "rgb(" + Math.round(c.r) + "," + Math.round(c.g) + "," + Math.round(c.b) + ")";
   const checkedTextEls = new Set();
-  const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
   for (let node = walker.nextNode(); node; node = walker.nextNode()) {
     if (!node.data || !node.data.trim()) continue;
     const el = node.parentElement;
@@ -98,7 +103,7 @@ function contrast(args) {
     }
   }
   // a link among the words of a sentence shows by more than its color (WCAG 1.4.1)
-  for (const link of document.querySelectorAll("p a[href]")) {
+  for (const link of root.querySelectorAll("p a[href]")) {
     const cs = getComputedStyle(link);
     if (cs.display !== "inline" || !link.checkVisibility() || link.closest("dialog:not([open])")) continue;
     const words = [...link.parentElement.childNodes]
@@ -110,7 +115,7 @@ function contrast(args) {
         + " ratio=" + ratio(own, around).toFixed(2) + " (< 3.0) and no underline");
     }
   }
-  for (const field of document.querySelectorAll("input, select, textarea")) {
+  for (const field of root.querySelectorAll("input, select, textarea")) {
     if (field.type === "hidden" || field.type === "checkbox" || field.type === "radio") continue;
     if (field.closest(settings.hidden + ", [hidden], dialog:not([open]), details:not([open])")) continue;
     // the select under the drawn choice of a filter is there for the pointer and the keyboard alone

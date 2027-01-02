@@ -1,9 +1,14 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright (C) 2027 Jaeseong Song
-// Keeps a press from changing the records: no request but a read leaves the page, and no form is sent.
+// Counts the addresses the page goes to and keeps a press from changing the records: no request but a read leaves the page, and no form is sent.
 function readOnly(args) {
   window.__theme = document.documentElement.getAttribute(args.rules.themeAttribute);
   window.__blocked = false;
+  // the addresses that the page goes to by itself, which can be gone back; where it goes back by itself they are not known
+  window.__ahead = 0;
+  const { pushState } = history;
+  history.pushState = function (...entry) { window.__ahead += 1; return pushState.apply(this, entry); };
+  addEventListener("popstate", () => { window.__ahead = 0; });
   const reads = (method) => /^(get|head)$/i.test(method);
   const { open, send } = XMLHttpRequest.prototype;
   XMLHttpRequest.prototype.open = function (method, ...rest) { this.writes = !reads(method); return open.call(this, method, ...rest); };
