@@ -226,16 +226,16 @@ class ConsumerBuildTest {
         assertThat(outcome(result, ":verifyRequestedPoms")).isEqualTo(TaskOutcome.SUCCESS);
     }
 
-    // TODO-CASE A consumer makes a folder and a file that only their owner reaches with the published secure-files module, and finds nothing exposed.
     @Test
+    @VeridgerCase("CF-TC-E2E-0012")
     void aFolderAndAFileOnlyTheirOwnerReaches() throws IOException, URISyntaxException {
         List<String> output = lines(build("secure-files", "run"));
 
         assertThat(output).contains("e2e.folder.exposures=[]", "e2e.file.exposures=[]", "e2e.inheritance.blocked=true");
     }
 
-    // TODO-CASE A consumer downloads from a loopback stand-in with a bound and asks a host at the addresses it checked, with the published http module.
     @Test
+    @VeridgerCase("CF-TC-E2E-0013")
     void aStandInOnTheLoopbackIsAskedWithinBoundsAndAtACheckedAddress() throws IOException, URISyntaxException {
         List<String> output = lines(build("http", "run"));
 
@@ -243,8 +243,8 @@ class ConsumerBuildTest {
                 "e2e.pinned.status=200", "e2e.pinned.body=hello from the stand-in");
     }
 
-    // TODO-CASE A database test of a consumer that names no database fails and says which setting is missing; it is not skipped.
     @Test
+    @VeridgerCase("CF-TC-E2E-0014")
     void aDatabaseTestWithoutADatabaseFailsAndNamesTheMissingSetting() throws IOException, URISyntaxException {
         GradleRunner runner = copyConsumer("test-database", "test");
 
@@ -254,24 +254,24 @@ class ConsumerBuildTest {
                 .contains("tests=\"1\" skipped=\"0\" failures=\"1\" errors=\"0\"", "The test database is not configured: e2e.nodatabase.url");
     }
 
-    // TODO-CASE A rule of the published test-rules module passes a source that keeps it and reports one that breaks it.
     @Test
+    @VeridgerCase("CF-TC-E2E-0015")
     void aPublishedSourceRuleTellsAPassingSourceFromAViolatingOne() throws IOException, URISyntaxException {
         List<String> output = lines(build("test-rules", "run"));
 
         assertThat(output).contains("e2e.rule.passing=0", "e2e.rule.violating=1");
     }
 
-    // TODO-CASE A consumer compiles against the published test-browser module and loads it without a browser on the machine.
     @Test
+    @VeridgerCase("CF-TC-E2E-0016")
     void theBrowserSupportResolvesAndCompilesWithoutABrowser() throws IOException, URISyntaxException {
         List<String> output = lines(build("test-browser", "run"));
 
         assertThat(output).contains("e2e.browser.places=1", "e2e.browser.extension=TestBrowser");
     }
 
-    // TODO-CASE Each published module brings a consumer only what it means to: base no Jackson, test no database and no Spring, spring no database; by module metadata and by POM.
     @Test
+    @VeridgerCase("CF-TC-E2E-0017")
     void eachModuleBringsOnlyWhatItMeansTo() throws IOException, URISyntaxException {
         String modules = "-PcommonsModules=" + publishedModules();
 

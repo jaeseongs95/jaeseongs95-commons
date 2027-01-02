@@ -13,11 +13,14 @@ import org.gradle.testkit.runner.BuildResult;
 import org.gradle.testkit.runner.GradleRunner;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.adapter.junit5.VeridgerKind;
 
 /** TestKit verification of the compilation conventions of {@link CommonsLibraryPlugin}. */
+@VeridgerKind("INT")
 class CommonsLibraryPluginTest {
-    // TODO-CASE Every module compiles for release 25 and joins strings without invokedynamic.
     @Test
+    @VeridgerCase("CF-TC-INT-0066")
     void compilesForRelease25WithInlineStringConcatenation(@TempDir Path dir) throws IOException {
         // The catalog of this repository: the plugin reads its libraries by alias.
         String catalog = Path.of("..", "gradle", "libs.versions.toml").toAbsolutePath().normalize().toUri().toString();
@@ -52,8 +55,8 @@ class CommonsLibraryPluginTest {
         assertTrue(result.getOutput().contains("-XDstringConcat=inline"), result.getOutput());
     }
 
-    // TODO-CASE The tests of a shared module inherit no pipeline token, are never taken from the build cache, and compile with the arguments a property adds.
     @Test
+    @VeridgerCase("CF-TC-INT-0067")
     void testsInheritNoTokenAndAreNotReplayedAndCompilationTakesAddedArguments(@TempDir Path dir) throws IOException {
         String catalog = Path.of("..", "gradle", "libs.versions.toml").toAbsolutePath().normalize().toUri().toString();
         Files.writeString(dir.resolve("settings.gradle.kts"),
