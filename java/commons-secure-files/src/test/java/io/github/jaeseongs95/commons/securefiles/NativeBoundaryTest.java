@@ -100,6 +100,8 @@ class NativeBoundaryTest {
     // TODO-CASE No class of the module calls native code through java.lang.foreign.
     @Test
     void theForeignFunctionInterfaceIsNotUsed() {
+        // without a class of the module there would be nothing to find a dependency in
+        assertThat(MODULE.stream()).isNotEmpty();
         assertThat(dependingOn(type -> type.getPackageName().startsWith("java.lang.foreign"))).isEmpty();
     }
 

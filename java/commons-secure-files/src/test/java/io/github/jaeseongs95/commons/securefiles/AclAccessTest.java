@@ -16,10 +16,12 @@ import java.nio.file.attribute.AclEntry;
 import java.nio.file.attribute.AclEntryFlag;
 import java.nio.file.attribute.AclEntryPermission;
 import java.nio.file.attribute.AclEntryType;
+import java.nio.file.attribute.PosixFilePermission;
 import java.nio.file.attribute.UserPrincipal;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.Objects;
+import java.util.Set;
 
 import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.Test;
@@ -127,7 +129,11 @@ class AclAccessTest {
             assertThat(AclAccess.keepsOutInherited(folder)).isTrue();
             assertThat(AclAccess.read(folder)).isEqualTo(before);
         } else {
+            Set<PosixFilePermission> before = Files.getPosixFilePermissions(folder);
+
             AclAccess.keepOutInherited(folder);
+
+            assertThat(Files.getPosixFilePermissions(folder)).isEqualTo(before);
         }
     }
 

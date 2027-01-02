@@ -21,6 +21,7 @@ import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.HexFormat;
 import java.util.List;
+import java.util.Map;
 import java.util.stream.Stream;
 
 import org.junit.jupiter.api.Test;
@@ -167,10 +168,10 @@ class FileLandingTest {
         Path link = inside.resolve("link");
         LinkFixtures.directoryLinkOrSkip(link, outside);
 
-        for (Path target : List.of(link.resolve("a"), link, link.resolve("../a"))) {
-            assertThatThrownBy(() -> FileLanding.open(target, OVER_A_FILE).close()).as(target.toString()).isInstanceOf(TargetWriteException.class)
-                    .cause().isNotInstanceOf(NoSuchFileException.class);
-        }
+        String linked = "symbolic link or reparse point";
+        Map<Path, String> reasons = Map.of(link.resolve("a"), linked, link, linked, link.resolve("../a"), "steps back over a link");
+        reasons.forEach((target, reason) -> assertThatThrownBy(() -> FileLanding.open(target, OVER_A_FILE).close()).as(target.toString())
+                .isInstanceOf(TargetWriteException.class).cause().isNotInstanceOf(NoSuchFileException.class).hasMessageContaining(reason));
         assertThat(outside).isEmptyDirectory();
         assertThat(work.resolve("outside/a")).doesNotExist();
         assertThat(inside.resolve("a")).doesNotExist();
