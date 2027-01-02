@@ -29,7 +29,7 @@ export function CheckGroups({
   checked,
   onToggle,
   name,
-  valueOf = (value) => value,
+  sentValue = (value) => value,
 }: {
   groups: CheckGroup[];
   checked: readonly string[];
@@ -37,7 +37,7 @@ export function CheckGroups({
   /** The name of the boxes in the form. */
   name: string;
   /** What a box sends, where it is more than its value. */
-  valueOf?: (value: string) => string;
+  sentValue?: (value: string) => string;
 }) {
   const [helped, setHelped] = useState<string | null>(null);
   return (
@@ -71,7 +71,7 @@ export function CheckGroups({
                         <Choice
                           className="min-w-0 flex-1"
                           name={name}
-                          value={valueOf(member.value)}
+                          value={sentValue(member.value)}
                           checked={checked.includes(member.value)}
                           onChange={(event) => onToggle([member.value], event.target.checked)}
                           label={member.label}

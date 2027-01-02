@@ -30,7 +30,7 @@ test("the box of a group stands for all of its boxes and tells when only some ar
   const user = userEvent.setup({ delay: null });
   const toggled = vi.fn();
   const groups = [{ key: "files", name: "Files", title: "All files", members: [{ value: "read", label: "Read" }, { value: "write", label: "Write" }] }];
-  const drawn = (checked: string[]) => <CheckGroups groups={groups} checked={checked} onToggle={toggled} name="permission" valueOf={(value) => `files:${value}`} />;
+  const drawn = (checked: string[]) => <CheckGroups groups={groups} checked={checked} onToggle={toggled} name="permission" sentValue={(value) => `files:${value}`} />;
   const view = show(drawn(["read"]));
   expect(box("All files").indeterminate).toBe(true);
   expect(box("All files").checked).toBe(false);
