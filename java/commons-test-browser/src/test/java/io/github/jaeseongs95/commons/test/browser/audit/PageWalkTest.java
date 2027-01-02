@@ -14,6 +14,7 @@ import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.BiConsumer;
 import java.util.function.Consumer;
+import java.util.function.Predicate;
 import java.util.stream.Stream;
 
 import io.github.jaeseongs95.commons.test.browser.Browsers;
@@ -167,6 +168,43 @@ class PageWalkTest {
                     tuple("error", "console"), tuple("unreachable", "walk-failed"));
             assertThat(report.findings().get(2).detail()).contains(reason, "IllegalStateException", "\tat ");
             assertThat(report.nothingToOpen().stream().map(Unit::screen).toList()).containsExactly("ended", "error", "visitor");
+        }
+    }
+
+    // TODO-CASE The errors that a screen makes on purpose are left out for that screen alone, also when another screen opens it
+    // to read its navigation, and a screen at which none of them comes up passes.
+    @Test
+    void theErrorsThatAScreenMakesOnPurposeAreLeftOut() throws Exception {
+        String failing = "<main>x</main><script>console.error('wanted failure'); console.error('other failure')</script>"
+                + "<script>throw new Error('wanted exception')</script>";
+        try (Site site = new Site().page("/failing", failing).page("/quiet", "<main>x</main>")) {
+            Predicate<String> wanted = error -> error.contains("wanted");
+            List<Screen> screens = List.of(screen(site, "plain", "/failing"), screen(site, "declared", "/failing").expecting(wanted),
+                    screen(site, "quiet", "/quiet").expecting(wanted));
+
+            WalkReport report = new PageWalk(Site.rules(Map.of("/failing", true, "/quiet", true), "declared")).walkEveryWindow(
+                    List.of(WIDE), screens, Part.whole(), 1, () -> BROWSER.get().page(1280, 800), DEFECTS);
+
+            assertThat(report.findings().stream().map(one -> tuple(one.screen(), one.check(),
+                    one.detail().contains("wanted") ? "wanted" : "other")).toList())
+                    .containsExactlyInAnyOrder(tuple("plain", "console", "wanted"), tuple("plain", "console", "other"),
+                            tuple("plain", "exception", "wanted"), tuple("declared", "console", "other"));
+        }
+    }
+
+    // TODO-CASE Rules without their navigation screen are the same otherwise, and walk screens among which it is not.
+    @Test
+    void aWalkWithoutTheNavigationScreenPressesEveryNavigation() throws Exception {
+        String nav = SCRIPT + "<nav><button onclick=\"defect('navigation')\">Menu</button></nav><main></main>";
+        try (Site site = new Site().page("/b", nav)) {
+            WalkRules rules = Site.rules(Map.of("/b", true), "a");
+
+            WalkRules narrowed = rules.withoutNavigationScreen();
+
+            assertThat(narrowed.navigationScreen()).isNull();
+            assertThat(narrowed).usingRecursiveComparison().ignoringFields("navigationScreen").isEqualTo(rules);
+            WalkReport report = walk(narrowed, List.of(WIDE), List.of(screen(site, "b", "/b")), Part.whole());
+            assertThat(report.findings().stream().map(Finding::detail).toList()).containsExactly("navigation");
         }
     }
 

@@ -173,6 +173,84 @@ class DevToolsBrowserTest {
         }
     }
 
+    // TODO-CASE A page with a virtual authenticator makes a passkey as a built-in one does, after it went to the address too,
+    // has one authenticator at a time, and can be given a new one after that is taken away.
+    @Test
+    void aVirtualAuthenticatorMakesAPasskey(@TempDir Path work) throws Exception {
+        HttpServer server = Browsers.server();
+        server.createContext("/", exchange -> answer(exchange, 200, PAGE.length));
+        server.start();
+        // a browser makes no passkey for an IP address
+        String address = "http://localhost:" + server.getAddress().getPort() + "/";
+        String create = """
+                navigator.credentials.create({ publicKey: {
+                    challenge: new Uint8Array(32), rp: { name: "Test" },
+                    user: { id: new Uint8Array(16), name: "owner", displayName: "Owner" },
+                    pubKeyCredParams: [{ type: "public-key", alg: -7 }],
+                    authenticatorSelection: { residentKey: "required", userVerification: "required" }
+                } }).then((made) => made.type + " " + made.authenticatorAttachment)""";
+        try (DevToolsBrowser browser = DevToolsBrowser.start(Browsers.SETTINGS, Browsers.PAGES, work, 1280, 800)) {
+            DevToolsBrowser page = browser.page(800, 600);
+            String first = page.addVirtualAuthenticator();
+            page.open(address);
+
+            assertThat(page.evaluate(create).asString()).isEqualTo("public-key platform");
+            assertThatIllegalStateException().isThrownBy(page::addVirtualAuthenticator)
+                    .withMessageContaining("WebAuthn.addVirtualAuthenticator failed");
+
+            page.removeVirtualAuthenticator(first);
+            assertThatIllegalStateException().isThrownBy(() -> page.removeVirtualAuthenticator(first))
+                    .withMessageContaining("WebAuthn.removeVirtualAuthenticator failed");
+            assertThat(page.addVirtualAuthenticator()).isNotEqualTo(first);
+            assertThat(page.evaluate(create).asString()).isEqualTo("public-key platform");
+        } finally {
+            server.stop(0);
+        }
+    }
+
+    // TODO-CASE Clearing the cookies of a page takes all of them, also those scripts cannot read, and leaves those of the pages
+    // of other contexts, the first page of the browser among them.
+    @Test
+    void clearingTheCookiesLeavesThoseOfOtherPages(@TempDir Path work) throws Exception {
+        HttpServer server = Browsers.server();
+        server.createContext("/set", exchange -> {
+            exchange.getResponseHeaders().add("Set-Cookie", "hidden=yes; Path=/; HttpOnly");
+            answer(exchange, 200, PAGE.length);
+        });
+        server.createContext("/sent", exchange -> answer(exchange, "text/plain; charset=utf-8",
+                "cookies: " + exchange.getRequestHeaders().getOrDefault("Cookie", List.of())));
+        server.start();
+        String base = Browsers.base(server);
+        try (DevToolsBrowser first = DevToolsBrowser.start(Browsers.SETTINGS, Browsers.PAGES, work, 1280, 800)) {
+            DevToolsBrowser other = first.page(800, 600);
+            setCookies(first, base);
+            setCookies(other, base);
+
+            other.clearCookies();
+
+            assertThat(cookiesSent(other, base)).isEqualTo("cookies: []");
+            assertThat(cookiesSent(first, base)).contains("hidden=yes", "read=yes");
+
+            setCookies(other, base);
+            first.clearCookies();
+
+            assertThat(cookiesSent(first, base)).isEqualTo("cookies: []");
+            assertThat(cookiesSent(other, base)).contains("hidden=yes", "read=yes");
+        } finally {
+            server.stop(0);
+        }
+    }
+
+    private static void setCookies(DevToolsBrowser page, String base) {
+        page.open(base + "/set");
+        page.evaluate("document.cookie = \"read=yes; Path=/\"");
+    }
+
+    private static String cookiesSent(DevToolsBrowser page, String base) {
+        page.open(base + "/sent");
+        return page.evaluate("document.body.innerText").asString();
+    }
+
     private static void answer(HttpExchange exchange, String type, String text) throws IOException {
         byte[] body = text.getBytes(StandardCharsets.UTF_8);
         try (exchange) {
