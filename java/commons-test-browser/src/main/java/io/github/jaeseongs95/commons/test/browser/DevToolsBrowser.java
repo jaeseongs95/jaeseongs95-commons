@@ -642,7 +642,7 @@ public final class DevToolsBrowser implements AutoCloseable {
             if (!Awaiting.within(() -> evaluate("Boolean(" + condition + ")").asBoolean(), bound)) {
                 throw new IllegalStateException("did not come within " + bound + ": " + condition + " at "
                         + evaluate("location.href").asString() + ": "
-                        + evaluate("document.body.innerText.slice(0, 400)").asString() + "; console errors: " + consoleErrors()
+                        + evaluate("document.body.innerText").asString() + "; console errors: " + consoleErrors()
                         + "; uncaught exceptions: " + runtimeExceptions() + "; content security policy: " + cspViolations());
             }
         } catch (InterruptedException e) {
