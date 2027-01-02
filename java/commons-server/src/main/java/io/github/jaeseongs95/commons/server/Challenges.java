@@ -5,7 +5,6 @@ package io.github.jaeseongs95.commons.server;
 
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
-import java.security.GeneralSecurityException;
 import java.security.MessageDigest;
 import java.security.SecureRandom;
 import java.time.Clock;
@@ -13,14 +12,12 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.Arrays;
 import java.util.Base64;
-import java.util.HexFormat;
 import java.util.Objects;
 import java.util.Optional;
 
-import javax.crypto.Mac;
-import javax.crypto.spec.SecretKeySpec;
-
 import lombok.extern.slf4j.Slf4j;
+
+import io.github.jaeseongs95.commons.base.Digests;
 
 /**
  * One-time challenges that need no stored state until they are used: a random nonce, the time it ends and the purpose, sealed with a key of this process (HMAC-SHA256). A restart ends every
@@ -30,11 +27,10 @@ import lombok.extern.slf4j.Slf4j;
 public final class Challenges {
     private static final int NONCE = 16;
     private static final int MAC = 32;
-    private static final String ALGORITHM = "HmacSHA256";
     /** The length of the one text of a challenge: the base64url of the sealed bytes, without padding. */
     private static final int TEXT_LENGTH = (NONCE + Long.BYTES + MAC) * 4 / 3 + 1;
 
-    private final SecretKeySpec key;
+    private final byte[] key = new byte[MAC];
     private final SecureRandom random;
     private final Clock clock;
     private final Duration lifetime;
@@ -68,9 +64,7 @@ public final class Challenges {
             throw new IllegalArgumentException("Challenge lifetime is at least one second: " + lifetime);
         }
         this.random = Objects.requireNonNull(random, "random");
-        byte[] secret = new byte[MAC];
-        this.random.nextBytes(secret);
-        this.key = new SecretKeySpec(secret, ALGORITHM);
+        this.random.nextBytes(key);
     }
 
     /**
@@ -132,26 +126,10 @@ public final class Challenges {
         if (!clock.instant().isBefore(expiresAt)) {
             return Optional.empty();
         }
-        return Optional.of(new Challenge(HexFormat.of().formatHex(sha256(Arrays.copyOf(body, NONCE))), expiresAt));
+        return Optional.of(new Challenge(Digests.sha256Hex(Arrays.copyOf(body, NONCE)), expiresAt));
     }
 
     private byte[] mac(String purpose, byte[] body) {
-        try {
-            Mac mac = Mac.getInstance(ALGORITHM);
-            mac.init(key);
-            mac.update(purpose.getBytes(StandardCharsets.UTF_8));
-            mac.update((byte) 0);
-            return mac.doFinal(body);
-        } catch (GeneralSecurityException missing) {
-            throw new IllegalStateException("The Java runtime has no " + ALGORITHM + ".", missing);
-        }
-    }
-
-    private static byte[] sha256(byte[] bytes) {
-        try {
-            return MessageDigest.getInstance("SHA-256").digest(bytes);
-        } catch (GeneralSecurityException missing) {
-            throw new IllegalStateException("The Java runtime has no SHA-256.", missing);
-        }
+        return Digests.hmacSha256(key, purpose.getBytes(StandardCharsets.UTF_8), new byte[1], body);
     }
 }
